@@ -883,6 +883,39 @@ class ShellTests(unittest.TestCase):
         )
 
 
+    def test_original_receipt_birth_mutants(self):
+        for law, original, mutant in (
+            ("the register address includes the realm-checked actor and full issued key",
+             "&[&hex_bytes(&owner), &hex_bytes(&self.issued_key)]", "&[&hex_bytes(&self.issued_key)]"),
+            ("existing birth beats the proposed birth and CAS conflict reads the winner",
+             "return Ok(original);", "return Ok(birth);"),
+            ("existing birth beats the proposed birth and CAS conflict reads the winner",
+             "CasOutcome::Conflict => read_birth(&register, &key, &row.owner).await?.ok_or_else(unknown_birth)",
+             "CasOutcome::Conflict => Ok(row.birth)"),
+            ("unreadable or mismatched Control rows give no evidence of vacancy",
+             "return Err(unknown_birth());", "return Ok(None);"),
+            ("the protected peer checks the live data node before reading or binding",
+             "self.plane.require_live_node(&peer, &pool).await?;\n        self.plane.desk.records().receipt_birth",
+             "self.plane.desk.records().receipt_birth"),
+            ("only Control has direct access to private cell registers",
+             "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
+             "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::read(Scope),"),
+            ("member list prefixes exclude the private class",
+             "GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];",
+             "GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly, GrantClass::CellControlOnly];"),
+        ):
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "authz-receipt-birth", "receipt birth lookup and creation use no timer",
+            "let register = self.receipt_births();",
+            ("let register = self.receipt_births(); tokio::time::sleep(retention).await;",),
+        )
+        self.check_forbidden_replacements(
+            "authz-receipt-birth", "member list does not include a wildcard cell ancestor",
+            "let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool)];",
+            ("let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool), every(ScopeKind::Cell, Reach::Scope)];",),
+        )
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",

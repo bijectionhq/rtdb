@@ -69,6 +69,13 @@
 -- Replacing a database birth record to record or resolve a loss preserves its ordering provision.
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
+-- Control's internal receipt birth directory opens only the authenticated actor's own full retry key.
+-- A lookup performs no creation and does not consult the request's current name.
+-- On first creation Control verifies the exact birth key, immutable tenant audience and certified caller pool.
+-- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
+-- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
+-- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
+-- The directory is independent of database disposal.
 -- Fence enrollment conditionally creates the database-keyed disposal entry before creating the namespace directory entry for the authenticated namespace, ledger and data database.
 -- Both entries are created before a first fence append.
 -- The disposal index uses the same register family and write authority as the namespace directory.

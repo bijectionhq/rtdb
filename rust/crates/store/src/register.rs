@@ -159,6 +159,8 @@ pub enum GrantClass {
     CellAdmin,
     /// Cell-scoped immutable trust facts created by Control and read by writers.
     CellTrustCreateOnly,
+    /// Cell-scoped register contents accessible only through Control.
+    CellControlOnly,
     /// Domain-scoped CAS and deletable records (e.g. masking marks, placed reclaim).
     DomainMutable,
 }
@@ -167,7 +169,7 @@ impl GrantClass {
     pub const fn scope_kind(self) -> ScopeKind {
         match self {
             Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,
-            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,
+            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly | Self::CellControlOnly => ScopeKind::Cell,
             Self::DomainMutable => ScopeKind::Domain,
         }
     }
@@ -181,6 +183,7 @@ impl GrantClass {
             Self::CellMutable => "cell-mutable",
             Self::CellAdmin => "cell-admin",
             Self::CellTrustCreateOnly => "cell-trust-create",
+            Self::CellControlOnly => "cell-control",
             Self::DomainMutable => "domain-mutable",
         }
     }

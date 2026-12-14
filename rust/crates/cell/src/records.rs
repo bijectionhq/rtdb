@@ -39,6 +39,8 @@ pub(crate) use founder_authority::FounderRaise;
 pub use founder_authority::OpenedFounder;
 mod loss;
 mod names;
+mod principal_receipt_births;
+pub use principal_receipt_births::{ReceiptBirth, ReceiptBirthOwner};
 mod quarantine;
 mod restore;
 pub use drop::{DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
@@ -158,6 +160,8 @@ pub enum ControlFamily {
     GrantRoots,
     /// Immutable terminal trust facts, keyed by authenticated Submit principal.
     TerminalPrincipalRevocation,
+    /// Control's original birth for one full retry key in an authenticated principal's namespace.
+    PrincipalReceiptBirth,
     /// Control-signed authority for a founder family.
     FounderAuthority,
     FounderTrust,
@@ -212,6 +216,7 @@ impl ControlFamily {
         Self::Quarantine,
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
+        Self::PrincipalReceiptBirth,
         Self::FounderAuthority,
         Self::FounderTrust,
         Self::PoolSigner,
@@ -283,6 +288,9 @@ impl ControlFamily {
             Self::GrantRoots => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
                 GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
+            ),
+            Self::PrincipalReceiptBirth => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 1,
             ),
             Self::FounderAuthority => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
             Self::FounderTrust => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),

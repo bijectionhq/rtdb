@@ -1,6 +1,7 @@
 //! Byte encoding of the namespace used to address write receipts.
 
 use rtdb_crypto::KeyDigest;
+use rtdb_value::{hash::Digest as PrincipalDigest, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
 
 const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
 const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";
+const DOMAIN_KEY_OWNER: &[u8] = b"rtdb.auth/receipt-key-owner/v1\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ReceiptNamespace([u8; 32]);
@@ -28,6 +30,35 @@ impl ReceiptNamespace {
 pub enum ConfiguredAccount<'a> {
     Local(&'a str),
     Oidc { issuer: &'a str, subject: &'a str },
+}
+
+/// Control's lookup namespace for a stable actor, independent of any database name or birth.
+pub fn key_owner(actor: &TenantSelector) -> PrincipalDigest {
+    fn text(hash: &mut Sha256, value: &str) {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value.as_bytes());
+    }
+
+    let mut hash = Sha256::new();
+    hash.update(DOMAIN_KEY_OWNER);
+    match actor {
+        TenantSelector::Local { realm, subject } => {
+            hash.update([0]);
+            text(&mut hash, realm.as_str());
+            text(&mut hash, subject);
+        }
+        TenantSelector::Oidc { issuer, subject } => {
+            hash.update([1]);
+            text(&mut hash, issuer);
+            text(&mut hash, subject);
+        }
+        TenantSelector::CapabilityKey { cell, key_digest } => {
+            hash.update([2]);
+            text(&mut hash, cell.as_str());
+            hash.update(key_digest);
+        }
+    }
+    hash.finalize().into()
 }
 
 pub fn for_capability(capability: &AdmittedCapability) -> ReceiptNamespace {

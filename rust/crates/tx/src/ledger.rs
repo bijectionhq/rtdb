@@ -90,13 +90,18 @@ pub enum RetryKey {
 impl RetryKey {
     /// Constructs a validated client retry key (16..=64 bytes).
     pub fn client(bytes: Vec<u8>) -> Result<Self> {
+        Self::validate_client(&bytes)?;
+        Ok(Self::Client(bytes))
+    }
+
+    pub fn validate_client(bytes: &[u8]) -> Result<()> {
         if !(MIN_CLIENT_KEY_BYTES..=MAX_CLIENT_KEY_BYTES).contains(&bytes.len()) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_IDEMPOTENCY_KEY,
                 "An idempotency key must contain 16 to 64 bytes",
             ));
         }
-        Ok(Self::Client(bytes))
+        Ok(())
     }
 
     /// Constructs a session-minted retry key for a keyless write.

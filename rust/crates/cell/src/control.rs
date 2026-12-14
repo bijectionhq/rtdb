@@ -18,7 +18,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, tenant::{TenantMember, TenantSelector}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -39,7 +39,7 @@ use rtdb_standing::ReceiptKey;
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
-    RetryId, RouteAppender, RouteAppends,
+    ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
@@ -325,6 +325,33 @@ impl ControlLifecycleClient {
             Answer::Done => Ok(()),
             other => Err(unexpected_control_answer(&other)),
         }
+    }
+
+    pub async fn original_receipt_birth(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<Option<ReceiptBirth>> {
+        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
+        match self.ask(key.as_str(), peer::Request::ReadReceiptBirth(owner)).await.map_err(Anomaly::with_prior_use_unknown)? {
+            Answer::ReceiptBirth(birth) => Ok(birth),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
+    pub async fn bind_original_receipt_birth(
+        &self, actor: TenantMember<'_>, issued_key: &[u8], birth: ReceiptBirth,
+    ) -> Result<ReceiptBirth> {
+        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
+        match self.ask(key.as_str(), peer::Request::BindReceiptBirth { owner, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
+            Answer::ReceiptBirth(Some(birth)) => Ok(birth),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
+    fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
+        let realm = &self.dialer.identity().scope().cell;
+        let actor = TenantSelector::from_member(realm, actor).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
+        })?;
+        let owner = ReceiptBirthOwner::new(actor, issued_key.to_vec());
+        Ok((owner.key(&Cell::new(realm.as_str()))?, owner))
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
@@ -1209,6 +1236,18 @@ impl ControlHandler {
         self.plane.desk.admit(&caller, &order, now, request.in_pool(pool)).await
     }
 
+    async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
+        let pool = peer::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        self.plane.desk.records().receipt_birth(self.plane.desk.cell(), &owner).await
+    }
+
+    async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {
+        let pool = peer::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        self.plane.desk.records().bind_receipt_birth(self.plane.desk.cell(), owner, birth, &pool).await
+    }
+
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
         let pool = peer::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
@@ -1315,6 +1354,14 @@ impl Handler for ControlHandler {
         let answer = match request {
             peer::Request::CreateInstallation { order, request } => match boxed_send(self.create_installation(peer, order, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
+                Err(error) => Answer::refused(&error),
+            },
+            peer::Request::ReadReceiptBirth(owner) => match self.receipt_birth(peer, owner).await {
+                Ok(birth) => Answer::ReceiptBirth(birth),
+                Err(error) => Answer::refused(&error),
+            },
+            peer::Request::BindReceiptBirth { owner, birth } => match self.bind_receipt_birth(peer, owner, birth).await {
+                Ok(birth) => Answer::ReceiptBirth(Some(birth)),
                 Err(error) => Answer::refused(&error),
             },
             peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {

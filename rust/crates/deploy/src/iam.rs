@@ -64,7 +64,7 @@ impl Principal {
 }
 
 /// Every grant class, in the order statements are rendered.
-pub const CLASSES: [GrantClass; 8] = [
+pub const CLASSES: [GrantClass; 9] = [
     GrantClass::SelfOwned,
     GrantClass::PoolCreateOnly,
     GrantClass::PoolMutable,
@@ -72,6 +72,7 @@ pub const CLASSES: [GrantClass; 8] = [
     GrantClass::CellMutable,
     GrantClass::CellAdmin,
     GrantClass::CellTrustCreateOnly,
+    GrantClass::CellControlOnly,
     GrantClass::DomainMutable,
 ];
 
@@ -84,6 +85,7 @@ const fn class_sid(class: GrantClass) -> &'static str {
         GrantClass::CellMutable => "CellMutable",
         GrantClass::CellAdmin => "CellAdmin",
         GrantClass::CellTrustCreateOnly => "CellTrustCreate",
+        GrantClass::CellControlOnly => "CellControlOnly",
         GrantClass::DomainMutable => "DomainMutable",
     }
 }
@@ -133,6 +135,8 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     use Principal::*;
     use Reach::*;
     match (principal, class) {
+        (Control, CellControlOnly) => Grant::write(Scope, Write::Conditional, Scope),
+        (Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,
         (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::Membership, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
@@ -339,11 +343,15 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             vec![Resource::DomainHeads, Resource::DomainHeadAnnexes, Resource::Hints], None,
         ));
         let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
+        let listed_cell_classes = [GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];
+        let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool)];
+        prefixes.extend(listed_cell_classes.into_iter().map(|class| {
+            register_resource(RegisterNamespace::Class(class), Reach::Scope, RegisterSelection::Descendants)
+        }));
+        prefixes.extend([every(ScopeKind::Domain, Reach::Scope), Resource::Hints]);
         statements.push(Statement::allow(
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![
-                every(ScopeKind::Pool, Reach::OwnPool), every(ScopeKind::Cell, Reach::Scope), every(ScopeKind::Domain, Reach::Scope), Resource::Hints,
-            ])),
+            Some(Condition::Prefixes(prefixes)),
         ));
     }
     if principal == Principal::Node {

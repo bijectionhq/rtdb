@@ -43,6 +43,20 @@ impl TenantSelector {
         }
     }
 
+    /// Validates a selector received over a trusted internal identity port for this realm.
+    pub fn member_in(&self, realm: &CellName) -> Option<TenantMember<'_>> {
+        if !self.valid() {
+            return None;
+        }
+        match self {
+            Self::Local { realm: local, subject } if local == realm => Some(TenantMember::Local(subject)),
+            Self::Oidc { issuer, subject } => Some(TenantMember::Oidc { issuer, subject }),
+            Self::CapabilityKey { cell, key_digest } if cell == realm =>
+                Some(TenantMember::CapabilityKey { cell, key_digest: *key_digest }),
+            Self::Local { .. } | Self::CapabilityKey { .. } => None,
+        }
+    }
+
     fn valid(&self) -> bool {
         let subject = match self {
             Self::Local { subject, .. } => subject,

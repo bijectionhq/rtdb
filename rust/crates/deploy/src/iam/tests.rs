@@ -227,6 +227,37 @@ fn terminal_revocations_are_cell_scoped_and_create_only_for_control() {
 }
 
 #[test]
+fn principal_receipt_births_are_unlistable_by_pool_roles_and_immutable_in_control() {
+    let family = ControlFamily::PrincipalReceiptBirth.declaration();
+    let class = family.grant_class();
+    assert_eq!(family.write_discipline(), WriteDiscipline::CreateThenDelete);
+    assert_eq!(grant(Principal::Control, class).read, Some(Reach::Scope));
+    assert_eq!(grant(Principal::Control, class).write, Some((Write::Conditional, Reach::Scope)));
+    for role in [Principal::Node, Principal::Follower, Principal::Worker, Principal::Ingress] {
+        assert_eq!(grant(role, class).read, None);
+        assert_eq!(grant(role, class).write, None);
+    }
+
+    let prefix = format!("registers/{}", family.prefix("c1", &[]).unwrap());
+    for (name, sid) in [("node", "NodeBucketList"), ("follower", "FollowerBucketList")] {
+        let list = statement(&section(Some("p1"), name), sid);
+        let prefixes = strings(&list["Condition"]["StringLike"]["s3:prefix"]);
+        assert!(!prefixes.iter().any(|grant| covers(grant, &prefix)));
+        assert!(!prefixes.iter().any(|grant| covers(grant, "registers/rtdb/cell/c1/")));
+    }
+
+    let bucket = section(None, "bucket");
+    let foreign = statement(&bucket, "DenyForeignPrincipalReceiptBirthAccess");
+    let swap = statement(&bucket, "DenyPrincipalReceiptBirthSwap");
+    assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    assert_eq!(swap["Condition"]["Null"]["s3:if-match"], "false");
+    for rule in [foreign, swap] {
+        assert_eq!(rule["Effect"], "Deny");
+        assert_eq!(strings(&rule["Resource"]), [format!("{REGISTERS}/{prefix}*")]);
+    }
+}
+
+#[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     use rtdb_identity::accounts::account_key;
     use rtdb_value::cell_account::AccountId;

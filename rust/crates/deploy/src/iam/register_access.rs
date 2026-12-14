@@ -72,7 +72,7 @@ pub(super) fn issuer() -> Vec<Statement> {
 }
 
 pub(super) fn bucket_denials() -> Vec<Statement> {
-    [
+    let mut statements: Vec<_> = [
         (&REVOCATION, "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
         (&ACCOUNT, "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
         (&POOL_BINDING, "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
@@ -86,5 +86,14 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
             swap.map(|sid| Statement::deny(sid, vec!["s3:PutObject"], vec![access.resource()], Condition::CompareAndSwap)),
             delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None)),
         ].into_iter().flatten()
-    }).collect()
+    }).collect();
+    let receipt_birth = cell_family(ControlFamily::PrincipalReceiptBirth.declaration());
+    statements.splice(3..3, [
+        Statement::deny("DenyForeignPrincipalReceiptBirthAccess",
+            vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
+            vec![receipt_birth.resource()], Condition::OutsideControl),
+        Statement::deny("DenyPrincipalReceiptBirthSwap", vec!["s3:PutObject"],
+            vec![receipt_birth.resource()], Condition::CompareAndSwap),
+    ]);
+    statements
 }

@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/records/principal_receipt_births.rs"],
+      "require": {
+        "the register address includes the realm-checked actor and full issued key": "(?s)fn key\\(.*?self\\.actor\\.member_in\\(&realm\\)\\.is_none\\(\\).*?RetryKey::validate_client\\(&self\\.issued_key\\)\\?;.*?key_owner\\(&self\\.actor\\);\\s*ControlFamily::PrincipalReceiptBirth\\.key\\(cell\\.as_str\\(\\), &\\[&hex_bytes\\(&owner\\), &hex_bytes\\(&self\\.issued_key\\)\\]\\)",
+        "existing birth beats the proposed birth and CAS conflict reads the winner": "(?s)fn bind_receipt_birth\\(.*?if let Some\\(original\\) = read_birth\\(&register, &key, &owner\\)\\.await\\? \\{\\s*return Ok\\(original\\);\\s*\\}.*?birth\\.feed_key != binding\\.birth\\.feed_key.*?!binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(&realm\\)\\).*?let row = ReceiptBirthRow \\{ owner, birth \\};\\s*match register\\.create\\(&key, &row\\).*?CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s*CasOutcome::Conflict => read_birth\\(&register, &key, &row\\.owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\)",
+        "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value\\.owner != \\*owner \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}"
+      },
+      "forbid": {
+        "receipt birth lookup and creation use no timer": "tokio::time::|\\.elapsed\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/control.rs"],
+      "require": {
+        "the protected peer checks the live data node before reading or binding": "(?s)async fn receipt_birth\\(&self, peer: Certified, owner: ReceiptBirthOwner\\).*?require_live_node\\(&peer, &pool\\)\\.await\\?;\\s*self\\.plane\\.desk\\.records\\(\\)\\.receipt_birth\\(.*?async fn bind_receipt_birth\\(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth\\).*?require_live_node\\(&peer, &pool\\)\\.await\\?;\\s*self\\.plane\\.desk\\.records\\(\\)\\.bind_receipt_birth\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/deploy/src/iam.rs"],
+      "require": {
+        "only Control has direct access to private cell registers": "\\(Control, CellControlOnly\\) => Grant::write\\(Scope, Write::Conditional, Scope\\),\\s*\\(Node \\| Follower \\| Worker \\| Ingress, CellControlOnly\\) => Grant::NONE,",
+        "member list prefixes exclude the private class": "(?s)let listed_cell_classes = \\[GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly\\];.*?prefixes\\.extend\\(listed_cell_classes\\.into_iter\\(\\)\\.map\\(.*?Some\\(Condition::Prefixes\\(prefixes\\)\\)"
+      },
+      "forbid": {
+        "member list does not include a wildcard cell ancestor": "every\\(ScopeKind::Cell, Reach::Scope\\)"
+      }
+    }
+  ]
+}

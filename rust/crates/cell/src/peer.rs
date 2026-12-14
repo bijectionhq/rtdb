@@ -141,6 +141,8 @@ pub enum Request {
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: crate::due::ScopeJobDue },
+    ReadReceiptBirth(crate::records::ReceiptBirthOwner),
+    BindReceiptBirth { owner: crate::records::ReceiptBirthOwner, birth: crate::records::ReceiptBirth },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -175,6 +177,7 @@ pub enum Answer {
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
     Maintenance { owed: bool },
     ScopeJob(crate::due_runner::node_executor::HoldCloseOutcome),
+    ReceiptBirth(Option<crate::records::ReceiptBirth>),
 }
 
 impl Answer {
@@ -201,7 +204,8 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
-        | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
+        | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
