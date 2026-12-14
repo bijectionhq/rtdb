@@ -558,11 +558,43 @@ jobs:
           AREA: ${{ matrix.area }}
         run: python3 -B verification/rtdb/link/run.py --area "$AREA"
 
-  # The authorization call-graph exporter compiles against the nightly and rustc-dev it pins (verification/authz/README.md).
+  # The authorization call graph (verification/authz/README.md): the MIR exporter compiles against the nightly and
+  # rustc-dev it pins, exports the release image's crates with the release matrix features, and the checker walks that
+  # export against the checked-in policy. The export and the checker's report are kept for policy review.
   authz-exporter:
-    name: Authorization MIR exporter
+    name: Authorization call graph
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - run: rustup toolchain install nightly-2026-06-28 --profile minimal --component rustc-dev,llvm-tools
-      - run: rustc +nightly-2026-06-28 --edition 2024 -O -D warnings verification/authz/mir_graph.rs -o "$RUNNER_TEMP/mir_graph"
+      - name: Compile the MIR exporter
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/authz"
+          rustc +nightly-2026-06-28 --edition 2024 -O -D warnings verification/authz/mir_graph.rs -o "$RUNNER_TEMP/authz/mir_graph"
+      - name: Export the release profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          sysroot="$(rustc +nightly-2026-06-28 --print sysroot)"
+          features="$(python3 -I -c 'import json, sys; print(",".join(json.load(sys.stdin)["features"]))' < rust/release/matrix.json)"
+          mkdir -p "$RUNNER_TEMP/authz/mir/release"
+          LD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_SYSROOT="$sysroot" \
+            RTDB_AUTHZ_MIR_OUTPUT="$RUNNER_TEMP/authz/mir/release" RUSTC_WORKSPACE_WRAPPER="$RUNNER_TEMP/authz/mir_graph" \
+            CARGO_TARGET_DIR="$RUNNER_TEMP/authz/build/release" \
+            cargo +nightly-2026-06-28 check --release --locked -p rtdb-cli --features "$features"
+      - name: Check the release call graph
+        shell: bash
+        run: |
+          python3 -B verification/authz/call_graph.py verification/authz/policy.json --mir release "$RUNNER_TEMP/authz/mir/release" \
+            2>&1 | tee "$RUNNER_TEMP/authz/release.txt"
+      - name: Keep the export for policy review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: authz-call-graph
+          path: |
+            ${{ runner.temp }}/authz/mir
+            ${{ runner.temp }}/authz/release.txt
+          if-no-files-found: ignore

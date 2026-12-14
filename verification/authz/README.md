@@ -58,7 +58,7 @@ Each profile holds exactly these required fields and any of the optional ones:
 | `open` | Optional map from definition key to the non-empty list of its reviewed OPEN problem kinds. |
 
 `test_call_graph.py` exercises the checker with generated graphs and checks that its qualification command requires the compiler export.
-It also holds the checked-in policy to this schema, to the workspace's crates and declared features, and to the release matrix.
+It also holds the checked-in policy to this schema, to the workspace's crates and declared features, to the release matrix, and to the CI job that checks each of its profiles.
 
 ## RTDB release policy
 
@@ -83,9 +83,12 @@ The macro-generated Native session and adapter dispatch callbacks are classified
 CI (`.github/workflows/rtdb.yml`) holds two checks on every commit, and the `release` job needs both:
 
 * the `gate` job runs `python3 -B verification/authz/test_call_graph.py`;
-* the `authz-exporter` job compiles `mir_graph.rs` against its pinned nightly with `rustc-dev`.
+* the `authz-exporter` job compiles `mir_graph.rs` against its pinned nightly with `rustc-dev`, exports the `release` profile with the release matrix features under `RUSTC_WORKSPACE_WRAPPER`, and runs `call_graph.py` on that export against `policy.json`.
 
-Release qualification is a separate gate, run from the repository root:
+The `authz-exporter` job keeps the export and the checker's report as the `authz-call-graph` artifact, whether or not the profile qualifies, so the policy can be reviewed against the exact compiled inventory.
+Its checker step fails until the release profile qualifies, and so it holds `release`.
+
+The same qualification runs locally from the repository root:
 
 ```sh
 rustup toolchain install nightly-2026-06-28 --profile minimal --component rustc-dev,llvm-tools
@@ -98,7 +101,5 @@ LD_LIBRARY_PATH="$sysroot/lib" DYLD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_
   cargo +nightly-2026-06-28 check --release --locked -p rtdb-cli --features rtdb-cli/cloudwatch
 python3 -B verification/authz/call_graph.py verification/authz/policy.json --mir release target/authz/mir/release
 ```
-
-The qualification gate does not yet run in CI or bind `release`.
 
 The exporter still reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.

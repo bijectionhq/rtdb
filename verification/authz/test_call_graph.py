@@ -3,6 +3,7 @@ from copy import deepcopy
 from io import StringIO
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import tomllib
 import unittest
@@ -331,6 +332,11 @@ class ReleasePolicyTests(unittest.TestCase):
                 with self.subTest(profile=profile, crate=crate):
                     self.assertIn(crate, crates)
                     self.assertLessEqual(set(features), crates[crate])
+
+    def test_ci_exports_and_checks_every_profile(self):
+        workflow = (REPOSITORY / ".github/workflows/rtdb.yml").read_text()
+        checked = re.findall(r"call_graph\.py verification/authz/policy\.json --mir (\S+) ", workflow)
+        self.assertEqual(sorted(checked), sorted(self.reviewed["profiles"]))
 
 
 if __name__ == "__main__":
