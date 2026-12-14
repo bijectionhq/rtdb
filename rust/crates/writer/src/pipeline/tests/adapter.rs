@@ -257,11 +257,16 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     use rtdb_value::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
     let cell_name = writer.db_log.seat().unwrap().log.scope().cell.to_string();
     let mut observation = PrincipalRevocations::empty(cell_name.clone());
-    let row = TerminalPrincipalRevocation::new(cell_name, PRINCIPAL, Uuid::from_u128(73)).unwrap();
+    let row = TerminalPrincipalRevocation::new(cell_name.clone(), PRINCIPAL, Uuid::from_u128(73)).unwrap();
     observation.observe(row.clone()).unwrap();
     let authority = writer.authority().unwrap();
     writer.ingest_principal_revocations(authority, &observation).await.unwrap();
     let at = writer.head().meta.principal_revocations().receipt(&PRINCIPAL).unwrap().1;
+    let before_incomplete = writer.state().head;
+    let incomplete = PrincipalRevocations::empty(cell_name);
+    assert!(writer.ingest_principal_revocations(authority, &incomplete).await.is_err());
+    assert_eq!(writer.state().head, before_incomplete);
+    assert_eq!(writer.head().meta.principal_revocations().receipt(&PRINCIPAL), Some((&row, at)));
     let replayed = writer.apply_transaction(&original_request).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.adapter, original.adapter);

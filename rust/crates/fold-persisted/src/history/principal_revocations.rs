@@ -45,18 +45,11 @@ impl PrincipalRevocationCheckpoint {
     }
 
     pub fn delta(&self, view: &PrincipalRevocations) -> Result<Option<TrustRevocations>> {
-        if self.0.values().next().is_some_and(|(known, _)| known.cell() != view.cell()) {
-            return Err(invalid());
+        if self.0.values().any(|(held, _)| view.get(&held.principal()) != Some(held)) {
+            let kind = rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
+            return Err(Anomaly::from_code(kind.code(), "The terminal revocation observation does not cover the ordered predecessor"));
         }
-        let mut rows = Vec::new();
-        for row in view.rows() {
-            match self.get(&row.principal()) {
-                None => rows.push(row.clone()),
-                Some(known) if known == row => {}
-                Some(_) => return Err(invalid()),
-            }
-        }
-        TrustRevocations::new(rows)
+        TrustRevocations::new(view.rows().filter(|row| self.get(&row.principal()).is_none()).cloned().collect())
     }
 
     pub(super) fn fold(&mut self, edit: &TrustRevocations, at: Version) -> Result<()> {
@@ -163,6 +156,29 @@ mod tests {
         let conflicting = TrustRevocations::new(vec![conflicting])?.unwrap();
         assert!(checkpoint.fold(&conflicting, Version(10)).is_err());
         assert_eq!(checkpoint, reopened);
+        Ok(())
+    }
+
+    #[test]
+    fn a_reopened_revocation_checkpoint_requires_every_ordered_row_in_the_observation() -> Result<()> {
+        let known = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(1))?;
+        let new = TerminalPrincipalRevocation::new("cell".into(), [2; 32], Uuid::from_u128(2))?;
+        let conflicting = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(3))?;
+        let mut held = PrincipalRevocationCheckpoint::default();
+        held.fold(&TrustRevocations::new(vec![known.clone()])?.unwrap(), Version(8))?;
+        let held = PrincipalRevocationCheckpoint::try_decode(&held.encode()?)?;
+        for held in [held.clone(), held.inherited(Version(12))] {
+            let mut observed = PrincipalRevocations::empty("cell".into());
+            assert!(held.delta(&observed).is_err());
+            observed.observe(new.clone())?;
+            assert!(held.delta(&observed).is_err());
+            let mut conflicting_view = observed.clone();
+            conflicting_view.observe(conflicting.clone())?;
+            assert!(held.delta(&conflicting_view).is_err());
+            observed.observe(known.clone())?;
+            assert_eq!(held.delta(&observed)?.unwrap().rows(), std::slice::from_ref(&new));
+            assert!(held.delta(&PrincipalRevocations::empty("other-cell".into())).is_err());
+        }
         Ok(())
     }
 }

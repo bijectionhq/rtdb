@@ -2029,6 +2029,11 @@ class ShellTests(unittest.TestCase):
                 ("self.rows.entry([0; 32])",),
             ),
             (
+                "a complete observation must preserve every immutable ordered row before producing a delta",
+                "view.get(&held.principal()) != Some(held)",
+                ("view.get(&held.principal()).is_some_and(|row| row != held)", "view.get(&held.principal()).is_none()"),
+            ),
+            (
                 "a complete scan is accepted under the latest observation guard",
                 "if !observed.covers(accepted) {",
                 ("if false {", "if !accepted.covers(&observed) {"),

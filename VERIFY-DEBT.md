@@ -6648,6 +6648,7 @@ Rust regressions and the new static mutation control are written and remain unru
 ## Authz noninterference qualification
 
 - Written and unrun. Run `cargo test --locked -p rtdb-host --test authz_noninterference tenant_membership_requires_proof_of_the_account -- --ignored` and `ShellTests.test_named_tenant_admission_positive_control_mutants`.
+- Ordered terminal observation coverage, written and unrun. Run `cargo test --locked -p rtdb-fold-persisted a_reopened_revocation_checkpoint_requires_every_ordered_row_in_the_observation`, `cargo test --locked -p rtdb-writer fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store`, and `ShellTests.test_terminal_principal_revocation_mutants`.
   The Pgwire fixture checks the same named account against an open attachment and a restricted audience, with a successful password login as the restricted attachment's control.
 
 - Receipt namespace byte-preservation regression, written and unrun. Run `cargo test --locked -p rtdb-trust existing_receipt_namespace_bytes_are_preserved` and the controls in `ShellTests.test_receipt_namespace_encoding_mutants`.

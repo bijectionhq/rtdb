@@ -39,6 +39,14 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/principal_revocations.rs"
+      ],
+      "require": {
+        "a complete observation must preserve every immutable ordered row before producing a delta": "(?s)pub fn delta\\(&self, view: &PrincipalRevocations\\).*?if self\\.0\\.values\\(\\)\\.any\\(\\|\\(held, _\\)\\| view\\.get\\(&held\\.principal\\(\\)\\) != Some\\(held\\)\\) \\{\\s*let kind = rtdb_value::error::Kind::Unavailable\\(.*?return Err\\(Anomaly::from_code\\(kind\\.code\\(\\), .*?\\);\\s*\\}\\s*TrustRevocations::new\\(view\\.rows\\(\\)\\.filter\\(\\|row\\| self\\.get\\(&row\\.principal\\(\\)\\)\\.is_none\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {

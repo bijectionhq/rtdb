@@ -583,6 +583,8 @@ invariant ScopedCredentialEnforcesScope {
 -- A complete snapshot is usable only when it preserves every row of the previous accepted observation for that cell and register lineage.
 -- Compare and accept the snapshot together so even a scan that finishes late cannot discard an observed tombstone.
 -- A database makes that row effective at its first durable ingestion position in the database log.
+-- Before ingesting an observation, the writer requires it to cover each immutable row in the exact ordered predecessor.
+-- A replaced or omitted row refuses ingestion even if this process has no earlier observation in memory.
 -- Re-observing the same row preserves the first position and conflicting identities refuse.
 -- A checkpoint retains the authenticated row and ingestion position.
 -- Rewind preserves the pre-rewind head fold and a fork carries the authenticated source fold into its opening.
