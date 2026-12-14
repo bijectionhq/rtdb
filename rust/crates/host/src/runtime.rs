@@ -153,10 +153,13 @@ impl ServerDriver {
             )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
-        let oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>> = match &config.auth {
+        let oidc = match &config.auth {
             rtdb_auth::AuthConfig::OpenIdConnect(issuer) => {
                 let connector = rtdb_outbound::External::new(Arc::new(issuer.egress()), Arc::clone(&network));
-                Some(Arc::new(rtdb_outbound::HttpClient::new(connector, Arc::clone(&memory))))
+                Some(rtdb_auth::OidcTransport {
+                    http: Arc::new(rtdb_outbound::HttpClient::new(connector, Arc::clone(&memory))),
+                    wall: Arc::clone(effects.wall()),
+                })
             }
             _ => None,
         };

@@ -57,10 +57,13 @@ mod tests {
             async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request.destination.path_and_query() {
                     Some("/.well-known/openid-configuration") => json!({
+                        "issuer": "https://issuer.example",
+                        "introspection_endpoint": "https://issuer.example/introspect",
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
                     Some("/token") => json!({"access_token":"token", "expires_in":60}),
+                    Some("/introspect") => json!({"active":true,"iss":"https://issuer.example","client_id":"client","sub":"client","aud":"rtdb"}),
                     Some("/userinfo") => {
                         json!({ "sub":"client", "aud":"rtdb", "rtdb_label_scope": { "ignored": true } })
                     }
@@ -72,14 +75,16 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
-            issuer_url: "https://issuer.example".parse().unwrap(),
+            issuer_url: "https://issuer.example".into(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: Some("rtdb".into()),
-            client_id: "rtdb".into(),
+            client_id: "client".into(),
             client_secret: Secret::new("configured"),
+            max_proof_age: std::time::Duration::from_secs(300),
+            accepted_client_credentials: Default::default(),
             grants: Default::default(),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
-        }), memory.clone(), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
@@ -181,10 +186,13 @@ mod tests {
             async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request.destination.path_and_query() {
                     Some("/.well-known/openid-configuration") => json!({
+                        "issuer": "https://issuer.example",
+                        "introspection_endpoint": "https://issuer.example/introspect",
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
                     Some("/token") => json!({"access_token": "token", "expires_in": 60}),
+                    Some("/introspect") => json!({"active":true,"iss":"https://issuer.example","client_id":"client","sub":"client","aud":"rtdb"}),
                     Some("/userinfo") => json!({"sub": "client", "aud": "rtdb"}),
                     path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
@@ -194,18 +202,20 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
-            issuer_url: "https://issuer.example".parse().unwrap(),
+            issuer_url: "https://issuer.example".into(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: Some("rtdb".into()),
-            client_id: "rtdb".into(),
+            client_id: "client".into(),
             client_secret: Secret::new("configured"),
+            max_proof_age: std::time::Duration::from_secs(300),
+            accepted_client_credentials: Default::default(),
             grants: Default::default(),
             rules: vec![
                 MethodRule { method: Method::ClientCredentials, user: Some("svc".into()), remote_address: None },
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
-        }), memory.clone(), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
         let auth = Authentication::new(authenticator, keyring());
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
@@ -268,10 +278,13 @@ mod tests {
             async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request.destination.path_and_query() {
                     Some("/.well-known/openid-configuration") => json!({
+                        "issuer": "https://issuer.example",
+                        "introspection_endpoint": "https://issuer.example/introspect",
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
                     Some("/token") => json!({"access_token": "token", "expires_in": 60}),
+                    Some("/introspect") => json!({"active":true,"iss":"https://issuer.example","client_id":"client","sub":"alice","aud":"rtdb"}),
                     Some("/userinfo") => json!({"sub": "alice", "aud": "rtdb"}),
                     path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
@@ -284,14 +297,16 @@ mod tests {
             let memory = Arc::clone(&memory);
             async move {
                 let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
-                    issuer_url: "https://issuer.example".parse().unwrap(),
+                    issuer_url: "https://issuer.example".into(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
                     audience: Some("rtdb".into()),
-                    client_id: "rtdb".into(),
+                    client_id: "client".into(),
                     client_secret: Secret::new("configured"),
+            max_proof_age: std::time::Duration::from_secs(300),
+            accepted_client_credentials: Default::default(),
                     grants: Default::default(),
                     rules,
-                }), Arc::clone(&memory), rtdb_effects::system::monotonic(), Some(Arc::new(Issuer))).await.unwrap();
+                }), Arc::clone(&memory), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
                 Authentication::new(authenticator, keyring())
             }
         };

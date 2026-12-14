@@ -43,9 +43,14 @@ The database checkpoint preserves each row and its first local position across c
 Holder work uses that ordered fold and can continue while discovery is pending.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 User-list and OIDC account logins require an explicit matching authentication rule.
-OIDC startup requires a nonempty configured audience, and login and renewal require the issuer's UserInfo response to match it.
-The provider's positive `expires_in` supplies the lifetime from the start of the token request on the monotonic clock.
-UserInfo must complete strictly before that deadline, and a cached token requires revalidation once the deadline is reached.
+OIDC startup requires a configured audience, a finite maximum proof age, a byte-exact issuer identifier and a pinned introspection endpoint.
+Login and renewal submit the exact exchanged token to authenticated introspection, which must confirm active status, issuer, client, audience and subject.
+UserInfo, when advertised, must agree on subject and audience.
+Signed compact tokens require the access-token type and an RS256 signature under a matching key from the pinned issuer JWKS.
+The verified issuer, client, audience and subject must agree with the token status and issuer configuration.
+The monotonic cutoff is the earliest exchanged lifetime, configured proof deadline and validated issuer expiry.
+The verified signed issuance time also bounds proof age.
+The same token cannot renew beyond its existing cutoff.
 Verified login results keep their renewable proof through configured admission, capability admission and watch subscription renewal.
 A capability that carries an OIDC account revalidates the account proof as well as the chain.
 Trust owns the byte encoding of receipt namespaces.

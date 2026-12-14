@@ -304,7 +304,7 @@ fn omitted_user_list_rules_match_no_login() {
 }
 
 fn oidc_config(url: &str) -> String {
-    format!("authn: !OpenIdConnect\n  issuerUrl: {url}\n  clientId: db\n  clientSecret: secret")
+    format!("authn: !OpenIdConnect\n  issuerUrl: {url}\n  clientId: db\n  clientSecret: secret\n  maxProofAgeSeconds: 300")
 }
 
 fn issuer_bundle() -> String {

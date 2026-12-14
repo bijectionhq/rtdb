@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, HttpMethod};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{Monotonic, Pause, Tick};
+use rtdb_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
@@ -36,7 +36,7 @@ impl Monotonic for TestClock {
     }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
-        Box::pin(tokio::time::sleep(deadline.saturating_duration_since(self.now())))
+        Box::pin(tokio::time::sleep(deadline.saturating_duration_since(Monotonic::now(self))))
     }
 
     fn yield_now(&self) -> Pause<'_> {
@@ -48,6 +48,12 @@ impl Monotonic for TestClock {
     }
 }
 
+impl WallClock for TestClock {
+    fn now(&self) -> WallTime {
+        WallTime::from_micros(1_000_000 + self.elapsed_micros.load(Ordering::SeqCst) as i64)
+    }
+}
+
 struct Script {
     memory: Arc<MemoryBudget>,
     responses: Mutex<VecDeque<(u16, Value)>>,
@@ -56,11 +62,37 @@ struct Script {
     refresh_gate: Option<Semaphore>,
     clock: Arc<TestClock>,
     advance_on_path: Mutex<Option<(&'static str, u64)>>,
+    exchanged: Mutex<Option<(String, String)>>,
+    statuses: Mutex<VecDeque<(u16, Value)>>,
+    jwks: Mutex<Option<Value>>,
 }
 
 #[async_trait]
 impl HttpExchange for Script {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        let endpoint = request.destination.path_and_query();
+        if endpoint == Some("/jwks") {
+            let keys = self.jwks.lock().await;
+            return HttpResponse::json(200, keys.as_ref().expect("signed test has a pinned issuer key"));
+        }
+        if endpoint == Some("/introspect") {
+            let exchanged = self.exchanged.lock().await;
+            let (access, client) = exchanged.as_ref().expect("status follows the exact exchange");
+            let form = url::form_urlencoded::parse(&request.body).collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(form.get("token").map(|token| token.as_ref()), Some(access.as_str()));
+            assert!(matches!(request.auth, rtdb_outbound::HttpAuth::Basic { username, password }
+                if username == "configured-client" && password.as_str() == "configured-secret"));
+            if let Some((code, body)) = self.statuses.lock().await.pop_front() {
+                return HttpResponse::json(code, &body);
+            }
+            let remaining = self.responses.lock().await;
+            let userinfo = &remaining.front().expect("status before UserInfo").1;
+            return HttpResponse::json(200, &json!({
+                "active": true, "iss": "https://issuer.example", "client_id": client, "aud": "rtdb",
+                "sub": userinfo.get("sub").and_then(Value::as_str).unwrap_or("subject"),
+            }));
+        }
+        let mut client = None;
         if request.method == HttpMethod::Post {
             let fields: Vec<_> = url::form_urlencoded::parse(&request.body).into_owned().collect();
             if fields.iter().any(|(key, value)| key == "grant_type" && value == "refresh_token") {
@@ -68,6 +100,9 @@ impl HttpExchange for Script {
                 if let Some(gate) = &self.refresh_gate {
                     gate.acquire().await.unwrap().forget();
                 }
+            }
+            if endpoint == Some("/token") {
+                client = fields.iter().find(|(key, _)| key == "client_id").map(|(_, client)| client.clone());
             }
             self.forms.lock().await.push(fields);
         }
@@ -77,6 +112,9 @@ impl HttpExchange for Script {
             }
         }
         let (status, body) = self.responses.lock().await.pop_front().expect("unexpected OIDC HTTP request");
+        if let (Some(client), Some(access)) = (client, body.get("access_token").and_then(Value::as_str)) {
+            *self.exchanged.lock().await = Some((access.into(), client));
+        }
         HttpResponse::json(status, &body)
     }
 }
@@ -87,6 +125,8 @@ async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc
         200,
         json!({
             "issuer": "https://issuer.example",
+            "introspection_endpoint": "https://issuer.example/introspect",
+            "jwks_uri": "https://issuer.example/jwks",
             "token_endpoint": "https://issuer.example/token",
             "userinfo_endpoint": "https://issuer.example/userinfo",
             "device_authorization_endpoint": "https://issuer.example/device"
@@ -102,12 +142,15 @@ async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc
         refresh_gate: gate.then(|| Semaphore::new(0)),
         clock: clock.clone(),
         advance_on_path: Mutex::new(None),
+        exchanged: Mutex::new(None),
+        statuses: Mutex::new(VecDeque::new()),
+        jwks: Mutex::new(None),
     });
     let auth = Authenticator::open(
         AuthConfig::OpenIdConnect(config(Some("rtdb".into()))),
         memory,
         clock.clone(),
-        Some(script.clone()),
+        Some(OidcTransport { http: script.clone(), wall: clock.clone() }),
     )
     .await
     .unwrap();
@@ -116,12 +159,14 @@ async fn setup(extra: Vec<(u16, Value)>, gate: bool) -> (Arc<Authenticator>, Arc
 
 fn config(audience: Option<String>) -> OidcConfig {
     OidcConfig {
-        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_url: "https://issuer.example".into(),
         issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
         endpoint_hosts: Vec::new(),
         audience,
         client_id: "configured-client".into(),
         client_secret: Secret::new("configured-secret"),
+        max_proof_age: Duration::from_secs(300),
+        accepted_client_credentials: ["client".to_owned(), "service".to_owned()].into(),
         grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
             rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
             rtdb_value::labels::LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },
@@ -138,7 +183,7 @@ async fn oidc_refuses_to_open_without_an_audience_before_discovery() {
             AuthConfig::OpenIdConnect(config(audience)),
             script.memory.clone(),
             clock.clone(),
-            Some(script.clone()),
+            Some(OidcTransport { http: script.clone(), wall: clock.clone() }),
         ).await;
         assert_eq!(result.err().unwrap().code, errors::OIDC_CONFIGURATION);
     }
@@ -189,7 +234,7 @@ async fn simultaneous_revalidations_refresh_once_at_exact_expiry() {
     assert!(matches!(
         principal.configured_account(),
         Some(rtdb_auth::AccountIdentity::Oidc { issuer, sub })
-            if issuer.as_str() == "https://issuer.example/" && sub.as_str() == "subject"
+            if issuer == "https://issuer.example" && sub.as_str() == "subject"
     ));
     clock.set(999_999);
     principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
@@ -301,7 +346,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())), clock.now());
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())), Monotonic::now(clock.as_ref()));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let capability = auth.admit_capability_chain(
@@ -314,6 +359,71 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     configured.revalidate(Timestamp(1_000_000)).await.unwrap();
     capability.revalidate(Timestamp(1_000_000)).await.unwrap();
     assert_eq!(script.refreshes.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn oidc_exact_issuer_client_audience_and_active_status_are_required() {
+    let active = json!({
+        "active": true, "iss": "https://issuer.example", "client_id": "configured-client", "aud": "rtdb", "sub": "subject",
+    });
+    for (field, wrong) in [
+        ("active", json!(false)), ("active", json!("true")),
+        ("iss", json!("https://issuer.example/")), ("client_id", json!("other-client")),
+        ("aud", json!("another-resource")), ("sub", json!("another-subject")),
+        ("exp", json!(1)), ("nbf", json!(2)),
+    ] {
+        let (auth, script, _) = setup(
+            vec![
+                (200, json!({"access_token":"access", "expires_in":60})),
+                (200, json!({"sub":"subject", "aud":"rtdb"})),
+            ],
+            false,
+        ).await;
+        let mut status = active.clone();
+        status[field] = wrong;
+        script.statuses.lock().await.push_back((200, status));
+        assert!(auth.verify_password("login", "secret").await.is_err(), "{field}");
+    }
+}
+
+#[tokio::test]
+async fn a_valid_signed_access_token_still_requires_active_status() {
+    use aws_lc_rs::{
+        rand::SystemRandom,
+        rsa::{KeyPair, KeySize},
+        signature::{KeyPair as _, RSA_PKCS1_SHA256},
+    };
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+    let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+    let public = key.public_key();
+    let jwks = json!({"keys":[{
+        "kid":"fixture-key", "kty":"RSA", "alg":"RS256", "use":"sig",
+        "n":URL_SAFE_NO_PAD.encode(public.modulus().big_endian_without_leading_zero()),
+        "e":URL_SAFE_NO_PAD.encode(public.exponent().big_endian_without_leading_zero()),
+    }]});
+    let header = json!({"alg":"RS256", "typ":"at+jwt", "kid":"fixture-key"});
+    let claims = json!({
+        "iss":"https://issuer.example", "client_id":"configured-client", "sub":"subject", "aud":"rtdb",
+        "iat":1, "exp":60, "jti":"fixture-jwt",
+    });
+    let signed = format!("{}.{}", URL_SAFE_NO_PAD.encode(header.to_string()), URL_SAFE_NO_PAD.encode(claims.to_string()));
+    let mut signature = vec![0; key.public_modulus_len()];
+    key.sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), signed.as_bytes(), &mut signature).unwrap();
+    for (active, valid_signature, expected) in [(true, true, true), (false, true, false), (true, false, false)] {
+        let mut sig = signature.clone();
+        if !valid_signature { sig[0] ^= 1; }
+        let token = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(sig));
+        let (auth, script, _) = setup(
+            vec![(200, json!({"access_token":token, "expires_in":60})), (200, json!({"sub":"subject", "aud":"rtdb"}))],
+            false,
+        ).await;
+        *script.jwks.lock().await = Some(jwks.clone());
+        script.statuses.lock().await.push_back((200, json!({
+            "active":active, "iss":"https://issuer.example", "client_id":"configured-client", "sub":"subject", "aud":"rtdb",
+        })));
+        assert_eq!(auth.verify_password("login", "secret").await.is_ok(), expected);
+    }
 }
 
 #[tokio::test]
@@ -450,11 +560,13 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
         ("token_endpoint", "https://169.254.169.254/token"),
         ("token_endpoint", "https://[fd00:ec2::254]/token"),
         ("userinfo_endpoint", "http://issuer.example/userinfo"),
+        ("introspection_endpoint", "http://issuer.example/introspect"),
         ("jwks_uri", "https://unlisted.example/jwks"),
         ("device_authorization_endpoint", "http://issuer.example/device"),
     ] {
         let mut discovery = json!({
             "issuer": "https://issuer.example",
+            "introspection_endpoint": "https://issuer.example/introspect",
             "token_endpoint": "https://issuer.example/token",
             "userinfo_endpoint": "https://issuer.example/userinfo",
         });
@@ -467,21 +579,26 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
             refresh_gate: None,
             clock: TestClock::new(),
             advance_on_path: Mutex::new(None),
+            exchanged: Mutex::new(None),
+            statuses: Mutex::new(VecDeque::new()),
+            jwks: Mutex::new(None),
         });
         let auth = Authenticator::open(
             AuthConfig::OpenIdConnect(OidcConfig {
-                issuer_url: "https://issuer.example".parse().unwrap(),
+                issuer_url: "https://issuer.example".into(),
                 issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
                 endpoint_hosts: vec!["169.254.169.254".into(), "fd00:ec2::254".into()],
                 audience: Some("rtdb".into()),
                 client_id: "configured-client".into(),
                 client_secret: Secret::new("never sent"),
+                max_proof_age: Duration::from_secs(300),
+                accepted_client_credentials: Default::default(),
                 grants: Default::default(),
                 rules: vec![MethodRule::any(Method::Password)],
             }),
             script.memory.clone(),
             rtdb_effects::system::monotonic(),
-            Some(script.clone()),
+            Some(OidcTransport { http: script.clone(), wall: rtdb_effects::system::wall() }),
         ).await;
         assert_eq!(auth.err().unwrap().code.name, "rtdb.auth/oidc-discovery", "{field} {destination}");
         assert!(script.responses.lock().await.is_empty());
@@ -513,12 +630,14 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
     let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
     let mut listener = network.bind(NetAddress::memory("issuer.example:443")).await.unwrap();
     let config = OidcConfig {
-        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_url: "https://issuer.example".into(),
         issuer_anchors: TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap(),
         endpoint_hosts: vec!["login.example".into()],
         audience: Some("rtdb".into()),
         client_id: "client".into(),
         client_secret: Secret::new("secret"),
+        max_proof_age: Duration::from_secs(300),
+        accepted_client_credentials: Default::default(),
         grants: Default::default(),
         rules: vec![MethodRule::any(Method::Password)],
     };
@@ -526,14 +645,14 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
     let connector = External::new(Arc::new(config.egress()), network);
     let http = Arc::new(HttpClient::new(connector, memory.clone()));
     let auth = Authenticator::open(AuthConfig::OpenIdConnect(config), memory,
-        rtdb_effects::system::monotonic(), Some(http));
+        rtdb_effects::system::monotonic(), Some(OidcTransport { http, wall: rtdb_effects::system::wall() }));
     let server = async {
         let mut stream = listener.accept().await.unwrap()
             .secure_server(&acceptance, Duration::from_secs(2)).await.unwrap();
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
         assert!(head.starts_with(b"GET /.well-known/openid-configuration HTTP/1.1\r\n"));
-        let body = r#"{"token_endpoint":"https://login.example/token","userinfo_endpoint":"https://issuer.example/userinfo","jwks_uri":"https://issuer.example/jwks"}"#;
+        let body = r#"{"issuer":"https://issuer.example","token_endpoint":"https://login.example/token","introspection_endpoint":"https://issuer.example/introspect","userinfo_endpoint":"https://issuer.example/userinfo","jwks_uri":"https://issuer.example/jwks"}"#;
         let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         stream.write_all(response.as_bytes()).await.unwrap();
     };

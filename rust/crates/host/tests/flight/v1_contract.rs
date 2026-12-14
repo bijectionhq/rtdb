@@ -2545,6 +2545,8 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
                 Some("/.well-known/openid-configuration") => HttpResponse::json(
                     200,
                     &serde_json::json!({
+                        "issuer": "https://issuer.example",
+                        "introspection_endpoint": "https://issuer.example/introspect",
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
@@ -2577,6 +2579,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
                         "expires_in": 1,
                     }),
                 ),
+                Some("/introspect") => HttpResponse::json(200, &serde_json::json!({"active":true,"iss":"https://issuer.example","client_id":"rtdb","sub":"alice","aud":"rtdb"})),
                 Some("/userinfo") => {
                     HttpResponse::json(200, &serde_json::json!({"sub": "alice", "aud": "rtdb"}))
                 }
@@ -2596,11 +2599,13 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let clock = Arc::new(OidcClock { clock: running.node.monotonic(), elapsed_seconds: AtomicU64::new(0) });
     let auth = Authenticator::open(
         AuthConfig::OpenIdConnect(OidcConfig {
-            issuer_url: "https://issuer.example".parse().unwrap(),
+            issuer_url: "https://issuer.example".into(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: Some("rtdb".into()),
             client_id: "rtdb".into(),
             client_secret: Secret::new("secret"),
+            max_proof_age: Duration::from_secs(300),
+            accepted_client_credentials: Default::default(),
             grants: [("alice".into(), [("rtdb".into(), rtdb_auth::PolicyGrant::rights(
                 rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
             ))].into())].into(),
@@ -2608,11 +2613,14 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         }),
         Arc::clone(&memory),
         clock.clone(),
-        Some(Arc::new(RevocableOidc {
-            revoked: Arc::clone(&revoked),
-            refresh_calls: Arc::clone(&refresh_calls),
-            pre_read_done: Arc::clone(&pre_read_done),
-        })),
+        Some(rtdb_auth::OidcTransport {
+            wall: rtdb_effects::system::wall(),
+            http: Arc::new(RevocableOidc {
+                revoked: Arc::clone(&revoked),
+                refresh_calls: Arc::clone(&refresh_calls),
+                pre_read_done: Arc::clone(&pre_read_done),
+            }),
+        }),
     )
     .await
     .unwrap();

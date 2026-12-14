@@ -186,7 +186,6 @@ async fn write_grant_does_not_authorize_erasure() {
 }
 
 #[tokio::test]
-#[ignore = "qualification pending for the OIDC resource binding"]
 async fn oidc_login_requires_the_configured_resource_binding() {
     use rtdb_auth::{MethodOutcome, OidcConfig, Secret};
     use rtdb_budget::memory::MemoryBudget;
@@ -200,10 +199,12 @@ async fn oidc_login_requires_the_configured_resource_binding() {
             let body = match request.destination.path_and_query() {
                 Some("/.well-known/openid-configuration") => json!({
                     "issuer": "https://issuer.example",
+                    "introspection_endpoint": "https://issuer.example/introspect",
                     "token_endpoint": "https://issuer.example/token",
                     "userinfo_endpoint": "https://issuer.example/userinfo"
                 }),
                 Some("/token") => json!({"access_token": "fixture-token", "expires_in": 60}),
+                Some("/introspect") => serde_json::json!({"active":true,"iss":"https://issuer.example","client_id":"rtdb-client","sub":"tenant_a","aud":"other-client"}),
                 Some("/userinfo") => json!({"sub": "tenant_a", "aud": "other-client"}),
                 path => panic!("unexpected fixture request {path:?}"),
             };
@@ -213,12 +214,14 @@ async fn oidc_login_requires_the_configured_resource_binding() {
 
     let cert = rcgen::generate_simple_self_signed(vec!["issuer.example".into()]).unwrap();
     let config = OidcConfig {
-        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_url: "https://issuer.example".into(),
         issuer_anchors: TrustAnchors::from_pem(cert.cert.pem().as_bytes()).unwrap(),
         endpoint_hosts: vec![],
         audience: None,
         client_id: "rtdb-client".into(),
         client_secret: Secret::new(PASSWORD),
+        max_proof_age: Duration::from_secs(300),
+        accepted_client_credentials: Default::default(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: Default::default(),
     };
@@ -230,7 +233,7 @@ async fn oidc_login_requires_the_configured_resource_binding() {
             config,
             MemoryBudget::new(1 << 20),
             rtdb_effects::system::monotonic(),
-            Some(Arc::new(Issuer)),
+            Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() }),
         )
         .await;
         match result {

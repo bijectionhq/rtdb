@@ -480,7 +480,7 @@ class ShellTests(unittest.TestCase):
              '_ => false,\n        }\n    }\n\n    fn base_fields',
              ('_ => true,\n        }\n    }\n\n    fn base_fields',)),
             ("refresh verifies the subject and audience before replacing the token",
-             '|| !self.provider.audience_matches(&userinfo.body)',
+             'if verified.as_str() != subject {',
              ('',)),
             ("access tokens require a positive finite lifetime",
              'let expires_at = expires_at(body, started_at)?;',
@@ -489,8 +489,8 @@ class ShellTests(unittest.TestCase):
              'now >= self.expires_at',
              ('now > self.expires_at', 'now >= self.expires_at + Duration::from_secs(5)')),
             ("token requests anchor the deadline before the exchange",
-             'let started_at = self.monotonic.now();\n        let response = self.post_form(&self.token_endpoint, body).await?;',
-             ('let response = self.post_form(&self.token_endpoint, body).await?;\n        let started_at = self.monotonic.now();',)),
+             'let started_at = self.monotonic.now();\n        let response = self.post_form(&self.token_endpoint, body, HttpAuth::None).await?;',
+             ('let response = self.post_form(&self.token_endpoint, body, HttpAuth::None).await?;\n        let started_at = self.monotonic.now();',)),
             ("cached tokens are checked on the current monotonic clock",
              'if !token.expired(self.provider.monotonic.now()) {',
              ('if !token.expired(now) {',)),
@@ -502,6 +502,39 @@ class ShellTests(unittest.TestCase):
              ('let audience = fields.nullable_string("audience")?.unwrap_or_default();',)),
         ):
             self.check_rejected_replacements("oidc-validity", law, original, mutants)
+
+    def test_oidc_active_proof_mutants(self):
+        for law, original, mutant in (
+            ("discovery binds the configured issuer and supplies the introspection endpoint",
+             'if string(&response.body, "issuer").ok() != Some(config.issuer_url.as_str()) {', 'if false {'),
+            ("introspection binds an authenticated request to the exact access token",
+             '("token", token.access.expose())', '("token", client)'),
+            ("introspection binds an authenticated request to the exact access token",
+             "HttpAuth::Basic {\n                username:", "HttpAuth::Bearer {\n                username:"),
+            ("opaque and signed access tokens both require active issuer client and resource status",
+             '|| status.get("active").and_then(Value::as_bool) != Some(true)', ""),
+            ("opaque and signed access tokens both require active issuer client and resource status",
+             '|| string(status, "client_id").ok() != Some(client)', ""),
+            ("opaque and signed access tokens both require active issuer client and resource status",
+             '|| string(status, "iss").ok() != Some(self.issuer.as_str())', ""),
+            ("opaque and signed access tokens both require active issuer client and resource status",
+             "|| !self.audience_matches(status)", ""),
+            ("UserInfo and JWT claims agree with the verified status subject",
+             '|| string(&claims, "sub").ok() != Some(subject.as_str())', ""),
+            ("UserInfo and JWT claims agree with the verified status subject",
+             '|| string(&userinfo.body, "sub").ok() != Some(subject.as_str())', ""),
+            ("provider proof expiry and age are distinct monotonic limits",
+             "Ok(proof_limit.min(expiry).min(age_limit))", "Ok(proof_limit.max(expiry).min(age_limit))"),
+            ("provider proof expiry and age are distinct monotonic limits",
+             "Ok(proof_limit.min(expiry).min(age_limit))", "Ok(proof_limit.min(expiry))"),
+            ("a repeated token cannot renew beyond its existing proof cutoff",
+             "if next.access.expose() == token.access.expose() {", "if false {"),
+            ("an access JWT is signed by the matching issuer RSA key",
+             "decode::<Value>(access_token, &key, &validation)", "decode_unverified::<Value>(access_token)"),
+            ("an access JWT is signed by the matching issuer RSA key",
+             '|| !matches!(header.typ.as_deref(), Some("at+jwt" | "application/at+jwt"))', ""),
+        ):
+            self.check_rejected_replacements("oidc-active-proof", law, original, (mutant,))
 
     def test_authz_release_notes_mutants(self):
         for law, original, mutant in (

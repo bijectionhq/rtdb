@@ -3655,8 +3655,11 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "async-trait",
+ "aws-lc-rs",
+ "base64 0.22.1",
  "bcrypt",
  "bytes",
+ "jsonwebtoken",
  "rand_core 0.6.4",
  "rcgen",
  "rtdb-budget",

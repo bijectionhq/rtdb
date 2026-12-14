@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 use rtdb_auth::{AddressBlock, AuthConfig, Grants, Method, MethodRule, OidcConfig, PasswordHash, PolicyGrant, Secret};
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
@@ -50,11 +50,12 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
             AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants }
         }
         "!OpenIdConnect" => {
-            let issuer_url: url::Url = fields.required_string("issuerUrl")?.parse()
+            let issuer_url = fields.required_string("issuerUrl")?;
+            let parsed_issuer: url::Url = issuer_url.parse()
                 .map_err(|_| invalid("issuerUrl must be an absolute HTTPS URL"))?;
-            if issuer_url.scheme() != "https" || issuer_url.host_str().is_none()
-                || !issuer_url.username().is_empty() || issuer_url.password().is_some()
-                || issuer_url.query().is_some() || issuer_url.fragment().is_some()
+            if parsed_issuer.scheme() != "https" || parsed_issuer.host_str().is_none()
+                || !parsed_issuer.username().is_empty() || parsed_issuer.password().is_some()
+                || parsed_issuer.query().is_some() || parsed_issuer.fragment().is_some()
             {
                 return Err(invalid("issuerUrl must be an HTTPS URL without credentials, query, or fragment"));
             }
@@ -74,11 +75,28 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
             if audience.trim().is_empty() {
                 return Err(invalid("OIDC requires a nonempty audience"));
             }
+            let max_proof_age = fields.integer("maxProofAgeSeconds")?
+                .filter(|seconds| (1..=86_400).contains(seconds)).map(|seconds| Duration::from_secs(seconds as u64))
+                .ok_or_else(|| invalid("OIDC maxProofAgeSeconds must be in 1 through 86400"))?;
+            let mut accepted_client_credentials = BTreeSet::new();
+            if let Some(clients) = fields.sequence("acceptedClientCredentialIds")? {
+                if clients.is_empty() {
+                    return Err(invalid("OIDC acceptedClientCredentialIds needs at least one client"));
+                }
+                for id in clients {
+                    let id = scalar_string(&id, "acceptedClientCredentialIds")?;
+                    if id.trim().is_empty() || !accepted_client_credentials.insert(id) {
+                        return Err(invalid("OIDC acceptedClientCredentialIds requires distinct nonempty client ids"));
+                    }
+                }
+            }
             let config = OidcConfig {
                 issuer_url, issuer_anchors, endpoint_hosts,
                 audience: Some(audience),
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
+                max_proof_age,
+                accepted_client_credentials,
                 rules: rules(fields.sequence("rules")?)?,
                 grants: decode_grants(fields.take("grants"))?,
             };

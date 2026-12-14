@@ -1,12 +1,12 @@
 use std::num::NonZeroUsize;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Monotonic, Tick};
+use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -18,14 +18,18 @@ use crate::{
     OidcSub, Principal, ProvedAccount, Secret,
 };
 
+mod jwt;
+
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
-    pub issuer_url: Url,
+    pub issuer_url: String,
     pub issuer_anchors: TrustAnchors,
     pub endpoint_hosts: Vec<String>,
     pub audience: Option<String>,
     pub client_id: String,
     pub client_secret: Secret,
+    pub max_proof_age: Duration,
+    pub accepted_client_credentials: BTreeSet<String>,
     pub rules: Vec<MethodRule>,
     /// Grants indexed by the exact UserInfo subject of this configured issuer.
     pub grants: Grants,
@@ -34,7 +38,8 @@ pub struct OidcConfig {
 impl OidcConfig {
     /// The issuer and explicitly configured endpoint hosts share a pinned HTTPS scope.
     pub fn egress(&self) -> EgressPolicy {
-        let issuer = self.issuer_url.host_str().into_iter()
+        let url = Url::parse(&self.issuer_url).ok();
+        let issuer = url.as_ref().and_then(Url::host_str).into_iter()
             .map(|host| host.trim_start_matches('[').trim_end_matches(']'));
         EgressPolicy {
             allowed_hosts: issuer.chain(self.endpoint_hosts.iter().map(String::as_str))
@@ -43,6 +48,11 @@ impl OidcConfig {
             ..EgressPolicy::default()
         }
     }
+}
+
+pub struct OidcTransport {
+    pub http: Arc<dyn HttpExchange>,
+    pub wall: Arc<dyn WallClock>,
 }
 
 const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(4 << 20).unwrap();
@@ -73,16 +83,21 @@ fn request(destination: Destination, security: TransportSecurity, method: HttpMe
 }
 
 pub(crate) struct Provider {
-    issuer: Url,
+    issuer: String,
     audience: String,
     token_endpoint: Destination,
-    userinfo_endpoint: Destination,
+    introspection_endpoint: Destination,
+    userinfo_endpoint: Option<Destination>,
+    jwks_endpoint: Option<Destination>,
     device_endpoint: Option<Destination>,
     client_id: String,
     client_secret: Secret,
+    max_proof_age: Duration,
+    accepted_client_credentials: BTreeSet<String>,
     pub rules: Vec<MethodRule>,
     grants: Grants,
     monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     http: Arc<dyn HttpExchange>,
     security: TransportSecurity,
     memory: Arc<MemoryBudget>,
@@ -92,6 +107,7 @@ struct Token {
     access: Secret,
     refresh: Option<Secret>,
     expires_at: Tick,
+    started_at: Tick,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -109,6 +125,7 @@ impl Token {
             access: Secret::new(access),
             refresh: refresh.map(Secret::new),
             expires_at,
+            started_at,
             _reservation: reservation,
         })
     }
@@ -155,14 +172,15 @@ impl Credentials {
             RefreshGrant::Password => token.refresh.as_ref(),
             RefreshGrant::ClientCredentials { .. } => None,
         };
-        let next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
+        let mut next = Token::parse(&response.body, started_at, old_refresh, &self.provider.memory)
             .map_err(|_| refresh_failed(Some(response.status)))?;
-        let userinfo = self.provider.userinfo(&next).await.map_err(|_| refresh_failed(None))?;
-        if userinfo.status != 200
-            || string(&userinfo.body, "sub").ok() != Some(subject)
-            || !self.provider.audience_matches(&userinfo.body)
-        {
-            return Err(refresh_failed(Some(userinfo.status)));
+        if next.access.expose() == token.access.expose() {
+            return Err(refresh_failed(None));
+        }
+        let verified = self.provider.prove(&mut next, self.provider.client_for(&self.grant))
+            .await.map_err(|_| refresh_failed(None))?;
+        if verified.as_str() != subject {
+            return Err(refresh_failed(None));
         }
         *token = next;
         Ok(())
@@ -174,17 +192,25 @@ impl Provider {
         config: OidcConfig,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
-        http: Option<Arc<dyn HttpExchange>>,
+        transport: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
         let policy = config.egress();
         let audience = config.audience.filter(|audience| !audience.trim().is_empty())
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
-        let http = http.ok_or_else(|| Anomaly::from_code(crate::errors::HTTP, "OIDC requires an external HTTP exchange"))?;
+        let OidcTransport { http, wall } =
+            transport.ok_or_else(|| Anomaly::from_code(crate::errors::HTTP, "OIDC requires an external HTTP exchange"))?;
+        if config.client_id.is_empty() || config.client_secret.expose().is_empty()
+            || config.max_proof_age < Duration::from_secs(1) || config.max_proof_age > Duration::from_secs(86_400)
+            || config.accepted_client_credentials.iter().any(|id| id.is_empty())
+        {
+            return Err(Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires a client and a bounded proof lifetime"));
+        }
         let admit = |url: &str| -> Result<Destination> {
             policy.admit_url(url).map_err(|_| discovery_failed("OIDC endpoint is outside its HTTPS egress grant"))
         };
         admit(config.issuer_url.as_str())?;
-        if config.issuer_url.query().is_some() || config.issuer_url.fragment().is_some() {
+        let issuer_url = Url::parse(&config.issuer_url).map_err(|_| discovery_failed("Invalid OIDC issuer URL"))?;
+        if issuer_url.query().is_some() || issuer_url.fragment().is_some() {
             return Err(discovery_failed("OIDC issuer must be an HTTPS URL without a query or fragment"));
         }
         let discovery_url = format!("{}/.well-known/openid-configuration", config.issuer_url.as_str().trim_end_matches('/'));
@@ -198,6 +224,9 @@ impl Provider {
             return Err(discovery_failed("Failed to discover OIDC configuration")
                 .with_context("status", response.status.into()));
         }
+        if string(&response.body, "issuer").ok() != Some(config.issuer_url.as_str()) {
+            return Err(discovery_failed("OIDC discovery returned a different issuer"));
+        }
         let endpoint = |name: &str| -> Result<Destination> {
             let url = response.body.get(name).and_then(Value::as_str).ok_or_else(|| {
                 discovery_failed(format!("OIDC configuration missing required {name}"))
@@ -207,20 +236,31 @@ impl Provider {
         let device_endpoint = response.body.get("device_authorization_endpoint")
             .map(|_| endpoint("device_authorization_endpoint"))
             .transpose()?;
-        if response.body.get("jwks_uri").is_some() { endpoint("jwks_uri")?; }
+        let jwks_endpoint = response.body.get("jwks_uri").map(|_| endpoint("jwks_uri")).transpose()?;
         let token_endpoint = endpoint("token_endpoint")?;
-        let userinfo_endpoint = endpoint("userinfo_endpoint")?;
+        let introspection_endpoint = endpoint("introspection_endpoint")?;
+        let userinfo_endpoint = response.body.get("userinfo_endpoint").map(|_| endpoint("userinfo_endpoint")).transpose()?;
+        let accepted_client_credentials = if config.accepted_client_credentials.is_empty() {
+            [config.client_id.clone()].into()
+        } else {
+            config.accepted_client_credentials
+        };
         Ok(Arc::new(Self {
             issuer: config.issuer_url,
             audience,
             token_endpoint,
+            introspection_endpoint,
             userinfo_endpoint,
+            jwks_endpoint,
             device_endpoint,
             client_id: config.client_id,
             client_secret: config.client_secret,
+            max_proof_age: config.max_proof_age,
+            accepted_client_credentials,
             rules: config.rules,
             grants: config.grants,
             monotonic,
+            wall,
             http,
             security,
             memory,
@@ -231,7 +271,8 @@ impl Provider {
         let expected = &self.audience;
         match body.get("aud") {
             Some(Value::String(actual)) => actual == expected,
-            Some(Value::Array(items)) => items.iter().any(|item| item.as_str() == Some(expected.as_str())),
+            Some(Value::Array(items)) if items.iter().all(Value::is_string) =>
+                items.iter().any(|item| item.as_str() == Some(expected.as_str())),
             _ => false,
         }
     }
@@ -244,13 +285,13 @@ impl Provider {
         let mut body = self.base_fields();
         body.extend(fields);
         let started_at = self.monotonic.now();
-        let response = self.post_form(&self.token_endpoint, body).await?;
+        let response = self.post_form(&self.token_endpoint, body, HttpAuth::None).await?;
         Ok((started_at, response))
     }
 
-    async fn userinfo(&self, token: &Token) -> Result<JsonResponse> {
+    async fn userinfo(&self, endpoint: &Destination, token: &Token) -> Result<JsonResponse> {
         self.require_live(token)?;
-        let mut request = request(self.userinfo_endpoint.clone(), self.security.clone(), HttpMethod::Get);
+        let mut request = request(endpoint.clone(), self.security.clone(), HttpMethod::Get);
         request.auth = HttpAuth::Bearer(zeroize::Zeroizing::new(token.access.expose().to_owned()));
         let response = JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await?;
         self.require_live(token)?;
@@ -264,7 +305,9 @@ impl Provider {
         Ok(())
     }
 
-    async fn post_form(&self, destination: &Destination, fields: BTreeMap<String, Secret>) -> Result<JsonResponse> {
+    async fn post_form(
+        &self, destination: &Destination, fields: BTreeMap<String, Secret>, auth: HttpAuth,
+    ) -> Result<JsonResponse> {
         let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
             size.checked_add(key.len())?.checked_add(value.expose().len())?.checked_add(2)
         }).and_then(|size| size.checked_mul(3)).ok_or_else(body_limit)?;
@@ -275,6 +318,7 @@ impl Provider {
             zeroize::Zeroizing::new(encoder.finish().into_bytes())
         };
         let mut request = request(destination.clone(), self.security.clone(), HttpMethod::Post);
+        request.auth = auth;
         request.headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
         request.body = bytes::Bytes::from_owner(FormBody {
             bytes, _reservation: reservation,
@@ -282,19 +326,91 @@ impl Provider {
         JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
     }
 
-    /// The UserInfo account of `token` and its refreshable credentials.
-    /// RTDB reads only the UserInfo `sub` and `aud` claims.
-    async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<ProvedAccount> {
-        let response = self.userinfo(&token).await?;
+    fn client_for<'a>(&'a self, grant: &'a RefreshGrant) -> &'a str {
+        match grant {
+            RefreshGrant::Password => &self.client_id,
+            RefreshGrant::ClientCredentials { id, .. } => id,
+        }
+    }
+
+    async fn prove(&self, token: &mut Token, client: &str) -> Result<OidcSub> {
+        self.require_live(token)?;
+        let now = self.monotonic.now();
+        let jwt_claims = self.jwt_claims(&token.access).await?;
+        self.require_live(token)?;
+        let response = self.post_form(
+            &self.introspection_endpoint,
+            fields([("token", token.access.expose()), ("token_type_hint", "access_token")]),
+            HttpAuth::Basic {
+                username: form_component(&self.client_id),
+                password: zeroize::Zeroizing::new(form_component(self.client_secret.expose())),
+            },
+        ).await?;
+        let status = &response.body;
+        if response.status != 200 || status.get("active").and_then(Value::as_bool) != Some(true)
+            || string(status, "iss").ok() != Some(self.issuer.as_str())
+            || string(status, "client_id").ok() != Some(client)
+            || !self.audience_matches(status)
+        {
+            return Err(proof_refused());
+        }
+        let subject = OidcSub::new(string(status, "sub")?)?;
+        let wall = self.wall.now();
+        let proof_limit = token.started_at.saturating_add(self.max_proof_age);
+        token.expires_at = token.expires_at.min(self.proof_deadline(status, now, wall, proof_limit)?);
+        if let Some(claims) = jwt_claims {
+            if string(&claims, "iss").ok() != Some(self.issuer.as_str())
+                || string(&claims, "client_id").ok() != Some(client)
+                || string(&claims, "sub").ok() != Some(subject.as_str())
+                || !self.audience_matches(&claims)
+                || token_time(&claims, "iat")?.is_none() || token_time(&claims, "exp")?.is_none()
+            {
+                return Err(proof_refused());
+            }
+            token.expires_at = token.expires_at.min(self.proof_deadline(&claims, now, wall, proof_limit)?);
+        }
+        self.require_live(token)?;
+        if let Some(endpoint) = &self.userinfo_endpoint {
+            let userinfo = self.userinfo(endpoint, token).await?;
+            if userinfo.status != 200 || string(&userinfo.body, "sub").ok() != Some(subject.as_str())
+                || !self.audience_matches(&userinfo.body)
+            {
+                return Err(proof_refused());
+            }
+        }
+        Ok(subject)
+    }
+
+    fn proof_deadline(&self, claims: &Value, now: Tick, wall: WallTime, proof_limit: Tick) -> Result<Tick> {
+        let issued_at = token_time(claims, "iat")?;
+        if token_time(claims, "nbf")?.is_some_and(|not_before| not_before > wall)
+            || issued_at.is_some_and(|issued_at| issued_at > wall)
+        {
+            return Err(proof_refused());
+        }
+        let expiry = token_time(claims, "exp")?.map_or(proof_limit, |expires| {
+            now.saturating_add(expires.saturating_duration_since(wall))
+        });
+        let age_limit = issued_at.map_or(proof_limit, |issued_at| {
+            now.saturating_add(issued_at.saturating_add(self.max_proof_age).saturating_duration_since(wall))
+        });
+        Ok(proof_limit.min(expiry).min(age_limit))
+    }
+
+    async fn jwt_claims(&self, token: &Secret) -> Result<Option<Value>> {
+        let Some(header) = jwt::read_header(token.expose())? else { return Ok(None); };
+        let endpoint = self.jwks_endpoint.as_ref().ok_or_else(proof_refused)?;
+        let response = JsonResponse::exchange(self.http.as_ref(), &self.memory,
+            request(endpoint.clone(), self.security.clone(), HttpMethod::Get)).await?;
         if response.status != 200 {
-            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain user info from {}", self.userinfo_endpoint.authority()))
-            .with_context("status", response.status.into()));
+            return Err(proof_refused());
         }
-        if !self.audience_matches(&response.body) {
-            return Err(Anomaly::from_code(crate::errors::FAILED, "OIDC userinfo audience does not match configuration"));
-        }
-        let user = string(&response.body, "sub")?;
-        let identity = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
+        jwt::verified_claims(token.expose(), &header, &response.body).map(Some)
+    }
+
+    async fn authenticate_token(self: &Arc<Self>, mut token: Token, grant: RefreshGrant) -> Result<ProvedAccount> {
+        let sub = self.prove(&mut token, self.client_for(&grant)).await?;
+        let identity = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub };
         let refresh = Arc::new(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) });
         Ok(ProvedAccount { identity, refresh: Some(refresh) })
     }
@@ -341,6 +457,9 @@ impl Provider {
         id: &str,
         secret: &str,
     ) -> Result<ProvedAccount> {
+        if !self.accepted_client_credentials.contains(id) {
+            return Err(proof_refused());
+        }
         let (started_at, response) = self.token(fields([
             ("grant_type", "client_credentials"),
             ("scope", "openid"),
@@ -372,7 +491,7 @@ impl Provider {
         let mut body = self.base_fields();
         body.insert("scope".into(), Secret::new("openid"));
         let started_at = self.monotonic.now();
-        let response = self.post_form(endpoint, body).await?;
+        let response = self.post_form(endpoint, body, HttpAuth::None).await?;
         if response.status != 200 {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.authority()))
                 .with_context("status", response.status.into()));
@@ -452,6 +571,23 @@ impl DeviceAuthorization {
 
 fn fields<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, Secret> {
     pairs.into_iter().map(|(key, value)| (key.into(), Secret::new(value))).collect()
+}
+
+fn form_component(value: &str) -> String {
+    let mut buffer = url::form_urlencoded::Serializer::new(String::new());
+    buffer.append_key_only(value);
+    buffer.finish()
+}
+
+fn token_time(body: &Value, field: &str) -> Result<Option<WallTime>> {
+    body.get(field)
+        .map(|value| value.as_i64().filter(|seconds| *seconds >= 0)
+            .and_then(WallTime::from_secs).ok_or_else(proof_refused))
+        .transpose()
+}
+
+fn proof_refused() -> Anomaly {
+    Anomaly::from_code(crate::errors::FAILED, "OIDC token proof was refused")
 }
 
 fn string<'a>(body: &'a Value, field: &str) -> Result<&'a str> {

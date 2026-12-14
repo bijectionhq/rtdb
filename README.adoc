@@ -21,6 +21,7 @@ RTDB source adapters, OIDC, Azure Blob Storage, GCS, signed node issuance, OTLP 
 The client dials an admitted address from a single resolution, bounds response bodies, and follows no redirects.
 Source destinations use the node's `egress` policy under an External grant.
 OIDC uses an External grant for the issuer host and any explicit `authn.endpointHosts`, requires HTTPS for discovery and all discovered endpoints, and requires a pinned PEM bundle in `authn.issuerCaCertificate`.
+OIDC also requires `authn.audience`, `authn.maxProofAgeSeconds`, and issuer discovery that advertises authenticated token introspection.
 
 Each migrated infrastructure client uses an exact origin grant keyed by scheme, host and port.
 Supply the HTTPS CA bundle in `deployment.cloud.objects.azure.caCertificate`, `deployment.cloud.objects.gcs.caCertificate`, `deployment.cloud.identity.issued.caCertificate`, `tracer.caCertificate`, or the `caCertificate` of a `!AzureMonitor` module, as applicable.

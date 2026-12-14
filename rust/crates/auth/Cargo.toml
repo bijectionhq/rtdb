@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+base64.workspace = true
+jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws_lc_rs"] }
 rtdb-outbound.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
@@ -29,6 +31,7 @@ url.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-lc-rs = { version = "=1.19.0", features = ["ring-io"] }
 rcgen = "=0.14.10"
 rtdb-net.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }

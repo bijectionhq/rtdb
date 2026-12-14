@@ -36,18 +36,25 @@ OIDC supports password, client-credentials, device, and refresh-token grants for
 OIDC discovery and issuer-advertised endpoints use the HTTPS External scope supplied by `rtdb-outbound`.
 Configure the issuer's PEM anchors in `issuerCaCertificate` and list any other discovery endpoint hosts in `endpointHosts`.
 The HTTPS verifier uses only those pinned anchors.
-OIDC requires a nonempty configured audience and a matching UserInfo `aud` on login and refresh.
-The configured issuer URL and the UserInfo `sub` identify the account for configured access.
+Configure `audience` and `maxProofAgeSeconds` for the expected resource and proof lifetime.
+The issuer must advertise an authenticated token-introspection endpoint within the same HTTPS grant.
+Login and refresh require active status for the exact token, with the configured `issuerUrl`, exchange client, resource and subject.
+If UserInfo is advertised, it must agree on subject and audience.
+Password and device exchanges use `clientId`.
+Use `acceptedClientCredentialIds` to allow named client-credentials clients, or omit it to use `clientId` alone.
+Signed compact access tokens require the access-token type and an RS256 signature from the issuer's pinned JWKS, plus the same active status.
 Custom issuer claims confer no access.
 A `Principal`'s authority is exactly `Configured` or `Capability`; authority an issuer grants beyond configured access arrives only as a capability chain from a registered root.
 A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.
 A `Trust` rule confers the named account's full configured access; to grant an address less, match it to an account whose policy grants less.
 To let a `(user, address)` log in only with a capability chain, leave it unmatched by any rule; to refuse chains on a listener, offer no possession-only client authentication on it so its connections are `ConnectionProof::Anonymous`.
 External issuers that delegate scoped access are registered roots in `rtdb-trust` signing canonical COSE_Sign1 capability chains admitted against the connection's TLS-proved `KeyDigest`.
-The OIDC account identity combines the configured issuer URL with the provider's userinfo subject.
+The OIDC account identity combines the exact configured issuer identifier and verified subject.
 Each access token response must supply a positive, representable `expires_in` in seconds.
 The lifetime starts on the monotonic clock before the token request, and the token is expired at the deadline.
-Token and UserInfo exchange time count against the lifetime.
+Token, introspection and UserInfo exchange time count against the lifetime.
+A validated issuer expiry or configured proof limit can shorten it.
+A signed token's issuance time bounds its proof age, and receiving the same token again cannot renew it.
 A missing refresh token in a successful refresh retains the previous token.
 Client-credentials refresh uses that principal's client credentials.
 Responses and transport errors omit token bodies and credentials from diagnostics.

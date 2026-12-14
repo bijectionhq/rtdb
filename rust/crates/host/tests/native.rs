@@ -806,6 +806,8 @@ impl rtdb_outbound::HttpExchange for BlockingRefreshHttp {
     async fn execute(&self, request: rtdb_outbound::HttpRequest) -> Result<rtdb_outbound::HttpResponse> {
         let body = match request.destination.path_and_query() {
             Some("/.well-known/openid-configuration") => serde_json::json!({
+                "issuer": "https://issuer.example",
+                "introspection_endpoint": "https://issuer.example/introspect",
                 "token_endpoint": "https://issuer.example/token",
                 "userinfo_endpoint": "https://issuer.example/userinfo",
             }),
@@ -821,6 +823,7 @@ impl rtdb_outbound::HttpExchange for BlockingRefreshHttp {
                 "refresh_token": "ref",
                 "expires_in": 1,
             }),
+            Some("/introspect") => serde_json::json!({"active":true,"iss":"https://issuer.example","client_id":"rtdb","sub":"subject","aud":"rtdb"}),
             Some("/userinfo") => serde_json::json!({ "sub": "subject", "aud": "rtdb" }),
             path => panic!("unexpected OIDC endpoint {path:?}"),
         };
@@ -839,11 +842,13 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             let released = Arc::new(AtomicBool::new(false));
             let auth = rtdb_auth::Authenticator::open(
                 rtdb_auth::AuthConfig::OpenIdConnect(rtdb_auth::OidcConfig {
-                    issuer_url: "https://issuer.example".parse().unwrap(),
+                    issuer_url: "https://issuer.example".into(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
                     audience: Some("rtdb".into()),
                     client_id: "rtdb".into(),
                     client_secret: rtdb_auth::Secret::new("secret"),
+                    max_proof_age: Duration::from_secs(300),
+                    accepted_client_credentials: Default::default(),
                     grants: [("subject".into(), [("rtdb".into(), rtdb_auth::PolicyGrant::rights(
                         rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
                     ))].into())].into(),
@@ -851,10 +856,10 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                 }),
                 Arc::clone(&memory),
                 node.monotonic(),
-                Some(Arc::new(BlockingRefreshHttp {
+                Some(rtdb_auth::OidcTransport { wall: rtdb_effects::system::wall(), http: Arc::new(BlockingRefreshHttp {
                     entered: Arc::clone(&entered),
                     released: Arc::clone(&released),
-                })),
+                }), }),
             )
             .await
             .unwrap();

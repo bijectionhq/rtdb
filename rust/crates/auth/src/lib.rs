@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-pub use oidc::{DeviceAuthorization, OidcConfig};
+pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::PasswordHash;
 pub use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
@@ -471,7 +471,7 @@ impl Authenticator {
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
-        oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>>,
+        oidc: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
         let authentication = match config {
             AuthConfig::Disabled => Authentication::Disabled,
@@ -774,7 +774,7 @@ impl OidcSub {
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum AccountIdentity {
-    Oidc { issuer: url::Url, sub: OidcSub },
+    Oidc { issuer: String, sub: OidcSub },
     Local(UserName),
 }
 
