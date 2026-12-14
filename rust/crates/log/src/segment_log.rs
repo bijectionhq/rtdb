@@ -42,7 +42,7 @@ impl AppliedWatch {
         let applied = *self.applied.borrow();
         tokio::select! {
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
-            held = self.db_log.wait_after(applied, until) => held,
+            held = self.db_log.wait_after(applied, until), if self.db_log.seat().is_some() => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
     }
