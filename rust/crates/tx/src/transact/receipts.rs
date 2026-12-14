@@ -364,7 +364,7 @@ impl TransactState {
                 ).map(|receipt| Some(RetryVerdict::Replay(receipt)));
             }
             stored.require_comparable_body()?;
-            if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {
+            if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {
                 return Ok(Some(RetryVerdict::KeyConflict(stored.receipt)));
             }
             Ok(Some(RetryVerdict::Replay(replay(&stored.receipt))))
@@ -390,8 +390,8 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
 impl Receipt {
     /// Answers a retry joined to a write whose receipt has reached the durable head.
     pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<RetryVerdict> {
-        let requested = retry.retry_fingerprint(&retry.canonical_request()?);
-        let decided = original.retry_fingerprint(&original.canonical_request()?);
+        let requested = retry.retained_retry_fingerprint(self.not_after)?;
+        let decided = original.retained_retry_fingerprint(self.not_after)?;
         if requested != decided { return Ok(RetryVerdict::KeyConflict(self.clone())); }
         Ok(RetryVerdict::Replay(replay(self)))
     }

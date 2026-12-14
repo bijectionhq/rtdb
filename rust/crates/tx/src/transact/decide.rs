@@ -42,15 +42,13 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;
-    }
-    let canonical_request = request.canonical_request()?;
-    let fingerprint = request.retry_fingerprint(&canonical_request);
-    if let Some(stored) = &stored {
-        if stored.fingerprint != fingerprint {
+        if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {
             return Err(super::receipts::conflicting_key());
         }
         return Ok(Decision::Answer(replay(&stored.receipt)));
     }
+    let canonical_request = request.canonical_request()?;
+    let fingerprint = request.retry_fingerprint(&canonical_request);
     let Window { not_before, before: window_before, not_after } = request.window;
     if let Some(not_after) = not_after {
         if window_before.is_some_and(|before| before > not_after) {

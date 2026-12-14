@@ -24,7 +24,7 @@ use crate::transact::{
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
-pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
+pub(crate) fn guarded_write(request: &GuardedWrite, timing: Window) -> proto::GuardedWrite {
     let require = if request.require.windows(2).all(|pair| pair[0] < pair[1]) {
         request.require.clone()
     } else {
@@ -33,7 +33,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
     proto::GuardedWrite {
         key: Some(request.key.clone()),
         require,
-        window: Some(window(&request.window)),
+        window: Some(window(&timing)),
         guards: request.guards.iter().map(guard).collect(),
         then: Some(effects(&request.then)),
         otherwise: Some(effects(&request.otherwise)),

@@ -1,6 +1,32 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/tx/src/transact.rs",
+        "rust/crates/tx/src/family/request.rs"
+      ],
+      "require": {
+        "retained Native comparison uses the original horizon while fresh canonical bytes keep the request horizon": "(?s)fn retained_retry_fingerprint\\(&self, not_after: Option<Timestamp>\\).*?Window \\{ not_after, \\.\\.self\\.window \\}.*?self\\.canonical_request_with_window\\(timing\\)\\?.*?pub fn canonical_request\\(&self\\).*?self\\.canonical_request_with_window\\(self\\.window\\).*?guarded_write\\(self, timing\\)\\.encode_to_vec\\(\\)",
+        "the selected window enters the canonical transaction bytes": "pub\\(crate\\) fn guarded_write\\(request: &GuardedWrite, timing: Window\\)[\\s\\S]*?window: Some\\(window\\(&timing\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "ordered retries compare at the horizon in the original receipt": "if stored\\.fingerprint != request\\.retained_retry_fingerprint\\(stored\\.receipt\\.not_after\\)\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "retained and joined retries both reuse the original horizon": "(?s)if stored\\.fingerprint != request\\.retained_retry_fingerprint\\(stored\\.receipt\\.not_after\\)\\? \\{.*?let requested = retry\\.retained_retry_fingerprint\\(self\\.not_after\\)\\?;\\s*let decided = original\\.retained_retry_fingerprint\\(self\\.not_after\\)\\?;"
+      }
+    },
+    {
       "paths": ["rust/crates/native-api/src/transact.rs"],
       "require": {
         "Native passes the supplied retry cutoff even without a time window": "let window = request\\.window\\.unwrap_or_default\\(\\);\\s*Ok\\(ClientWrite \\{\\s*key: request\\.key,\\s*require,\\s*window: Window \\{\\s*not_before: window\\.not_before_micros\\.map\\(Timestamp\\),\\s*before: window\\.before_micros\\.map\\(Timestamp\\),\\s*not_after: request\\.not_after_micros\\.map\\(Timestamp\\),"

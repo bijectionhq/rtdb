@@ -4559,9 +4559,20 @@ async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_d
     cell.at(3_000_000);
     let replayed = writer.apply_transaction(&first).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..decided.clone() });
+    for changed_horizon in [None, Some(Timestamp(4_000_000))] {
+        let mut retry = first.clone();
+        retry.window.not_after = changed_horizon;
+        assert_eq!(writer.apply_transaction(&retry).await.unwrap(), replayed);
+    }
+    let unbounded = put(2, 2, "unbounded");
+    let unbounded_receipt = writer.apply_transaction(&unbounded).await.unwrap();
+    assert_eq!(unbounded_receipt.not_after, None);
+    let mut bounded_retry = unbounded;
+    bounded_retry.window.not_after = Some(Timestamp(4_000_000));
+    assert_eq!(writer.apply_transaction(&bounded_retry).await.unwrap(), Receipt { replayed: true, ..unbounded_receipt });
 
     let mut different = put(1, 1, "different-body");
-    different.window = first.window;
+    different.window.not_after = Some(Timestamp(4_000_000));
     let conflict = writer.apply_transaction(&different).await.unwrap_err();
     assert_eq!(conflict.code.name, KEY_CONFLICT);
     assert_eq!(conflict.context.get("receipt-position").and_then(|v| v.as_u64()), Some(decided.basis.position()));

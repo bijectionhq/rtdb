@@ -868,8 +868,17 @@ impl GuardedWrite {
         self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
     }
 
+    fn retained_retry_fingerprint(&self, not_after: Option<Timestamp>) -> Result<[u8; 32]> {
+        let timing = if self.adapter.is_none() { Window { not_after, ..self.window } } else { self.window };
+        Ok(self.retry_fingerprint(&self.canonical_request_with_window(timing)?))
+    }
+
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
-        let payload = crate::family::request::guarded_write(self).encode_to_vec();
+        self.canonical_request_with_window(self.window)
+    }
+
+    fn canonical_request_with_window(&self, timing: Window) -> Result<CanonicalRequest> {
+        let payload = crate::family::request::guarded_write(self, timing).encode_to_vec();
         let payload = match self.client_admission_digest() {
             Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
             None => payload,

@@ -2693,6 +2693,20 @@ class ShellTests(unittest.TestCase):
             "window-pending", "Native passes the supplied retry cutoff even without a time window",
             "not_after: request.not_after_micros.map(Timestamp),", ("not_after: None,",),
         )
+        for law, original, mutant in (
+            ("retained Native comparison uses the original horizon while fresh canonical bytes keep the request horizon",
+             "Window { not_after, ..self.window }", "self.window"),
+            ("the selected window enters the canonical transaction bytes",
+             "window: Some(window(&timing)),", "window: Some(window(&request.window)),"),
+            ("ordered retries compare at the horizon in the original receipt",
+             "request.retained_retry_fingerprint(stored.receipt.not_after)?", "request.retained_retry_fingerprint(request.window.not_after)?"),
+            ("retained and joined retries both reuse the original horizon",
+             "if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {",
+             "if stored.fingerprint != request.retained_retry_fingerprint(request.window.not_after)? {"),
+            ("retained and joined retries both reuse the original horizon",
+             "retry.retained_retry_fingerprint(self.not_after)?", "retry.retained_retry_fingerprint(retry.window.not_after)?"),
+        ):
+            self.check_rejected_replacements("window-pending", law, original, (mutant,))
 
     def test_bound_reopen_admission_mutants(self):
         for law, original, mutant in (
