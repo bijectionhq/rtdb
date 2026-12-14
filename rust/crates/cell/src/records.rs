@@ -80,6 +80,13 @@ pub enum CreateOnlyScope {
     Pool,
 }
 
+/// The append records and checkpoint shards retained by one pool membership history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MembershipHistory {
+    Delta,
+    Checkpoint,
+}
+
 /// Every control-plane register family owned by `rtdb-cell` (T2, T46).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControlFamily {
@@ -95,7 +102,7 @@ pub enum ControlFamily {
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
     RouteJournalBounds,
-            /// The permanent cell-scoped projection of a pool closure.
+    /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
     /// The permanent admission fence set before draining a pool.
     RoutePoolDrain,
@@ -117,10 +124,8 @@ pub enum ControlFamily {
     Member,
     /// Cell control replicas share one conditional roster in their reserved pool.
     ControlMembers,
-    /// Pool-scoped create-only membership log entry: the advertisement changes of one log version.
-    MembershipLog,
-    /// Pool-scoped create-only checkpoint shard of the advertised membership at one log version.
-    MembershipView,
+    /// Pool-scoped membership history retained under the published summary's floors.
+    MembershipHistory(MembershipHistory),
     /// Pool-scoped membership summary: the log head, the newest checkpoint, and every member's lease and load.
     MembershipSummary,
     /// Pool-scoped per-database due report record (`{position, set}` authority, T11a-I).
@@ -131,7 +136,6 @@ pub enum ControlFamily {
     DueBuckets,
     /// Pool-scoped due item execution / `Escalated` state (T34).
     DueItemState,
-    /// Pool-scoped immutable row-deadline index pages (kept per binding Amendment 7).
     /// Pool-scoped index of fired, unclaimed row deadlines, by (table, purpose, row key) and by database (wave 46 R7).
     FiredRowDues,
     /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
@@ -146,7 +150,7 @@ pub enum ControlFamily {
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
-        /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
+    /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
     NameIndex,
     /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
     Quarantine,
@@ -190,8 +194,8 @@ impl ControlFamily {
         Self::QuarantineEvidence,
         Self::Member,
         Self::ControlMembers,
-        Self::MembershipLog,
-        Self::MembershipView,
+        Self::MembershipHistory(MembershipHistory::Delta),
+        Self::MembershipHistory(MembershipHistory::Checkpoint),
         Self::MembershipSummary,
         Self::DueReport,
         Self::DueTimeIndex,
@@ -254,8 +258,13 @@ impl ControlFamily {
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
             Self::Member => RegisterFamily::new(GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
             Self::ControlMembers => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
-            Self::MembershipLog => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-log", 1),
-            Self::MembershipView => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-view", 1),
+            Self::MembershipHistory(history) => {
+                let family = match history {
+                    MembershipHistory::Delta => "membership-log",
+                    MembershipHistory::Checkpoint => "membership-view",
+                };
+                RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, family, 1)
+            }
             Self::MembershipSummary => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 2),
             Self::DueReport => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
@@ -823,8 +832,8 @@ impl ControlRecords {
         })
     }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
-    pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipLog.declaration()) }
-    pub fn membership_views(&self) -> Register<MembershipViewBucket> { self.store.family(ControlFamily::MembershipView.declaration()) }
+    pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration()) }
+    pub fn membership_views(&self) -> Register<MembershipViewBucket> { self.store.family(ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).declaration()) }
     pub fn membership_summaries(&self) -> Register<MembershipSummaryRecord> { self.store.family(ControlFamily::MembershipSummary.declaration()) }
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
@@ -1057,11 +1066,11 @@ impl ControlRecords {
     }
 
     pub fn membership_log_key(&self, pool: &Pool, version: u64) -> Result<RegisterKey> {
-        ControlFamily::MembershipLog.key(pool.as_str(), &[&format!("{version:020}")])
+        ControlFamily::MembershipHistory(MembershipHistory::Delta).key(pool.as_str(), &[&format!("{version:020}")])
     }
 
     pub fn membership_view_key(&self, pool: &Pool, checkpoint: u64, shard: u16) -> Result<RegisterKey> {
-        ControlFamily::MembershipView.key(pool.as_str(), &[&format!("{checkpoint:020}"), &format!("{shard:02}")])
+        ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).key(pool.as_str(), &[&format!("{checkpoint:020}"), &format!("{shard:02}")])
     }
 
     pub fn membership_summary_key(&self, pool: &Pool) -> Result<RegisterKey> {
@@ -1078,12 +1087,12 @@ impl ControlRecords {
     }
 
     pub fn encode_deltas(deltas: &[MembershipDelta]) -> Result<bytes::Bytes> {
-        rtdb_store::register::encode_envelope(ControlFamily::MembershipLog.declaration().format(), &deltas)
+        rtdb_store::register::encode_envelope(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), &deltas)
             .map(bytes::Bytes::from)
     }
 
     pub fn decode_deltas(bytes: &[u8]) -> Result<Vec<MembershipDelta>> {
-        rtdb_store::register::decode_envelope(ControlFamily::MembershipLog.declaration().format(), bytes)
+        rtdb_store::register::decode_envelope(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), bytes)
     }
 
     /// Reads the pool's membership summary, or reports it unchanged under `known`.
@@ -1177,8 +1186,8 @@ impl ControlRecords {
     /// Deletes log entries at or below `log_floor` and checkpoints below `checkpoint_floor`.
     /// Run after a summary naming both floors is published, so no reader of that summary needs what goes.
     pub async fn retire_membership(&self, pool: &Pool, log_floor: u64, checkpoint_floor: u64) -> Result<()> {
-        let log = ControlFamily::MembershipLog.prefix(pool.as_str(), &[])?;
-        let views = ControlFamily::MembershipView.prefix(pool.as_str(), &[])?;
+        let log = ControlFamily::MembershipHistory(MembershipHistory::Delta).prefix(pool.as_str(), &[])?;
+        let views = ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).prefix(pool.as_str(), &[])?;
         let version_of = |key: &str, from_end: usize| -> Option<u64> { key.rsplit('/').nth(from_end)?.parse().ok() };
         let mut retired: Vec<String> = self.store.list_all(log.as_str()).await?
             .into_iter()

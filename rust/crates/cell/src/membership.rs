@@ -1,10 +1,10 @@
 //! Pool membership: a versioned log of advertisement changes, sharded checkpoints of it, and a summary record of
 //! every member's lease and load (Pass C §3.3; Bijection audit 7 S9).
 //!
-//! - The membership log (`ControlFamily::MembershipLog`) holds one create-only entry per log version: the members that
+//! - The membership log (`ControlFamily::MembershipHistory(MembershipHistory::Delta)`) holds one create-only entry per log version: the members that
 //!   joined, changed their advertisement, or left. Its key is the linearization point: two refreshers that race for a
 //!   version both try to create it, one wins, and the other folds the winner's entry before it diffs again.
-//! - A checkpoint (`ControlFamily::MembershipView`) is the advertised membership at one log version, split into
+//! - A checkpoint (`ControlFamily::MembershipHistory(MembershipHistory::Checkpoint)`) is the advertised membership at one log version, split into
 //!   [`MEMBERSHIP_VIEW_BUCKETS`] create-only shards by node; a reader fetches the shards concurrently.
 //! - The summary (`ControlFamily::MembershipSummary`) is the head: the log version it stands at, the newest checkpoint,
 //!   the retained log floor, the refresh deadline, and the observed live members' leases, load and census coverage.

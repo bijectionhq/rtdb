@@ -290,7 +290,7 @@ impl MemberChange {
     }
 }
 
-/// Entry `version` of a pool's membership log (`ControlFamily::MembershipLog`): the changes that take the advertised
+/// Entry `version` of a pool's membership log (`ControlFamily::MembershipHistory(MembershipHistory::Delta)`): the changes that take the advertised
 /// membership from log version `version - 1` to `version`. Created once, by the refresher that wins its key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -308,7 +308,7 @@ pub fn membership_view_bucket(node: &NodeId) -> u16 {
     u16::from(digest[0]) % MEMBERSHIP_VIEW_BUCKETS
 }
 
-/// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipView`).
+/// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipHistory(MembershipHistory::Checkpoint)`).
 /// A checkpoint is every shard `0..MEMBERSHIP_VIEW_BUCKETS` at one version; each is created once and never changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

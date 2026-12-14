@@ -304,6 +304,7 @@ entity MembershipAgent {
 
 entity MembershipLog {
     -- One pool's published membership (Bijection audit 7 S9): create-only log entries of advertisement changes, sharded create-only checkpoints of them, and a summary replaced by CAS.
+    -- Membership deltas and checkpoint shards share the pool-mutable create-then-delete discipline, under independent retention prefixes.
     -- The summary names the log version through which the membership stands, the newest checkpoint, the retained log floor, the census coverage, and the leases and load it observed.
     -- A failed advertisement read leaves the census incomplete and does not prevent publishing independently verified members.
     -- An interrupted listing leaves the number of unobserved members unknown and preserves already verified positives.

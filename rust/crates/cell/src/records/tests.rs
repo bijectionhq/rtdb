@@ -162,6 +162,19 @@ fn routes_are_control_owned_and_name_binding_is_cell_create_only() {
 }
 
 #[test]
+fn membership_history_shares_one_write_discipline_and_keeps_each_retention_prefix() {
+    for (record, name) in [
+        (MembershipHistory::Delta, "membership-log"),
+        (MembershipHistory::Checkpoint, "membership-view"),
+    ] {
+        let family = ControlFamily::MembershipHistory(record);
+        assert_eq!(family.declaration().grant_class(), GrantClass::PoolMutable);
+        assert_eq!(family.declaration().write_discipline(), WriteDiscipline::CreateThenDelete);
+        assert_eq!(family.key("p1", &["probe"]).unwrap().as_str(), format!("rtdb/pool/p1/pool-mutable/rtdb-cell/{name}/probe"));
+    }
+}
+
+#[test]
 fn history_policy_enforces_pool_cap_and_default() {
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     assert_eq!(policy.resolve(None).unwrap(), Duration::from_secs(3600));
