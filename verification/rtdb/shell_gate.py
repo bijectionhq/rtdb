@@ -2297,6 +2297,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_installation_placement_authority_mutants(self):
+        for law, original, mutant in (
+            ("The admitted Admin Create goes to the Control placement port",
+             "actor: actor.clone() };", "actor: default_actor };"),
+            ("The receiving Control requires a live node and selects the pool from its certified identity",
+             "self.plane.require_live_node(&peer, &pool).await?;\n        let now = crate::wall_millis(self.plane.wall.as_ref());\n        request.admit",
+             "let now = crate::wall_millis(self.plane.wall.as_ref());\n        request.admit"),
+            ("The receiving Control binds founder access and settlement to the same current receipt actor",
+             "|| order.principal != principal {", "{"),
+            ("The receiving Control binds founder access and settlement to the same current receipt actor",
+             "TenantSelectors::provision(self.actor.clone(), None)?", "TenantSelectors::provision(unrelated.clone(), None)?"),
+            ("The receiving Control binds founder access and settlement to the same current receipt actor",
+             "records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;", ""),
+        ):
+            self.check_rejected_replacements("founder-installation-create", law, original, (mutant,))
+
     def test_admin_work_classes_mutants(self):
         for law, original, mutant in (
             ("Admin checks the exact proved actor and erasure before dispatch",

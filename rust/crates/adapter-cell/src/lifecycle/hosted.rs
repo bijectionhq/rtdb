@@ -128,7 +128,7 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::CreateInstallationRequest,
-        member: rtdb_value::tenant::TenantMember<'_>,
+        actor: &rtdb_value::tenant::TenantSelector,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let planned = match request.database_id.as_deref() {
@@ -136,11 +136,7 @@ impl LifecycleApi {
             None => Db(uuid::Uuid::new_v4()),
         };
         let (_, key) = self.receipt_key(caller, &[]);
-        let realm = rtdb_value::names::CellName::try_from(self.desk.cell().to_string()).map_err(|e| refusal(&e))?;
-        let creator = rtdb_value::tenant::TenantSelector::from_member(&realm, member)
-            .ok_or_else(|| Reason::Forbidden(Empty {}))?;
-        let audience = rtdb_value::tenant::TenantSelectors::provision(creator, None).map_err(|e| refusal(&e))?;
-        let req = InstallationCreate { name, database: planned, audience };
+        let req = InstallationCreate { name, database: planned, actor: actor.clone() };
         match self.placement.create_installation(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),

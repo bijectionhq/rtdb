@@ -100,12 +100,25 @@ pub trait BirthPlacement: Send + Sync {
 pub struct InstallationCreate {
     pub name: DatabaseName,
     pub database: Db,
-    pub audience: rtdb_value::tenant::TenantSelectors,
+    pub actor: TenantSelector,
 }
 
 impl InstallationCreate {
-    pub fn in_pool(self, pool: Pool) -> LifecycleRequest {
-        LifecycleRequest::Create {
+    /// Admits the exact founder request carried by an already authenticated installation placement port.
+    pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
+        if self.database.0.is_nil() {
+            return Err(Anomaly::from_code(crate::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
+        }
+        let principal = rtdb_trust::actor::installation_principal(&self.actor);
+        if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The installation authority is unavailable"));
+        }
+        let records = desk.records();
+        let cell = desk.cell();
+        records.require_current_actor(cell, &self.actor).await?;
+        let audience = TenantSelectors::provision(self.actor.clone(), None)?;
+        let caller = CallerScope::Pool { principal, pool: pool.clone() };
+        let request = LifecycleRequest::Create {
             name: self.name,
             pool,
             history_window: None,
@@ -113,8 +126,11 @@ impl InstallationCreate {
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             custody_edep: None,
-            audience: self.audience,
-        }
+            audience,
+        };
+        let outcome = desk.admit(&caller, order, now, request).await;
+        records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;
+        outcome
     }
 }
 
@@ -1345,12 +1361,8 @@ impl ControlHandler {
     async fn create_installation(&self, peer: Certified, order: ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
         let pool = peer::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
-        if request.database.0.is_nil() {
-            return Err(Anomaly::from_code(crate::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
-        }
-        let caller = CallerScope::Pool { principal: order.principal.clone(), pool: pool.clone() };
         let now = crate::wall_millis(self.plane.wall.as_ref());
-        self.plane.desk.admit(&caller, &order, now, request.in_pool(pool)).await
+        request.admit(&self.plane.desk, pool, &order, now).await
     }
 
     async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {

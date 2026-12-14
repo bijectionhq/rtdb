@@ -1205,7 +1205,7 @@ mod pool_desk {
     use rtdb_cell::name::DatabaseName;
     use rtdb_adapter_cell::lifecycle::PoolLifecycle;
     use rtdb_history::frame_facts::AlignedFacts;
-    use rtdb_store::register::{Cell, Pool, RegisterStore};
+    use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
     use rtdb_value::error::Result;
 
     /// The cell's admission records who asked each lifecycle verb, and admits it.
@@ -1274,12 +1274,10 @@ mod pool_desk {
         async fn create_installation(
             &self, order: &rtdb_standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
         ) -> Result<LifecycleOutcome> {
-            use rtdb_cell::lifecycle::desk::CallerScope;
             self.1.installations_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
-            let caller = CallerScope::Pool { principal: order.principal.clone(), pool: pool.clone() };
             let now = rtdb_effects::system::wall().now().as_millis();
-            self.0.admit(&caller, order, now, request.in_pool(pool)).await
+            request.admit(&self.0, pool, order, now).await
         }
 
         async fn attach(&self, _: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
@@ -1287,8 +1285,7 @@ mod pool_desk {
         }
     }
 
-    /// The pool's lifecycle over a real desk, with the access record and the pool it dispatches to.
-    pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
+    fn desk() -> (Arc<LifecycleDesk>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let access = Arc::new(RecordedAccess::default());
         let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), installations_at_control: Mutex::default() });
@@ -1296,8 +1293,34 @@ mod pool_desk {
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
-        let placement = Arc::new(TestPlacement(desk.clone(), pool.clone()));
+        (desk, access, pool)
+    }
+
+    /// The pool's lifecycle over a real desk, with the access record and the pool it dispatches to.
+    pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
+        let (desk, access, pool) = desk();
+        let placement = Arc::new(TestPlacement(Arc::clone(&desk), Arc::clone(&pool)));
         (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, &AlignedFacts)), access, pool)
+    }
+
+    #[tokio::test]
+    async fn control_installation_refuses_a_receipt_for_another_actor() {
+        use rtdb_cell::control::InstallationCreate;
+        use rtdb_value::tenant::TenantSelector;
+
+        let (desk, access, pool) = desk();
+        let now = rtdb_effects::system::wall().now().as_millis();
+        let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
+        let request = InstallationCreate {
+            name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), actor: actor("https://one.example"),
+        };
+        let order = rtdb_standing::ReceiptKey {
+            issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),
+        };
+        let error = request.admit(&desk, Pool::new("p"), &order, now).await.unwrap_err();
+        assert_eq!(error.code, rtdb_cell::errors::ACCESS_DENIED);
+        assert!(access.0.lock().unwrap().is_empty());
+        assert!(pool.acts.lock().unwrap().is_empty());
     }
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
@@ -1377,7 +1400,8 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
     let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
     let control = pool.installations_at_control.lock().unwrap().clone();
-    assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0));
+    let actor = rtdb_value::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
+    assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
     assert_eq!(created, admin::Installation {
         installation: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
         scope: Some(admin::ServingScope {
@@ -1395,7 +1419,6 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
     let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
-    let actor = rtdb_value::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
     let operator = rtdb_trust::actor::installation_principal(&actor);
     assert_eq!(asked, vec![
         (operator.clone(), "ledger".into(), LifecycleVerb::Create),

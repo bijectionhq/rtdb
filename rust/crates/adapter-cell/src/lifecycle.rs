@@ -290,10 +290,8 @@ impl InstallationLifecycle for PoolLifecycle {
         &self, request: admin::CreateInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
     ) -> Result<admin::Installation> {
         self.api.require_current_installation_actor(actor).await?;
-        let realm = self.realm()?;
-        let member = actor.member_in(&realm).ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::ACCESS_DENIED, "The installation authority is unavailable"))?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
-        let response = match self.api.create_installation(&caller, &request, member).await {
+        let response = match self.api.create_installation(&caller, &request, actor).await {
             Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
