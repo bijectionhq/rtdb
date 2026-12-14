@@ -570,10 +570,8 @@ impl ReactionMutation {
                 !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES,
             Self::Lane(edit) => {
                 let (lane, firing) = edit.commit.firing();
-                let cursor_valid = match edit.commit {
-                    LaneCommit::Advance { through, .. } => through.version() != Version(0) || through.receipt().is_none(),
-                    LaneCommit::CheckFiring { .. } => true,
-                };
+                let through = edit.commit.through();
+                let cursor_valid = through.version() != Version(0) || through.receipt().is_none();
                 !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES
                     && lane.layout_generation != Version(0) && lane.revised_at >= lane.layout_generation
                     && !firing.is_nil() && cursor_valid

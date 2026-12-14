@@ -898,26 +898,27 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
 
 fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> proto::reaction_edit::Lane {
     use proto::reaction_edit::{Lane, lane::{Advance, CheckFiring, Cursor, Edit, Guard}};
-    use rtdb_typed::changes::lanes::{LaneCommit, LaneGuard};
+    use rtdb_typed::changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}};
 
     let guard = |lane: LaneGuard| Some(Guard {
         start: Some(lane.start), revised_at: Some(lane.revised_at.0), layout_generation: Some(lane.layout_generation.0),
     });
+    let cursor = |through: WriterChangeCursor| Some(Cursor {
+        version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
+    });
     let encoded = match edit.commit {
         LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
-            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: Some(Cursor {
-                version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
-            }),
+            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
         }),
-        LaneCommit::CheckFiring { lane, firing } => Edit::CheckFiring(CheckFiring {
-            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()),
+        LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {
+            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
         }),
     };
     Lane { reaction: Some(edit.reaction.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
 }
 
 fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::submit::reaction::ReactionLaneMutation> {
-    use proto::reaction_edit::lane::{Edit, Guard};
+    use proto::reaction_edit::lane::{Cursor, Edit, Guard};
     use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}}, submit::reaction::ReactionLaneMutation};
     use rtdb_value::coord::Version;
 
@@ -930,40 +931,43 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
             revised_at: Version(required(wire.revised_at, "lane revision")?),
         })
     };
+    let cursor = |wire: Option<Cursor>| -> Result<WriterChangeCursor> {
+        let through = required(wire, "consumed lane cursor")?;
+        let version = Version(required(through.version, "lane cursor version")?);
+        Ok(match through.receipt {
+            Some(receipt) => WriterChangeCursor::event(version, array(receipt, "lane cursor receipt")?),
+            None => WriterChangeCursor::commit(version),
+        })
+    };
     let commit = match required(wire.edit, "lane edit")? {
-        Edit::Advance(advance) => {
-            let through = required(advance.through, "consumed lane cursor")?;
-            let version = Version(required(through.version, "lane cursor version")?);
-            let through = match through.receipt {
-                Some(receipt) => WriterChangeCursor::event(version, array(receipt, "lane cursor receipt")?),
-                None => WriterChangeCursor::commit(version),
-            };
-            LaneCommit::Advance { lane: guard(advance.lane)?, firing: id(advance.event_id)?, through }
-        }
-        Edit::CheckFiring(check) => LaneCommit::CheckFiring { lane: guard(check.lane)?, firing: id(check.event_id)? },
+        Edit::Advance(advance) => LaneCommit::Advance {
+            lane: guard(advance.lane)?, firing: id(advance.event_id)?, through: cursor(advance.through)?,
+        },
+        Edit::CheckFiring(check) => LaneCommit::CheckFiring {
+            lane: guard(check.lane)?, firing: id(check.event_id)?, through: cursor(check.through)?,
+        },
     };
     Ok(ReactionLaneMutation { reaction: id(wire.reaction)?, place: required(wire.place, "lane member place")?, commit })
 }
 
 #[cfg(test)]
 #[test]
-fn canonical_lane_advance_keeps_the_guard_firing_and_receipt() {
+fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
     use rtdb_typed::{
         changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
         submit::reaction::{ReactionLaneMutation, ReactionMutation},
     };
     use rtdb_value::coord::Version;
 
-    let advance = ReactionMutation::Lane(ReactionLaneMutation {
-        reaction: uuid::Uuid::from_u128(1),
-        place: b"queue".to_vec(),
-        commit: LaneCommit::Advance {
-            lane: LaneGuard { start: 17, layout_generation: Version(1), revised_at: Version(2) },
-            firing: uuid::Uuid::from_u128(3),
-            through: WriterChangeCursor::event(Version(4), [5; 32]),
-        },
-    });
-    assert_eq!(reaction_of(reaction(&advance)).unwrap(), advance);
+    let lane = LaneGuard { start: 17, layout_generation: Version(1), revised_at: Version(2) };
+    let firing = uuid::Uuid::from_u128(3);
+    let through = WriterChangeCursor::event(Version(4), [5; 32]);
+    for commit in [LaneCommit::Advance { lane, firing, through }, LaneCommit::CheckFiring { lane, firing, through }] {
+        let edit = ReactionMutation::Lane(ReactionLaneMutation {
+            reaction: uuid::Uuid::from_u128(1), place: b"queue".to_vec(), commit,
+        });
+        assert_eq!(reaction_of(reaction(&edit)).unwrap(), edit);
+    }
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {

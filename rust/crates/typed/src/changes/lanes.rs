@@ -185,13 +185,18 @@ impl<C: LaneCursor> LaneProgress<C> {
         })
     }
 
-    pub fn advance(&self, layout: Layout, lane: &Lane<C>, through: C, at: Version) -> Result<Self> {
+    fn require_consumed_prefix(lane: &Lane<C>, through: C, at: Version) -> Result<()> {
         if through.version() >= at || lane.guard().revised_at >= at {
-            return Err(invalid("A lane advance must consume history before its committing version"));
+            return Err(invalid("A lane edit must consume history before its committing version"));
         }
         if through <= lane.retained_after() {
-            return Err(invalid("A lane advance must consume new history"));
+            return Err(invalid("A lane edit must consume new history"));
         }
+        Ok(())
+    }
+
+    pub fn advance(&self, layout: Layout, lane: &Lane<C>, through: C, at: Version) -> Result<Self> {
+        Self::require_consumed_prefix(lane, through, at)?;
         let mut frontiers = Vec::new();
         for &(window, after) in &self.frontiers {
             let Some(inside) = intersection(window, lane.range) else {
@@ -232,13 +237,19 @@ fn push_run<C: Copy + Ord>(frontiers: &mut Vec<(KeyHashRange, C)>, range: KeyHas
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum LaneCommit<C> {
     Advance { lane: LaneGuard, firing: Uuid, through: C },
-    CheckFiring { lane: LaneGuard, firing: Uuid },
+    CheckFiring { lane: LaneGuard, firing: Uuid, through: C },
 }
 
 impl<C: Copy> LaneCommit<C> {
     pub fn firing(self) -> (LaneGuard, Uuid) {
         match self {
-            Self::Advance { lane, firing, .. } | Self::CheckFiring { lane, firing } => (lane, firing),
+            Self::Advance { lane, firing, .. } | Self::CheckFiring { lane, firing, .. } => (lane, firing),
+        }
+    }
+
+    pub fn through(self) -> C {
+        match self {
+            Self::Advance { through, .. } | Self::CheckFiring { through, .. } => through,
         }
     }
 }
@@ -261,6 +272,17 @@ pub struct LanePublication<C> {
 }
 
 impl<C: LaneCursor> LanePublication<C> {
+    pub fn pending_lane(
+        layout: Layout, prior: &LaneProgress<C>, guard: LaneGuard, firing: Uuid, slot: Option<Slot>,
+    ) -> Result<Lane<C>> {
+        let lane = prior.guarded(layout, guard)?;
+        if !slot.is_some_and(|slot| slot.is_pending_event(firing)) {
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
+                "The exact lane firing is no longer pending"));
+        }
+        Ok(lane)
+    }
+
     pub fn stage(
         layout: Layout, prior: &LaneProgress<C>, commit: LaneCommit<C>, at: Version,
         slot: Option<Slot>,
@@ -268,12 +290,13 @@ impl<C: LaneCursor> LanePublication<C> {
         newest_unconsumed: impl FnOnce(&Lane<C>) -> Result<Option<(u32, C)>>,
     ) -> Result<Option<Self>> {
         let (guard, firing) = commit.firing();
-        let lane = prior.guarded(layout, guard)?;
-        if !slot.is_some_and(|slot| slot.is_pending_event(firing)) {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
-                "The exact lane firing is no longer pending"));
+        let lane = Self::pending_lane(layout, prior, guard, firing, slot)?;
+        let through = commit.through();
+        if matches!(commit, LaneCommit::CheckFiring { .. }) {
+            LaneProgress::require_consumed_prefix(&lane, through, at)?;
+            validate_cursor(&lane, through)?;
+            return Ok(None);
         }
-        let LaneCommit::Advance { through, .. } = commit else { return Ok(None); };
         let progress = prior.advance(layout, &lane, through, at)?;
         validate_cursor(&lane, through)?;
         let lane = progress.lane(layout, guard.start).expect("an advance keeps the lane");
@@ -355,12 +378,27 @@ mod tests {
         let event = Uuid::from_u128(74);
         let mut slots = Slots::default();
         slots.observe_reaction(3, || event).unwrap();
-        let check = LaneCommit::CheckFiring { lane, firing: event };
+        let through = ChangeCursor::Commit(Version(3));
+        let check = LaneCommit::CheckFiring { lane, firing: event, through };
         assert!(LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
             |_, _| panic!("a check never advances"), |_| panic!("a check never seeks receipts")).is_err());
         slots.fire(REACTION_PURPOSE, event, 100).unwrap();
-        assert!(LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
-            |_, _| panic!("a check never advances"), |_| panic!("a check never seeks receipts")).unwrap().is_none());
+        let result = LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
+            |current, cursor| {
+                assert_eq!(current.guard(), lane);
+                assert_eq!(cursor, through);
+                Ok(())
+            }, |_| panic!("a check never seeks receipts for a successor")).unwrap();
+        assert!(result.is_none());
+        let rejected = LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
+            |_, _| Err(invalid("unverified cursor")), |_| panic!("a check never seeks receipts for a successor"));
+        assert_eq!(rejected.err().unwrap().message.as_deref(), Some("unverified cursor"));
+        for through in [ChangeCursor::Commit(Version(1)), ChangeCursor::Commit(Version(4))] {
+            let invalid_prefix = LaneCommit::CheckFiring { lane, firing: event, through };
+            assert!(LanePublication::stage(layout, &progress, invalid_prefix, Version(4), slots.get(REACTION_PURPOSE),
+                |_, _| panic!("prefix bounds are checked before opening a cursor"),
+                |_| panic!("a check never seeks receipts for a successor")).is_err());
+        }
         let restored = Layout { generation: Version(5), ..layout };
         assert!(LanePublication::stage(restored, &progress, check, Version(6), slots.get(REACTION_PURPOSE),
             |_, _| panic!("a check never advances"), |_| panic!("a stale check never seeks receipts")).err().unwrap().is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));

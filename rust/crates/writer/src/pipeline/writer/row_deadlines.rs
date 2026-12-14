@@ -1334,7 +1334,9 @@ mod tests {
         let lane = DeadlineEdits::with_reaction_lane(None, OwnerLaneEdit {
             address, principal, at: Version(4), place_digest: Iid([4; 16]),
             receipts: Arc::clone(predecessor.index()), predecessor,
-            commit: LaneCommit::CheckFiring { lane: guard, firing: Uuid::from_u128(3) },
+            commit: LaneCommit::CheckFiring {
+                lane: guard, firing: Uuid::from_u128(3), through: WriterChangeCursor::commit(Version(2)),
+            },
         });
         let (mut timers, mut ended) = (Timers::new(), Vec::new());
         let error = lane.stage(&index, roots, &mut timers, &mut ended).await.unwrap_err();

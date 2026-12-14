@@ -1223,6 +1223,7 @@ message ReactionEdit {
     message CheckFiring {
       Guard lane = 1;
       optional bytes event_id = 2;
+      Cursor through = 3;
     }
     reserved 4, 5;
     reserved "split", "merge";

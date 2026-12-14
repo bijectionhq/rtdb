@@ -19873,6 +19873,24 @@ class ShellTests(unittest.TestCase):
             "let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);",
             ("let upper = receipts.len();",))
 
+    def test_keyed_firing_cursor_mutants(self):
+        for law, original, mutant in (
+            ("CheckFiring requires its explicitly supplied consumed cursor",
+             "through: change_cursor(check.through.as_ref())?,", "through: WriterChangeCursor::commit(Version(0)),"),
+            ("the private canonical request retains the checked cursor",
+             "LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {\n"
+             "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),",
+             "LaneCommit::CheckFiring { lane, firing, .. } => Edit::CheckFiring(CheckFiring {\n"
+             "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: None,"),
+            ("CheckFiring validates the retained prefix under the exact pending guard",
+             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
+             "LaneProgress::require_consumed_prefix(&lane, through, at)?;"),
+            ("CheckFiring validates the retained prefix under the exact pending guard",
+             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
+             "validate_cursor(&lane, through)?;"),
+        ):
+            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
+
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
         receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"
@@ -19959,7 +19977,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, publication,
             "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, publication,
-            "validate_cursor(&lane, through)?;", ("",))
+            "\n        validate_cursor(&lane, through)?;", ("",))
         self.check_rejected_replacements(shell, "repartition guards and replaces only the by-ID layout (R74)",
             "entry.repartition(principal, expected, count, at)?;",
             ("entry.repartition(principal, expected, count, at)?; self.reaction_slots(roots, &entry).await?;",))

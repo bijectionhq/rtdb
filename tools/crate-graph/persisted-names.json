@@ -284,7 +284,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:86a05077ba0cde21b72f7123f85f9565c5072e08bec9a45edbcba440ce47b068",
+   "schema_id": "proto:d78b650e3528a2dbcf1f36cce3ed92d1472b8b34c75099afb7bc886c9d5490f4",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -4061,6 +4061,7 @@
    "rtdb.data.v1.ReactionLaneEdit.Advance.through=3",
    "rtdb.data.v1.ReactionLaneEdit.CheckFiring.event_id=2",
    "rtdb.data.v1.ReactionLaneEdit.CheckFiring.lane=1",
+   "rtdb.data.v1.ReactionLaneEdit.CheckFiring.through=3",
    "rtdb.data.v1.ReactionLaneEdit.advance=3",
    "rtdb.data.v1.ReactionLaneEdit.check_firing=6",
    "rtdb.data.v1.ReactionLaneEdit.place=2",
@@ -6083,6 +6084,7 @@
    "rtdb.tx.ReactionEdit.Lane.Advance.through=3",
    "rtdb.tx.ReactionEdit.Lane.CheckFiring.event_id=2",
    "rtdb.tx.ReactionEdit.Lane.CheckFiring.lane=1",
+   "rtdb.tx.ReactionEdit.Lane.CheckFiring.through=3",
    "rtdb.tx.ReactionEdit.Lane.Cursor.receipt=2",
    "rtdb.tx.ReactionEdit.Lane.Cursor.version=1",
    "rtdb.tx.ReactionEdit.Lane.Guard.layout_generation=3",

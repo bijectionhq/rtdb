@@ -3017,7 +3017,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     ).unwrap() else { panic!("expected a lane page"); };
     let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
 
-    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event })]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(dues(&db)[0].slot.armed.event_id, event);
     assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, guard).unwrap(), lookup.lane);
     assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
@@ -3040,7 +3040,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![6; 16],
         guards: Vec::new(), alternative: None, within: None, ops: vec![op],
     };
-    let stale = request(edit(LaneCommit::CheckFiring { lane: guard, firing: event }));
+    let stale = request(edit(LaneCommit::CheckFiring { lane: guard, firing: event, through }));
     let repartition = request(Mutation::Reaction(ReactionMutation::Repartition {
         id: reaction, expected_generation: restored, lane_count: LaneCount::ONE,
     }));

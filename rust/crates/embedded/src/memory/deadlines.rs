@@ -409,11 +409,11 @@ impl State {
             let (guard, firing) = edit.commit.firing();
             let lane_address = address.lane(layout.generation, guard.start);
             let slot = self.deadlines.get(lane_address.row()).and_then(|slots| slots.get(REACTION_PURPOSE));
-            // Authenticate generation before decoding any retained cursor from the caller.
-            progress.guarded(layout, guard)?;
+            LanePublication::pending_lane(layout, &progress, guard, firing, slot)?;
             let commit = match edit.commit {
                 LaneCommit::Advance { through, .. } => LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)? },
-                LaneCommit::CheckFiring { .. } => LaneCommit::CheckFiring { lane: guard, firing },
+                LaneCommit::CheckFiring { through, .. } =>
+                    LaneCommit::CheckFiring { lane: guard, firing, through: db.embedded_cursor(through)? },
             };
             let staged = LanePublication::stage(layout, &progress, commit, at, slot,
                 |lane, through| db.require_lane_cursor(address, key, lane, through),

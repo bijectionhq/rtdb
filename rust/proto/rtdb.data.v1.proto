@@ -1016,6 +1016,8 @@ message ReactionLaneEdit {
   message CheckFiring {
     ReactionLaneGuard lane = 1;
     bytes event_id = 2;
+    // Inclusive end of the exact lane prefix checked for this firing.
+    ChangeCursor through = 3;
   }
   reserved 4, 5;
   reserved "split", "merge";

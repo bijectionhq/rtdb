@@ -538,6 +538,7 @@ invariant SpeculativeReadObservesDecided {
 -- The consumed cursor precedes the settling frame and exceeds the lane's oldest frontier.
 -- The writer validates an event cursor against a retained matching receipt and a complete cursor against the surviving retained cut.
 -- A keyed owner scan applies each constituent window's start and the inclusive final writer receipt before opening candidates, including when that receipt ends inside a commit.
+-- CheckFiring requires the same consumed cursor binding and retained prefix check before judging effects of the pending firing.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
 -- The due runner converts only the exact old slot and recomputes when a competing append or due wins the root CAS.

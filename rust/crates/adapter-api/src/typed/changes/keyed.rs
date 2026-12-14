@@ -100,7 +100,7 @@ fn lane_guard(wire: Option<&proto::ReactionLaneGuard>) -> Result<LaneGuard, Stat
 }
 
 fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCursor, Status> {
-    let cursor = wire.ok_or_else(|| invalid("A lane advance requires its consumed cursor"))?;
+    let cursor = wire.ok_or_else(|| invalid("A lane edit requires its consumed cursor"))?;
     let version = Version(cursor.position);
     match &cursor.event {
         Some(event) if cursor.position != 0 => {
@@ -109,6 +109,13 @@ fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCurso
         }
         Some(_) => Err(invalid("The empty commit has no writer receipts")),
         None => Ok(WriterChangeCursor::commit(version)),
+    }
+}
+
+fn change_cursor_to_wire(cursor: WriterChangeCursor, interest: u64) -> proto::ChangeCursor {
+    proto::ChangeCursor {
+        position: cursor.version().0,
+        event: cursor.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest }),
     }
 }
 
@@ -127,6 +134,7 @@ pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation,
         Edit::CheckFiring(check) => LaneCommit::CheckFiring {
             lane: lane_guard(check.lane.as_ref())?,
             firing: reaction_id(&check.event_id).ok_or_else(|| invalid("A firing check requires the pending firing"))?,
+            through: change_cursor(check.through.as_ref())?,
         },
     };
     Ok(ReactionLaneMutation { reaction, place: wire.place.to_vec(), commit })
@@ -138,13 +146,11 @@ pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit
     let encoded = match edit.commit {
         LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
             lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),
-            through: Some(proto::ChangeCursor {
-                position: through.version().0,
-                event: through.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
-            }),
+            through: Some(change_cursor_to_wire(through, 0)),
         }),
-        LaneCommit::CheckFiring { lane, firing } => Edit::CheckFiring(CheckFiring {
+        LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {
             lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),
+            through: Some(change_cursor_to_wire(through, 0)),
         }),
     };
     proto::ReactionLaneEdit { reaction: edit.reaction.as_bytes().to_vec().into(), place: edit.place.clone().into(), edit: Some(encoded) }
@@ -157,10 +163,7 @@ pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> pr
         lane_range: Some(range(lane.range())),
         windows: lane.windows().map(|(window, cursor)| proto::reaction_lane_cursor::Window {
             range: Some(range(window)),
-            after: Some(proto::ChangeCursor {
-                position: cursor.version().0,
-                event: cursor.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest }),
-            }),
+            after: Some(change_cursor_to_wire(cursor, interest)),
         }).collect(),
     }
 }
@@ -246,20 +249,24 @@ mod tests {
     }
 
     #[test]
-    fn check_firing_requires_generation_and_event() {
-        let wire = |generation, event_id| proto::ReactionLaneEdit {
+    fn check_firing_requires_generation_event_and_consumed_cursor() {
+        let wire = |generation, event_id, through| proto::ReactionLaneEdit {
             reaction: Uuid::from_u128(1).as_bytes().to_vec().into(), place: b"queue".to_vec().into(),
             edit: Some(proto::reaction_lane_edit::Edit::CheckFiring(proto::reaction_lane_edit::CheckFiring {
                 lane: Some(proto::ReactionLaneGuard { start: Some(0), revised_at: Some(4), layout_generation: generation }),
-                event_id,
+                event_id, through,
             })),
         };
         let event = Uuid::from_u128(2);
-        assert!(lane_edit(&wire(None, event.as_bytes().to_vec().into())).is_err());
-        assert!(lane_edit(&wire(Some(3), Default::default())).is_err());
-        let accepted = lane_edit(&wire(Some(3), event.as_bytes().to_vec().into())).unwrap();
+        let through = WriterChangeCursor::event(Version(6), [7; 32]);
+        let cursor = Some(change_cursor_to_wire(through, 0));
+        assert!(lane_edit(&wire(None, event.as_bytes().to_vec().into(), cursor.clone())).is_err());
+        assert!(lane_edit(&wire(Some(3), Default::default(), cursor.clone())).is_err());
+        let missing = lane_edit(&wire(Some(3), event.as_bytes().to_vec().into(), None)).unwrap_err();
+        assert_eq!(missing.code(), tonic::Code::InvalidArgument);
+        let accepted = lane_edit(&wire(Some(3), event.as_bytes().to_vec().into(), cursor)).unwrap();
         assert_eq!(accepted.commit, LaneCommit::CheckFiring {
-            lane: LaneGuard { start: 0, layout_generation: Version(3), revised_at: Version(4) }, firing: event,
+            lane: LaneGuard { start: 0, layout_generation: Version(3), revised_at: Version(4) }, firing: event, through,
         });
         assert_eq!(lane_edit(&lane_edit_to_wire(&accepted)).unwrap(), accepted);
     }
