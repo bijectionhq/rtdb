@@ -287,7 +287,8 @@ impl DatabaseOpener {
             next = lineage::lineage(&self.store, ancestor).await?.parent();
         }
         for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, ancestors).await? {
-            if let Some((_, windows)) = retirement::frontier_with_windows(&self.store, self.domain.as_str(), issuer).await? {
+            if let Some(frontier) = retirement::admission_frontier(&self.store, self.domain.as_str(), issuer).await? {
+                let windows = frontier.windows;
                 skew = Some(skew.map_or(windows.skew_ceil, |skew| skew.max(windows.skew_ceil)));
             }
         }

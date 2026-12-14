@@ -63,7 +63,6 @@ mod erase_retirement;
 mod disposed_log;
 pub(super) mod disposal_evidence;
 
-pub use erase_retirement::SignedLineageFloor;
 
 pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
@@ -713,7 +712,7 @@ impl Reclamation<'_> {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 Arc::clone(self.storage.store()), log.database(),
             ).collect_retired(self.storage.object_retirement()).await?;
-            let retired = self.retire_erases(log).await?;
+            let retired = self.retire_erases(log.database()).await?;
             collected.deleted += retired.deleted;
             collected.pending += retired.pending;
         }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::erase_ledger::{corrupt, page_prefix, put_unit};
+use super::{erase_ledger::{corrupt, page_prefix, put_unit}, retirement};
 
 const DIGEST_BYTES: usize = 32;
 const PAGE_UNITS: usize = 4096;
@@ -21,6 +21,7 @@ type Hash = [u8; DIGEST_BYTES];
 
 /// The root and bounds of one sorted, immutable digest set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DigestSet {
     pub root: Hash,
     pub count: u64,
@@ -29,19 +30,36 @@ pub struct DigestSet {
 
 /// One imported bulk closure. Held units remain masked while their purge is excluded.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BulkClosure {
     pub id: Hash,
     pub set: DigestSet,
     pub excluded: Option<DigestSet>,
 }
 
+impl BulkClosure {
+    pub(super) fn commit_to(&self, digest: &mut Sha256) {
+        digest.update(self.id);
+        for set in [Some(self.set), self.excluded] {
+            digest.update([u8::from(set.is_some())]);
+            if let Some(set) = set {
+                digest.update(set.root);
+                digest.update(set.count.to_be_bytes());
+                digest.update(set.page_bytes.to_be_bytes());
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Index {
     count: u64,
     pages: Vec<Page>,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Page {
     first: Hash,
     last: Hash,
@@ -51,6 +69,7 @@ struct Page {
 
 /// A negative test over a single immutable page. Positive answers require checking the exact digests.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct XorFilter {
     seed: u8,
     fingerprints: Bytes,
@@ -160,11 +179,18 @@ impl<'a> DigestPages<'a> {
         Ok(DigestSet { root, count, page_bytes: PAGE_BYTES as u32 })
     }
 
+    async fn read(&self, store: &UnitStore, kind: &str, hash: Hash) -> Result<Bytes> {
+        retirement::require_entry(store, self.domain, self.issuer, self.position).await?;
+        let read = store.read_object(&self.key(kind, hash)?, ObjectRead::Whole).await;
+        retirement::require_entry(store, self.domain, self.issuer, self.position).await?;
+        Ok(read?)
+    }
+
     async fn index(&self, store: &UnitStore, set: DigestSet) -> Result<Index> {
         if set.count == 0 || set.page_bytes != PAGE_BYTES as u32 {
             return Err(corrupt("Invalid bulk closure digest set bounds"));
         }
-        let bytes = store.read_object(&self.key("index", set.root)?, ObjectRead::Whole).await?;
+        let bytes = self.read(store, "index", set.root).await?;
         if content_hash(b"index", &bytes) != set.root {
             return Err(corrupt("Bulk closure index does not match its digest"));
         }
@@ -181,7 +207,7 @@ impl<'a> DigestPages<'a> {
     }
 
     async fn read_page(&self, store: &UnitStore, range: &Page, count: usize) -> Result<Vec<Hash>> {
-        let bytes = store.read_object(&self.key("page", range.digest)?, ObjectRead::Whole).await?;
+        let bytes = self.read(store, "page", range.digest).await?;
         if bytes.len() != count * DIGEST_BYTES || content_hash(b"page", &bytes) != range.digest {
             return Err(corrupt("Bulk closure page does not match its index"));
         }
@@ -250,6 +276,19 @@ impl<'a> DigestPages<'a> {
         Ok(())
     }
 
+    pub(super) async fn covered_by(&self, store: &UnitStore, set: DigestSet, purged: &BTreeSet<Hash>) -> Result<bool> {
+        if (purged.len() as u64) < set.count {
+            return Ok(false);
+        }
+        let index = self.index(store, set).await?;
+        for (page, range) in index.pages.iter().enumerate() {
+            if self.read_page(store, range, page_count(set, page)).await?.iter().any(|unit| !purged.contains(unit)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub(super) async fn all(&self, store: &UnitStore, set: DigestSet, limit: u64) -> Result<Vec<Hash>> {
         let bytes = set.count.saturating_mul(DIGEST_BYTES as u64);
         if bytes > limit {
@@ -294,5 +333,22 @@ mod tests {
                 "bulk-page-abababababababababababababababababababababababababababababababab",
             ),
         );
+    }
+
+    #[tokio::test]
+    async fn bulk_retirement_checks_exact_coverage_across_digest_pages() {
+        let store = rtdb_unit_store::memory::writer();
+        let pages = DigestPages::new("test", Uuid::from_u128(1), 0x42);
+        let digests: Vec<_> = (0..=PAGE_UNITS as u64).map(|index| {
+            let mut digest = [0; 32];
+            digest[..8].copy_from_slice(&index.to_be_bytes());
+            digest
+        }).collect();
+        let set = pages.write(&store, &digests).await.unwrap();
+        let mut covered: BTreeSet<_> = digests.iter().copied().collect();
+        assert!(pages.covered_by(&store, set, &covered).await.unwrap());
+        covered.remove(&digests[PAGE_UNITS]);
+        covered.insert([0xff; 32]);
+        assert!(!pages.covered_by(&store, set, &covered).await.unwrap());
     }
 }

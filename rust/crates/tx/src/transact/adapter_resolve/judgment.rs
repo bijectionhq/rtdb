@@ -111,7 +111,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     });
     // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
     predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
-        adapter.binding_retirement.map(|windows| (binding_commit, windows.w_floor, windows.skew_ceil)));
+        adapter.binding_retirement.map(|retirement| {
+            let commit = binding_commit.max(retirement.retired_through.unwrap_or(Timestamp::MIN));
+            (commit, retirement.windows.w_floor, retirement.windows.skew_ceil)
+        }));
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
     let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest());

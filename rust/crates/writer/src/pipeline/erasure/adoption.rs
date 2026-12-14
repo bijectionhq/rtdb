@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_erase_ledger::retirement::{self, RetirementWindows};
-use rtdb_tx::transact::{GuardedWrite, Receipt};
+use rtdb_tx::transact::{BindingRetirement, GuardedWrite, Receipt};
 use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, DescendantBindingReader, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
 use rtdb_lineage::lineage;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -78,14 +78,16 @@ impl ErasureView<'_> {
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
+            let mut retired_through = None;
             let mut adoption = AdoptionEvidence::default();
             for issuer in self.database.chain_of(ancestors).await? {
-                if let Some((frontier, durable)) = retirement::frontier_with_windows(store, &options.domain, issuer).await? {
-                    windows = Some(windows.map_or(durable, |current| current.join(durable)));
-                    adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.through));
+                if let Some(frontier) = retirement::admission_frontier(store, &options.domain, issuer).await? {
+                    windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));
+                    retired_through = retired_through.max(frontier.retired_through);
+                    adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.record.through));
                 }
             }
-            let request = request.with_binding_retirement(windows);
+            let request = request.with_binding_retirement(windows.map(|windows| BindingRetirement { windows, retired_through }));
             if descendants.is_empty() { return Ok(request); }
             if let Some(previous) = request.binding_adoption() {
                 adoption.probes.clone_from(&previous.probes);

@@ -844,3 +844,136 @@ fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
         rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted),
     );
 }
+
+mod erase_retirement {
+    use super::*;
+    use rtdb_erase_ledger::{
+        erase_ledger::{self, BulkImport, EraseLedger, MaskingMarks, OwedEntry},
+        purge_archive::ArchivedPurge,
+        retirement::{self, EnabledRetirement, Windows},
+    };
+    use rtdb_fold_core::erasure::EraseInflight;
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+    use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp, unit_digest::{GenerationUnit, PurgedGenerations}};
+    use std::collections::BTreeSet;
+
+    const DOMAIN: &str = "test";
+    const ERASED: Timestamp = Timestamp(10);
+    const ERASE_BY: Timestamp = Timestamp(200_000_000);
+    const EXPIRED: i64 = 120_000_011;
+    const SCOPE: [Uuid; 2] = [DATABASE, CHILD];
+
+    fn retirement_fixture() -> (Fixture, EraseLedger, Arc<UnitStore>) {
+        let (mut cell, store) = fixture();
+        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(registers, DOMAIN.into(), clock);
+        let enabled = EnabledRetirement::authorize(
+            Windows { witness: Duration::from_secs(120), decision: Duration::from_secs(10), skew: Duration::from_secs(1) },
+            &BTreeSet::from(["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()]),
+        ).unwrap();
+        cell.erasure = cell.erasure.with_masking_marks(Some(marks.clone())).with_retirement_windows(Some(enabled));
+        let ledger = EraseLedger::new(Arc::clone(&store), store.as_ref().clone(), DOMAIN.into(), DATABASE, Some(marks));
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
+        let (_, writer) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        (cell, ledger, writer)
+    }
+
+    async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
+        ledger.write_with_kept_totals(writer, OwedEntry {
+            position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], units, resolves: &[],
+            scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }, BTreeSet::new(), generations, None).await.unwrap();
+        ledger.publish_and_mark(position).await.unwrap();
+    }
+
+    async fn receipt(cell: &Fixture, position: u64, held: u64, child_settled: bool) -> ArchivedPurge {
+        let (entry, subjects) = erase_ledger::subjects(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
+        let issuer = DatabaseId::from_uuid(DATABASE);
+        let child = DatabaseId::from_uuid(CHILD);
+        let mut members = std::collections::BTreeMap::from([(issuer, MemberDischarge::CoveredThrough(position))]);
+        if child_settled {
+            members.insert(child, MemberDischarge::ClearAt(position));
+        }
+        ArchivedPurge {
+            erased: TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e },
+            observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
+            evidence: PurgeEvidence {
+                surfaces: [StoreSurface::Log, StoreSurface::Replica].into_iter().map(|surface| SurfaceLine {
+                    surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
+                    digest: [3; 32], settled: Some(Timestamp(25)),
+                }).collect(),
+                key_posture: [4; 32], databases: members.keys().copied().collect(), held, audit: [5; 32],
+                kept_totals: Default::default(), retired: None,
+                family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
+                durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn settled_erase_retires_at_keeper_time_with_a_cold_fork_and_keeps_generation_floors() {
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
+        cell.create(CHILD).await;
+        assert!(matches!(cell.observer(CHILD).head().await.unwrap().value, Head::Cold(_)));
+        assert!(CollectionRecords::new(&cell.store).read_root_register(CHILD).await.unwrap().is_none());
+
+        let position = 8;
+        let protection = [6; 32];
+        let generations = [GenerationUnit { protection, generation: 3 }].into_iter().collect();
+        publish_erase(&ledger, &writer, position, &[[1; 32]], generations).await;
+        let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        let archive = cell.erasure.purge_archive().unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED - 1);
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        let settled = receipt(&cell, position, 0, true).await;
+        archive.archive(DATABASE, position, settled.clone()).await.unwrap();
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
+        let frontier = retirement::admission_frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap();
+        assert_eq!(frontier.record.through, position);
+        assert_eq!(frontier.record.floor, position + 1);
+        assert_eq!(frontier.retired_through, Some(Timestamp(EXPIRED)));
+        assert_eq!(retirement::generations(&cell.store, DOMAIN, DATABASE).await.unwrap().get(&protection), Some(3));
+        assert_eq!(archive.read(DATABASE, position).await.unwrap(), Some(settled));
+        assert_eq!(erase_ledger::written_entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap_err().code,
+            rtdb_erase_ledger::errors::ERASE_RETIRED);
+    }
+
+    #[tokio::test]
+    async fn bulk_retirement_waits_for_exact_certified_coverage_and_then_retires_the_suffix() {
+        let (cell, ledger, writer) = retirement_fixture();
+        let [first, excluded, other] = [[1; 32], [2; 32], [3; 32]];
+        let bulk = 5;
+        let last = 12;
+        ledger.write_bulk(&writer, BulkImport {
+            position: bulk, id: [4; 32], t_e: ERASED, erase_by: ERASE_BY, scope: SCOPE.to_vec(),
+            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(), digests: &[first, excluded],
+            excluded: &[excluded], custody_edep: None,
+        }).await.unwrap();
+        ledger.publish_and_mark(bulk).await.unwrap();
+        let archive = cell.erasure.purge_archive().unwrap();
+        for (position, unit, held, child_settled) in [(8, first, 0, true), (9, excluded, 1, true), (10, other, 0, true), (11, excluded, 0, false)] {
+            publish_erase(&ledger, &writer, position, &[unit], Default::default()).await;
+            archive.archive(DATABASE, position, receipt(&cell, position, held, child_settled).await).await.unwrap();
+        }
+        publish_erase(&ledger, &writer, last, &[excluded], Default::default()).await;
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert_eq!(ledger.listed().await.unwrap(), vec![bulk, 8, 9, 10, 11, last]);
+
+        archive.archive(DATABASE, last, receipt(&cell, last, 0, true).await).await.unwrap();
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 6);
+        assert!(ledger.listed().await.unwrap().is_empty());
+        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, last);
+        assert!(retirement::at(&cell.store, DOMAIN, DATABASE, bulk).await.unwrap().is_some());
+        assert_eq!(ledger.bulk_resolution_page(bulk, 0).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASE_RETIRED);
+        let prefix = ObjectKey::new(format!("data/{DOMAIN}/erase-ledger/pages/{}/{bulk:016x}", DATABASE.simple())).unwrap();
+        assert!(cell.store.list(Some(&prefix)).await.unwrap().is_empty());
+    }
+}

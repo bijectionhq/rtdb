@@ -9,17 +9,23 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{erase_ledger::{self, Entry}, purge_archive::ArchivedPurge};
+use super::{
+    bulk::DigestPages,
+    erase_ledger::{self, Entry},
+    purge_archive::{ArchivedPurge, PurgeArchive},
+};
 
 /// A durable commitment through one ledger position. Deletion can follow only a published record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Retirement {
     pub through: u64,
+    /// Exclusive ledger boundary reported on retired purge receipts.
     pub floor: u64,
     pub digest: [u8; 32],
 }
@@ -31,19 +37,32 @@ pub struct EligibleRetirement {
     record: Retirement,
     generations: PurgedGenerations,
     windows: RetirementWindows,
+    keeper_lower: Timestamp,
 }
 
 /// Irreversible authority that must survive removal of exact-unit digests and historical subject selectors.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Head {
     retirement: Retirement,
     generations: PurgedGenerations,
     #[serde(default = "RetirementWindows::unknown_history")]
     windows: RetirementWindows,
+    #[serde(default)]
+    retired_through: Option<Timestamp>,
+}
+
+/// Binding admission evidence read atomically with the position frontier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetirementFrontier {
+    pub record: Retirement,
+    pub windows: RetirementWindows,
+    pub retired_through: Option<Timestamp>,
 }
 
 /// History-wide extrema of the retirement policy used by an issuer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RetirementWindows {
     pub w_floor: Duration,
     pub skew_ceil: Duration,
@@ -73,11 +92,13 @@ pub struct Windows {
 }
 
 impl Windows {
-    fn elapsed(self, erased: Timestamp, witnessed_lower: Timestamp) -> bool {
-        let age = i128::from(witnessed_lower.0) - i128::from(erased.0);
+    fn elapsed(self, entry: &Entry, lower: Timestamp) -> bool {
+        // Under CU1, the latest admissible mint before the erase is t_e + MINT_SKEW.
+        // The proposal horizon consumes the same MINT_SKEW, giving t_e + witness as the upper expiry bound.
+        let age = i128::from(lower.0) - i128::from(entry.t_e.0);
         u128::try_from(age).is_ok_and(|age| {
-            age >= self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()
-        })
+            age > self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()
+        }) && entry.inflight().is_ok_and(|inflight| lower > inflight.deadline(entry.t_e))
     }
 }
 
@@ -163,14 +184,16 @@ async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Hea
 
 /// The last certified position, including entries whose objects have already been removed.
 pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Retirement>> {
-    Ok(frontier_with_windows(store, domain, issuer).await?.map(|(retirement, _)| retirement))
+    Ok(admission_frontier(store, domain, issuer).await?.map(|frontier| frontier.record))
 }
 
-/// Reads the committed frontier and its policy extrema from the same head.
-pub async fn frontier_with_windows(
+/// Reads the committed frontier, its keeper-witnessed time and policy extrema from the same head.
+pub async fn admission_frontier(
     store: &UnitStore, domain: &str, issuer: Uuid,
-) -> Result<Option<(Retirement, RetirementWindows)>> {
-    Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(head, _)| (head.retirement, head.windows)))
+) -> Result<Option<RetirementFrontier>> {
+    Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(head, _)| RetirementFrontier {
+        record: head.retirement, windows: head.windows, retired_through: head.retired_through,
+    }))
 }
 
 /// Durable generation floor constraints carried out of the retired entries.
@@ -212,54 +235,105 @@ pub async fn require_lineage_basis(store: &UnitStore, domain: &str, mut issuer: 
     }
 }
 
-/// The shared guard and digest for publishing the next retirement on an ordered ledger view.
+/// Checks the next ordinary erase without consulting history roots.
 pub fn retire_through(
-    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, floor: u64, archive: Option<&ArchivedPurge>,
+    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,
     enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
-    let windows = enabled.windows();
-    if entry.bulk_closure.is_some() || now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }
-    if archive?.evidence.family_mask_digest != Some(erase_ledger::family_mask_digest(issuer, &entry.units, subjects)) {
-        return None;
-    }
-    let record = retirement_at(issuer, position, entry, floor, archive, windows, now.lower(), previous)?;
-    Some(EligibleRetirement {
-        issuer, previous, record, generations: entry.purged_generations.clone(), windows: RetirementWindows::from_config(windows),
-    })
+    let mask = settled_mask(issuer, position, entry, subjects, archive?)?;
+    ordinary_retirement(issuer, position, entry, mask, enabled.windows(), now.lower(), previous)
 }
 
-fn retirement_at(
-    issuer: Uuid, position: u64, entry: &Entry, floor: u64, archive: Option<&ArchivedPurge>,
-    windows: Windows, witnessed_lower: Timestamp, previous: Option<Retirement>,
-) -> Option<Retirement> {
-    if position >= floor || previous.is_some_and(|record| position <= record.through)
-        || !windows.elapsed(entry.t_e, witnessed_lower)
-    {
-        return None;
-    }
-    let archive = archive?;
+fn settled_mask(
+    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,
+) -> Option<[u8; 32]> {
     if archive.erased.basis.database_id() != *issuer.as_bytes() || archive.erased.basis.position() != position
         || archive.erased.system_time != entry.t_e || archive.erase_by != entry.erase_by || !archive.is_settled()
     {
         return None;
     }
-    let units: BTreeSet<_> = entry.units.iter().copied().collect();
+    let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
+    (archive.evidence.family_mask_digest == Some(mask)).then_some(mask)
+}
+
+fn ordinary_retirement(
+    issuer: Uuid, position: u64, entry: &Entry, mask: [u8; 32], windows: Windows, lower: Timestamp,
+    previous: Option<Retirement>,
+) -> Option<EligibleRetirement> {
+    let units: BTreeSet<_> = entry.ordinary_purge_units()?.iter().copied().collect();
+    // Keep the commitment identical if an earlier collector staged the journal record before updating its head.
     let mut digest = Sha256::new();
     digest.update(b"rtdb.erase-retirement.v1\0");
     digest.update(issuer.as_bytes());
     digest.update(previous.map_or([0; 32], |record| record.digest));
     digest.update(position.to_be_bytes());
-    digest.update(archive.evidence.family_mask_digest?);
+    digest.update(mask);
     digest.update((units.len() as u64).to_be_bytes());
     for unit in units {
         digest.update(unit);
     }
-    Some(Retirement { through: position, floor, digest: digest.finalize().into() })
+    eligible(issuer, position, entry, digest.finalize().into(), windows, lower, previous)
+}
+
+/// A bulk entry carries no purge receipt of its own.
+/// Each digest, including held exclusions, needs a later settled family erase in the issuer's committed suffix.
+pub async fn retire_bulk_through(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, entry: &Entry, suffix: &[u64],
+    archive: &PurgeArchive<'_>, enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,
+) -> Result<Option<EligibleRetirement>> {
+    let Some(bulk) = &entry.bulk_closure else { return Ok(None) };
+    let windows = enabled.windows();
+    let lower = now.lower();
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.bulk-closure-retirement.v1\0");
+    digest.update(issuer.as_bytes());
+    digest.update(previous.map_or([0; 32], |record| record.digest));
+    digest.update(position.to_be_bytes());
+    bulk.commit_to(&mut digest);
+    let Some(eligible) = eligible(issuer, position, entry, digest.finalize().into(), windows, lower, previous) else {
+        return Ok(None);
+    };
+
+    let scope: BTreeSet<_> = entry.scope.iter().copied().map(DatabaseId).collect();
+    let mut purged = BTreeSet::new();
+    for &later in suffix {
+        if later <= position { continue; }
+        let Some(receipt) = archive.read(issuer, later).await? else { continue };
+        let (candidate, subjects) = erase_ledger::subjects(store, domain, issuer, later).await?;
+        let Some(units) = candidate.ordinary_purge_units() else { continue };
+        if !candidate.resolves.is_empty() || receipt.evidence.held != 0 || !windows.elapsed(&candidate, lower)
+            || settled_mask(issuer, later, &candidate, &subjects, &receipt).is_none()
+            || !receipt.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
+                scope.iter().all(|member| settlement.members.contains_key(member))
+            })
+        {
+            continue;
+        }
+        purged.extend(units);
+    }
+
+    let pages = DigestPages::new(domain, issuer, position);
+    Ok(pages.covered_by(store, bulk.set, &purged).await?.then_some(eligible))
+}
+
+fn eligible(
+    issuer: Uuid, position: u64, entry: &Entry, digest: [u8; 32], windows: Windows, lower: Timestamp,
+    previous: Option<Retirement>,
+) -> Option<EligibleRetirement> {
+    if previous.is_some_and(|record| position <= record.through) || !windows.elapsed(entry, lower) {
+        return None;
+    }
+    let floor = position.checked_add(1)?;
+    Some(EligibleRetirement {
+        issuer, previous, record: Retirement { through: position, floor, digest },
+        generations: entry.purged_generations.clone(),
+        windows: RetirementWindows::from_config(windows), keeper_lower: lower,
+    })
 }
 
 /// Publishes a record for the next eligible entry. Readers begin refusing it as soon as the record lands.
 pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
-    let EligibleRetirement { issuer, previous, record, mut generations, mut windows } = eligible;
+    let EligibleRetirement { issuer, previous, record, mut generations, mut windows, keeper_lower } = eligible;
     if let Some(record) = at(store, domain, issuer, record.through).await? {
         return Ok(record);
     }
@@ -274,13 +348,15 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
         CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
             .filter(|winner| winner.digest == record.digest).ok_or_else(invalid)?,
     };
+    let mut retired_through = Some(keeper_lower);
     if let Some((old, _)) = &observed {
+        retired_through = retired_through.max(old.retired_through);
         generations.join(&old.generations);
         windows = windows.join(old.windows);
     }
     let mut body = Vec::new();
     // This swap makes the entry retired. Its policy moves in the same swap, before any deletion.
-    ciborium::into_writer(&Head { retirement: record, generations, windows }, &mut body).map_err(|_| invalid())?;
+    ciborium::into_writer(&Head { retirement: record, generations, windows, retired_through }, &mut body).map_err(|_| invalid())?;
     let bytes = Bytes::from(body);
     let advanced = match observed {
         Some((_, tag)) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
@@ -331,23 +407,59 @@ mod tests {
     }
 
     #[test]
-    fn retirement_requires_each_boundary_independently() {
+    fn retired_receipts_require_the_exact_settled_mask() {
         let issuer = Uuid::from_u128(1);
-        let (entry, archive) = archived(issuer, 8);
-        let windows = Windows {
-            witness: Duration::from_micros(20), decision: Duration::from_micros(10), skew: Duration::from_micros(5),
-        };
-        let decide = |floor, receipt, now, windows| {
-            retirement_at(issuer, 8, &entry, floor, receipt, windows, Timestamp(now), None)
-        };
-        assert!(decide(8, Some(&archive), 30, windows).is_none());
-        assert!(decide(7, Some(&archive), 30, windows).is_none());
-        assert!(decide(9, None, 30, windows).is_none());
-        assert!(decide(9, Some(&archive), 29, windows).is_none());
-        let long_lease = Windows { decision: Duration::from_micros(17), ..windows };
-        assert!(decide(9, Some(&archive), 30, long_lease).is_none());
-        assert!(decide(9, Some(&archive), 32, long_lease).is_some());
-        assert!(decide(9, Some(&archive), 30, windows).is_some());
+        let (entry, mut archive) = archived(issuer, 8);
+        let subjects = ErasedSubjects { t_e: entry.t_e, version: 8, tables: Default::default(), versions: Default::default() };
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        let digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
+        archive.evidence.family_mask_digest = Some(digest);
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), Some(digest));
+        assert_eq!(settled_mask(issuer, 9, &entry, &subjects, &archive), None);
+        archive.evidence.surfaces[0].state = SurfaceState::Pending;
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        archive.evidence.surfaces[0].state = SurfaceState::Punctured;
+        archive.evidence.durable_settlement.as_mut().unwrap().key_shredded_positions.clear();
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+    }
+
+    #[test]
+    fn retirement_requires_each_time_boundary_independently() {
+        let (entry, _) = archived(Uuid::from_u128(1), 8);
+        let window = Duration::from_micros(entry.inflight_micros);
+        let skew = Duration::from_micros(5);
+        let fixed_expiry = entry.inflight_micros as i64 + entry.t_e.0;
+        let windows = Windows { witness: window, decision: Duration::ZERO, skew };
+        assert!(!windows.elapsed(&entry, Timestamp(fixed_expiry)));
+        assert!(windows.elapsed(&entry, Timestamp(fixed_expiry + 1)));
+        let long_lease = Windows { decision: window, ..windows };
+        assert!(!long_lease.elapsed(&entry, Timestamp(fixed_expiry + 4)));
+        assert!(long_lease.elapsed(&entry, Timestamp(fixed_expiry + 5)));
+        let inflight_only = Windows { witness: Duration::ZERO, ..windows };
+        assert!(!inflight_only.elapsed(&entry, Timestamp(fixed_expiry)));
+        assert!(inflight_only.elapsed(&entry, Timestamp(fixed_expiry + 1)));
+        let witness_only = Windows { witness: window + Duration::from_secs(1), ..windows };
+        assert!(!witness_only.elapsed(&entry, Timestamp(fixed_expiry + 1_000_000)));
+        assert!(witness_only.elapsed(&entry, Timestamp(fixed_expiry + 1_000_001)));
+    }
+
+    #[test]
+    fn legacy_retirement_heads_have_no_time_floor_and_unknown_fields_are_refused() {
+        let prior = serde_json::json!({
+            "retirement": { "through": 5, "floor": 10, "digest": vec![0; 32] },
+            "generations": PurgedGenerations::default(),
+        });
+        let head: Head = serde_json::from_value(prior.clone()).unwrap();
+        assert_eq!(head.retirement.through, 5);
+        assert_eq!(head.retired_through, None);
+        assert_eq!(head.windows, RetirementWindows::unknown_history());
+
+        for field in ["head", "retirement"] {
+            let mut corrupted = prior.clone();
+            let target = if field == "head" { &mut corrupted } else { &mut corrupted["retirement"] };
+            target["unknown"] = serde_json::json!(true);
+            assert!(serde_json::from_value::<Head>(corrupted).is_err());
+        }
     }
 
     #[tokio::test]
@@ -355,13 +467,82 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
         let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
-        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), windows: WINDOWS };
+        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100) };
         assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
         assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
         assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
         assert!(erase_ledger::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
         assert_eq!(require_basis(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
         assert!(require_basis(&store, "domain", issuer, 9).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_entry_read_racing_publication_refuses_while_the_object_is_still_present() {
+        use std::{ops::Range, sync::{Arc, Mutex}};
+        use rtdb_blob::{BlobMeta, BlobStore, ListContinuation, ListPage, NamespaceId, ReadContext, StagePayload, UploadToken, error::Result as BlobResult};
+
+        struct RetireDuringRead {
+            inner: Arc<dyn BlobStore>,
+            store: Arc<UnitStore>,
+            target: ObjectKey,
+            retirement: Mutex<Option<EligibleRetirement>>,
+        }
+
+        #[async_trait::async_trait]
+        impl BlobStore for RetireDuringRead {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+
+            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> {
+                let bytes = self.inner.read(key, range, ctx).await?;
+                if key == &self.target {
+                    let retirement = self.retirement.lock().unwrap().take();
+                    if let Some(retirement) = retirement {
+                        publish(&self.store, "domain", retirement).await.unwrap();
+                    }
+                }
+                Ok(bytes)
+            }
+
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> {
+                self.inner.get_tagged(key, ctx).await
+            }
+            async fn create(&self, _: &ObjectKey, _: Bytes) -> BlobResult<CreateOutcome> { unreachable!() }
+            async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> BlobResult<ReplaceOutcome> { unreachable!() }
+            async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> BlobResult<bool> { unreachable!() }
+            async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> BlobResult<ListPage> {
+                unreachable!()
+            }
+            async fn stage(&self, _: &ObjectKey, _: StagePayload) -> BlobResult<UploadToken> { unreachable!() }
+            async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
+            async fn abort(&self, _: &UploadToken) -> BlobResult<()> { unreachable!() }
+            async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
+        }
+
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = memory.writer();
+        let issuer = Uuid::from_u128(1);
+        let (entry, _) = archived(issuer, 8);
+        let key = erase_ledger::entry_key("domain", issuer, 8).unwrap();
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&entry, &mut bytes).unwrap();
+        erase_ledger::put_unit(store, key.clone(), Bytes::from(bytes)).await.unwrap();
+        assert!(erase_ledger::written_entry(store, "domain", issuer, 8).await.unwrap().is_some());
+
+        let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
+        let retirement = EligibleRetirement {
+            issuer, previous: None, record, generations: PurgedGenerations::default(),
+            windows: WINDOWS, keeper_lower: Timestamp(100),
+        };
+        let target = ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(&key).unwrap();
+        let reader = memory.reader(|inner| Arc::new(RetireDuringRead {
+            inner, store: Arc::clone(store), target, retirement: Mutex::new(Some(retirement)),
+        }));
+        assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), None);
+        assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
+        assert_eq!(frontier(&reader, "domain", issuer).await.unwrap(), Some(record));
+        assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
+        assert_eq!(erase_ledger::written_entry(&reader, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
     }
 
     #[tokio::test]
@@ -375,13 +556,13 @@ mod tests {
         let first = EligibleRetirement {
             issuer, previous: None, record,
             generations: [GenerationUnit { protection, generation: 3 }].into_iter().collect(),
-            windows: WINDOWS,
+            windows: WINDOWS, keeper_lower: Timestamp(100),
         };
         publish(&store, "domain", first).await.unwrap();
         let next = EligibleRetirement {
             issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32] },
             generations: PurgedGenerations::default(),
-            windows: WINDOWS,
+            windows: WINDOWS, keeper_lower: Timestamp(100),
         };
         publish(&store, "domain", next).await.unwrap();
         assert_eq!(generations(&store, "domain", issuer).await.unwrap().get(&protection), Some(3));
@@ -392,15 +573,20 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
         let mut previous = None;
-        for (through, witness, skew, floor, ceil) in [(7, 12, 2, 12, 2), (8, 24, 1, 12, 2), (9, 6, 3, 6, 3)] {
+        for (through, witness, skew, lower, floor, ceil, retired_through) in [
+            (7, 12, 2, 100, 12, 2, 100), (8, 24, 1, 90, 12, 2, 100), (9, 6, 3, 110, 6, 3, 110),
+        ] {
             let record = Retirement { through, floor: through + 1, digest: [through as u8; 32] };
             publish(&store, "domain", EligibleRetirement {
                 issuer, previous, record, generations: PurgedGenerations::default(),
                 windows: RetirementWindows { w_floor: Duration::from_secs(witness), skew_ceil: Duration::from_secs(skew) },
+                keeper_lower: Timestamp(lower),
             }).await.unwrap();
-            assert_eq!(frontier_with_windows(&store, "domain", issuer).await.unwrap(), Some((record, RetirementWindows {
-                w_floor: Duration::from_secs(floor), skew_ceil: Duration::from_secs(ceil),
-            })));
+            assert_eq!(admission_frontier(&store, "domain", issuer).await.unwrap(), Some(RetirementFrontier {
+                record,
+                windows: RetirementWindows { w_floor: Duration::from_secs(floor), skew_ceil: Duration::from_secs(ceil) },
+                retired_through: Some(Timestamp(retired_through)),
+            }));
             previous = Some(record);
         }
     }
