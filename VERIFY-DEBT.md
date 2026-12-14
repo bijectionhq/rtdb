@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d12 checked parameter view custody.
+  Run `cargo test --locked -p rtdb-columnar --test funded_currency checked_views_require_the_original_validity_and_dictionary_backing`, `cargo test --locked -p rtdb-session --lib unsigned_views_keep_the_ipc_values_and_validity`, and `cargo test --locked -p rtdb-query --lib parameter_projection`.
+  Qualify adapted gRPC parameter schemas and control borrowed versus copied buffers at the existing projection threshold.
+
 - pc-d12 stable ordinal merge extraction.
   Run `cargo test --locked -p rtdb-query-operators --lib ordinal_merge_`.
   Qualify the exact oriented comparison sequence, stable ties and first refusal.

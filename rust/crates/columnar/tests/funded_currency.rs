@@ -27,6 +27,33 @@ impl Drop for DropPermit {
 }
 
 #[test]
+fn checked_views_require_the_original_validity_and_dictionary_backing() {
+    use arrow_array::{DictionaryArray, Int32Array};
+    use arrow_buffer::NullBuffer;
+
+    let memory = MemoryBudget::new(1 << 20);
+    let integers = FundedColumn::admit_raw(Arc::new(Int64Array::from(vec![Some(1), None, Some(3)])), &memory).unwrap();
+    let slice = integers.array().slice(1, 2);
+    let accepted = integers.checked_view(slice).unwrap();
+    assert!(Arc::ptr_eq(&accepted.owners()[0], &integers.owners()[0]));
+    let source = integers.array().as_any().downcast_ref::<Int64Array>().unwrap();
+    let outside = Arc::new(Int64Array::new(source.values().clone(), Some(NullBuffer::from(vec![false, true, true]))));
+    assert_eq!(integers.checked_view(outside).unwrap_err().code, rtdb_columnar::errors::ARRAY_LAYOUT);
+
+    let dictionary = DictionaryArray::<Int32Type>::try_new(
+        Int32Array::from(vec![0, 1]), Arc::new(StringArray::from(vec!["a", "b"])),
+    ).unwrap();
+    let dictionary = FundedColumn::admit_raw(Arc::new(dictionary), &memory).unwrap();
+    let source = dictionary.array().as_any().downcast_ref::<DictionaryArray<Int32Type>>().unwrap();
+    let outside = DictionaryArray::<Int32Type>::try_new(
+        source.keys().clone(), Arc::new(StringArray::from(vec!["a", "b"])),
+    ).unwrap();
+    assert_eq!(dictionary.checked_view(Arc::new(outside)).unwrap_err().code, rtdb_columnar::errors::ARRAY_LAYOUT);
+    drop((accepted, integers, dictionary));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn funded_allocation_and_currency_satisfy_arrow_unwind_and_thread_traits() {
     assert_allocation_traits::<FundedAllocation>();
     assert_send_sync::<FundedColumn>();

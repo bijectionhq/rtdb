@@ -544,6 +544,9 @@ entity SealedSnapshotRead {
 -- Before allocating a body, the reader checks its length against that frame's remaining extent after the prefix.
 -- A complete replay ends only at the certified frame count and physical extent.
 -- An incomplete append cannot publish a manifest.
+-- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
+-- A view of computed buffers outside the admitted parameters is copied into storage with its own charge.
+-- An adapted parameter schema keeps the reservation that admitted its own descriptors.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.

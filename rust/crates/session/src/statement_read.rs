@@ -587,11 +587,7 @@ async fn try_open_arrow(
             .iter()
             .any(|field| field.data_type().is_unsigned_integer())
         {
-            let metadata = memory.reserve(schema_bound(batch.schema_ref())?)?;
-            let Some(signed) = signed_batch(funded) else {
-                return Ok(None);
-            };
-            Some(signed.with_schema_reservation(metadata))
+            Some(signed_batch(funded, memory)?)
         } else {
             None
         };
@@ -680,8 +676,9 @@ fn can_bind_only_byte_runs(batch: &RecordBatch) -> bool {
         })
 }
 
-fn signed_batch(funded: &FundedBatch) -> Option<FundedBatch> {
+fn signed_batch(funded: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let batch = funded.as_record_batch();
+    let metadata = memory.reserve(schema_bound(batch.schema_ref())?)?;
     let mut fields = batch.schema_ref().fields().to_vec();
     let mut arrays = batch.columns().to_vec();
     for (field, array) in fields.iter_mut().zip(&mut arrays) {
@@ -701,13 +698,9 @@ fn signed_batch(funded: &FundedBatch) -> Option<FundedBatch> {
         .columns()
         .iter()
         .zip(arrays)
-        .map(|(column, array)| column.with_same_owners(array))
-        .collect();
-    let signed = FundedBatch::from_columns(schema, columns, batch.num_rows()).ok()?;
-    Some(match funded.schema_reservation() {
-        Some(reservation) => signed.with_schema_reservation(Arc::clone(reservation)),
-        None => signed,
-    })
+        .map(|(column, array)| column.checked_view(array))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(FundedBatch::from_columns(schema, columns, batch.num_rows())?.with_schema_reservation(metadata))
 }
 
 fn signed_view<Unsigned: ArrowPrimitiveType, Signed: ArrowPrimitiveType>(array: &ArrayRef) -> ArrayRef {
@@ -1009,7 +1002,7 @@ mod tests {
             let source = Arc::new(UInt64Array::from(vec![value])) as ArrayRef;
             let batch = RecordBatch::try_from_iter([("u", source)]).unwrap();
             let parameters = admit_ipc(&batch, &memory);
-            let signed = signed_batch(parameters.batch()).unwrap();
+            let signed = signed_batch(parameters.batch(), &memory).unwrap();
             let source = parameters
                 .batch()
                 .as_record_batch()

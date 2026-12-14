@@ -489,13 +489,18 @@ impl FundedColumn {
         Self::admit_transport(array, reservation, None)
     }
 
-    /// Wraps a zero-copy reinterpretation (such as changing signed/unsigned type tags or metadata
-    /// without allocating new backing buffers) while keeping this column's allocation owners.
-    pub fn with_same_owners(&self, array: ArrayRef) -> Self {
-        Self {
+    /// Lends this column's owners to a reinterpretation of its covered buffer ranges.
+    pub fn checked_view(&self, array: ArrayRef) -> Result<Self> {
+        if !Arc::ptr_eq(&self.array, &array) {
+            let source = self.array.to_data();
+            if !view_buffers_covered(&array.to_data(), |buffer| covers_buffer(&source, buffer)) {
+                return Err(Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow view contains an uncovered buffer range"));
+            }
+        }
+        Ok(Self {
             array,
             owners: Arc::clone(&self.owners),
-        }
+        })
     }
 
     /// Wraps `array` whose every non-empty buffer was copied into one of `owners`, each a funded copy
@@ -801,13 +806,6 @@ impl FundedBatch {
         self.schema_reservation.is_some()
     }
 
-    /// Replaces the schema metadata/field descriptors while keeping every column's funded buffers.
-    pub fn with_schema(&self, schema: SchemaRef) -> Result<Self> {
-        let mut batch = Self::from_columns(schema, self.columns.clone(), self.num_rows())?;
-        batch.schema_reservation = self.schema_reservation.clone();
-        Ok(batch)
-    }
-
     /// Copies distinct `(batch_index, row_index)` positions from batches with identical schemas.
     pub fn interleave_distinct_rows(
         sources: &[&Self],
@@ -1000,9 +998,14 @@ impl FundedBatch {
         Ok(batch)
     }
 
-    /// Wraps `array`, a zero-copy view of buffers this batch owns, keeping every owner of this batch.
-    pub fn view_column(&self, array: ArrayRef) -> FundedColumn {
-        FundedColumn::from_parts(array, self.columns.iter().flat_map(|column| column.owners().iter().cloned()))
+    /// Lends the batch's owners when every buffer range of the view belongs to the batch.
+    pub fn try_view_column(&self, array: ArrayRef) -> Option<FundedColumn> {
+        if let Some(column) = self.columns.iter().find(|column| Arc::ptr_eq(column.array(), &array)) {
+            return Some(column.clone());
+        }
+        view_buffers_covered(&array.to_data(), |buffer| {
+            self.columns.iter().any(|column| covers_buffer(&column.array().to_data(), buffer))
+        }).then(|| FundedColumn::from_parts(array, self.columns.iter().flat_map(|column| column.owners().iter().cloned())))
     }
 
     /// Selects rows through the bounded kernel boundary (`Selection::All` and `Selection::Range` stay zero-copy).
@@ -1011,6 +1014,26 @@ impl FundedBatch {
         batch.schema_reservation = self.schema_reservation.clone();
         Ok(batch)
     }
+}
+
+fn view_buffers_covered(view: &ArrayData, mut includes: impl FnMut(&Buffer) -> bool) -> bool {
+    let mut covered = true;
+    visit_data_buffers(view, &mut |buffer| {
+        if covered && buffer.capacity() != 0 { covered = includes(buffer); }
+    });
+    covered
+}
+
+fn covers_buffer(source: &ArrayData, view: &Buffer) -> bool {
+    let includes = |buffer: &Buffer| {
+        view.data_ptr() == buffer.data_ptr()
+            && view.ptr_offset().checked_sub(buffer.ptr_offset())
+                .and_then(|offset| offset.checked_add(view.len()))
+                .is_some_and(|end| end <= buffer.len())
+    };
+    source.buffers().iter().any(includes)
+        || source.nulls().is_some_and(|nulls| includes(nulls.buffer()))
+        || source.child_data().iter().any(|child| covers_buffer(child, view))
 }
 
 pub(crate) fn visit_data_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer)) {

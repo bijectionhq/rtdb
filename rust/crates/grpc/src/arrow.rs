@@ -425,13 +425,11 @@ impl BoundParameters {
             Some(adapted) => {
                 // The adapted arrays reinterpret the decoded buffers, so each keeps its source column's owners.
                 let columns = batch.columns().iter().zip(adapted.columns())
-                    .map(|(column, array)| column.with_same_owners(Arc::clone(array))).collect();
-                let funded = FundedBatch::from_columns(adapted.schema(), columns, adapted.num_rows()).map_err(status)?;
-                let funded = match batch.schema_reservation() {
-                    Some(reservation) => funded.with_schema_reservation(Arc::clone(reservation)),
-                    None => funded,
-                };
-                (funded, Some(schema))
+                    .map(|(column, array)| column.checked_view(Arc::clone(array)))
+                    .collect::<rtdb_value::error::Result<Vec<_>>>().map_err(status)?;
+                let funded = FundedBatch::from_columns(adapted.schema(), columns, adapted.num_rows()).map_err(status)?
+                    .with_schema_reservation(schema);
+                (funded, None)
             }
             None if batch.owns_schema() => (batch, None),
             None => (batch, Some(schema)),

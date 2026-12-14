@@ -512,12 +512,14 @@ fn project_parameter_array(
             page.grow_to(retained.checked_add(descriptors).ok_or_else(parameter_projection_size)?)?;
         }
         let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
-        if backing <= PARAMETER_PROJECTION_RETENTION_SLACK
+        let lends_backing = backing <= PARAMETER_PROJECTION_RETENTION_SLACK
             || view.to_data().get_slice_memory_size().is_ok_and(|visible| {
                 backing <= visible.saturating_mul(2).saturating_add(PARAMETER_PROJECTION_RETENTION_SLACK)
-            })
+            });
+        if lends_backing
+            && let Some(view) = arguments.try_view_column(Arc::clone(&view))
         {
-            return Ok(arguments.view_column(view));
+            return Ok(view);
         }
         drop(view);
         page.shrink_to(retained)?;
