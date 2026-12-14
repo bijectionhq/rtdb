@@ -633,7 +633,14 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
                     hi = end;
                 }
             }
-            Compare::Eq | Compare::Ne => {}
+            Compare::Eq => {
+                let end = successor(&key);
+                lo = lo.max(key);
+                if hi.is_empty() || end < hi {
+                    hi = end;
+                }
+            }
+            Compare::Ne => {}
         }
     }
     if lo.is_empty() && !hi.is_empty() {
