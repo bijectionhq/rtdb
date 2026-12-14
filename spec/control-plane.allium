@@ -2029,6 +2029,24 @@ rule MembershipCompacted {
         log.checkpoint = log.through
 }
 
+rule ControlRosterPeerDispatched {
+    -- Membership projects an exact member or a ranking from one decoded Control roster revision.
+    -- The certificate binds the cell and node.
+    -- After authentication, the caller opens the current roster and compares the selected registration before sending a frame.
+    -- Route appender tenure and class work claims retain their resource CAS.
+    when: ControlPeerWrite(selected, current, peer, now, frame)
+    requires: peer.cell == current.cell
+        and peer.node == current.node
+        and selected.node == current.node
+        and selected.instance == current.instance
+        and selected.registration == current.registration
+        and selected.endpoint == current.endpoint
+        and now < current.expires_at
+
+    ensures:
+        frame.destination = peer
+}
+
 rule MembershipReaderCatchesUp {
     -- A reader at or above the summary's log floor catches up from the retained log entries; an older one, however old, reads the checkpoint and the entries after it.
     -- Either way it ends at the summary's log version, and it never installs a summary older than the one it holds.

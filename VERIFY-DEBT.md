@@ -7258,3 +7258,6 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted installations_are_administered_through_the_lifecycle_desk_over_admin_grpc` checks the Admin lifecycle uses the Control placement port for Create while the pool desk still handles Delete.
 - Qualify installation Create on separate hosted Control and pool processes, including that Control choice of pool follows the member certificate and its committed founder entry opens at the birth writer.
+- pc-d37 Control roster projections and peer release.
+  Run `cargo test --locked -p rtdb-cell --lib control_resolution_reopens_the_exact_live_registration_at_expiry` and `cargo test --locked -p rtdb-cell --lib one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation`.
+  Qualify exact registration replay through the TLS handshake, the old and new Control contenders at the journal and class claim, and the corrupt roster and refresh-equality controls.

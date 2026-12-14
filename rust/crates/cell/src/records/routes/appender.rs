@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::peer::{self, Dialer};
-use crate::records::MemberRecord;
+use crate::membership::{ControlMember, ControlQuery, ControlRank, Membership};
 
 const QUEUE_LIMIT: usize = 1024;
 const ACTIVE_POOLS: usize = 32;
@@ -95,7 +95,7 @@ impl RouteAppends {
             return self.local(pool.clone(), request).await;
         }
         let request = peer::Request::AppendRoutes { pool: pool.clone(), request };
-        match self.dialer.request_control_member(&leader, &request).await? {
+        match self.dialer.request_control_member(&self.tenures.records, &leader, &request).await? {
             peer::Answer::RoutesAppended(reply) => Ok(reply),
             peer::Answer::Refused(error) => Err(error),
             _ => Err(unavailable("The control peer did not answer the route appender request")),
@@ -162,16 +162,13 @@ impl RouteAppender {
 }
 
 impl AppendTenures {
-    fn is_own(&self, leader: &MemberRecord) -> bool {
-        leader.node == self.node && leader.instance == self.instance
+    fn is_own(&self, leader: &ControlMember) -> bool {
+        leader.node() == &self.node && leader.instance() == self.instance
     }
 
-    async fn leader(&self, pool: &Pool) -> Result<MemberRecord> {
-        let members = self.records.control_members(self.wall.as_ref()).await?;
-        let ordered = rtdb_value::rendezvous::rank(
-            b"rtdb.cell.route-appender.v1\0", pool.as_str(), &members, MemberRecord::rank_id,
-        );
-        ordered.into_iter().next().cloned().ok_or_else(|| tenure_moved(pool))
+    async fn leader(&self, pool: &Pool) -> Result<ControlMember> {
+        Membership::resolve_control(&self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::RouteAppender(pool.as_str())))
+            .await?.into_iter().next().ok_or_else(|| tenure_moved(pool))
     }
 
     async fn acquire(&self, pool: &Pool) -> Result<Option<Tagged<RouteJournalBounds>>> {
@@ -248,6 +245,7 @@ impl AppendTenures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::records::MemberRecord;
     use super::super::{tests::pending_route_entry, transition::RouteWrite};
     use crate::records::MemberRole;
     use rtdb_effects::manual::FixedWall;

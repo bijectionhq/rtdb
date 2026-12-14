@@ -30,6 +30,7 @@ use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
 };
+use crate::membership::{ControlQuery, ControlRank, Membership};
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PoolClass, placement_pool};
@@ -284,15 +285,12 @@ impl ControlLifecycleClient {
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
-        let live = self.records.control_members(self.wall.as_ref()).await?;
-        let ordered = rtdb_value::rendezvous::rank(
-            b"rtdb.cell.lifecycle-control.v1\0", key, &live, |member| member.rank_id(),
-        );
-        for member in ordered.into_iter().take(CANDIDATES) {
-            match self.dialer.request_control_member(member, &request).await {
+        let ordered = Membership::resolve_control(&self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::Lifecycle(key))).await?;
+        for member in ordered.iter().take(CANDIDATES) {
+            match self.dialer.request_control_member(&self.records, member, &request).await {
                 Ok(Answer::Refused(error)) => return Err(error),
                 Ok(answer) => return Ok(answer),
-                Err(error) => tracing::debug!(code = %error.code, node = member.node.as_str(), "A control replica did not answer a lifecycle request"),
+                Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request"),
             }
         }
         Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request"))
@@ -1139,12 +1137,13 @@ impl ControlHandler {
         }
         let records = self.plane.desk.records();
         let node = NodeId::new(peer.node.to_string());
-        let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let member = records.member_standing(&control_pool, &node).read(self.plane.wall.as_ref()).await?;
-        if member.is_none() {
+        peer::data_pool(pool.as_str())?;
+        let member = Membership::resolve_control(
+            records, self.plane.wall.as_ref(), ControlQuery::Exact(&node),
+        ).await?;
+        if member.is_empty() {
             return Err(refused());
         }
-        peer::data_pool(pool.as_str())?;
         self.plane.route_appender.local(pool, request).await
     }
 

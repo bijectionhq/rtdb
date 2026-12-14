@@ -35,6 +35,8 @@ use tokio_util::sync::CancellationToken;
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
 
 pub mod agent;
+mod control;
+pub(crate) use control::{ControlMember, ControlQuery, ControlRank};
 pub(crate) mod gossip;
 pub mod renew_step;
 pub mod snapshot_step;

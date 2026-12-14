@@ -88,6 +88,22 @@ impl ControlLease {
     }
 }
 
+/// A decoded roster whose keys and advertisements have been admitted together.
+pub(crate) struct ControlRoster {
+    members: ControlMembers,
+}
+
+impl ControlRoster {
+    pub(crate) fn live(self, now: Millis) -> impl Iterator<Item = Tagged<MemberRecord>> {
+        self.members.0.into_iter().filter_map(move |(node, lease)| {
+            (lease.expires_at_millis > now).then(|| Tagged {
+                value: lease.member(&node),
+                tag: lease.registration,
+            })
+        })
+    }
+}
+
 /// The compare-and-swap standing of one member, whether it occupies a private
 /// data-pool record or an entry in the control pool's roster.
 pub(crate) struct MemberStanding<'a> {
@@ -117,20 +133,12 @@ impl ControlRecords {
         }
     }
 
-    pub(crate) async fn control_members(
-        &self,
-        wall: &dyn rtdb_effects::WallClock,
-    ) -> Result<Vec<MemberRecord>> {
+    pub(crate) async fn read_control_roster(&self) -> Result<Option<Tagged<ControlRoster>>> {
         let (register, key) = self.control_roster()?;
-        let current = register.read(&key).await?;
-        let now = crate::wall_millis(wall);
-        Ok(current
-            .into_iter()
-            .flat_map(|tagged| tagged.value.0)
-            .filter_map(|(node, lease)| {
-                (lease.expires_at_millis > now).then(|| lease.member(&node))
-            })
-            .collect())
+        Ok(register.read(&key).await?.map(|current| Tagged {
+            tag: current.tag,
+            value: ControlRoster { members: current.value },
+        }))
     }
 }
 
@@ -397,11 +405,7 @@ mod tests {
             last = Some((node, record, tag));
         }
         assert_eq!(
-            records
-                .control_members(rtdb_effects::manual::FixedWall::at_micros(1_000).as_ref())
-                .await
-                .unwrap()
-                .len(),
+            records.read_control_roster().await.unwrap().unwrap().value.live(1).count(),
             129
         );
         let (node, mut record, first_tag) = last.unwrap();
@@ -411,11 +415,7 @@ mod tests {
         assert!(matches!(renewed, CasOutcome::Applied(_)));
         assert!(!standing.withdraw(&first_tag, 100).await.unwrap());
         assert_eq!(
-            records
-                .control_members(rtdb_effects::manual::FixedWall::at_micros(100_000).as_ref())
-                .await
-                .unwrap()
-                .len(),
+            records.read_control_roster().await.unwrap().unwrap().value.live(100).count(),
             1
         );
     }

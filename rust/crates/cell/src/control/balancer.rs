@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::records::{MemberRecord, MoveAuthority, Relocation, RouteGeneration, RouteRecord};
+use crate::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord};
 
 use pressure::{JournalWindow, PoolPressure};
 
@@ -107,12 +107,12 @@ impl ControlPlane {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
-        let live = self.desk.records().control_members(self.wall.as_ref()).await?;
-        let first = rtdb_value::rendezvous::rank(b"rtdb.cell.class-balancer.v1\0", class.as_str(), &live, MemberRecord::rank_id)
-            .into_iter().next();
+        let first = Membership::resolve_control(
+            self.desk.records(), self.wall.as_ref(), ControlQuery::Ranked(ControlRank::ClassBalance(class.as_str())),
+        ).await?.into_iter().next();
         let own_node = self.dialer.identity().node().to_string();
-        if !first.is_some_and(|member| member.instance == self.instance
-            && member.node.as_str() == own_node.as_str())
+        if !first.is_some_and(|member| member.instance() == self.instance
+            && member.node().as_str() == own_node.as_str())
         {
             return Ok(());
         }

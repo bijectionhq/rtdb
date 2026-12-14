@@ -15,6 +15,7 @@ use rtdb_effects::WallClock;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 
 use crate::due_queue::DueMarker;
+use crate::membership::{ControlQuery, ControlRank, Membership};
 use crate::peer::{Answer, Dialer, Request};
 use crate::registers::Registers;
 
@@ -55,19 +56,19 @@ impl RegisterDisposal for ControlRegisterDisposal {
     /// them. The first control replica that answers decides: a `NotOwner` refusal is [`Disposal::NotOwner`],
     /// any other refusal is returned as is, and the claim backs off.
     async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal> {
-        let live = self.registers.control_records().control_members(self.wall.as_ref()).await?;
-        let ordered = rtdb_value::rendezvous::rank(
-            b"rtdb.cell.register-disposal.v1\0", claimed.subject(), &live, |member| member.rank_id(),
-        );
+        let records = self.registers.control_records();
+        let ordered = Membership::resolve_control(
+            &records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::RegisterDisposal(claimed.subject())),
+        ).await?;
         let request = Request::DisposeRegisters { key: claimed.key() };
-        for member in ordered.into_iter().take(crate::rank::K) {
-            match self.dialer.request_control_member(member, &request).await {
+        for member in ordered.iter().take(crate::rank::K) {
+            match self.dialer.request_control_member(&records, member, &request).await {
                 Ok(Answer::Done) => return Ok(Disposal::Disposed),
                 Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),
                 Ok(Answer::Refused(refusal)) => return Err(refusal),
                 Ok(other) => return Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
                     format!("Unexpected answer to register disposal: {other:?}"))),
-                Err(error) => tracing::debug!(code = %error.code, node = member.node.as_str(), "A control replica did not answer register disposal"),
+                Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer register disposal"),
             }
         }
         Err(Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_UNAVAILABLE,

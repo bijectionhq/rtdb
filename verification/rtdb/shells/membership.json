@@ -93,6 +93,22 @@
         "gossip ships log entries after the follower's version, never a whole membership": "let\\s+log\\s*=\\s*match\\s+held\\.and_then\\(\\|held\\|\\s*view\\.log\\.since\\(held\\.through\\)\\)\\s*\\{\\s*Some\\(deltas\\)\\s*=>\\s*Some\\(ControlRecords::encode_deltas\\(&deltas\\)\\?\\),\\s*None\\s*=>\\s*None,\\s*\\};",
         "a follower refuses a peer summary no newer than its own": "if\\s+summary\\.refresh_by_millis\\s*<=\\s*now\\s*\\|\\|\\s*current\\.is_some_and\\(\\|view\\|\\s*summary\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Err\\(unavailable\\(\\\"Peer membership is stale\\\"\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership/control.rs"
+      ],
+      "require": {
+        "control queries project one current validated roster using post-read lease time": "let Some\\(roster\\) = records\\.read_control_roster\\(\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s*let now = crate::wall_millis\\(wall\\);\\s*let live: Vec<_> = roster\\.value\\.live\\(now\\)\\s*\\.map\\(\\|member\\| ControlMember \\{ member, roster_revision: roster\\.tag\\.clone\\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;[\\s\\S]*?if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\.as_ref\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(stream, addr, request\\)\\.await"
+      }
     }
   ]
 }

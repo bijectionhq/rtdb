@@ -129,6 +129,10 @@ A pool's published membership is three register families, not one record.
 The membership log (`membership-log`) holds one create-only entry per log version, carrying the members that joined, changed their advertisement or left; its key is the linearization point, so two refreshers racing for a version write it once, and the loser folds the winner's entry before diffing again.
 A checkpoint (`membership-view`) is the advertised membership at one log version, split by node into `MEMBERSHIP_VIEW_SHARDS` create-only shards that readers fetch concurrently.
 The summary (`membership-summary`), replaced by CAS at every refresher publish, names the log version, the newest checkpoint, the retained log floor and the refresh deadline, and holds the observed live members' leases and load plus whether the census was complete.
+Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
+The certificate authenticates the Control node.
+Before releasing a framed request, the outbound Control dial compares the selected registration with the live entry in the current roster.
+The route journal and class work still contend on their own ordered resources using the elected process incarnation.
 Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.
 A member record splits into its advertisement (`MemberAdvert`: node, instance, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.

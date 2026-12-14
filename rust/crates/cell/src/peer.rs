@@ -317,12 +317,18 @@ impl Dialer {
     }
 
     pub(crate) async fn request_control_member(
-        &self, member: &crate::records::MemberRecord, request: &Request,
+        &self, records: &crate::records::ControlRecords, member: &crate::membership::ControlMember, request: &Request,
     ) -> Result<Answer> {
+        use crate::membership::{ControlQuery, Membership};
+
         let addr = member.addr();
         let (stream, peer) = self.dial(addr).await?;
-        if peer.role != PoolRole::Member || !peer.scope.is_control() || peer.node.to_string() != member.node.as_str() {
+        if peer.role != PoolRole::Member || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
+        }
+        let current = Membership::resolve_control(records, self.wall.as_ref(), ControlQuery::Exact(member.node())).await?;
+        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(crate::wall_millis(self.wall.as_ref()))) {
+            return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The control registration changed during peer admission"));
         }
         self.exchange(stream, addr, request).await
     }
