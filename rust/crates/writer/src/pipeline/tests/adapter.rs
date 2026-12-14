@@ -1880,7 +1880,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
-            DecisionVisibility::unrestricted(), turn, true, None, Default::default()).await
+            DecisionVisibility::unrestricted(), turn, true, None, None, Default::default()).await
     };
     let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));

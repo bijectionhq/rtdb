@@ -1,4 +1,5 @@
 use crate::error::{Anomaly, IncorrectKind, Kind, Result};
+use sha2::{Digest, Sha256};
 
 /// The client-owned bytes that accompany a committed event.
 #[derive(Clone, PartialEq, Eq)]
@@ -18,6 +19,11 @@ impl ClientAdmissionTag {
                 "The client admission tag exceeds 1024 bytes"));
         }
         Ok(Self(payload.to_vec()))
+    }
+
+    pub fn commitment(&self) -> [u8; 32] {
+        Sha256::new_with_prefix(b"rtdb.client-admission/payload/v1\0")
+            .chain_update(&self.0).finalize().into()
     }
 
     pub fn payload(&self) -> &[u8] {

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::data::adapter::publish_route_failure;
-use rtdb_adapter_protocol::Verb;
+use rtdb_adapter_protocol::{Verb, decode_client_admission_tag};
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
@@ -48,8 +48,9 @@ impl DataService {
     }
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+        let tag = decode_client_admission_tag(request.get_ref().client_admission_tag.as_ref())?;
         self.publication(Verb::Publish, request, |body| &body.target,
-            |call, target, body, _| async move { call.publish_parts(target, body).await },
+            move |call, target, body, _| async move { call.publish_parts(target, body, tag).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
     }
@@ -58,6 +59,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
+        let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let target = publication_target(&body.target)?;
         let effect = RefusalEffect::MayHaveApplied;
@@ -67,7 +69,7 @@ impl DataService {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                     let database = Arc::clone(call.database());
-                    let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
+                    let pages = run(&admitted, call.publish_reply_pages(target, body, tag, admitted.memory()), effect).await??;
                     let service = self.clone();
                     Box::pin(async_stream::try_stream! {
                         let (_held, _charged) = (held, charged);

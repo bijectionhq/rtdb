@@ -102,7 +102,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader\\)\\.await\\?"
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_with_edep\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -110,8 +110,8 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+seal,\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep:\\s+custody_edep,\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BINDING_REPLAN\\s+=>\\s+\\{\\s+self\\.wait_to_rejudge_binding\\(\\&mut\\s+applied,\\s+\\&mut\\s+binding_deadline,\\s+binding_end\\)\\.await\\?;\\s+\\}\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::RESERVATION_DEFERRED\\s+=>\\s+\\{",
-        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+require_turn_support,\\s+custody_edep,\\s+adoption\\)\\.await\\?;"
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "loop\\s+\\{\\s+let\\s+mut\\s+applied\\s+=\\s+self\\.watch_applied\\(\\);\\s+let\\s+result\\s+=\\s+self\\.call_after_cut\\(\\|reply\\|\\s+AfterCutControl::PublishParts\\s+\\{\\s+admission,\\s+id:\\s+id\\.clone\\(\\),\\s+manifest,\\s+tail:\\s+tail\\.clone\\(\\),\\s+within,\\s+visibility:\\s+visibility\\.clone\\(\\),\\s+seal,\\s+turn:\\s+turn\\.clone\\(\\),\\s+require_turn_support,\\s+custody_edep,\\s+client_admission_tag:\\s+client_admission_tag\\.clone\\(\\),\\s+adoption:\\s+probes\\.evidence\\(\\),\\s+reply,\\s+\\}\\)\\.await;\\s+match\\s+result\\s+\\{\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BINDING_REPLAN\\s+=>\\s+\\{\\s+self\\.wait_to_rejudge_binding\\(\\&mut\\s+applied,\\s+\\&mut\\s+binding_deadline,\\s+binding_end\\)\\.await\\?;\\s+\\}\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+rtdb_tx::errors::RESERVATION_DEFERRED\\s+=>\\s+\\{",
+        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "let\\s+receipt\\s+=\\s+db\\.publish_publication_ordered\\(admission,\\s+\\&id,\\s+manifest,\\s+tail\\.as_ref\\(\\),\\s+within,\\s+visibility,\\s+turn,\\s+require_turn_support,\\s+custody_edep,\\s+client_admission_tag,\\s+adoption\\)\\.await\\?;"
       }
     },
     {
@@ -197,7 +197,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, descendant_reader\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, client_admission_tag, descendant_reader\\)\\.await\\?"
       }
     },
     {

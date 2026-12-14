@@ -232,8 +232,11 @@ impl NativeService {
         self
     }
 
-    pub async fn v1_transact(&self, call: &NativeCall, request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
+    pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
         check_key(&request.key)?;
+        let client_admission_tag = request.client_admission_tag.take().as_ref()
+            .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let operations = || request.ops.iter().chain(&request.otherwise);
         let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
         let uses_erasure = operations().any(erases);
@@ -252,6 +255,7 @@ impl NativeService {
         let admitted = self.admit_attached(call, &database, right)?;
         let request = transact::request(
             request,
+            client_admission_tag,
             call.memory(),
             &|kind, table, name, columns, partition_columns, options| {
                 database.validate_index_spec(kind, table, name, columns, partition_columns, options)

@@ -1013,10 +1013,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 
+    def test_client_admission_ingress_mutants(self):
+        for law, original, mutant in (
+            ("Native validates the tag before obtaining the database",
+             ".map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
+            ("Data decodes the first tag before routing",
+             "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;", ""),
+            ("Publish validates the tag before both entry points route",
+             "let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;", "let tag = None;"),
+            ("Publish compares the client's tag commitment before any fresh effect",
+             "intent, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "intent, None,"),
+            ("only the original tag permits a committed publication replay",
+             "client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()",
+             "client_admission_tag: publish.client_admission_tag.clone(), ..publish.clone()"),
+        ):
+            self.check_rejected_replacements("authz-client-admission-ingress", law, original, (mutant,))
+
     def test_client_admission_commitment_mutants(self):
         for law, original, mutant in (
             ("the canonical request commits the versioned payload as a digest",
              "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
+            ("the client tag commitment covers the original opaque bytes",
+             ".chain_update(&self.0).finalize().into()", ".finalize().into()"),
             ("the peer must open the commitment with the actual payload",
              "if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest)", "if false"),
             ("ordered typed retries compare the admitted tag digest",
@@ -9172,8 +9190,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes its exact dedicated ticket once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, descendant_reader).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, options, fences, custody_edep, descendant_reader).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, client_admission_tag, descendant_reader).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, options, fences, custody_edep, client_admission_tag, descendant_reader).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)",
              ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))",
@@ -10561,7 +10579,7 @@ class ShellTests(unittest.TestCase):
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                result => return result,"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request).await?;", "let reply = self.publish_parts_without_ordering(target, request).await?;"),
+             "let reply = self.publish_parts(target, request, tag).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -10704,11 +10722,11 @@ class ShellTests(unittest.TestCase):
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -10803,7 +10821,7 @@ class ShellTests(unittest.TestCase):
         shell = "publication-pages"
         for law, original, replacement in (
             ("publication pages use the same ordered receipt and bind its request",
-             "let reply = self.publish_parts(target, request).await?;", "let reply = proto::SubmitReply::default();"),
+             "let reply = self.publish_parts(target, request, tag).await?;", "let reply = proto::SubmitReply::default();"),
             ("publication pages use the same ordered receipt and bind its request",
              "rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
             ("publication pages use the same ordered receipt and bind its request",
@@ -16777,7 +16795,7 @@ class ShellTests(unittest.TestCase):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
             # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {",
+            ("if needed == Right::Erase {",
              "if true {"),
             # or every submit session wakes for erasure from the start;
             ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
@@ -16797,7 +16815,7 @@ class ShellTests(unittest.TestCase):
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
-            ("let mut pending = Some((first, first_charge, first_digest));", "let mut pending = None;"),
+            ("let mut pending = Some((first_decoded, first_charge, first_digest));", "let mut pending = None;"),
             ("let forwarded = async_stream::stream! {\n            yield first;",
              "let forwarded = async_stream::stream! {\n            let _ = first;"),
         ):
@@ -16819,11 +16837,13 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("if needed == Right::Erase {", "if needed == Right::Erase && !first.mutations.is_empty() {"),
+            ("if needed == Right::Erase {",
+             "if needed == Right::Erase && !first.mutations.is_empty() {"),
             # or reads the frame some other way than the writer's lowering.
-            ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes);",
-             "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes);"),
-            ("let first = first_decoded;", "let first = DecodedSubmit::decode(&first, first_wire_bytes);"),
+            ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;",
+             "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?;"),
+            ("let mut pending = Some((first_decoded, first_charge, first_digest));",
+             "let mut pending = Some((DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?, first_charge, first_digest));"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -19286,18 +19306,18 @@ class ShellTests(unittest.TestCase):
              "dedicated_turn(request.dedicated_turn.as_ref())",
              ("dedicated_turn(None)",)),
             ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
-             "visibility, seal, turn, require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
+             "visibility, seal, turn, require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, descendant_reader)",
-             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), require_turn_support, custody_edep, descendant_reader)",)),
+             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
+             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), require_turn_support, custody_edep, client_admission_tag, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), require_turn_support, custody_edep: custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep: custody_edep, adoption: probes.evidence(), reply,",)),
+             "turn: turn.clone(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
              ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, adoption)",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, adoption)",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, adoption)",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, client_admission_tag, adoption)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
         ):

@@ -975,7 +975,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                visibility, turn, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
+                visibility, turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
             Ok(answer) => answer,

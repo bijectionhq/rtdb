@@ -372,8 +372,7 @@ pub enum ClientAdmission {
 impl ClientAdmission {
     fn digest(&self) -> [u8; 32] {
         match self {
-            Self::Payload(tag) => Sha256::new_with_prefix(b"rtdb.client-admission/payload/v1\0")
-                .chain_update(tag.payload()).finalize().into(),
+            Self::Payload(tag) => tag.commitment(),
             Self::Commitment(digest) => *digest,
         }
     }
@@ -451,6 +450,11 @@ async fn open_adapter_guards(
 }
 
 impl GuardedWrite {
+    pub fn with_client_admission_tag(mut self, tag: Option<ClientAdmissionTag>) -> Self {
+        self.client_admission_tag = tag.map(ClientAdmission::Payload);
+        self
+    }
+
     fn require_reaction_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
             adapter.submit.require_reaction_admission(adapter.publication_manifest.is_some())?;

@@ -2708,7 +2708,19 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }
         assert_eq!(publication_count(&running.server, None).await, 0);
 
-        let publish = proto::PublishRequest { target: Some(target(2)), manifest, ..Default::default() };
+        use rtdb_wire::admission::v1::ClientAdmissionTag;
+        let publish = proto::PublishRequest {
+            target: Some(target(2)), manifest,
+            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 3] }),
+            ..Default::default()
+        };
+        let invalid = client.request(proto::PublishRequest {
+            client_admission_tag: Some(ClientAdmissionTag { version: 2, payload: vec![1] }), ..publish.clone()
+        });
+        let status = client.client.publish(invalid).await.unwrap_err();
+        let refusal = decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect, proto::refusal::Effect::NotApplied as i32);
+        assert!(matches!(refusal.reason, Some(Reason::ClientAdmissionTagInvalid(_))));
         let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
         let failed = client.client.publish(wrong).await.unwrap_err();
         assert!(matches!(decode_status_refusal(&failed).unwrap().reason,
@@ -2750,6 +2762,16 @@ use rtdb_adapter_server::data::service::DataRoutes;
         for (_, origin) in rows {
             assert_eq!(origin, rtdb_typed::read::AdapterOrigin::Committed { database: None, position: commit_version });
         }
+
+        let changed_tag = proto::PublishRequest {
+            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()
+        };
+        let request = client.request(changed_tag.clone());
+        let failure = client.client.publish(request).await.unwrap_err();
+        assert!(matches!(decode_status_refusal(&failure).unwrap().reason, Some(Reason::KeyConflict(_))));
+        let request = client.request(changed_tag);
+        let failure = client.client.publish_pages(request).await.unwrap_err();
+        assert!(matches!(decode_status_refusal(&failure).unwrap().reason, Some(Reason::KeyConflict(_))));
 
         let manifest = publish.manifest.clone();
         let request = client.request(publish.clone());

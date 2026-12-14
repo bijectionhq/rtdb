@@ -1198,8 +1198,8 @@ impl DataService {
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
-        let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes);
-        let rights = first_decoded.as_ref().map(DecodedSubmit::required_rights).unwrap_or_else(|_| RightSet::only(Right::Write));
+        let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;
+        let rights = first_decoded.required_rights();
         if rights.contains(Right::Erase) {
             admitted.principal().require_erasure(&name).map_err(pre)?;
         }
@@ -1232,19 +1232,15 @@ impl DataService {
         };
         let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
-        let first = first_decoded;
-        let binding = match &first {
-            Ok(_) => Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
-                .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?),
-            Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
-        };
+        let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
+            .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?);
         let database = Arc::clone(call.database());
         let mut session = verbs::SubmitSession::new(binding);
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
             // The submit read ahead to bind the session goes first.
-            let mut pending = Some((first, first_charge, first_digest));
+            let mut pending = Some((first_decoded, first_charge, first_digest));
             loop {
                 let (request, _charged, digest) = match pending.take() {
                     Some(request) => request,
@@ -1258,10 +1254,9 @@ impl DataService {
                         let wire_bytes = request.encoded_len();
                         let charged = charge(admitted.memory(), wire_bytes, 32)?;
                         let digest = rtdb_adapter_api::evidence::member_read::message_digest(&request);
-                        (DecodedSubmit::decode(&request, wire_bytes), charged, digest)
+                        (DecodedSubmit::decode(&request, wire_bytes)?, charged, digest)
                     }
                 };
-                let request = request?;
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();

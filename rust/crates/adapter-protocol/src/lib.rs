@@ -19,6 +19,7 @@ pub mod lifecycle;
 pub mod pages;
 pub mod principal;
 mod native;
+pub use native::decode_client_admission_tag;
 mod ports;
 mod retention;
 mod verb;

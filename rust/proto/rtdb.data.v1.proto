@@ -1493,6 +1493,7 @@ message SubmitRequest {
   optional uint64 custody_edep = 27;
   DedicatedTurnTicket dedicated_turn = 30;
   optional sint64 reserve_dedicated_turn_before_micros = 31;
+  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
 }
 
 message PublicationTarget {
@@ -1587,6 +1588,7 @@ message PublishRequest {
   optional uint64 custody_edep = 14;
   DedicatedTurnTicket dedicated_turn = 17;
   optional sint64 reserve_dedicated_turn_before_micros = 18;
+  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 19;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,

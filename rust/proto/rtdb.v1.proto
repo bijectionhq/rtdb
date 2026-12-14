@@ -3,6 +3,7 @@ package rtdb.v1;
 
 import "google/protobuf/empty.proto";
 import "rtdb.error.v1.proto";
+import "rtdb.admission.v1.proto";
 import "rtdb.session.v1.proto";
 
 // rtdb.v1: native SQL reads, transactions, receipts and the change feed (Pass N §3.3).
@@ -156,6 +157,7 @@ message TransactRequest {
   optional sint64 not_after_micros = 11;
   // The database the transaction writes.
   string database = 12;
+  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 13;
 }
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped PLACE BY.

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use rtdb_value::{admission::ClientAdmissionTag, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::{
@@ -26,12 +26,19 @@ pub struct SubmitFrame {
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) within: Option<HistoryWindow>,
     pub append_bytes: Option<usize>,
+    client_admission_tag: Option<ClientAdmissionTag>,
+}
+
+pub fn decode_client_admission_tag(tag: Option<&rtdb_wire::admission::v1::ClientAdmissionTag>) -> Result<Option<ClientAdmissionTag>, Status> {
+    tag.map(ClientAdmissionTag::try_from).transpose()
+        .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))
 }
 
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
 pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
     let database = decode::database(&request.database_id)?;
     retry_key(&request.retry_key)?;
+    let client_admission_tag = decode_client_admission_tag(request.client_admission_tag.as_ref())?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
     let within = request.within.as_ref().map(|window| {
         HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
@@ -42,7 +49,7 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
         Err(AppendEnvelopeError::EnvelopeExceeded) => None,
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
     };
-    Ok(SubmitFrame { database, basis, within, append_bytes })
+    Ok(SubmitFrame { database, basis, within, append_bytes, client_admission_tag })
 }
 
 #[derive(Debug)]
@@ -377,6 +384,9 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
+    if frame.client_admission_tag.is_some() {
+        return Err(DataSubmitError::RequiresOrderedControl);
+    }
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
@@ -430,6 +440,7 @@ pub struct SubmitOrder {
     pub reserve_dedicated_turn_before: Option<Timestamp>,
     pub report_work: bool,
     pub custody_edep: Option<u64>,
+    pub client_admission_tag: Option<ClientAdmissionTag>,
 }
 
 impl DecodedSubmit {
@@ -445,6 +456,7 @@ impl DecodedSubmit {
             reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
             report_work: request.report_work,
             custody_edep,
+            client_admission_tag: frame.client_admission_tag,
         });
         Ok(Self { database: frame.database, seal, order })
     }
@@ -984,6 +996,30 @@ mod tests {
         assert!(matches!(lower_submit_branches(&wire), Err(DataSubmitError::Malformed(_))));
     }
 
+
+    #[test]
+    fn submit_tag_validation_is_definite_and_preserves_a_present_empty_tag() {
+        use rtdb_wire::admission::v1::ClientAdmissionTag;
+
+        let mut request = proto::SubmitRequest {
+            database_id: to_wire(DatabaseId([6; 16])), retry_key: Bytes::from_static(&[8; 16]),
+            ..Default::default()
+        };
+        for (version, len) in [(0, 0), (1, 1025)] {
+            request.client_admission_tag = Some(ClientAdmissionTag { version, payload: vec![0; len] });
+            let status = DecodedSubmit::decode(&request, request.encoded_len()).err().unwrap();
+            let refusal = crate::decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect, proto::refusal::Effect::NotApplied as i32);
+            let reason = match version {
+                0 => proto::refusal::Reason::ClientAdmissionTagInvalid(proto::Empty {}),
+                _ => proto::refusal::Reason::ClientAdmissionTagTooLarge(proto::Empty {}),
+            };
+            assert_eq!(refusal.reason, Some(reason));
+        }
+        request.client_admission_tag = Some(ClientAdmissionTag { version: 1, payload: vec![] });
+        let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
+        assert!(decoded.order.unwrap().client_admission_tag.unwrap().payload().is_empty());
+    }
 
     #[test]
     fn a_submit_decodes_the_dedicated_turn_deadline() {

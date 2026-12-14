@@ -8,7 +8,7 @@ use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEd
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
-use rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
+use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, release_refusal};
@@ -359,7 +359,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, Default::default()).await
     }
 
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
@@ -368,6 +368,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
+        client_admission_tag: Option<ClientAdmissionTag>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
@@ -380,6 +381,9 @@ impl WriterCore {
         let key = receipt_key(&id.principal, &id.key);
         let intent = rtdb_tx::adapter::bind_custody_edep_fingerprint(
             visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), custody_edep,
+        );
+        let intent = rtdb_tx::adapter::bind_client_admission_fingerprint(
+            intent, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
@@ -407,6 +411,7 @@ impl WriterCore {
         let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
+            .with_client_admission_tag(client_admission_tag)
             .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);

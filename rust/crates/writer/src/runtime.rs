@@ -282,7 +282,7 @@ impl WritePipeline for BasePipeline {
                 } = *write;
                 let (receipt, frame) = self.0.adapter_submit_with_fences(
                     epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep,
-                    descendant_reader,
+                    None, descendant_reader,
                 ).await?;
                 return Ok(AppliedWrite { receipt, frame });
             }

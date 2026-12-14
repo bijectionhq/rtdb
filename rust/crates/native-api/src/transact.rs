@@ -1,4 +1,5 @@
 use rtdb_grpc::status;
+use rtdb_value::admission::ClientAdmissionTag;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
@@ -25,6 +26,7 @@ pub type IndexSpecValidator<'a> = &'a dyn Fn(
 
 pub fn request(
     request: proto::TransactRequest,
+    client_admission_tag: Option<ClientAdmissionTag>,
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
@@ -56,7 +58,7 @@ pub fn request(
         otherwise: decode_branch(request.otherwise, memory, validate_spec)?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
         anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
-        client_admission_tag: None,
+        client_admission_tag,
     })
 }
 
@@ -517,7 +519,7 @@ mod tests {
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(decoded.anchor, None);
-        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor, None);
+        assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor, None);
 
         let anchored = proto::TransactRequest {
             anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
@@ -525,18 +527,18 @@ mod tests {
         };
         let decoded = proto::TransactRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, anchored);
-        assert_eq!(request(decoded, &memory, no_specs).unwrap().anchor,
+        assert_eq!(request(decoded, None, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
 
         let ungrouped = proto::TransactRequest {
             anchor: Some(proto::Anchor { group: String::new(), locality: Some(wire(Arc::new(Int64Array::from(vec![5])))) }),
             ..unanchored.clone()
         };
-        assert_eq!(request(ungrouped, &memory, no_specs).unwrap().anchor,
+        assert_eq!(request(ungrouped, None, &memory, no_specs).unwrap().anchor,
             Some(Anchor { group: String::new(), locality: EntityId::Integer(5) }));
 
         let missing = proto::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
-        assert_eq!(request(missing, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
+        assert_eq!(request(missing, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]
