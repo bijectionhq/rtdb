@@ -67,8 +67,10 @@ with tempfile.TemporaryDirectory(prefix='deaditems-fixture-') as directory:
     shell.write_text(json.dumps({'checks': [{
         'paths': ['rust/crates/alpha/src/it*.rs', 'rust/crates/alpha/src/pathref.rs',
                   'rust/crates/alpha/src/missing*.rs'],
-        'exclude': ['rust/crates/alpha/src/pathref.rs'],
-        'require': {'fixture': r'\bfn json_proved\b'},
+        'require': {'fixture comment': r'^// in_string_only is mentioned here$'},
+    }, {
+        'paths': ['rust/**/*.rs'],
+        'forbid': {'retired function': r'\bfn retired\b'},
     }]}))
     shelled = run(tmp)
 

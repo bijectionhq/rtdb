@@ -5,7 +5,7 @@ from source only (no compilation).
 usage: deadmods.py <cargo-metadata.json> [--json out.json] [--extra-root DIR ...] [--api-root PKG ...] [--skip-dir DIR ...] [--proof-bindings bindings.json]
   --api-root PKG: treat PKG's public API as an additional production root.
   Production roots include external-consumers and root-entrypoints.allow by default.
-  Verification shell paths are proof roots by default, alongside registered Verus functions.
+  Verification shell files with a require match are proof roots by default, alongside registered Verus functions.
   --skip-dir DIR: don't judge packages under DIR (vendored third-party code); their references still count.
 
 Model
@@ -25,7 +25,7 @@ Model
   Declared process and harness entrypoints in root-entrypoints.allow root their own modules and re-exports.
   Test roots (test targets, benches, examples, #[cfg(test)] modules) are traversed separately, so a
   module reachable only from tests is reported TEST-ONLY rather than LIVE.
-- Registered Verus functions, verification shell files, and resolved verification bindings supply separate proof reach.
+- Registered Verus functions, verification shell require matches, and resolved verification bindings supply separate proof reach.
   Reviewed source inputs and legacy harness includes are diagnostics.
 - A crate ROOT is live when a live node references the crate (any path through it).
 Orphans: .rs files under a package's src/ with no production or registered proof mount.
@@ -223,9 +223,10 @@ def declared_entrypoints(repo):
 
 
 def shell_proof_files(repo):
-    """Mirror shell_gate.shell_paths, whose module changes import paths to load the gate's dependencies.
+    """Find files matched by at least one required expression in a shell check.
 
-    Ignore empty matches here, since the gate diagnoses them.
+    Mirror shell_gate.py's repository-contained globs and re.MULTILINE searches of raw file text.
+    Use only paths and require for reach and leave empty-glob diagnostics to the gate.
     """
     def matching(pattern):
         path = Path(pattern)
@@ -236,9 +237,15 @@ def shell_proof_files(repo):
     files = set()
     for manifest in sorted(repo.glob('verification/rtdb/shells/*.json')):
         for check in json.loads(manifest.read_text(encoding='utf-8'))['checks']:
-            included = set().union(*(matching(pattern) for pattern in check['paths']))
-            excluded = set().union(*(matching(pattern) for pattern in check.get('exclude', ())))
-            files.update(os.path.realpath(path) for path in included - excluded)
+            required = check.get('require')
+            if not required:
+                continue
+            expressions = [re.compile(expression, re.MULTILINE) for expression in required.values()]
+            paths = set().union(*(matching(pattern) for pattern in check['paths']))
+            for path in paths:
+                source = path.read_text()
+                if any(regex.search(source) for regex in expressions):
+                    files.add(os.path.realpath(path))
     return files
 
 

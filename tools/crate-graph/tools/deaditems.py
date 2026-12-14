@@ -5,7 +5,7 @@ inside a Cargo workspace, from source only (no compilation). Companion to deadmo
 usage: deaditems.py <cargo-metadata.json> [--json out.json] [--skip-dir DIR ...] [--crate PKG ...] [--min-lines N] [--api-root PKG ...] [--proof-bindings bindings.json]
   --api-root PKG: treat PKG's public API as an additional production root.
   Production roots include external-consumers and root-entrypoints.allow by default.
-  Verification shell paths are proof roots by default, alongside registered Verus functions.
+  Verification shell files with a require match are proof roots by default, alongside registered Verus functions.
 
 Model
 - Items are column-0 definitions in every file reached through each workspace crate's module tree
@@ -17,8 +17,9 @@ Model
   contribute to the reach of roots that reach that item.
 - External consumers in tools/crate-graph/external-consumers root a crate's public API, like --api-root.
   Declared process and harness entrypoints in root-entrypoints.allow root their listed declarations.
-- Production and test references are source heuristics. Registered Verus functions, verification shell files, and exact
-  declarations in the resolver inventory establish proof reach. Reviewed sources and legacy includes are diagnostics.
+- Production and test references are source heuristics.
+  Registered Verus functions, verification shell require matches, and exact declarations in the resolver inventory establish proof reach.
+  Reviewed sources and legacy includes are diagnostics.
   Unresolved ghost occurrences are diagnostics.
 - Always live: main, #[test]/#[bench] fns, #[no_mangle]/#[export_name]/#[wasm_bindgen]/#[ctor] items,
   #[proc_macro*] fns and items in vendored or skipped packages.

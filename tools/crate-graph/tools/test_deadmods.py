@@ -58,9 +58,11 @@ with tempfile.TemporaryDirectory(prefix='deadmods-fixture-') as directory:
     shell.parent.mkdir(parents=True)
     shell.write_text(json.dumps({'checks': [{
         'paths': ['rust/crates/alpha/src/proof*.rs', 'rust/crates/alpha/src/lib.rs', 'rust/crates/alpha/src/pathref.rs',
-                  'rust/crates/alpha/src/missing*.rs'],
-        'exclude': ['rust/crates/alpha/src/pathref.rs'],
-        'require': {'fixture': r'\bfn po\b'},
+                  'rust/crates/alpha/src/used.rs', 'rust/crates/alpha/src/missing*.rs'],
+        'require': {'proof-only function': r'^pub fn po\b', 'live function': r'^pub fn f\b'},
+    }, {
+        'paths': ['rust/**/*.rs'],
+        'forbid': {'retired function': r'\bfn retired\b'},
     }]}))
     shelled = run(tmp)
 
@@ -81,8 +83,8 @@ ok = (modules(default, 'dead') == want_dead
       and 'dead' not in modules(consumed, 'dead')
       and modules(entrypoints, 'dead') == want_dead - entrypoint_reach
       and not modules(entrypoints, 'proof_only')
-      and modules(shelled, 'dead') == want_dead - entrypoint_reach - {'dead_inline', 'proofonly'}
-      and modules(shelled, 'proof_only') == {'dead_inline', 'proofonly'}
+      and modules(shelled, 'dead') == want_dead - entrypoint_reach - {'proofonly'}
+      and modules(shelled, 'proof_only') == {'proofonly'}
       and indexed['orphans'] == default['orphans']
       and 'orphan.rs' in orphan_paths
       and all(x not in orphan_paths for x in ('kid.rs', 'odd_name', 'unusedkid', 'leaf.rs', 'pchild.rs', 'sub/mod.rs')))
