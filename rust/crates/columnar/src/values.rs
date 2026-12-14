@@ -1,9 +1,10 @@
-use rtdb_value::calendar_value::CalendarValue;
 use rtdb_value::ordered::StructFields;
-use std::{borrow::{Borrow, Cow}, sync::Arc};
+use std::{borrow::Cow, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array, DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray, DurationSecondArray, FixedSizeBinaryArray, FixedSizeListArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array, UnionArray, builder::FixedSizeBinaryBuilder, make_array, types::{Int16Type, Int32Type, Int64Type}};
-use arrow_buffer::{BooleanBufferBuilder, IntervalDayTime, IntervalMonthDayNano, NullBuffer, OffsetBuffer, ScalarBuffer, i256};
+use rtdb_budget::memory::MemoryBudget;
+
+use arrow_array::{Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array, DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray, DurationSecondArray, FixedSizeBinaryArray, FixedSizeListArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array, UnionArray, make_array, types::{Int16Type, Int32Type, Int64Type}};
+use arrow_buffer::{BooleanBufferBuilder, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue, ListView}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
@@ -14,11 +15,11 @@ use crate::{EntityIdRef, entity_id::borrow_id_scalar, from_field, leg_name, to_f
 /// Undefined cells are accepted only for bottom-typed fields.
 /// Calendar objects use the vector object writer's truncating day and wrapping millisecond conversions.
 pub fn build_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
-    build_values(logical, values, true)
+    crate::build_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
 }
 
 pub fn build_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
-    build_values(logical, values, true)
+    crate::build_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
 }
 
 /// Builds a column from scalar evaluation results using bounded temporary cell storage.
@@ -34,35 +35,20 @@ pub fn copy_evaluated_cells(
 /// Every nonnull value must belong to its target logical type, including exact decimal parameters.
 /// Coefficient width is checked; values are neither rescaled nor relabeled.
 /// Unadmitted calendar objects are rejected, including nested cells.
-/// The caller funds the output; RTDB code builds funded columns through `copy_funded_column` instead.
+/// Use `copy_funded_column` when the output must draw from a caller-supplied budget.
 pub fn copy_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
-    copy_values(logical, values)
+    crate::copy_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
 }
 
 /// Copies existing logical cells from borrowed values without cloning them.
 pub fn copy_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
-    copy_values(logical, values)
+    crate::copy_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
 }
 
-fn copy_values(logical: &LogicalType, values: &[impl Borrow<Value>]) -> Result<ArrayRef> {
-    if values.iter().map(Borrow::borrow).any(Value::has_calendar_object) {
-        return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Stored-cell copies require admitted calendar values"));
-    }
-    build_values(logical, values, false)
+// These entry points are used where the caller already accounts for the output or builds fixtures.
+fn unbounded_value_budget() -> Arc<MemoryBudget> {
+    MemoryBudget::new(usize::MAX)
 }
-
-fn build_values(logical: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    logical.validate()?;
-    let admission = Admission::new(logical);
-    for (row, value) in values.iter().map(Borrow::borrow).enumerate() {
-        if !admission.accepts(value) {
-            return Err(Anomaly::from_code(crate::errors::COLUMN_TYPE_MISMATCH, format!("Value at row {row} does not belong to {logical:?}")));
-        }
-    }
-    build(logical, values, check_precision)
-}
-
-pub(crate) fn accepts(logical: &LogicalType, value: &Value) -> bool { Admission::new(logical).accepts(value) }
 
 /// Whether values belong to a column type: joining a value's type into the column's leaves it unchanged.
 /// Built once per column so that each value is checked against the type without re-deriving it.
@@ -193,425 +179,12 @@ pub fn build_list_array(item: Arc<Field>, offsets: ScalarBuffer<i32>, values: &A
     Ok(make_array(data))
 }
 
-fn validity(values: &[impl Borrow<Value>]) -> Option<NullBuffer> {
-    let valid: Vec<_> = values.iter().map(Borrow::borrow).map(|v| !matches!(v, Value::Null | Value::Undefined)).collect();
-    valid.iter().any(|v| !v).then(|| NullBuffer::from(valid))
-}
-
-fn build(logical: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    match logical {
-        LogicalType::Nothing | LogicalType::Null => Ok(Arc::new(NullArray::new(values.len()))),
-        LogicalType::Maybe(inner) => build(inner, values, check_precision),
-        LogicalType::RunEndEncoded { width, value } => build_runs(logical, *width, value, values, check_precision),
-        LogicalType::Scalar(scalar) => build_scalar(scalar, values, check_precision),
-        LogicalType::Struct(children) => {
-            let field = to_field("", logical)?;
-            let DataType::Struct(fields) = field.data_type() else { return Err(layout_error()); };
-            let arrays = children.iter().map(|(name, child_type)| {
-                let child_values = values.iter().map(Borrow::borrow).map(|v| match v {
-                    Value::Struct(fields) => struct_field_cell(fields, name, child_type),
-                    _ => &Value::Undefined,
-                }).collect::<Vec<_>>();
-                build(child_type, &child_values, check_precision)
-            }).collect::<Result<Vec<_>>>()?;
-            build_struct_array(fields.clone(), &arrays, values.len(), validity(values))
-        }
-        LogicalType::List { kind, element } => build_list(logical, kind, element, values, check_precision),
-        LogicalType::Union(_) => build_union(logical, values, check_precision),
-    }
-}
-
-macro_rules! primitive {
-    ($values:expr, $array:ty, $pattern:pat => $value:expr) => {{
-        let values = $values.iter().map(Borrow::borrow).map(|value| match value { $pattern => Some($value), _ => None }).collect::<Vec<_>>();
-        Ok(Arc::new(<$array>::from(values)) as ArrayRef)
-    }};
-}
-
-fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    use ScalarType::*;
-    match scalar {
-        Bool => primitive!(values, BooleanArray, Value::Bool(v) => *v),
-        I8 => primitive!(values, Int8Array, Value::I8(v) => *v),
-        I16 => primitive!(values, Int16Array, Value::I16(v) => *v),
-        I32 => primitive!(values, Int32Array, Value::I32(v) => *v),
-        I64 => primitive!(values, Int64Array, Value::I64(v) => *v),
-        U8 => primitive!(values, UInt8Array, Value::U8(v) => *v),
-        U16 => primitive!(values, UInt16Array, Value::U16(v) => *v),
-        U32 => primitive!(values, UInt32Array, Value::U32(v) => *v),
-        U64 => primitive!(values, UInt64Array, Value::U64(v) => *v),
-        F16 => primitive!(values, Float16Array, Value::F16(v) => half::f16::from_bits(*v)),
-        F32 => primitive!(values, Float32Array, Value::F32(v) => *v),
-        F64 => primitive!(values, Float64Array, Value::F64(v) => *v),
-        DateDay => Ok(Arc::new(Date32Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
-            Value::DateDay(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_value::calendar::CalendarDate::new(value.date(), rtdb_value::calendar::DateUnit::Day).object_value()? {
-                Value::DateDay(days) => Ok(Some(days)),
-                _ => Err(layout_error()),
-            },
-            _ => Ok(None),
-        }).collect::<Result<Vec<_>>>()?))),
-        DateMilli => Ok(Arc::new(Date64Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
-            Value::DateMilli(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_value::calendar::CalendarDate::new(value.date(), rtdb_value::calendar::DateUnit::Millisecond).object_value()? {
-                Value::DateMilli(millis) => Ok(Some(millis)),
-                _ => Err(layout_error()),
-            },
-            _ => Ok(None),
-        }).collect::<Result<Vec<_>>>()?))),
-        Oid => primitive!(values, Int32Array, Value::Oid(v) => *v),
-        RegClass => primitive!(values, Int32Array, Value::RegClass(v) => *v),
-        RegProc => primitive!(values, Int32Array, Value::RegProc(v) => *v),
-        Utf8 | Uri | Keyword => {
-            if *scalar == Uri { for value in values.iter().map(Borrow::borrow) { if let Value::Uri(text) = value { rtdb_value::uri::UriParts::parse(text)?; } } }
-            let strings = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Utf8(value) | Value::Uri(value) => Some(value.as_str()),
-                Value::Keyword(value) => Some(value.as_str()),
-                _ => None,
-            }).collect::<Vec<_>>();
-            Ok(Arc::new(StringArray::from(strings)))
-        }
-        Binary => {
-            let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Binary(value) => Some(value.as_slice()),
-                _ => None,
-            }).collect::<Vec<_>>();
-            Ok(Arc::new(BinaryArray::from(values)))
-        }
-        FixedSizeBinary(width) => build_binary(*width, values),
-        Uuid => build_binary(16, values),
-        Decimal { precision, scale, bit_width } => build_decimal(*precision, *scale, *bit_width, values, check_precision),
-        Time { unit, bit_width } => {
-            if *bit_width == 32 {
-                let converted = values.iter().map(Borrow::borrow).map(|value| match value {
-                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Time exceeds i32 representation")),
-                    _ => Ok(None),
-                }).collect::<Result<Vec<_>>>()?;
-                match unit {
-                    TimeUnit::Second => Ok(Arc::new(Time32SecondArray::from(converted))),
-                    TimeUnit::Millisecond => Ok(Arc::new(Time32MillisecondArray::from(converted))),
-                    _ => Err(layout_error()),
-                }
-            } else {
-                match unit {
-                    TimeUnit::Microsecond => primitive!(values, Time64MicrosecondArray, Value::Time { value, .. } => *value),
-                    TimeUnit::Nanosecond => primitive!(values, Time64NanosecondArray, Value::Time { value, .. } => *value),
-                    _ => Err(layout_error()),
-                }
-            }
-        }
-        Timestamp { unit, timezone } => {
-            let values = values.iter().map(Borrow::borrow).map(|v| match v { Value::Timestamp { value, .. } => Some(*value), _ => None }).collect::<Vec<_>>();
-            match unit {
-                TimeUnit::Second => Ok(Arc::new(TimestampSecondArray::from(values).with_timezone_opt(timezone.as_deref()))),
-                TimeUnit::Millisecond => Ok(Arc::new(TimestampMillisecondArray::from(values).with_timezone_opt(timezone.as_deref()))),
-                TimeUnit::Microsecond => Ok(Arc::new(TimestampMicrosecondArray::from(values).with_timezone_opt(timezone.as_deref()))),
-                TimeUnit::Nanosecond => Ok(Arc::new(TimestampNanosecondArray::from(values).with_timezone_opt(timezone.as_deref()))),
-            }
-        }
-        Duration(unit) => match unit {
-            TimeUnit::Second => primitive!(values, DurationSecondArray, Value::Duration { value, .. } => *value),
-            TimeUnit::Millisecond => primitive!(values, DurationMillisecondArray, Value::Duration { value, .. } => *value),
-            TimeUnit::Microsecond => primitive!(values, DurationMicrosecondArray, Value::Duration { value, .. } => *value),
-            TimeUnit::Nanosecond => primitive!(values, DurationNanosecondArray, Value::Duration { value, .. } => *value),
-        },
-        Interval(IntervalUnit::YearMonth) => primitive!(values, IntervalYearMonthArray, Value::IntervalYearMonth(v) => *v),
-        Interval(IntervalUnit::DayTime) => primitive!(values, IntervalDayTimeArray, Value::IntervalDayTime { days, milliseconds } => IntervalDayTime::new(*days, *milliseconds)),
-        Interval(IntervalUnit::MonthDayNano) => primitive!(values, IntervalMonthDayNanoArray, Value::IntervalMonthDayNano { months, days, nanoseconds } => IntervalMonthDayNano::new(*months, *days, *nanoseconds)),
-        IntervalMonthDayMicro => primitive!(values, IntervalMonthDayNanoArray, Value::IntervalMonthDayMicro { months, days, nanoseconds } => IntervalMonthDayNano::new(*months, *days, *nanoseconds)),
-    }
-}
-
-fn build_binary(width: i32, values: &[impl Borrow<Value>]) -> Result<ArrayRef> {
-    let mut builder = FixedSizeBinaryBuilder::with_capacity(values.len(), width);
-    for value in values.iter().map(Borrow::borrow) {
-        match value {
-            Value::FixedSizeBinary(bytes) => builder.append_value(bytes).map_err(super::arrow_error)?,
-            Value::Uuid(bytes) => builder.append_value(bytes).map_err(super::arrow_error)?,
-            _ => builder.append_null(),
-        }
-    }
-    Ok(Arc::new(builder.finish()))
-}
-
-fn build_decimal(precision: i32, scale: i32, bit_width: u16, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    match bit_width {
-        32 => {
-            let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Decimal(value) => {
-                    let bytes: [u8; 4] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                    Ok(Some(i32::from_be_bytes(bytes)))
-                }
-                _ => Ok(None),
-            }).collect::<Result<Vec<_>>>()?;
-            finish_decimal(Decimal32Array::from(values), precision, scale, check_precision, i256::from)
-        }
-        64 => {
-            let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Decimal(value) => {
-                    let bytes: [u8; 8] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                    Ok(Some(i64::from_be_bytes(bytes)))
-                }
-                _ => Ok(None),
-            }).collect::<Result<Vec<_>>>()?;
-            finish_decimal(Decimal64Array::from(values), precision, scale, check_precision, i256::from)
-        }
-        128 => {
-            let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Decimal(value) => {
-                    let bytes: [u8; 16] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                    Ok(Some(i128::from_be_bytes(bytes)))
-                }
-                _ => Ok(None),
-            }).collect::<Result<Vec<_>>>()?;
-            finish_decimal(Decimal128Array::from(values), precision, scale, check_precision, i256::from_i128)
-        }
-        256 => {
-            let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Decimal(value) => {
-                    let bytes: [u8; 32] = value.unscaled.as_slice().try_into().map_err(|_| decimal_width())?;
-                    Ok(Some(i256::from_be_bytes(bytes)))
-                }
-                _ => Ok(None),
-            }).collect::<Result<Vec<_>>>()?;
-            finish_decimal(Decimal256Array::from(values), precision, scale, check_precision, std::convert::identity)
-        }
-        _ => Err(decimal_width()),
-    }
-}
-
-fn finish_decimal<T: arrow_array::types::DecimalType>(
-    array: arrow_array::PrimitiveArray<T>, precision: i32, scale: i32, check_precision: bool,
-    coefficient: impl Fn(T::Native) -> i256,
-) -> Result<ArrayRef> {
-    if check_precision && let Some(bound) = crate::decimal::precision_bound(precision)
-        && array.iter().flatten().any(|value| !crate::decimal::fits_precision(coefficient(value), Some(bound))) {
-        return Err(crate::decimal::precision_error());
-    }
-    Ok(Arc::new(array.with_data_type(T::TYPE_CONSTRUCTOR(rtdb_value::decimal_arrow::decimal_storage_precision(precision), rtdb_value::decimal_arrow::decimal_storage_scale(scale)))))
-}
-
-fn build_list(logical: &LogicalType, kind: &ListKind, element: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    let field = to_field("", logical)?;
-    let packed_schema = match (kind, field.data_type()) {
-        (ListKind::FixedSizeList(_), DataType::FixedSizeList(item, width)) => Some((item, Some(*width))),
-        (ListKind::List, DataType::List(item)) => Some((item, None)),
-        _ => None,
-    };
-    if let Some((item, width)) = packed_schema {
-        if item.metadata().is_empty() && let Some(array) = build_float_lists(item, width, values)? {
-            return Ok(array);
-        }
-        let packed_scalars = values.iter().any(|value| matches!(value.borrow().list_view(), Some(ListView::Scalars(_))));
-        if (ListValue::supports_numeric_arrow(item) || packed_scalars)
-            && let Some(array) = build_packed_lists(item, width, values, check_precision)?
-        {
-            return Ok(array);
-        }
-    }
-    let mut flat = Vec::new();
-    let mut offsets = vec![0i32];
-    let fixed = match kind { ListKind::FixedSizeList(size) => Some(*size as usize), ListKind::TimestampTzRange => Some(2), _ => None };
-    for value in values.iter().map(Borrow::borrow) {
-        match value {
-            Value::Set(children) => flat.extend(children.iter().map(Cow::Borrowed)),
-            Value::List(children) | Value::FixedSizeList(children) => flat.extend(children.iter()),
-            Value::TimestampTzRange { lower, upper } => {
-                flat.push(Cow::Owned(Value::Timestamp { value: *lower, unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) }));
-                flat.push(Cow::Owned(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) }));
-            }
-            Value::Map { entries, .. } => for (key, value) in entries {
-                if matches!(key, Value::Null | Value::Undefined) { return Err(Anomaly::from_code(crate::errors::NULL_MAP_KEY, "Arrow map keys cannot be null")); }
-                flat.push(Cow::Owned(Value::Struct(StructFields::from([("key".to_owned(), key.clone()), ("value".to_owned(), value.clone())]))));
-            },
-            _ => if let Some(size) = fixed { flat.extend((0..size).map(|_| Cow::Borrowed(&Value::Undefined))); },
-        }
-        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
-    }
-    let array = build(element, &flat, check_precision)?;
-    match field.data_type() {
-        DataType::List(item) => build_list_array(Arc::clone(item), offsets.into(), &array, validity(values)),
-        DataType::FixedSizeList(_, _) => {
-            let data = arrow_data::ArrayData::builder(field.data_type().clone()).len(values.len()).nulls(validity(values))
-                .add_child_data(array.to_data()).build().map_err(super::arrow_error)?;
-            Ok(make_array(data))
-        }
-        DataType::Map(child, sorted) => {
-            let entries = array.as_any().downcast_ref::<StructArray>().ok_or_else(layout_error)?.clone();
-            Ok(Arc::new(MapArray::try_new(Arc::clone(child), OffsetBuffer::new(ScalarBuffer::from(offsets)), entries, validity(values), *sorted).map_err(super::arrow_error)?))
-        }
-        _ => Err(layout_error()),
-    }
-}
-
-fn build_float_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borrow<Value>]) -> Result<Option<ArrayRef>> {
-    if width.is_some_and(|width| width <= 0) { return Ok(None); }
-    if !matches!(item.data_type(), DataType::Float32 | DataType::Float64) { return Ok(None); }
-    let total = values.iter().map(Borrow::borrow).try_fold(0usize, |length, value| {
-        let add = match value {
-            Value::List(list) | Value::FixedSizeList(list) => list.len(),
-            _ => width.unwrap_or(0) as usize,
-        };
-        length.checked_add(add).ok_or_else(layout_error)
-    })?;
-    macro_rules! build_float {
-        ($ty:ty, $array:ty) => {{
-            let mut builder = arrow_array::builder::PrimitiveBuilder::<$ty>::with_capacity(total);
-            let mut offsets = Vec::new();
-            if width.is_none() { offsets.push(0); }
-            for value in values.iter().map(Borrow::borrow) {
-                match value {
-                    Value::Null | Value::Undefined => builder.append_nulls(width.unwrap_or(0) as usize),
-                    Value::List(list) | Value::FixedSizeList(list) => {
-                        let Some(array) = list.array().and_then(|array| array.as_any().downcast_ref::<$array>()) else {
-                            return Ok(None);
-                        };
-                        if width.is_some_and(|width| array.len() != width as usize) { return Ok(None); }
-                        if array.null_count() == 0 {
-                            builder.append_slice(array.values().as_ref());
-                        } else {
-                            builder.extend(array.iter());
-                        }
-                    }
-                    _ => return Ok(None),
-                }
-                if width.is_none() {
-                    offsets.push(i32::try_from(arrow_array::builder::ArrayBuilder::len(&builder))
-                        .map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
-                }
-            }
-            let child = Arc::new(builder.finish());
-            let array: ArrayRef = match width {
-                Some(width) => Arc::new(FixedSizeListArray::try_new(Arc::clone(item), width, child, validity(values)).map_err(super::arrow_error)?),
-                None => Arc::new(ListArray::try_new(Arc::clone(item), OffsetBuffer::new(ScalarBuffer::from(offsets)), child, validity(values)).map_err(super::arrow_error)?),
-            };
-            Ok(Some(array))
-        }};
-    }
-    match item.data_type() {
-        DataType::Float32 => build_float!(arrow_array::types::Float32Type, Float32Array),
-        DataType::Float64 => build_float!(arrow_array::types::Float64Type, Float64Array),
-        _ => Ok(None),
-    }
-}
-
-fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borrow<Value>], check_precision: bool) -> Result<Option<ArrayRef>> {
-    if width.is_some_and(|width| width <= 0) { return Ok(None); }
-    let padding = width.map(|width| arrow_array::new_null_array(item.data_type(), width as usize));
-    let mut children = Vec::with_capacity(values.len());
-    let mut offsets = vec![0];
-    let mut length = 0usize;
-    for value in values.iter().map(Borrow::borrow) {
-        let array = match value {
-            Value::Null | Value::Undefined => padding.as_ref().cloned(),
-            Value::List(list) | Value::FixedSizeList(list) => {
-                if width.is_some_and(|width| list.len() != width as usize) { return Ok(None); }
-                let (source_field, source): (Field, ArrayRef) = match list.view() {
-                    ListView::Numeric(values) => (values.field().as_ref().clone(), Arc::clone(values.array())),
-                    ListView::F32(array) => (Field::new(item.name(), DataType::Float32, array.null_count() != 0), Arc::new(array.clone())),
-                    ListView::F64(array) => (Field::new(item.name(), DataType::Float64, array.null_count() != 0), Arc::new(array.clone())),
-                    ListView::Union(array) => (Field::new(item.name(), array.data_type().clone(), false), Arc::new(array.clone())),
-                    ListView::Scalars(values) => (values.field().as_ref().clone(), Arc::clone(values.array())),
-                    ListView::Values(_) if list.is_empty() => (item.as_ref().clone(), arrow_array::new_empty_array(item.data_type())),
-                    ListView::Values(_) | ListView::TimeBins(_) => return Ok(None),
-                };
-                let array = if source.is_empty() { arrow_array::new_empty_array(item.data_type()) } else {
-                    let Ok((_, array)) = crate::relayout_arrow_column(source, &source_field, item) else { return Ok(None); };
-                    if array.data_type() != item.data_type() { return Ok(None); }
-                    array
-                };
-                if check_precision {
-                    crate::validate_projected_decimals(item, array.as_ref())?;
-                }
-                Some(array)
-            }
-            _ => return Ok(None),
-        };
-        if let Some(array) = array {
-            length = length.checked_add(array.len()).ok_or_else(layout_error)?;
-            children.push(array);
-        }
-        if width.is_none() {
-            offsets.push(i32::try_from(length).map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
-        }
-    }
-    let child = match children.as_slice() {
-        [] => arrow_array::new_empty_array(item.data_type()),
-        [array] => Arc::clone(array),
-        arrays => {
-            let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-            let picks = arrays.iter().enumerate()
-                .flat_map(|(source, array)| (0..array.len()).map(move |row| (source, row)))
-                .collect::<Vec<_>>();
-            if picks.is_empty() {
-                arrow_array::new_empty_array(item.data_type())
-            } else {
-                crate::copy_selected_cells(&arrays, &picks)?
-            }
-        }
-    };
-    let data_type = match width {
-        Some(width) => DataType::FixedSizeList(Arc::clone(item), width),
-        None => DataType::List(Arc::clone(item)),
-    };
-    let mut data = arrow_data::ArrayData::builder(data_type).len(values.len())
-        .nulls(validity(values)).add_child_data(child.to_data());
-    if width.is_none() { data = data.add_buffer(ScalarBuffer::from(offsets).into_inner()); }
-    Ok(Some(make_array(data.build().map_err(super::arrow_error)?)))
-}
-
-fn build_union(logical: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    let field = to_field("", logical)?;
-    let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return build(&from_field(&field)?, values, check_precision); };
-    let legs = fields.iter().map(|(_, field)| from_field(field)).collect::<Result<Vec<_>>>()?;
-    let ids = fields.iter().map(|(id, _)| id).collect::<Vec<_>>();
-    let admissions = legs.iter().map(Admission::new).collect::<Vec<_>>();
-    let mut children: Vec<Vec<&Value>> = legs.iter().map(|_| Vec::new()).collect();
-    let mut type_ids = Vec::with_capacity(values.len());
-    let mut offsets = Vec::with_capacity(values.len());
-    for value in values.iter().map(Borrow::borrow) {
-        let leg = if matches!(value, Value::Undefined) { 0 } else {
-            admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"))?
-        };
-        type_ids.push(ids[leg]);
-        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
-        children[leg].push(value);
-    }
-    let children = legs.iter().zip(children).map(|(leg, values)| build(leg, &values, check_precision)).collect::<Result<Vec<_>>>()?;
-    Ok(Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(offsets)), children).map_err(super::arrow_error)?))
-}
-
-fn build_runs(logical: &LogicalType, width: RunEndWidth, value_type: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
-    let mut distinct = Vec::new();
-    let mut ends = Vec::new();
-    for (index, value) in values.iter().map(Borrow::borrow).enumerate() {
-        if values.get(index + 1).is_none_or(|next| !same_representation(value, next.borrow())) {
-            distinct.push(value);
-            ends.push(index + 1);
-        }
-    }
-    let array = build(value_type, &distinct, check_precision)?;
-    pack_runs(to_field("", logical)?.data_type(), width, ends, array.as_ref())
-}
-
 /// Encodes the selected values of consecutive runs with the event writer's run-end layout.
 pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, values: &dyn Array) -> Result<ArrayRef> {
-    let runs: ArrayRef = match width {
-        RunEndWidth::I16 => {
-            let ends = ends.into_iter().map(i16::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
-            Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(ends), values).map_err(super::arrow_error)?)
-        }
-        RunEndWidth::I32 => {
-            let ends = ends.into_iter().map(i32::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
-            Arc::new(RunArray::<Int32Type>::try_new(&Int32Array::from(ends), values).map_err(super::arrow_error)?)
-        }
-        RunEndWidth::I64 => {
-            let ends = ends.into_iter().map(i64::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
-            Arc::new(RunArray::<Int64Type>::try_new(&Int64Array::from(ends), values).map_err(super::arrow_error)?)
-        }
-    };
-    let data = runs.to_data().into_builder().data_type(data_type.clone()).build().map_err(super::arrow_error)?;
-    Ok(make_array(data))
+    let memory = unbounded_value_budget();
+    let credit = rtdb_budget::credit::Credit::new(&memory);
+    let ends = crate::values_funded::build_run_ends(width, &ends, &credit)?;
+    crate::funded::assemble_run_array(data_type.clone(), ends.array().as_ref(), values)
 }
 
 pub(crate) fn same_representation(left: &Value, right: &Value) -> bool {
@@ -1185,6 +758,28 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arrow_buffer::{OffsetBuffer, i256};
+
+    #[test]
+    fn funded_and_standalone_copies_preserve_single_packed_integer_list() {
+        let field = Arc::new(Field::new("item", DataType::Int64, true));
+        let input = Arc::new(Int64Array::new(vec![7, 99].into(), Some(NullBuffer::from(vec![true, false]))));
+        let list = ListValue::from_numeric_arrow(field, input.clone()).unwrap();
+        let values = [Value::List(list)];
+        let logical = values[0].logical_type();
+        let budget = MemoryBudget::new(1 << 20);
+        let funded = crate::copy_funded_column(&logical, &values, &budget).unwrap();
+        let standalone = copy_array(&logical, &values).unwrap();
+        let children = downcast::<ListArray>(funded.array().as_ref()).unwrap().values();
+        let children = downcast::<Int64Array>(children.as_ref()).unwrap();
+
+        assert_eq!(funded.array().to_data(), standalone.to_data());
+        assert_eq!(children.value(1), 99);
+        assert!(children.is_null(1));
+        assert!(budget.used_bytes() > 0);
+        drop(funded);
+        assert_eq!(budget.used_bytes(), 0);
+    }
 
     #[test]
     fn hot_expression_owned_float_lists_copy_sliced_values_and_validity() {

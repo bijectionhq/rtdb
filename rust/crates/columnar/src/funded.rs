@@ -276,6 +276,40 @@ pub struct FundedColumn {
     owners: Arc<[Arc<FundedAllocation>]>,
 }
 
+pub(crate) fn assemble_run_array(data_type: DataType, run_ends: &dyn Array, values: &dyn Array) -> Result<ArrayRef> {
+    let run_len = run_ends.len();
+    let logical_len = if run_len == 0 {
+        0
+    } else {
+        match run_ends.data_type() {
+            DataType::Int16 => run_ends
+                .as_any()
+                .downcast_ref::<arrow_array::Int16Array>()
+                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i16 run ends"))?,
+            DataType::Int32 => run_ends
+                .as_any()
+                .downcast_ref::<arrow_array::Int32Array>()
+                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i32 run ends"))?,
+            DataType::Int64 => run_ends
+                .as_any()
+                .downcast_ref::<arrow_array::Int64Array>()
+                .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i64 run ends"))?,
+            _ => {
+                return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type"));
+            }
+        }
+    };
+    let data = ArrayData::builder(data_type)
+        .len(logical_len)
+        .child_data(vec![run_ends.to_data(), values.to_data()])
+        .build()
+        .map_err(super::arrow_error)?;
+    Ok(make_array(data))
+}
+
 impl FundedColumn {
     /// Constructs a [`FundedColumn`] from an Arrow array whose buffers are already owned by `owners`.
     pub(crate) fn from_parts(
@@ -444,41 +478,9 @@ impl FundedColumn {
 
     /// Assembles a run-end encoded column from funded run-end and value arrays under `data_type`.
     pub fn from_run_end(data_type: DataType, run_ends: FundedColumn, values: FundedColumn) -> Result<Self> {
-        let run_len = run_ends.len();
-        let logical_len = if run_len == 0 {
-            0
-        } else {
-            match run_ends.array().data_type() {
-                DataType::Int16 => run_ends
-                    .array()
-                    .as_any()
-                    .downcast_ref::<arrow_array::Int16Array>()
-                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i16 run ends"))?,
-                DataType::Int32 => run_ends
-                    .array()
-                    .as_any()
-                    .downcast_ref::<arrow_array::Int32Array>()
-                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i32 run ends"))?,
-                DataType::Int64 => run_ends
-                    .array()
-                    .as_any()
-                    .downcast_ref::<arrow_array::Int64Array>()
-                    .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i64 run ends"))?,
-                _ => {
-                    return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type"));
-                }
-            }
-        };
-        let data = ArrayData::builder(data_type)
-            .len(logical_len)
-            .child_data(vec![run_ends.array().to_data(), values.array().to_data()])
-            .build()
-            .map_err(super::arrow_error)?;
+        let array = assemble_run_array(data_type, run_ends.array().as_ref(), values.array().as_ref())?;
         Ok(Self::from_parts(
-            make_array(data),
+            array,
             run_ends.owners.iter().chain(values.owners.iter()).cloned(),
         ))
     }

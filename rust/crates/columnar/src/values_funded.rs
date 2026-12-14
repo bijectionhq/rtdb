@@ -4,11 +4,11 @@ use std::{
 };
 
 use arrow_array::{
-    Array, Float32Array, Float64Array, StructArray, make_array,
+    Array, ArrayRef, Float32Array, Float64Array, make_array,
     types::{Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type, DecimalType},
 };
 use arrow_buffer::{
-    IntervalDayTime, IntervalMonthDayNano, NullBuffer, OffsetBuffer, ScalarBuffer, i256,
+    IntervalDayTime, IntervalMonthDayNano, NullBuffer, OffsetBuffer, i256,
 };
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit, UnionMode};
 use rtdb_budget::{
@@ -19,6 +19,7 @@ use rtdb_value::{
     calendar::{CalendarDate, DateUnit},
     calendar_value::CalendarValue,
     error::{Anomaly, Result},
+    list_value::{ListValue, ListView},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::StructFields,
     value::Value,
@@ -609,11 +610,23 @@ fn build_list(
         (ListKind::List, DataType::List(item)) => Some((item, None)),
         _ => None,
     };
-    if let Some((item, width)) = packed_schema
-        && item.metadata().is_empty()
-        && let Some(col) = build_funded_float_lists(item, width, values, credit)?
-    {
-        return Ok(col);
+    if let Some((item, width)) = packed_schema {
+        if item.metadata().is_empty()
+            && let Some(column) = build_funded_float_lists(item, width, values, credit)?
+        {
+            return Ok(column);
+        }
+        let packed = values.iter().map(Borrow::borrow).any(|value| match value.list_view() {
+            Some(ListView::Scalars(_)) => true,
+            Some(ListView::Numeric(_) | ListView::Union(_) | ListView::F32(_) | ListView::F64(_)) =>
+                ListValue::supports_numeric_arrow(item),
+            _ => false,
+        });
+        if packed
+            && let Some(column) = build_packed_lists(item, width, values, check_precision, credit, memory)?
+        {
+            return Ok(column);
+        }
     }
     let fixed = match kind {
         ListKind::FixedSizeList(size) => Some(*size as usize),
@@ -683,69 +696,127 @@ fn build_list(
     }
     let child = build_in(element, &flat, check_precision, credit, memory)?;
     let nulls = funded_validity(values, credit)?;
-    match field.data_type() {
-        DataType::List(item) => {
-            let (offsets_buf, offsets_owner) = offsets.finish();
-            let mut owners = Vec::new();
-            if let Some(owner) = offsets_owner {
-                owners.push(owner);
-            }
-            owners.extend(child.owners().iter().cloned());
-            let null_buffer = match nulls {
-                Some((nulls, owner)) => {
-                    if let Some(owner) = owner {
-                        owners.push(owner);
-                    }
-                    Some(nulls)
-                }
-                None => None,
-            };
-            let data = arrow_data::ArrayData::builder(DataType::List(Arc::clone(item)))
-                .len(values.len())
-                .nulls(null_buffer)
-                .add_buffer(offsets_buf)
-                .add_child_data(child.array().to_data())
-                .build()
-                .map_err(super::arrow_error)?;
-            Ok(FundedColumn::from_parts(make_array(data), owners))
-        }
-        DataType::FixedSizeList(_, _) => {
-            let mut owners = child.owners().to_vec();
-            let null_buffer = match nulls {
-                Some((nulls, owner)) => {
-                    if let Some(owner) = owner {
-                        owners.push(owner);
-                    }
-                    Some(nulls)
-                }
-                None => None,
-            };
-            let data = arrow_data::ArrayData::builder(field.data_type().clone())
-                .len(values.len())
-                .nulls(null_buffer)
-                .add_child_data(child.array().to_data())
-                .build()
-                .map_err(super::arrow_error)?;
-            Ok(FundedColumn::from_parts(make_array(data), owners))
-        }
-        DataType::Map(child_field, sorted) => {
-            let (offsets_scalar, offsets_owner) = offsets.finish_scalar();
-            let entries = child
-                .array()
-                .as_any()
-                .downcast_ref::<StructArray>()
-                .ok_or_else(layout_error)?;
-            let _ = entries;
-            FundedColumn::from_map(
-                Arc::clone(child_field),
-                (OffsetBuffer::new(offsets_scalar), offsets_owner),
-                child,
-                nulls,
-                *sorted,
-            )
-        }
-        _ => Err(layout_error()),
+    finish_list(field.data_type(), offsets, child, nulls, values.len())
+}
+
+fn finish_list(
+    layout: &DataType,
+    offsets: FundedBufferBuilder<i32>,
+    child: FundedColumn,
+    nulls: Option<(NullBuffer, Option<Arc<FundedAllocation>>)>,
+    rows: usize,
+) -> Result<FundedColumn> {
+    if let DataType::Map(field, sorted) = layout {
+        let (offsets, owner) = offsets.finish_scalar();
+        return FundedColumn::from_map(Arc::clone(field), (OffsetBuffer::new(offsets), owner), child, nulls, *sorted);
     }
+
+    // Child union nulls are represented by a leg, not an Arrow validity bitmap.
+    let mut owners = child.owners().to_vec();
+    let mut data = arrow_data::ArrayData::builder(layout.clone()).len(rows).add_child_data(child.array().to_data());
+    if let Some((nulls, owner)) = nulls {
+        owners.extend(owner);
+        data = data.nulls(Some(nulls));
+    }
+    if matches!(layout, DataType::List(_)) {
+        let (offsets, owner) = offsets.finish();
+        owners.extend(owner);
+        data = data.add_buffer(offsets);
+    }
+    Ok(FundedColumn::from_parts(make_array(data.build().map_err(super::arrow_error)?), owners))
+}
+
+fn build_packed_lists(
+    item: &Arc<Field>,
+    width: Option<i32>,
+    values: &[impl Borrow<Value>],
+    check_precision: bool,
+    credit: &Credit,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<FundedColumn>> {
+    if width.is_some_and(|width| width <= 0) { return Ok(None); }
+    // Fall back to the cell writer for mixtures of packed and populated row lists.
+    if values.iter().map(Borrow::borrow).any(|value| match value.list_view() {
+        Some(ListView::Values(cells)) => !cells.is_empty(),
+        Some(ListView::TimeBins(_)) => true,
+        _ => false,
+    }) {
+        return Ok(None);
+    }
+
+    let overflow = || Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets");
+    let mut children = try_funded_vec_with_capacity::<ArrayRef>(values.len(), credit.allocator())?;
+    let mut scratch = try_funded_vec_with_capacity(values.len(), credit.allocator())?;
+    let mut padding = None;
+    let mut offsets = FundedBufferBuilder::<i32>::with_capacity(
+        credit, if width.is_none() { values.len().saturating_add(1) } else { 0 },
+    )?;
+    if width.is_none() { offsets.append(0)?; }
+    let mut length = 0usize;
+    for value in values.iter().map(Borrow::borrow) {
+        let child = match value {
+            Value::Null | Value::Undefined => {
+                if let Some(width) = width {
+                    if padding.is_none() {
+                        let bound = crate::estimate_null_copy_cell_bytes(item)?
+                            .checked_mul(width as usize).and_then(|bytes| bytes.checked_add(4096))
+                            .ok_or_else(overflow)?;
+                        try_push(&mut scratch, memory.reserve(bound)?)?;
+                        padding = Some(arrow_array::new_null_array(item.data_type(), width as usize));
+                    }
+                    padding.clone()
+                } else { None }
+            }
+            Value::List(list) | Value::FixedSizeList(list) => {
+                if width.is_some_and(|width| list.len() != width as usize) { return Ok(None); }
+                if list.is_empty() {
+                    None
+                } else {
+                    let Some((source, array)) = list.packed_column() else { return Ok(None); };
+                    let array = if source.data_type() == item.data_type() && source.metadata() == item.metadata()
+                        && !matches!(item.data_type(), DataType::Union(..) | DataType::RunEndEncoded(..))
+                    {
+                        array
+                    } else {
+                        let bound = crate::arrow_relayout_bound(array.as_ref(), &source, item)?;
+                        try_push(&mut scratch, memory.reserve(bound)?)?;
+                        let Ok((_, aligned)) = crate::relayout_arrow_column(array, &source, item) else { return Ok(None); };
+                        if aligned.data_type() != item.data_type() { return Ok(None); }
+                        aligned
+                    };
+                    if check_precision { crate::validate_projected_decimals(item, array.as_ref())?; }
+                    Some(array)
+                }
+            }
+            _ => return Ok(None),
+        };
+        if let Some(child) = child {
+            length = length.checked_add(child.len()).ok_or_else(overflow)?;
+            try_push(&mut children, child)?;
+        }
+        if width.is_none() {
+            offsets.append(i32::try_from(length).map_err(|_| overflow())?)?;
+        }
+    }
+    let child = match children.as_slice() {
+        [] => return Ok(None),
+        [array] => FundedColumn::admit_raw(Arc::clone(array), memory)?,
+        arrays => {
+            let refs = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
+            let bound = crate::kernel::concat_arrays_bound(&refs)?;
+            let mut picks = try_funded_vec_with_capacity(length, credit.allocator())?;
+            for (source, array) in arrays.iter().enumerate() {
+                for row in 0..array.len() { try_push(&mut picks, (source, row))?; }
+            }
+            crate::kernel::run_bounded_array(&[], bound, memory, || crate::copy_selected_cells(&refs, &picks))?
+        }
+    };
+    let layout = match width {
+        Some(width) => DataType::FixedSizeList(Arc::clone(item), width),
+        None => DataType::List(Arc::clone(item)),
+    };
+    let nulls = funded_validity(values, credit)?;
+    finish_list(&layout, offsets, child, nulls, values.len()).map(Some)
 }
 
 fn build_funded_float_lists(
@@ -806,19 +877,11 @@ fn build_funded_float_lists(
             }
             let child = builder.finish()?;
             let nulls = funded_validity(values, credit)?;
-            let col = match width {
-                Some(width) => FundedColumn::from_fixed_size_list(Arc::clone(item), width, child, nulls)?,
-                None => {
-                    let (offsets_scalar, offsets_owner) = offsets.finish_scalar();
-                    FundedColumn::from_list(
-                        Arc::clone(item),
-                        (OffsetBuffer::new(offsets_scalar), offsets_owner),
-                        child,
-                        nulls,
-                    )?
-                }
+            let layout = match width {
+                Some(width) => DataType::FixedSizeList(Arc::clone(item), width),
+                None => DataType::List(Arc::clone(item)),
             };
-            Ok(Some(col))
+            finish_list(&layout, offsets, child, nulls, values.len()).map(Some)
         }};
     }
     match item.data_type() {
@@ -898,28 +961,32 @@ pub fn pack_funded_runs(
     values: FundedColumn,
     credit: &Credit,
 ) -> Result<FundedColumn> {
-    let run_ends = match width {
+    let run_ends = build_run_ends(width, ends, credit)?;
+    FundedColumn::from_run_end(data_type.clone(), run_ends, values)
+}
+
+pub(crate) fn build_run_ends(width: RunEndWidth, ends: &[usize], credit: &Credit) -> Result<FundedColumn> {
+    match width {
         RunEndWidth::I16 => {
             let mut builder = FundedInt16Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
                 builder.append_value(i16::try_from(end).map_err(|_| run_overflow())?)?;
             }
-            builder.finish()?
+            builder.finish()
         }
         RunEndWidth::I32 => {
             let mut builder = FundedInt32Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
                 builder.append_value(i32::try_from(end).map_err(|_| run_overflow())?)?;
             }
-            builder.finish()?
+            builder.finish()
         }
         RunEndWidth::I64 => {
             let mut builder = FundedInt64Builder::with_capacity(credit, ends.len())?;
             for &end in ends {
                 builder.append_value(i64::try_from(end).map_err(|_| run_overflow())?)?;
             }
-            builder.finish()?
+            builder.finish()
         }
-    };
-    FundedColumn::from_run_end(data_type.clone(), run_ends, values)
+    }
 }
