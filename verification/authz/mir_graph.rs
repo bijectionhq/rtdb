@@ -2,6 +2,8 @@
 //!
 //! The exporter uses resolved MIR definitions and owned argument types.
 //! Calls whose targets cannot be fixed by the compiler remain explicit OPEN candidates.
+//! Every definition is keyed by its canonical crate-qualified path, so a caller in one crate and the callee's own
+//! export name the same definition.
 
 #![feature(rustc_private)]
 
@@ -12,7 +14,7 @@ extern crate rustc_interface;
 extern crate rustc_middle;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry},
     env,
     fmt::Write as _,
     fs,
@@ -26,7 +28,10 @@ use rustc_hir::{def::DefKind, def_id::{DefId, LOCAL_CRATE}};
 use rustc_interface::interface::Compiler;
 use rustc_middle::{
     mir::{AggregateKind, Body, Operand, Rvalue, StatementKind, TerminatorKind},
-    ty::{self, Instance, InstanceKind, Ty, TyCtxt, TypingEnv},
+    ty::{
+        self, Instance, InstanceKind, Ty, TyCtxt, TypingEnv,
+        print::{with_no_trimmed_paths, with_no_visible_paths, with_resolve_crate_name},
+    },
 };
 
 struct Export {
@@ -37,15 +42,21 @@ struct Export {
 impl Callbacks for Export {
     fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let name = tcx.crate_name(LOCAL_CRATE).to_string();
+        // Cargo names every build-script target `build_script_*`. A build script runs on the build host and is not
+        // linked into the audited artifact.
+        if name.starts_with("build_script_") {
+            return Compilation::Continue;
+        }
+        let keys = Keys::new(tcx);
         let mut functions = BTreeMap::new();
         for &definition in tcx.mir_keys(()) {
             let definition = definition.to_def_id();
             if matches!(tcx.def_kind(definition), DefKind::Fn | DefKind::AssocFn | DefKind::Closure)
                 && tcx.is_mir_available(definition)
             {
-                let symbol = tcx.def_path_str(definition);
-                let previous = functions.insert(symbol, inspect(tcx, definition));
-                assert!(previous.is_none(), "authorization graph has ambiguous MIR definition paths");
+                let symbol = keys.of(definition);
+                let previous = functions.insert(symbol, inspect(&keys, definition));
+                assert!(previous.is_none(), "authorization graph has ambiguous MIR definition keys");
             }
         }
 
@@ -64,6 +75,67 @@ impl Callbacks for Export {
     }
 }
 
+/// Names definitions by the path `def_path_str` prints with the crate name and without re-export or trimmed paths.
+/// That path is not unique inside anonymous scopes: serde derives expand in `const _` blocks, where two visitor
+/// methods can print the same path. A local definition whose path another local definition shares is suffixed with
+/// `@` and its full disambiguated definition path, which is unique in the crate and stable across compilations.
+/// A reference from another crate to such a definition stays an unresolved external edge.
+struct Keys<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    shared: HashSet<DefId>,
+}
+
+impl<'tcx> Keys<'tcx> {
+    fn new(tcx: TyCtxt<'tcx>) -> Self {
+        let mut first = HashMap::new();
+        let mut shared = HashSet::new();
+        for definition in tcx.iter_local_def_id() {
+            let definition = definition.to_def_id();
+            if matches!(tcx.def_kind(definition),
+                DefKind::Fn | DefKind::AssocFn | DefKind::Closure | DefKind::Struct | DefKind::Enum | DefKind::Union)
+            {
+                match first.entry(readable(tcx, definition)) {
+                    Entry::Vacant(slot) => { slot.insert(definition); }
+                    Entry::Occupied(slot) => {
+                        shared.insert(*slot.get());
+                        shared.insert(definition);
+                    }
+                }
+            }
+        }
+        Self { tcx, shared }
+    }
+
+    fn of(&self, definition: DefId) -> String {
+        let path = readable(self.tcx, definition);
+        if self.shared.contains(&definition) {
+            let exact = self.tcx.def_path(definition).to_string_no_crate_verbose();
+            format!("{path}@{}{exact}", self.tcx.crate_name(definition.krate))
+        } else {
+            path
+        }
+    }
+
+    fn of_type(&self, ty: Ty<'tcx>) -> String {
+        let ty::Adt(definition, args) = *ty.kind() else { return printed(|| ty.to_string()) };
+        let name = self.of(definition.did());
+        let arguments: Vec<_> = args.iter().filter_map(|arg| match arg.kind() {
+            ty::GenericArgKind::Type(ty) => Some(self.of_type(ty)),
+            ty::GenericArgKind::Const(value) => Some(printed(|| value.to_string())),
+            ty::GenericArgKind::Lifetime(_) => None,
+        }).collect();
+        if arguments.is_empty() { name } else { format!("{name}<{}>", arguments.join(",")) }
+    }
+}
+
+fn printed(print: impl FnOnce() -> String) -> String {
+    with_resolve_crate_name!(with_no_visible_paths!(with_no_trimmed_paths!(print())))
+}
+
+fn readable(tcx: TyCtxt<'_>, definition: DefId) -> String {
+    printed(|| tcx.def_path_str(definition))
+}
+
 #[derive(Default)]
 struct Node {
     exported: bool,
@@ -75,7 +147,8 @@ struct Node {
     unresolved: BTreeSet<String>,
 }
 
-fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
+fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
+    let tcx = keys.tcx;
     let body = tcx.optimized_mir(definition);
     let env = TypingEnv::post_analysis(tcx, definition);
     let mut node = Node {
@@ -83,13 +156,13 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
         c_abi: matches!(tcx.def_kind(definition), DefKind::Fn | DefKind::AssocFn)
             && matches!(tcx.fn_sig(definition).instantiate_identity().skip_binder().abi(), ExternAbi::C { .. }),
         implements: tcx.opt_associated_item(definition).and_then(|item| item.trait_item_def_id())
-            .map(|item| tcx.def_path_str(item)),
+            .map(|item| keys.of(item)),
         ..Node::default()
     };
     for arg in body.args_iter() {
         let ty = body.local_decls[arg].ty;
         if matches!(ty.kind(), ty::Adt(..)) {
-            node.owned_args.insert(type_key(tcx, ty));
+            node.owned_args.insert(keys.of_type(ty));
         }
     }
 
@@ -97,8 +170,8 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
         if let Some(terminator) = &block.terminator {
             match &terminator.kind {
                 TerminatorKind::Call { func, .. } | TerminatorKind::TailCall { func, .. } => {
-                    match callee(tcx, env, body, func) {
-                        Ok(definition) => { node.calls.insert(tcx.def_path_str(definition)); }
+                    match callee(keys, env, body, func) {
+                        Ok(definition) => { node.calls.insert(keys.of(definition)); }
                         Err(kind) => { node.unresolved.insert(format!("bb{index}:{kind}")); }
                     }
                 }
@@ -114,18 +187,18 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
             match &assignment.1 {
                 Rvalue::Aggregate(kind, _) => match kind.as_ref() {
                     AggregateKind::Adt(definition, ..) => {
-                        node.constructs.insert(tcx.def_path_str(*definition));
+                        node.constructs.insert(keys.of(*definition));
                     }
                     AggregateKind::Closure(definition, _)
                     | AggregateKind::Coroutine(definition, _)
                     | AggregateKind::CoroutineClosure(definition, _) => {
-                        node.calls.insert(tcx.def_path_str(*definition));
+                        node.calls.insert(keys.of(*definition));
                     }
                     _ => {}
                 },
                 Rvalue::Cast(_, value, _) => {
                     if let ty::FnDef(definition, _) = *value.ty(&body.local_decls, tcx).kind() {
-                        node.calls.insert(tcx.def_path_str(definition));
+                        node.calls.insert(keys.of(definition));
                     }
                 }
                 _ => {}
@@ -135,30 +208,20 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
     node
 }
 
-fn type_key<'tcx>(tcx: TyCtxt<'tcx>, ty: Ty<'tcx>) -> String {
-    let ty::Adt(definition, args) = *ty.kind() else { return ty.to_string() };
-    let name = tcx.def_path_str(definition.did());
-    let arguments: Vec<_> = args.iter().filter_map(|arg| match arg.kind() {
-        ty::GenericArgKind::Type(ty) => Some(type_key(tcx, ty)),
-        ty::GenericArgKind::Const(value) => Some(value.to_string()),
-        ty::GenericArgKind::Lifetime(_) => None,
-    }).collect();
-    if arguments.is_empty() { name } else { format!("{name}<{}>", arguments.join(",")) }
-}
-
 fn callee<'tcx>(
-    tcx: TyCtxt<'tcx>, env: TypingEnv<'tcx>, body: &Body<'tcx>, func: &Operand<'tcx>,
+    keys: &Keys<'tcx>, env: TypingEnv<'tcx>, body: &Body<'tcx>, func: &Operand<'tcx>,
 ) -> Result<DefId, String> {
+    let tcx = keys.tcx;
     let ty = func.ty(&body.local_decls, tcx);
     let ty::FnDef(definition, args) = *ty.kind() else {
-        return Err(format!("indirect:{ty}"));
+        return Err(format!("indirect:{}", printed(|| ty.to_string())));
     };
     if tcx.trait_of_assoc(definition).is_none() {
         return Ok(definition);
     }
     match Instance::try_resolve(tcx, env, definition, args) {
         Ok(Some(instance)) if matches!(instance.def, InstanceKind::Item(_)) => Ok(instance.def_id()),
-        _ => Err(format!("dispatch:{}", tcx.def_path_str(definition))),
+        _ => Err(format!("dispatch:{}", keys.of(definition))),
     }
 }
 

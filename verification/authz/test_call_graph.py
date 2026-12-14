@@ -157,7 +157,7 @@ class CallGraphTests(unittest.TestCase):
             "rtdb_cell::peer::Handler::handle",
             "rtdb_cell::peer::ExtensionProtocol::serve",
             "rtdb_cell::peer::node::AdapterIngress::accept_cell_ingress",
-            "arrow_flight::gen::flight_service_server::FlightService::do_get",
+            "arrow_flight::r#gen::flight_service_server::FlightService::do_get",
             "tonic::server::service::UnaryService::call",
             "tonic::server::service::StreamingService::call",
         ):

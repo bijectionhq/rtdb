@@ -3,9 +3,18 @@
 `mir_graph.rs` is a compiler wrapper for Rust nightly 2026-06-28.
 It requires the `rustc-dev` component of the same toolchain.
 It emits the resolved MIR graph before code generation for each compiled workspace crate, including feature-unified crates.
+Build scripts run on the build host and are not linked into the artifact, so the wrapper exports no graph for them.
 Use a fresh output directory for each qualification profile, and rebuild the audited artifact with that wrapper so the output and feature vector describe the same compilation.
 Set `RTDB_AUTHZ_RUST_SYSROOT` to the wrapper toolchain's sysroot and `RTDB_AUTHZ_MIR_OUTPUT` to the profile's export directory.
 Set `RUSTC_WORKSPACE_WRAPPER` to the compiled wrapper when building the artifact during qualification.
+
+The exporter keys every function, trait method and nominal type by the path `def_path_str` prints with the crate name and without re-export or trimmed paths, such as `<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::handle` or `rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_reader_scope`.
+A caller in one crate and the callee's own export therefore name the same definition.
+A segment reserved in the compiling crate's edition prints as a raw identifier, such as `arrow_flight::r#gen`.
+That path is not unique inside anonymous scopes, where serde derives place their visitors.
+A local definition that shares its printed path with another local definition is keyed by that path, `@`, and its full disambiguated definition path, whose `{impl#N}` and `name#N` segments separate the two.
+That suffix is unique in the crate and stable for the same source.
+A reference to such a definition from another crate does not resolve, and remains an unresolved external edge.
 
 `call_graph.py POLICY --mir PROFILE DIRECTORY` links the exports for each profile and walks the resulting graph.
 The policy lists exact workspace crate features, the artifact crate, its entrypoints, reviewed authority consumers and terminal effects.
@@ -50,14 +59,8 @@ LD_LIBRARY_PATH="$sysroot/lib" DYLD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_
 python3 -B verification/authz/call_graph.py POLICY --mir PROFILE target/authz/mir/PROFILE
 ```
 
-The qualification gate does not yet run in CI or bind `release`, because two things it requires do not exist yet:
-
-* No RTDB production policy is checked in.
-  It still needs the remaining listener inventory, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
-  HTTP and Pgwire protocol entrypoints without a recognized trait or ABI export still need explicit inventory.
-* The exporter refuses the first RTDB crate it compiles.
-  Under `cargo check -p rtdb-value` it stops with `authorization graph has ambiguous MIR definition paths`.
-  The serde derives expand inside anonymous `const _` scopes, where `def_path_str` prints the same path for distinct visitor methods, such as `<domain::tenant::_::<impl Deserialize<'de> for TenantSelector>::deserialize::__FieldVisitor as Visitor<'de>>::visit_str`.
-  The exporter needs a definition key that is unique in the crate, stays stable across compilations and is still nameable by a policy.
+The qualification gate does not yet run in CI or bind `release`, because no RTDB production policy is checked in.
+It still needs the remaining listener inventory, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
+HTTP and Pgwire protocol entrypoints without a recognized trait or ABI export still need explicit inventory.
 
 The exporter still reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.

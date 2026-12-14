@@ -16,8 +16,10 @@ PREMISES = {"client": "permit", "host": "internal"}
 
 # The compiler reports the declaring trait for transport implementations,
 # including callbacks introduced by a feature during assembly.
+# Each name is the exporter's canonical definition path, which spells a segment
+# that is reserved in the compiling crate's edition as a raw identifier.
 REQUEST_TRAITS = {
-    "arrow_flight::gen::flight_service_server::FlightService": None,
+    "arrow_flight::r#gen::flight_service_server::FlightService": None,
     "rtdb_cell::peer::ExtensionProtocol": frozenset({"serve"}),
     "rtdb_cell::peer::Handler": frozenset({"handle", "admit_adapter"}),
     "rtdb_cell::peer::node::AdapterIngress": frozenset({"peer", "accept_cell_ingress"}),
