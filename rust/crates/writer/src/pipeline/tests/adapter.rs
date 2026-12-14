@@ -2334,7 +2334,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
     let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
     writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let epoch = define_rows(&cell, &mut writer).await;
     let seal = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
     let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
 
