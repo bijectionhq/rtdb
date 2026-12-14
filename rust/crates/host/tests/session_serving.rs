@@ -354,6 +354,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     };
     let receipt = driver.write().transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(receipt.outcome, Outcome::Then);
+    assert_eq!(receipt.basis.position(), 1, "the first visible write advances the live projected basis");
     let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
     let view = driver.query().query_scoped(ReadSelector::linearizable(), true, Timestamp(11), &scope, &cancel).await.unwrap();
     assert_eq!(view.cut.basis, receipt.basis);
@@ -407,6 +408,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     transaction.requires.truncate(1);
     let selected = driver.write().transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(selected.outcome, Outcome::Otherwise { failed: vec![0] });
+    assert_eq!(selected.basis.position(), 2, "hidden writes and refused requirements leave the projected basis where it was");
     let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
     assert_eq!(page.through, selected.basis);
     let [group] = page.groups.as_slice() else { panic!("expected one change group"); };

@@ -1382,11 +1382,24 @@ fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Op
 pub async fn projected_basis(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
 ) -> Result<u64> {
-    let reader = Reader::new(head, storage, cut, Arc::clone(memory))?;
+    let table = batches_table();
+    let head = head.make_resident(std::slice::from_ref(&table)).await?;
+    let reader = Reader::new(&head, storage, cut, Arc::clone(memory))?;
+    let live = reader.snapshot.live().batches();
+    let through = cut.basis.position();
     let mut visible = 0u64;
-    reader.visit(&batches_table(), (Iid::MIN, batch_iid(cut.basis.position())), &mut |event| {
-        if let StoredOperation::Put(cells) = &event.operation
-            && labels_meet(cells.get("labels"), &scope.read)
+    for (&position, batch) in live.range(..=through) {
+        if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t)
+            && batch.labels.iter().any(|label| scope.read.contains(label))
+        {
+            visible = visible.saturating_add(1);
+        }
+    }
+    reader.visit(&table, (Iid::MIN, batch_iid(through)), &mut |event| {
+        // A flush publishes the batch table before the live index absorbs the cut.
+        if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
+            && let StoredOperation::Put(cells) = &event.operation
+            && labels_meet(cells.get(time_map::BATCH_LABELS), &scope.read)
         {
             visible = visible.saturating_add(1);
         }
