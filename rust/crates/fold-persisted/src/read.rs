@@ -68,6 +68,9 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None if cut == root.cut() => (snapshot, Arc::clone(&root.meta)),
+        None if cut.system_time == Timestamp::MIN && snapshot.tx_basis().is_none() => {
+            (snapshot.with_position_cap(cut.basis.version()), Arc::clone(&root.meta))
+        },
         None => (snapshot.with_system_time_cap(Some(cut.system_time))?.with_position_cap(cut.basis.version()), Arc::clone(&root.meta)),
         Some(suffix) => {
             if cut != root.cut() {

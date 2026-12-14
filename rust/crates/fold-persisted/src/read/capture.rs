@@ -713,6 +713,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_admitted_untimed_prefix_reads_an_empty_snapshot() -> Result<()> {
+        let (head, storage) = empty_head();
+        let basis = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), 1);
+        let cut = Cut { basis, system_time: Timestamp::MIN };
+        let head = head.with_applied_version(basis.version());
+        let admitted = AdmittedRead::new(AdmittedCut::from_head(head, cut, None)?);
+
+        let unloaded = admitted.unloaded(Arc::clone(&storage))?;
+        let opened = admitted.open(&[], storage).await?;
+        for capture in [unloaded, opened] {
+            assert_eq!(capture.cut(), cut);
+            assert_eq!(capture.basis().cut(), None);
+            assert_eq!(capture.partitions().first().snapshot().system_time_cap(), None);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
         let (head, storage) = empty_head();
         let cut = head.cut();
