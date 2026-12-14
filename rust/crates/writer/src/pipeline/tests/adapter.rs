@@ -3790,10 +3790,15 @@ async fn a_plain_put_carrying_an_erased_unit_is_refused_erased_naming_the_unit()
     let erase = submission(&cell, &writer, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
-    let refused = writer.apply_transaction(&put_carrying(20, 20, &[b"unit/other", UNIT])).await.unwrap();
+    let request = put_carrying(20, 20, &[b"unit/other", UNIT]);
+    let refused = writer.apply_transaction(&request).await.unwrap();
     let Outcome::Refused { error } = &refused.outcome else { panic!("expected a refused outcome: {refused:?}") };
     assert_eq!(error.erased_unit(), Some(UNIT));
+    assert_eq!(error.code.name, rtdb_value::error::ERASED_UNIT);
     assert_eq!(error.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Erased { unit: UNIT.to_vec() }));
+    let replay = writer.apply_transaction(&request).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.outcome, refused.outcome);
 
     let applied = writer.apply_transaction(&put_carrying(21, 21, &[b"unit/other"])).await.unwrap();
     assert_eq!(applied.outcome, Outcome::Then, "{applied:?}");

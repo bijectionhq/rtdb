@@ -284,7 +284,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:fda6fb123df798602c6284ee9d3704e35ed073e46f1922d9a9eb8e8f269def48",
+   "schema_id": "proto:86a05077ba0cde21b72f7123f85f9565c5072e08bec9a45edbcba440ce47b068",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -8163,6 +8163,7 @@
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_CLOCK_REFUSED=31",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_CONSTRAINT_EXISTS=13",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_EMPTY_VALID_TIME=14",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_ERASED_UNIT=38",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_FEATURE_REQUIRED=9",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_FENCED=37",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_FENCES_UNCONFIRMED=36",

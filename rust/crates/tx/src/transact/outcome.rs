@@ -249,6 +249,10 @@ const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = 
 
 fn encode_refusal(error: &Anomaly) -> Result<proto::RecordedRefusal> {
     let code = REFUSAL_CODES.iter().find(|(_, code)| *code == error.code).map(|(wire, _)| *wire)
+        .or_else(|| {
+            (error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT)
+                .then_some(proto::RecordedRefusalCode::ErasedUnit)
+        })
         .or_else(|| (error.is_caller_error() && error.code == error.kind.code()).then_some(proto::RecordedRefusalCode::Kind));
     let code = code.filter(|_| !error.prior_use_unknown())
         .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a definite recorded refusal may enter a receipt"))?;
@@ -266,6 +270,10 @@ fn decode_refusal(wire: proto::RecordedRefusal) -> Result<Anomaly> {
         return Err(invalid_record());
     }
     if wire_code == proto::RecordedRefusalCode::Kind && error.is_caller_error() {
+        return Ok(error);
+    }
+    if wire_code == proto::RecordedRefusalCode::ErasedUnit && error.erased_unit().is_some() {
+        error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
         return Ok(error);
     }
     let (_, code) = REFUSAL_CODES.iter().find(|(kind, code)| *kind == wire_code && code.kind == error.kind)
