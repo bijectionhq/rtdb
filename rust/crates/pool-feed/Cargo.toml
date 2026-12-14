@@ -16,7 +16,6 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-standing.workspace = true
 rtdb-value.workspace = true
-rtdb-writer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

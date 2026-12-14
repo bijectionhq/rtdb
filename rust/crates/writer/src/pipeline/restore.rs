@@ -1007,25 +1007,6 @@ impl RecordedRestore {
         Ok(bytes.into())
     }
 
-    pub fn from_feed(
-        bytes: &[u8], db: &logkeeper_contract::DbRef, epoch: u64, at: Lsn, chain: [u8; 32], frame_digest: [u8; 32],
-        facts: &dyn rtdb_history::frame_facts::FrameFacts,
-    ) -> Result<WriterSeal> {
-        let body = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
-        let recorded: Self = ciborium::from_reader(body).map_err(|_| invalid_restore())?;
-        let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
-        let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
-        let database = rtdb_log::log_address::database(db);
-        Self::decode(bytes, database, scope.retry_digest, facts)?;
-        if seal.genesis.db != *db || scope.cell != db.cell.as_str() || scope.pool != db.pool.name.as_str()
-            || scope.successor_epoch != epoch || recorded.marker.frame_digest != frame_digest
-            || !seal.seal.is_some_and(|seal| seal.last == at && seal.chain == chain)
-        {
-            return Err(invalid_restore());
-        }
-        Ok(seal)
-    }
-
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
         let mut input = bytes;

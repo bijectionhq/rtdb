@@ -4932,7 +4932,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-standing",
  "rtdb-value",
- "rtdb-writer",
  "serde",
  "serde_json",
  "tokio",

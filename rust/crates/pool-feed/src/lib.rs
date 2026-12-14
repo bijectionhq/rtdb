@@ -1153,13 +1153,6 @@ impl PoolFeedVerifier {
         log.observe_head().await.map_err(rtdb_log::log_error)
     }
 
-    pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_log::writer_seal::WriterSeal> {
-        let invalid = || Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "A restore feed entry lacks its parked cut");
-        let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
-        let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
-        rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame, observed.facts())
-    }
-
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
