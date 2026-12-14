@@ -2754,10 +2754,13 @@ async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keep
     let parked = database.seat_lifecycle().park_cold().await.unwrap();
     let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut database = wake(&cell, &handle, cold).await;
+    let before = database.head().cut();
     handle.maintenance.fence(&segment(&handle).await).await.unwrap();
 
     let refused = database.apply_transaction(&put(1, 1, "fenced")).await.unwrap_err();
-    assert_eq!(refused.code.name, "rtdb/writer-fenced");
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED, "{refused:?}");
+    assert!(!refused.prior_use_unknown());
+    assert_eq!(database.head().cut(), before);
     assert!(database.write_state.writer.is_none());
     assert!(database.seat.epoch.is_none());
     assert!(database.seat.health.ready().is_some(), "a cold-root prefix survives a fenced replay");

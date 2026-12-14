@@ -17,7 +17,10 @@ impl Writes<'_> {
         let unsent = matches!(error, AttemptError::BeforeAppend(_));
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = unsent || matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }));
+        let definite = unsent || matches!(error, AttemptError::SegmentLog(
+            SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }
+                | SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope
+        ));
         let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(
