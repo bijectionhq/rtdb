@@ -133,6 +133,25 @@ fn eval_search_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::I64(text.split_whitespace().count() as i64))
 }
 
+fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [count, limit] = args else {
+        return Err(search_err("RANK_ADMITTED_COUNT expects a count and a limit"));
+    };
+    if is_null(count) || is_null(limit) {
+        return Ok(Value::Null);
+    }
+    let nonnegative = |value| rtdb_value::numeric::integer(value).filter(|n| *n >= 0)
+        .ok_or_else(|| search_err("RANK_ADMITTED_COUNT requires nonnegative integers"));
+    let count = nonnegative(count)?;
+    if count > nonnegative(limit)? {
+        return Err(Anomaly::from_code(crate::errors::RANK_BOUND, "The rank candidate count exceeds its bound"));
+    }
+    let count = i64::try_from(count).map_err(|_| {
+        Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "The rank candidate count exceeds signed 64 bits")
+    })?;
+    Ok(Value::I64(count))
+}
+
 fn eval_deferred_index_fn(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Err(Anomaly::from_code(crate::errors::REQUIRES_INDEX, "Search or vector index function requires scan/index binding"))
 }
@@ -236,10 +255,10 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::RankAdmittedCount,
             names: Nameable::named("rank_admitted_count"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::fixed([TypePattern::Int, TypePattern::Int]),
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
-                volatility: Volatility::Stable,
+                kernel: Kernel::Elementwise(eval_rank_admitted_count),
+                volatility: Volatility::Immutable,
             }]),
         },
         FunctionDef {

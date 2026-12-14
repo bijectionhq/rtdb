@@ -196,6 +196,10 @@ pub const COMPONENT: Code = Code::new(
     "rtdb.vector/component",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const RANK_BOUND: Code = Code::new(
+    "rtdb/rank-bound",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
+);
 pub const DIMENSIONS: Code = Code::new(
     "rtdb.vector/dimensions",
     Kind::Incorrect(IncorrectKind::Invalid),

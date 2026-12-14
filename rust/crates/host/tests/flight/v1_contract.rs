@@ -1966,6 +1966,11 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     assert!(rows.iter().all(|batch| (0..batch.num_rows()).all(|row| integer(batch, 1, row) == 2)));
     assert_eq!(trailer.basis, original.basis);
     assert!(!trailer.claim.unwrap().value.is_empty());
+    let capped = input("SELECT RANK_ADMITTED_COUNT(4, 3)");
+    let refused = get::<_, v1::QueryTrailer>(&mut client, capped).await.unwrap_err();
+    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+    error(refused, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+
     let mut request = input("SELECT _id FROM ranked_rows WHERE FALSE");
     request.track = true;
     request.require_clear_rank_input = true;
