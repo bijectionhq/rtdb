@@ -7,7 +7,7 @@
 use regex::RegexBuilder;
 use rtdb_value::{
     error::{Anomaly, Result},
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{LogicalType, ScalarType},
     numeric::integer,
     value::Value,
 };
@@ -59,7 +59,8 @@ fn eval_concat_binary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Binary(result))
 }
 
-fn eval_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+/// Renders the arguments using the STR builtin.
+pub fn str_values(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut out = String::new();
     for arg in args {
         match arg {
@@ -133,7 +134,7 @@ fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String,
                 out.push('"');
             }
             atom => {
-                let Value::Utf8(text) = eval_str(std::slice::from_ref(atom), ctx)? else { unreachable!("STR returns text"); };
+                let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else { unreachable!("STR returns text"); };
                 ctx.reserve(text.len())?;
                 out.push_str(&text);
             }
@@ -542,13 +543,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Oid]),
                     result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(eval_str),
+                    kernel: Kernel::Elementwise(str_values),
                     volatility: Volatility::Stable,
                 },
                 ComputeOverload {
                     params: Params::Variadic { min: 0, pattern: TypePattern::Any },
                     result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                    kernel: Kernel::Elementwise(eval_str),
+                    kernel: Kernel::Elementwise(str_values),
                     volatility: Volatility::Stable,
                 },
             ]),

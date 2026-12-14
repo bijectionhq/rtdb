@@ -897,8 +897,6 @@
    "rtdb.lang/decimal-precision-unsupported",
    "rtdb.lang/division-by-zero",
    "rtdb.lang/effect-as-compute",
-   "rtdb.lang/effect-in-scalar-call",
-   "rtdb.lang/empty-dispatch",
    "rtdb.lang/function-type-mismatch",
    "rtdb.lang/invalid-argument",
    "rtdb.lang/invalid-cast",
@@ -16324,6 +16322,13 @@
     "serde.field UncommittedBlocks.Block"
    ],
    "reason": "Retire Azure Blob Storage uncommitted block-list payload names"
+  },
+  {
+   "names": [
+    "error.code rtdb.lang/effect-in-scalar-call",
+    "error.code rtdb.lang/empty-dispatch"
+   ],
+   "reason": "Retire obsolete scalar diagnostics removed in tidy(lang)"
   }
  ]
 }

@@ -58,7 +58,7 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
     let missing_ok = matches!(args.get(1), Some(Value::Bool(true)));
     let found = match name.as_str() {
         "server_version_num" => Some(crate::ServerIdentity::current().version_num),
-        "xtdb.version" => Some(crate::env::version::runtime_version().to_owned()),
+        crate::env::version::XTDB_VERSION_SETTING => Some(crate::env::version::runtime_version().to_owned()),
         "timezone" | "time zone" => Some(ctx.timezone.to_string()),
         "search_path" => Some(ctx.search_path.join(", ")),
         "server_version" => Some(ctx.server_version.to_owned()),

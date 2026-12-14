@@ -59,7 +59,7 @@ pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<S
     else {
         return Ok(None);
     };
-    crate::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
+    rtdb_value::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
         error(format!(
             "Cannot parse timestamp: {value} - failed with message {}",
             failure.message.as_deref().unwrap_or("null")
@@ -77,6 +77,7 @@ pub(crate) fn control_expression(
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
         fn default_database(&self) -> &str {
+            // Synthetic database for control expressions, which cannot read tables.
             "xtdb"
         }
         fn databases(&self) -> BTreeSet<String> {
@@ -899,6 +900,7 @@ pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::SQL_UNSUPPORTED, message.to_string())
 }
 
+// Established diagnostic text for clients matching the reference grammar rejection.
 const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
 
 pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {

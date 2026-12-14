@@ -37,8 +37,7 @@ use rtdb_value::{
 };
 
 use crate::{
-    CastPlan, CastTarget, ComputeDispatch, EmptyCatalogNames, EvalContext, FunctionCatalog,
-    NeverCancelled, Resolved, Selected, StatementInstant, UnsupportedEntropy,
+    CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant, UnsupportedEntropy,
 };
 
 fn overflow() -> Anomaly {
@@ -682,34 +681,6 @@ pub fn is_true(value: &Value) -> Result<bool> {
         Value::Null | Value::Undefined => Ok(false),
         _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
     }
-}
-
-/// Evaluates a single built-in scalar callable by canonical name against `args` under `ctx`.
-pub fn scalar_call(name: &str, args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let catalog = FunctionCatalog::shared_builtins();
-    let lower = name.to_ascii_lowercase().replace('-', "_");
-    let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
-        return Err(Anomaly::from_code(crate::errors::UNKNOWN_FUNCTION, format!("Unknown scalar function '{name}'")));
-    };
-    let arg_types: Vec<LogicalType> = args.iter().map(Value::logical_type).collect();
-    let Selected::Compute {
-        dispatch,
-        result_type,
-    } = catalog.select_scalar(id, &arg_types)?
-    else {
-        return Err(Anomaly::from_code(crate::errors::EFFECT_IN_SCALAR_CALL, format!("Callable '{name}' is an effect and cannot be invoked synchronously")));
-    };
-    let handle = match dispatch {
-        ComputeDispatch::Single(h) => h,
-        ComputeDispatch::PerLeg(legs) => legs
-            .first()
-            .map(|(_, h)| *h)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::EMPTY_DISPATCH, "Empty PerLeg dispatch"))?,
-    };
-    catalog
-        .compute_overload(handle)?
-        .kernel
-        .eval_row(args, &result_type, ctx)
 }
 
 /// Pre-normalized vector for repeated cosine-distance scoring across batch rows.

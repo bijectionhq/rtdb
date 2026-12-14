@@ -76,14 +76,6 @@ pub const EFFECT_AS_COMPUTE: Code = Code::new(
     "rtdb.lang/effect-as-compute",
     Kind::Fault(FaultKind::Internal),
 );
-pub const EFFECT_IN_SCALAR_CALL: Code = Code::new(
-    "rtdb.lang/effect-in-scalar-call",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const EMPTY_DISPATCH: Code = Code::new(
-    "rtdb.lang/empty-dispatch",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const SET_EQUALITY: Code = Code::new(
     "rtdb.lang/set-equality",
     Kind::Incorrect(IncorrectKind::Invalid),

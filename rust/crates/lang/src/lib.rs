@@ -45,6 +45,7 @@ pub use context::{
 };
 pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
+pub use functions::string::str_values;
 pub use functions::temporal::{
     TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
 };
@@ -60,7 +61,7 @@ pub use types::{
 pub use value_ops::{
     CosineVector, arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
     cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, infer_decimal, is_true,
-    normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant, scalar_call,
+    normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant,
     sql_eq, sql_eq_in_timezone, timestamp_micros,
 };
 pub use volatility::Volatility;

@@ -72,7 +72,7 @@ impl<'a> ControlEval<'a> {
             &names,
             self.entropy,
         );
-        rtdb_lang::scalar_call("str", &[value], &ctx)
+        rtdb_lang::str_values(&[value], &ctx)
     }
 
     fn selected_parameter_cell(&self, expression: &Expr) -> Result<Option<rtdb_columnar::ArrowCell<'a>>> {

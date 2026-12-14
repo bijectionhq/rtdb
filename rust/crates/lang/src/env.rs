@@ -57,22 +57,6 @@ pub struct ServerIdentity {
     pub raw_version: String,
 }
 
-impl ServerIdentity {
-    pub fn current() -> Self {
-        let raw = version::runtime_version();
-        let engine_version = match version::runtime_revision() {
-            Some(revision) => format!("XTDB @ {raw} [{revision}]"),
-            None => format!("XTDB @ {raw}"),
-        };
-        Self {
-            version: format!("PostgreSQL 16 (XTDB {raw})"),
-            version_num: "160000".into(),
-            engine_version,
-            raw_version: raw.into(),
-        }
-    }
-}
-
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
 /// All fields are typed; there is no general settings map and no host OS lookup.
 pub struct SessionEnv {

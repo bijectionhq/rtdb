@@ -8,7 +8,6 @@ mod subquery;
 mod parse;
 mod types;
 mod control;
-pub mod sql_time;
 mod literal_admission;
 mod planning_diagnostic;
 mod json_access;

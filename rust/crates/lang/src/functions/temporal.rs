@@ -7,7 +7,6 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
-    instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
@@ -243,7 +242,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         _ => return Err(time_err("DATE_TRUNC timezone must be text")),
     };
     let (local, _) = to_civil_datetime(source, zone)?;
-    let (year, month, day) = local.date().ymd();
+    let (year, month, _) = local.date().ymd();
     let sec_of_day = local.second_of_day();
     let hour = sec_of_day / 3600;
     let minute = (sec_of_day / 60) % 60;
