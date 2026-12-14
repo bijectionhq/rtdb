@@ -208,7 +208,7 @@ mod tests {
         };
         let restored = loaded.restored(rewind.clone()).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
-        assert!(restored.named_global_changes(&keys, Version(0), Some(page.cursor)).is_err());
+        assert!(restored.named_global_changes_through(&keys, Version(0), Some(page.cursor), Version(3)).is_err());
         let start = restored.named_global_changes_through(&keys, Version(0), None, Version(3)).unwrap().cursor;
         let from_cap = rtdb_typed::submit::global_changes::Cursor { position: Version(1), ..start };
         let kept = restored.named_global_changes_through(&keys, Version(0), Some(from_cap), Version(3)).unwrap();
