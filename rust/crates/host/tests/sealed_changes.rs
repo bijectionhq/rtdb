@@ -97,13 +97,14 @@ fn directory_request<T>(user: &str, message: T) -> tonic::Request<T> {
 }
 
 async fn reader(grants: &[&str]) -> Arc<Principal> {
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let auth = Authenticator::open(
         AuthConfig::UserList {
             users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(
                 "reader".into(),
-                grants.iter().map(|name| (name.to_string(), rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read)))).collect(),
+                grants.iter().map(|name| (name.to_string(), rtdb_auth::PolicyGrant::rights(rights))).collect(),
             )]
             .into(),
         },
