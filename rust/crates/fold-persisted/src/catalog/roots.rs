@@ -575,7 +575,7 @@ mod tests {
         let source = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(PARENT));
         let target = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(CHILD));
         let id = Uuid::from_u128(3);
-        let interest = ReactionInterest::new(id, TableName::new("public", "docs").unwrap(), None, None).unwrap();
+        let interest = ReactionInterest::new(id, TableName::new("app", "docs").unwrap(), None, None).unwrap();
         let roots = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
         let roots = source.record_reaction_cut(roots, Version(2)).await.unwrap();
 
