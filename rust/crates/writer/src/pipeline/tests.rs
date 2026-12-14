@@ -3833,6 +3833,11 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
 
+    let refused = rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot::require(
+        cell.store.as_ref(), DATABASE, Lsn(at), root,
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    rtdb_unit_store::crypt::lineage::root_edge(cell.store.as_ref(), DATABASE, COPY, at, root).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.reader(CHILD).await;
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the edge alone kept the root's files");
@@ -3998,17 +4003,19 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    for key in 1..=6 {
+    publish_root(&mut writer, 1).await;
+    let (_, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    publish_root(&mut writer, 2).await;
+    let (_, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
+    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    for key in 3..=6 {
         publish_root(&mut writer, key).await;
     }
     let before = root_objects(&cell, DATABASE).await;
     assert!(before.len() >= 5, "one root object per flush");
-    let (_, at, root) = before[0].clone();
-    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
-    let (_, at, root) = before[1].clone();
-    // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
-    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
-    cell.child(DATABASE, at, root).await;
 
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
