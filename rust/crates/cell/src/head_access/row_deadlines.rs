@@ -128,14 +128,14 @@ impl SealedChangesReader {
 
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
-fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
+fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_value::cell::Cell> {
     Ok(match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
             head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))
-                .unwrap_or(rtdb_domain::cell::Cell::Home)
+                .unwrap_or(rtdb_value::cell::Cell::Home)
         }
-        None => rtdb_domain::cell::Cell::Home,
+        None => rtdb_value::cell::Cell::Home,
     })
 }
 

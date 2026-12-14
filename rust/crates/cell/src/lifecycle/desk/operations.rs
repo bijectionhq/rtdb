@@ -205,7 +205,7 @@ impl LifecycleDesk {
         &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority, budget: DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let route_generation = match &authority {
-            MoveAuthority::Route(admission) => admission.source.generation.next(),
+            MoveAuthority::Route(admission) => admission.destination_generation(),
             MoveAuthority::PreparedFork(_) => RouteGeneration::FIRST,
         };
         let moved = self.dispatcher.dispatch(

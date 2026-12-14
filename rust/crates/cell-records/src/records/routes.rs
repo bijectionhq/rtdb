@@ -68,6 +68,8 @@ pub enum MoveReservation {
 }
 
 impl RouteMoveAdmission {
+    pub fn destination_generation(&self) -> RouteGeneration { self.source.generation.next() }
+
     pub fn destination(&self) -> Uuid { self.destination }
 }
 
