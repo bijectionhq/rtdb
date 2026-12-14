@@ -232,7 +232,7 @@ impl LifecycleApi {
                     child,
                     pool: self.pool.clone(),
                     cut: req.cut,
-                    evidence: seal,
+                    evidence: req.evidence,
                     filter: req.filter,
                     feed_key: req.feed_key,
                     history_window: None,
@@ -321,7 +321,7 @@ impl LifecycleApi {
                     name,
                     pool: self.pool.clone(),
                     db,
-                    evidence: seal,
+                    evidence: req.evidence,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(refusal(&e))),
