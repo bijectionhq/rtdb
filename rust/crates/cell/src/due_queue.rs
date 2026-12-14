@@ -2182,7 +2182,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scope_advance_beats_a_pending_purge_retime_without_resetting_failures() {
+    async fn a_scope_advance_beats_a_pending_retime_without_resetting_failures() {
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
@@ -2197,7 +2197,8 @@ mod tests {
         timers.advance(&marker, "late reconciliation", &payload).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [earlier.clone()]);
 
-        let armed = timers.due(&pool, &marker.prefix(), 100, 8).await.unwrap().pop().unwrap();
+        let armed = timers.due(&pool, &earlier.prefix(), 100, 8).await.unwrap().pop().unwrap();
+        assert_eq!(armed.marker, earlier);
         let retried = timers.retime(&armed, 120, Attempt::Retry).await.unwrap().unwrap();
         let node = NodeId::new("n");
         let held = timers.retime(&retried.work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
