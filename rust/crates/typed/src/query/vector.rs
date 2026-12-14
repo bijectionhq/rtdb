@@ -1,7 +1,7 @@
 //! Candidate selection from the same signed sections as text and ordered reads.
 
 use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{SignedEntry, ValidSlice}};
-use rtdb_value::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
+use rtdb_value::{index_key::{prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}};

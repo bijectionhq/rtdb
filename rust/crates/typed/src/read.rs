@@ -1765,7 +1765,7 @@ async fn ordered_answer<S: SectionSource>(
 async fn vector_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], mut work: Option<&mut QueryWork>,
+    additions: &[&Row], work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
     vector_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
 }
@@ -1774,7 +1774,6 @@ async fn vector_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
-    let cut = boundary.cut();
     let Shape::Vector { index: name, near, .. } = &query.shape else { unreachable!() };
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;

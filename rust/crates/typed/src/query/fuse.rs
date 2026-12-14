@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
-use super::{Answer, Nearness, Projection, Query, RankOrder, RankedCursor, RankedPage, RankedWindow, Shape, Staged, VectorServed};
+use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, Shape, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;

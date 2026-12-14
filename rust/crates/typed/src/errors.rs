@@ -1,7 +1,7 @@
 //! Anomalies raised by the typed table engine.
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
-use rtdb_value::error::{BusyKind, ConflictKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, ConflictKind};
 
 pub const ORDERED_SUMMARY: Code = Code::new(
     "rtdb.adapter/ordered-summary",

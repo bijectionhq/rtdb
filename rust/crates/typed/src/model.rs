@@ -11,7 +11,6 @@ use rtdb_index::projection::RouterScheme;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_value::index_key::FieldValue;
-use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 

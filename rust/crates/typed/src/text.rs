@@ -3,7 +3,7 @@
 use crate::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, ValidSlice, WideSummary}, footprint::Footprint};
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{SignedEntry, ValidSlice, WideSummary}, footprint::Footprint};
 use rtdb_index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
@@ -13,7 +13,9 @@ use rtdb_text::{
     query::Query,
     score::{Scorer, stability::{TextCandidate, TextStability, TextStatistics}},
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
+#[cfg(test)]
+use rtdb_index::section::IndexRead;
 
 use rtdb_index::text::{corrupt_document, corrupt_posting, epochs};
 
@@ -483,6 +485,7 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_index::section::Sign;
     use rtdb_index::{
         derive::{IndexTarget, signed}, projection::{Kind, Projection}, section::{EraseMask, Section},
     };
