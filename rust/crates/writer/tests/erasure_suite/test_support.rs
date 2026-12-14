@@ -39,10 +39,16 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
 /// The domain's passes over `opener`'s units, reading at most `erase_audit_pages` pages for one erase audit and retiring
 /// objects through the leaf's retirement.
 fn erasure_storage(opener: &DatabaseOpener, collection: &TestCollection, erase_audit_pages: usize) -> rtdb_erasure::ErasureStorage {
+    erasure_storage_at(opener, collection, erase_audit_pages, Arc::clone(opener.store()), opener.units().clone())
+}
+
+fn erasure_storage_at(
+    opener: &DatabaseOpener, collection: &TestCollection, erase_audit_pages: usize, store: Arc<UnitStore>, units: UnitStore,
+) -> rtdb_erasure::ErasureStorage {
     let settings = opener.settings();
     rtdb_erasure::ErasureStorage::new(
         opener.domain(),
-        Arc::clone(opener.store()),
+        store,
         Arc::clone(opener.keys()),
         rtdb_erasure::ErasureOptions {
             cache_bytes: settings.cache_bytes,
@@ -56,7 +62,7 @@ fn erasure_storage(opener: &DatabaseOpener, collection: &TestCollection, erase_a
             erase_audit_pages,
         },
         collection.families.clone(),
-        opener.units().clone(),
+        units,
         collection.registers.clone(),
         Arc::clone(opener.incidents()),
         Arc::new(TestParkedFloor(opener.clone())),
@@ -244,6 +250,11 @@ impl Cell {
     /// [`Self::erasure`], reading at most `pages` pages for one erase audit.
     pub fn erasure_auditing(&self, pages: usize) -> rtdb_erasure::ErasureStorage {
         erasure_storage(&self.storage, &self.collection, pages)
+    }
+
+    pub fn erasure_from_node(&self, keyrings: Arc<UnitKeyrings>) -> rtdb_erasure::ErasureStorage {
+        let units = self.node(keyrings);
+        erasure_storage_at(&self.storage, &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units)
     }
 
     pub fn ledger_lists(&self) -> u64 {

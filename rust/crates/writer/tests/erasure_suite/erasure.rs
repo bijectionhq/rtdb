@@ -1975,7 +1975,9 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
+    let secrets = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(secrets.clone())));
+    let other_node = cell.erasure_from_node(Arc::new(UnitKeyrings::new(secrets)));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -2014,7 +2016,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
         result = &mut child_pass => panic!("the child erase finished before reaching the shared leaf: {result:?}"),
     }
     let parents = async {
-        let ran = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
+        let ran = Collector::over(&other_node, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
         release.notify_one();
         ran
     };
