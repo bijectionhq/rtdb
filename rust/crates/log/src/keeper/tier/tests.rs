@@ -1088,3 +1088,82 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     assert_eq!(selected.head, parked);
     assert_eq!(log.control_annex(&selected.head).await.unwrap(), standing);
 }
+
+/// A segment reader that, inside the seal lookup, reads the head register both on the lookup's task and on another task.
+struct ConcurrentHeadRead {
+    inner: Arc<dyn logkeeper_contract::SegmentReads>,
+    registers: Arc<crate::scoped_head::ScopedHeadRegisters>,
+    key: String,
+    seen_by_lookup: parking_lot::Mutex<Option<logkeeper_contract::HeadRecord>>,
+    seen_by_other_task: parking_lot::Mutex<Option<logkeeper_contract::HeadRecord>>,
+}
+
+impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
+    fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+        self.inner.query(segment)
+    }
+    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+        self.inner.read(segment, from, max)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
+        self.inner.predecessor(segment)
+    }
+    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+        self.inner.genesis(segment, members)
+    }
+    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
+        self.inner.latest_seal(segment)
+    }
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+        self.inner.seals_after(segment, after, max)
+    }
+    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+        Box::pin(async move {
+            let (raw, _) = self.registers.get(&self.key).await.unwrap().unwrap();
+            *self.seen_by_lookup.lock() = logkeeper_contract::HeadRecord::decode(&raw);
+            let (registers, key) = (Arc::clone(&self.registers), self.key.clone());
+            let (raw, _) = tokio::spawn(async move { registers.get(&key).await }).await.unwrap().unwrap().unwrap();
+            *self.seen_by_other_task.lock() = logkeeper_contract::HeadRecord::decode(&raw);
+            self.inner.seal_holding(segment, at).await
+        })
+    }
+    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+        self.inner.plain_batch(segment, at)
+    }
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+        self.inner.recovery_bound(segment, held)
+    }
+    fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+        self.inner.stamp(segment)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_reads_current() {
+    use logkeeper_contract::{Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let mut log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(77));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let Sealed::Hot { writer, .. } = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected a writer"); };
+    writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"held"), [3; 32])]).unwrap().await.unwrap();
+    let stale = log.observe_head().await.unwrap();
+    let current = log.heads.set_annex(&log.db, stale.head.version, stale.head.annex.clone()).await.unwrap();
+    assert!(current.version > stale.head.version);
+
+    let reads = Arc::new(ConcurrentHeadRead {
+        inner: Arc::clone(&log.segments), registers: registers.clone(), key: logkeeper::head_key(&log.db),
+        seen_by_lookup: parking_lot::Mutex::new(None), seen_by_other_task: parking_lot::Mutex::new(None),
+    });
+    log.segments = reads.clone();
+    let (_, seal) = log.seal_holding_from(&stale, Lsn(1)).await.unwrap().unwrap();
+    assert_eq!(seal.last, Lsn(1));
+    assert_eq!(reads.seen_by_lookup.lock().clone().unwrap().version, stale.head.version);
+    assert_eq!(reads.seen_by_other_task.lock().clone().unwrap().version, current.version);
+}

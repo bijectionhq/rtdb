@@ -152,7 +152,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "an annex only cas reuses the cut epoch and last seal without an event": "if\\s+let\\s+Some\\(\\(current,\\s+epoch,\\s+cut,\\s+last_seal\\)\\)\\s+=\\s+\\&before\\s+\\&\\&\\s+current\\.nonce\\s+==\\s+next\\.nonce\\s+\\&\\&\\s+Versioned::from\\(current\\.clone\\(\\)\\)\\.differs_only_by_annex\\(\\&Versioned::from\\(next\\.clone\\(\\)\\)\\)\\s+\\{\\s+if\\s+prior\\.as_deref\\(\\)\\.is_some_and\\(\\|prior\\|\\s+prior\\.starts_with\\(RESTORE_TAG\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+\\&bytes,\\s+birth,\\s+\\*last_seal\\);\\s+return\\s+self\\.write_head\\(key,\\s+annex,\\s+condition\\)\\.await;\\s+\\}"
+        "an annex only cas reuses the cut epoch and last seal without an event": "if\\s+let\\s+Some\\(\\(current,\\s+epoch,\\s+cut,\\s+last_seal\\)\\)\\s+=\\s+\\&before\\s+\\&\\&\\s+current\\.nonce\\s+==\\s+next\\.nonce\\s+\\&\\&\\s+Versioned::from\\(current\\.clone\\(\\)\\)\\.differs_only_by_annex\\(\\&Versioned::from\\(next\\.clone\\(\\)\\)\\)\\s+\\{\\s+if\\s+prior\\.as_deref\\(\\)\\.is_some_and\\(\\|prior\\|\\s+prior\\.starts_with\\(RESTORE_TAG\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+\\&bytes,\\s+birth,\\s+\\*last_seal\\);\\s+self\\.require_unfenced_write\\(current\\)\\.await\\?;\\s+return\\s+self\\.commit_head\\(key,\\s+annex,\\s+condition\\)\\.await;\\s+\\}"
       }
     },
     {

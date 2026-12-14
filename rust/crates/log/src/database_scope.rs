@@ -787,7 +787,7 @@ impl DatabaseLog {
             None
         } else {
             let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
-            Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
+            Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
         };
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key };

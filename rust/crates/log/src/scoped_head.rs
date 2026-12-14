@@ -7,7 +7,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
-use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Refusal, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{
     Birth, Heads, Next, RetireUnborn, RetireUnbornOutcome, SealAnnex, SealEnvelope, Sealed,
     UnknownCause, WriteError, WriteResult,
@@ -17,7 +17,7 @@ use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version};
 use rtdb_value::error::Anomaly;
-use crate::{sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary}, writer_seal::WriterSeal};
+use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots};
@@ -69,10 +69,13 @@ impl RestoreTurn {
     }
 }
 
+/// Fork births awaiting their create-only head write, keyed by the exact birth (database and root digest).
+/// Logkeeper's `Heads::birth` carries no annex, so the adopter binds the row-deadline roots its birth's annex
+/// must carry; only a write of that same birth record reads them.
 #[derive(Default)]
-struct ActiveScopes {
+struct ForkBirths {
     next_id: u64,
-    fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
+    pending: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
 }
 
 enum HeadWrite<'a> {
@@ -80,16 +83,16 @@ enum HeadWrite<'a> {
     Seal(&'a SealEnvelope),
 }
 
-/// Releases an explicit scoped-head operation binding when dropped.
-pub struct ScopedHeadGuard {
-    scopes: Arc<Mutex<ActiveScopes>>,
+/// Releases a fork birth's row-deadline binding when dropped.
+pub struct ForkBirthGuard {
+    births: Arc<Mutex<ForkBirths>>,
     id: u64,
 }
 
-impl Drop for ScopedHeadGuard {
+impl Drop for ForkBirthGuard {
     fn drop(&mut self) {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id);
+        let mut births = self.births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        births.pending.retain(|(id, ..)| *id != self.id);
     }
 }
 
@@ -233,7 +236,8 @@ struct ObservedRegister {
 }
 
 tokio::task_local! {
-    static OBSERVED_SEAL_HEAD: (Arc<Mutex<ActiveScopes>>, ObservedRegister);
+    /// The head one keeper evidence read selected, with the identity of the registers it was selected through.
+    static OBSERVED_SEAL_HEAD: (usize, ObservedRegister);
 }
 
 #[derive(Clone, Copy)]
@@ -361,7 +365,7 @@ impl HeadObservation {
         &self, registers: Option<&ScopedHeadRegisters>, read: impl Future<Output = T>,
     ) -> T {
         match registers.zip(self.register.as_ref()) {
-            Some((registers, head)) => OBSERVED_SEAL_HEAD.scope((Arc::clone(&registers.scopes), head.clone()), read).await,
+            Some((registers, head)) => OBSERVED_SEAL_HEAD.scope((registers.identity(), head.clone()), read).await,
             None => read.await,
         }
     }
@@ -379,7 +383,7 @@ pub struct ScopedHeadRegisters {
     store: Arc<dyn Objects>,
     source: OnceLock<BoundLog>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
-    scopes: Arc<Mutex<ActiveScopes>>,
+    fork_births: Arc<Mutex<ForkBirths>>,
     pub(crate) facts: &'static dyn FrameFacts,
 }
 
@@ -470,7 +474,7 @@ struct BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default(), facts: &AlignedFacts }
+        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), facts: &AlignedFacts }
     }
 
     pub fn with_frame_facts(mut self, facts: &'static dyn FrameFacts) -> Self {
@@ -532,29 +536,30 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    fn alloc_scope_id(scopes: &mut ActiveScopes) -> u64 {
-        scopes.next_id = scopes.next_id.wrapping_add(1);
-        scopes.next_id
+    pub(crate) fn bind_fork_birth(&self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots) -> ForkBirthGuard {
+        let mut births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        births.next_id = births.next_id.wrapping_add(1);
+        let id = births.next_id;
+        births.pending.push((id, db, birth, roots));
+        ForkBirthGuard { births: Arc::clone(&self.fork_births), id }
     }
 
-    pub(crate) fn scope_fork_row_deadlines(
-        &self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots,
-    ) -> ScopedHeadGuard {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.fork_row_deadlines.push((id, db, birth, roots));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), id }
+    /// Distinguishes these registers from any other set while a seal read borrows them: the borrow outlives the
+    /// task-local scope, so no other set can occupy this address within it.
+    fn identity(&self) -> usize {
+        std::ptr::from_ref(self) as usize
     }
 
-    fn fork_head_evidence(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.fork_row_deadlines.iter().rev().find(|(_, scoped, digest, _)| scoped == db && *digest == birth)
-            .map(|(_, _, _, roots)| *roots)
+    fn fork_birth_roots(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
+        let births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        births.pending.iter().rev().find(|(_, bound, digest, _)| bound == db && *digest == birth)
+            .map(|(.., roots)| *roots)
     }
 
+    /// The head this task's current keeper evidence read selected, if it selected one through these registers.
     fn seal_read_head(&self, key: &str) -> Option<(Bytes, Tag)> {
-        OBSERVED_SEAL_HEAD.try_with(|(scopes, head)| {
-            (Arc::ptr_eq(scopes, &self.scopes) && head.key == key).then(|| (head.raw.clone(), head.tag.clone()))
+        OBSERVED_SEAL_HEAD.try_with(|(registers, head)| {
+            (*registers == self.identity() && head.key == key).then(|| (head.raw.clone(), head.tag.clone()))
         }).ok().flatten()
     }
 
@@ -652,32 +657,23 @@ impl ScopedHeadRegisters {
     }
 
     /// The common register gate also covers direct annex writers and restore staging.
-    async fn require_unfenced_write(&self, key: &str, condition: &Condition) -> Result<(), RegisterError> {
-        let Condition::Matches(expected) = condition else { return Ok(()); };
-        let Some((bytes, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
-        if &tag != expected { return Err(RegisterError::Lost); }
-        let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
-        let (head, ..) = decode(base).ok_or_else(malformed)?;
+    async fn require_unfenced_write(&self, head: &HeadRecord) -> Result<(), RegisterError> {
         let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
-        if annex.control_digest.is_some_and(|control| control.kind == crate::head_annex::ControlKind::Resume) {
-            return Err(resume_register_refusal());
-        }
-        let db = head.db.clone();
-        if let Some((id, _)) = self.move_control(&db, &head.into()).await.map_err(|error| {
-            match error {
-                Refusal::Unreachable | Refusal::Busy => RegisterError::Busy,
-                Refusal::StorageDenied { operation, object } => RegisterError::denied(operation, object),
-                _ => malformed(),
+        match annex.control_digest {
+            Some(control) if control.kind == ControlKind::Resume => Err(resume_register_refusal()),
+            Some(control) if control.kind == ControlKind::Move => {
+                let (id, _) = self.open_move_control(&head.db, control).await?;
+                Err(RegisterError::Refused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() })
             }
-        })? {
-            return Err(RegisterError::Refused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() });
+            _ => Ok(()),
         }
-        Ok(())
     }
 
-    async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
-        self.require_unfenced_write(key, &condition).await?;
-        self.commit_head(key, bytes, condition).await
+    async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<Tag, RegisterError> {
+        let base = PendingRestore::decode(before).map_or(before, |pending| pending.base);
+        let (head, ..) = decode(base).ok_or_else(malformed)?;
+        self.require_unfenced_write(&head).await?;
+        self.commit_head(key, bytes, Condition::Matches(tag)).await
     }
 
     async fn commit_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
@@ -745,7 +741,7 @@ impl ScopedHeadRegisters {
                 Some(pending) => PendingRestore { working: next.as_ref(), ..pending }.encode().map_err(read_error)?,
                 None => next,
             };
-            match self.write_head(&key, next, Condition::Matches(tag)).await {
+            match self.write_head(&key, &bytes, tag, next).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
@@ -821,7 +817,7 @@ impl ScopedHeadRegisters {
             }
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
-            match self.write_head(&key, staged, Condition::Matches(tag)).await {
+            match self.write_head(&key, &bytes, tag, staged).await {
                 Ok(_) => return Ok((base.clone().into(), base.into())),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
@@ -874,7 +870,7 @@ impl ScopedHeadRegisters {
         {
             pending.base(db).ok_or(Refusal::Corrupted)?;
             let (_base, epoch, cut, raw, last_seal) = decode(pending.base).ok_or(Refusal::Corrupted)?;
-            self.write_head(&key, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag)).await.map_err(read_error)?;
+            self.write_head(&key, &bytes, tag, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal)).await.map_err(read_error)?;
         }
         Ok(())
     }
@@ -893,7 +889,7 @@ impl ScopedHeadRegisters {
         if genesis.base != at { return Err(Refusal::Corrupted); }
         pending.base(db).ok_or(Refusal::Corrupted)?;
         let (_base, epoch, cut, raw, last_seal) = decode(pending.base).ok_or(Refusal::Corrupted)?;
-        self.write_head(&key, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag)).await.map_err(read_error)?;
+        self.write_head(&key, &bytes, tag, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal)).await.map_err(read_error)?;
         Ok(())
     }
 
@@ -922,9 +918,8 @@ impl ScopedHeadRegisters {
         let prior = split_birth(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?.0;
         let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
         self.write_head(
-            &key,
+            &key, &bytes, tag,
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
-            Condition::Matches(tag),
         ).await.map_err(read_error).map_err(crate::log_error)?;
         self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
         Ok(())
@@ -953,8 +948,7 @@ impl ScopedHeadRegisters {
             return Err(Refusal::Corrupted);
         }
         let birth = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
-        self.write_head(&key, encode_with_birth(pending.predecessor_epoch, cut, raw, birth, last_seal),
-            Condition::Matches(tag)).await.map_err(read_error)?;
+        self.write_head(&key, &bytes, tag, encode_with_birth(pending.predecessor_epoch, cut, raw, birth, last_seal)).await.map_err(read_error)?;
         self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
         Ok(())
     }
@@ -978,7 +972,7 @@ impl ScopedHeadRegisters {
             }
             let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal);
-            match self.write_head(&key, next, Condition::Matches(tag)).await {
+            match self.write_head(&key, &bytes, tag, next).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(crate::log_error(read_error(error))),
@@ -1536,12 +1530,13 @@ impl ScopedHeadRegisters {
                     return Err(RegisterError::Busy);
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);
-                return self.write_head(key, annex, condition).await;
+                self.require_unfenced_write(current).await?;
+                return self.commit_head(key, annex, condition).await;
             }
             let fork_evidence = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent
                     && matches!(image.basis, logkeeper_contract::RootBasis::Fork { .. }) =>
-                    self.fork_head_evidence(&next.db, logkeeper_contract::root_digest(&image.root)),
+                    self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root)),
                 _ => None,
             };
             let bytes = if let Some((current, ..)) = &before
@@ -1595,6 +1590,16 @@ impl ScopedHeadRegisters {
             } else {
                 false
             };
+            if !resumed && prepared.is_none()
+                && let Some((current, ..)) = before.as_ref()
+            {
+                if let Some(pending) = prior.as_deref().and_then(PendingRestore::decode) {
+                    let (base, ..) = decode(pending.base).ok_or_else(malformed)?;
+                    self.require_unfenced_write(&base).await?;
+                } else {
+                    self.require_unfenced_write(current).await?;
+                }
+            }
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
                 let staged = if let Some(pending) = PendingRestore::decode(prior) {
                     let base = pending.base(&next.db).ok_or_else(malformed)?;
@@ -1619,10 +1624,7 @@ impl ScopedHeadRegisters {
                     }.encode()).transpose()?
                 };
                 if let Some(staged) = staged {
-                    if resumed {
-                        return self.commit_head(key, staged, condition).await;
-                    }
-                    return self.write_head(key, staged, condition).await;
+                    return self.commit_head(key, staged, condition).await;
                 }
             }
             let (epoch, birth) = match roll_epoch {
@@ -1630,11 +1632,7 @@ impl ScopedHeadRegisters {
                 None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
-            let tag = if resumed || prepared.is_some() {
-                self.commit_head(key, encoded, condition).await?
-            } else {
-                self.write_head(key, encoded, condition).await?
-            };
+            let tag = self.commit_head(key, encoded, condition).await?;
             if let Some((predecessor, ..)) = before {
                 self.retire_seal_preparations(&next.db, predecessor.version).await;
             }
@@ -1674,7 +1672,7 @@ mod tests {
             (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
-            assert_eq!(registers.write_head("head", next.clone(), Condition::Absent).await, expected);
+            assert_eq!(registers.commit_head("head", next.clone(), Condition::Absent).await, expected);
         }
     }
 
