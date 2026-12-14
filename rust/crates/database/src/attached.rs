@@ -80,20 +80,24 @@ pub trait LocalAttachment: Send + Sync + 'static {
 pub struct LocalCatalog<A: LocalAttachment> {
     value: RwLock<Arc<OpenDatabases<A>>>,
     /// The names a reopen is replacing the attachment of, with the placement the replacement continues.
-    reopening: parking_lot::Mutex<BTreeMap<String, Arc<AttachmentGeneration>>>,
-    /// Woken whenever a reopen ends.
+    reopening: parking_lot::Mutex<BTreeMap<String, Arc<Reopening>>>,
+    /// Woken when a reopen changes or ends.
     reopened: Notify,
+}
+
+struct Reopening {
+    placement: Arc<AttachmentGeneration>,
 }
 
 /// Holds a placed database's reopen until the replacement finishes.
 pub struct Reopen<A: LocalAttachment> {
     catalog: Arc<LocalCatalog<A>>,
-    name: Option<String>,
+    claim: Option<(String, Arc<Reopening>)>,
 }
 
 impl<A: LocalAttachment> Drop for Reopen<A> {
     fn drop(&mut self) {
-        if let Some(name) = &self.name { self.catalog.end_reopen(name); }
+        if let Some((name, reopening)) = &self.claim { self.catalog.end_reopen(name, reopening); }
     }
 }
 
@@ -125,39 +129,44 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
     /// Starts a reopen of an attached name so its replacement continues the current placement.
     pub fn reopen(self: &Arc<Self>, name: &str) -> Reopen<A> {
-        let reopening = self.begin_reopen(name).then(|| name.to_owned());
-        Reopen { catalog: Arc::clone(self), name: reopening }
+        let value = self.value.read();
+        let claim = value.get(name).map(|database| {
+            let reopening = Arc::new(Reopening { placement: Arc::clone(database.attachment_generation()) });
+            self.reopening.lock().insert(name.to_owned(), Arc::clone(&reopening));
+            self.reopened.notify_waiters();
+            (name.to_owned(), reopening)
+        });
+        Reopen { catalog: Arc::clone(self), claim }
     }
 
-    fn begin_reopen(&self, name: &str) -> bool {
-        let Ok(database) = self.database(name) else { return false };
-        self.reopening.lock().insert(name.to_owned(), Arc::clone(database.attachment_generation()));
-        true
-    }
-    fn end_reopen(&self, name: &str) {
-        self.reopening.lock().remove(name);
-        self.reopened.notify_waiters();
+    fn end_reopen(&self, name: &str, reopening: &Arc<Reopening>) {
+        let mut current = self.reopening.lock();
+        if current.get(name).is_some_and(|active| Arc::ptr_eq(active, reopening)) {
+            current.remove(name);
+            self.reopened.notify_waiters();
+        }
     }
     /// The placement of an attachment of `name` opened now at `at`: a same-writer roll of the reopened one's, or a new
     /// placement.
     pub fn attachment_generation_for(&self, name: &str, at: AttachmentAt) -> Arc<AttachmentGeneration> {
         Arc::new(match self.reopening.lock().get(name) {
-            Some(reopened) => reopened.rolled(at),
+            Some(reopened) => reopened.placement.rolled(at),
             None => AttachmentGeneration::placed(at),
         })
     }
     /// Whether a reopen of `name` is under way that continues `token`'s placement.
     pub fn reopens(&self, name: &str, token: &AttachmentGeneration) -> bool {
-        self.reopening.lock().get(name).is_some_and(|reopening| reopening.continues(token))
+        self.reopening.lock().get(name).is_some_and(|reopening| reopening.placement.continues(token))
     }
-    /// Waits, until `deadline`, for a reopen of `name` to end. Answers whether one was under way and ended in time.
-    pub async fn reopen_settled(&self, name: &str, deadline: tokio::time::Instant) -> bool {
+    /// Waits, until `deadline`, for a reopen continuing `placement` to end.
+    /// Answers whether such a reopen was under way and ended in time.
+    pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, deadline: tokio::time::Instant) -> bool {
         let mut waited = false;
         loop {
             let notified = self.reopened.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if !self.reopening.lock().contains_key(name) { return waited; }
+            if !self.reopens(name, placement) { return waited; }
             waited = true;
             if tokio::time::timeout_at(deadline, notified).await.is_err() { return false; }
         }
@@ -198,7 +207,64 @@ fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUC
 
 #[cfg(test)]
 mod placement_tests {
-    use super::{AttachmentAt, AttachmentGeneration};
+    use super::{Arc, AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog};
+
+    struct Attachment(Arc<AttachmentGeneration>);
+
+    impl LocalAttachment for Attachment {
+        fn name(&self) -> &str { "orders" }
+        fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.0 }
+        fn cancel(&self) {}
+    }
+
+    #[tokio::test]
+    async fn a_reopen_waits_only_for_the_sessions_exact_placement() {
+        use std::{future::poll_fn, task::Poll, time::Duration};
+        use tokio::time::Instant;
+
+        let catalog = Arc::new(LocalCatalog::new());
+        let placed = AttachmentAt { database: uuid::Uuid::from_u128(1), version: 1, segment: 1 };
+        let original = Arc::new(AttachmentGeneration::placed(placed));
+        let replacement = Arc::new(AttachmentGeneration::placed(AttachmentAt { version: 2, segment: 2, ..placed }));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(!catalog.reopen_settled("orders", &original, deadline).await);
+
+        catalog.insert_open(Arc::new(Attachment(Arc::clone(&replacement)))).unwrap();
+        let reopening = catalog.reopen("orders");
+        catalog.detach("orders").unwrap();
+        let mut stale = std::pin::pin!(catalog.reopen_settled("orders", &original, deadline));
+        assert_eq!(poll_fn(|cx| Poll::Ready(stale.as_mut().poll(cx))).await, Poll::Ready(false));
+
+        let mut current = std::pin::pin!(catalog.reopen_settled("orders", &replacement, deadline));
+        assert_eq!(poll_fn(|cx| Poll::Ready(current.as_mut().poll(cx))).await, Poll::Pending);
+        drop(reopening);
+        assert!(current.await);
+    }
+
+    #[tokio::test]
+    async fn a_departed_reopen_cannot_end_the_replacements_wait() {
+        use std::{future::poll_fn, task::Poll, time::Duration};
+        use tokio::time::Instant;
+
+        let catalog = Arc::new(LocalCatalog::new());
+        let placed = AttachmentAt { database: uuid::Uuid::from_u128(1), version: 1, segment: 1 };
+        let original = Arc::new(AttachmentGeneration::placed(placed));
+        let replacement = Arc::new(AttachmentGeneration::placed(AttachmentAt { database: uuid::Uuid::from_u128(2), ..placed }));
+        catalog.insert_open(Arc::new(Attachment(Arc::clone(&original)))).unwrap();
+        let departed = catalog.reopen("orders");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut old_wait = std::pin::pin!(catalog.reopen_settled("orders", &original, deadline));
+        assert_eq!(poll_fn(|cx| Poll::Ready(old_wait.as_mut().poll(cx))).await, Poll::Pending);
+
+        catalog.detach("orders").unwrap();
+        catalog.insert_open(Arc::new(Attachment(Arc::clone(&replacement)))).unwrap();
+        let current = catalog.reopen("orders");
+        assert_eq!(poll_fn(|cx| Poll::Ready(old_wait.as_mut().poll(cx))).await, Poll::Ready(true));
+        drop(departed);
+        assert!(catalog.reopens("orders", &replacement));
+        drop(current);
+        assert!(!catalog.reopens("orders", &replacement));
+    }
 
     /// Every head over two databases, three versions and three segments.
     fn heads() -> Vec<AttachmentAt> {

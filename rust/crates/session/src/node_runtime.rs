@@ -13,7 +13,7 @@ use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selecto
 use rtdb_value::{error::{Anomaly, Result}, labels::ReaderScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ReadCpuAllowance, StatementAdmission, connection::{REOPEN_WAIT, SessionPlacement}, session::Session};
+use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
 
 mod config;
 mod database;
@@ -302,17 +302,9 @@ impl Node {
         self.placement.try_reserve_open()
     }
 
-    /// Starts a reopen of the placed database `name`: until the guard drops, the attachment that replaces its current one
-    /// continues the current one's placement, and a command that finds no attachment, or whose attachment the reopen
-    /// is tearing down, waits up to [`REOPEN_WAIT`] for the replacement rather than being told the node no longer
-    /// holds the database.
+    /// Starts a same-writer reopen of the placed database `name`.
+    /// A bound and currently admitted session can follow this placement for up to [`crate::connection::REOPEN_WAIT`].
     pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog().reopen(name) }
-
-    /// Waits up to [`REOPEN_WAIT`] for a reopen of `name` ([`Node::reopen`]) to attach the replacement: a connection
-    /// that arrives while the reopen has no attachment at the name opens on the replacement.
-    pub async fn reopen_settled(&self, name: &str) {
-        self.catalog().reopen_settled(name, self.runtime_now() + REOPEN_WAIT).await;
-    }
 
     /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.
     pub async fn detach_local(&self, name: String) -> Result<()> {

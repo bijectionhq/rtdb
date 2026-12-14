@@ -53,7 +53,14 @@ impl Node {
             Ok(local) => local,
             Err(_) if expected.is_none() => return Err(catalog_not_admitted()),
             Err(_) => {
-                if !self.catalog().reopen_settled(database, self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio()).await {
+                let placement = {
+                    let previous = expected.and_then(Weak::upgrade).ok_or_else(|| lost_placement(database))?;
+                    if previous.name() != database { return Err(lost_placement(database)); }
+                    self.authorize_attachment(&previous, right, principal)?;
+                    Arc::clone(previous.attachment_generation())
+                };
+                let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio();
+                if !self.catalog().reopen_settled(database, &placement, deadline).await {
                     return Err(lost_placement(database));
                 }
                 self.catalog().database(database).map_err(|_| lost_placement(database))?
@@ -286,9 +293,29 @@ impl SessionPlacement {
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
         self.placement.while_placed(
             self.node.monotonic().now().into_tokio(), read,
-            |deadline| self.node.catalog().reopen_settled(database, deadline),
-            |token| self.node.catalog().database(database).is_ok_and(|current| current.attachment_generation().continues(token)),
+            |deadline| self.wait_for_admitted_reopen(database, deadline),
+            |token| self.node.catalog().database(database).is_ok_and(|current| {
+                current.attachment_generation().continues(token)
+                    && self.node.authorize_attachment(&current, Right::Read, &self.identity).is_ok()
+            }),
         ).await
+    }
+
+    async fn wait_for_admitted_reopen(&self, database: &str, deadline: tokio::time::Instant) -> bool {
+        // The token came from the exact attachment this principal was admitted to at session open.
+        // Only a same-writer roll can continue it, so its immutable birth, pool, and tenant facts still apply.
+        let token = self.placement.token();
+        let catalog = self.node.catalog();
+        if database != self.database || !catalog.reopens(database, token) { return false; }
+        let wait = tokio::time::timeout_at(deadline, async {
+            if self.identity.revalidate(self.node.now()).await.is_err()
+                || authorize_database_request(&self.identity, database, Right::Read, self.node.now()).is_err()
+            {
+                return false;
+            }
+            catalog.reopen_settled(database, token, deadline).await
+        });
+        self.node.cancellation().run_until_cancelled(wait).await.is_some_and(|result| result.unwrap_or(false))
     }
 
     async fn query_admission_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
@@ -312,7 +339,10 @@ impl SessionPlacement {
 
 /// The reads a session's statements take.
 impl SessionPlacement {
-    pub(crate) async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
+    pub(crate) async fn reopen_settled(&self, database: &str) {
+        let deadline = self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio();
+        self.wait_for_admitted_reopen(database, deadline).await;
+    }
 
     pub(crate) fn shared_plans(&self) -> &Arc<crate::SharedPlans> { self.node.shared_plans() }
 

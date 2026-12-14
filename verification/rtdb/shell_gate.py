@@ -2663,6 +2663,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-authority-cut", law, original, (mutant,))
 
+    def test_bound_reopen_admission_mutants(self):
+        for law, original, mutant in (
+            ("a reopen wait is bound to the same placement throughout",
+             "if !self.reopens(name, placement) { return waited; }",
+             "if !self.reopening.lock().contains_key(name) { return waited; }"),
+            ("replacing and releasing a reopen notify the waiters under an exact claim",
+             "Arc::ptr_eq(active, reopening)", "active.placement.continues(&reopening.placement)"),
+            ("replacing and releasing a reopen notify the waiters under an exact claim",
+             "self.reopening.lock().insert(name.to_owned(), Arc::clone(&reopening));\n            self.reopened.notify_waiters();",
+             "self.reopening.lock().insert(name.to_owned(), Arc::clone(&reopening));"),
+            ("a named operation admits the previous exact attachment before waiting",
+             "self.authorize_attachment(&previous, right, principal)?;", ""),
+            ("the bound session checks the name, placement and current proof before waiting",
+             "if database != self.database || !catalog.reopens(database, token) { return false; }",
+             "if database != self.database { return false; }"),
+            ("the bound session checks the name, placement and current proof before waiting",
+             "if self.identity.revalidate(self.node.now()).await.is_err()", "if false"),
+            ("held egress waits only for its producing placement",
+             "self.catalog.reopen_settled(&self.name, token, deadline).await",
+             "self.catalog.reopen_settled(&self.name, current.attachment_generation(), deadline).await"),
+        ):
+            self.check_rejected_replacements("invisible-name", law, original, (mutant,))
+
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (
             ("pgwire checks installation through the admitted session",

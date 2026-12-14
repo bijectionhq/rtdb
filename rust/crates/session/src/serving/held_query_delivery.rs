@@ -50,7 +50,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
             {
                 return Ok(current);
             }
-            if !self.catalog.reopen_settled(&self.name, deadline).await { return Err(interrupted()); }
+            if !self.catalog.reopen_settled(&self.name, token, deadline).await { return Err(interrupted()); }
         }
     }
 }
