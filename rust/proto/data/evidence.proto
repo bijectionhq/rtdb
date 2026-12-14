@@ -1,0 +1,321 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "data/types.proto";
+
+// The custody-sequencer version observed at the accompanying cut.
+message EdepEvidence {
+  oneof observation {
+    uint64 base = 1;
+  }
+  reserved 2;
+  reserved "critical_placed";
+}
+
+// Retired structured dependency. Its names and tags cannot be reused.
+message EdepStamp {
+  reserved 1, 2, 3;
+  reserved "c", "entries", "floor_witness";
+  message Entry {
+    reserved 1, 2, 3;
+    reserved "bits", "depth", "version";
+  }
+}
+
+// Which seal a reply's SealEvidence carries.
+//
+// COVERING answers "is this cut committed?": the writer's seal of its
+// committed tip when it replied, whose last is at or above the cut. It is
+// cheap and always current, but an auditor reaches the cut from it only
+// through the seal path between them, which may not survive once the
+// segments holding it are dropped and their keys destroyed.
+//
+// EXACT anchors a consequence a third party may audit later: the seal of the
+// batch that holds the cut, seal.previous_last < cut.position <= seal.last,
+// which a client checks from the seal alone.
+//
+// Seal receipts, SEALREC-v1:
+//   - An applied submit keeps the original seal stored with its batch.
+//     A custody consequence keeps its seal before replying, so every retry
+//     can answer it for the receipt's retention.
+//   - An Exact seal inlines the segment genesis, which names the writer key
+//     and commits to the chain base. The seal verifies after the segment is
+//     dropped and its key destroyed.
+//   - The stored seal's commit watermark may be below its last position.
+//     The reply and the requested cut identify the committed position.
+//   - A read of a named, retained frame carries its digest and Exact seal
+//     even after its segment is dropped.
+//   - A read below the published history floor returns CutRetired.
+//   - A cut without a committed frame returns CutUnsealable when Exact
+//     evidence is requested.
+//   - SealUnavailable is retryable for a committed frame whose seal is pending.
+//   - No seal holds a segment: a segment is dropped on its own schedule,
+//     whatever a client still holds.
+//   - A keeper fence certificate proves its exact fenced end.
+//     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
+//     Exact writer-batch checks require the writer's batch signature.
+//
+// Requests choose with seal_evidence, COVERING by default. Erase replies
+// always carry EXACT.
+
+enum SealKind {
+  SEAL_KIND_COVERING = 0;
+  SEAL_KIND_EXACT = 1;
+}
+
+// The segment writer's own signed word on the history through one batch end,
+// with the segment genesis that names its key. Logkeeper's keepers do not
+// certify it and RTDB adds no signature: the writer signs it, and two seals
+// that cannot lie on one history are the writer's proof of equivocation.
+//
+// The bytes are Logkeeper's canonical encodings, decoded with
+// logkeeper_contract: genesis with SegmentGenesis::decode, seal with
+// BatchSeal::decode. A seal binds segment ‖ last ‖ previous_last ‖ previous ‖
+// chain ‖ commit: its batch is (previous_last, last], chain is the segment's
+// ciphertext chain digest at last, previous the chain digest at previous_last,
+// the end of the batch before it, which is genesis.base - 1 and
+// chain_base(segment) for the segment's first batch, and commit the writer's
+// commit index when it signed.
+//
+// To verify one seal:
+//   1. Hold the segment's genesis: the one this message carries, or one an
+//      earlier reply carried for the same segment_id. Check that genesis.id()
+//      is segment_id.
+//   2. Check seal.verifies_batch(&genesis.header()): an Ed25519 signature
+//      under genesis.segment_key with SignKind::Batch.
+//   3. Check seal.span_valid(genesis.base): genesis.base - 1 <=
+//      seal.previous_last < seal.last, or seal.previous_last = seal.last =
+//      genesis.base - 1 for the beacon of a segment with no batch yet. A
+//      seal the writer signed for the reply has seal.last <= seal.commit; a
+//      path's seals, and an exact seal the keepers stored with its batch, may
+//      carry a lower commit.
+//
+// Continuity within a segment: seal B extends seal A of the same segment when
+// verified seals A = S0, S1, ..., Sk = B link, S(i).links_onto(S(i-1)):
+// S(i).previous_last = S(i-1).last < S(i).last and S(i).previous =
+// S(i-1).chain. The writer signs a batch end again with a higher commit (a
+// beacon, or a seal taken later), keeping its previous_last, previous and
+// chain; such seals are the same batch, and each extends the other.
+//
+// Continuity across segments: a segment's genesis names what it continues in
+// genesis.predecessor, and its id digests that, so the successor's first
+// previous, chain_base(segment_id), binds it. For Predecessor::Segment{id,
+// base, end, chain, seal, fence}: the predecessor is the segment whose
+// genesis has that id; seal, when present, verifies under the predecessor's
+// genesis with last = end and chain = chain, and the history in the
+// predecessor extends to it; absent, the predecessor holds no batch, end is
+// base - 1 and chain is chain_base(id). fence is the keepers' quorum
+// certificate that the predecessor stopped at end, which a client that
+// relies on the writer's signatures alone need not check. For
+// Predecessor::Checkpoint or Root the history below base is a root, and its
+// through and chain are those of the parked head the segment woke from.
+//
+// Equivocation (BatchSeal::equivocates): two verified seals of one segment
+// cannot both lie on one history when they end at one position but differ in
+// previous_last, previous or chain; when one starts where the other ends but
+// its previous is not the other's chain; or when their batches overlap
+// without being equal. The pair is the writer's own proof that it
+// equivocated, with no records needed. A history rolled back and rewritten
+// shows as such a pair where the two seal paths from the segment's first
+// batch part. A seal of a predecessor segment whose last is above its
+// successor's predecessor end, and at or below its commit, contradicts the
+// roll.
+
+message SealEvidence {
+  // 16 bytes: the segment id, SegmentGenesis::id.
+  bytes segment_id = 1;
+  // SegmentGenesis::bytes, or empty when the session already carried the
+  // genesis of segment_id.
+  bytes genesis = 2;
+  // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
+  // then carries the evidence of the history below genesis.base. Never empty
+  // for EXACT.
+  bytes seal = 3;
+  SealKind kind = 4;
+}
+
+// A keyless opening of one position in SealEvidence.seal's plaintext root:
+// the frame at previous_last + 1 + batch_index under the batch's seal.
+
+message FrameEvidence {
+  // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.
+  bytes header = 1;
+  bytes record_leaf = 2;
+  uint64 batch_index = 3;
+  // 32-byte sibling digests in leaf-to-root order.
+  repeated bytes siblings = 4;
+}
+
+enum SubmitSite {
+  SUBMIT_SITE_UNSPECIFIED = 0;
+  SUBMIT_SITE_CONDITION = 1;
+  SUBMIT_SITE_PRIMARY = 2;
+  SUBMIT_SITE_ALTERNATIVE = 3;
+}
+
+message ReadCutEvidence {
+  message Record {
+    // SHA-256 of the exact committed RTDB frame at the read position.
+    bytes frame_digest = 1;
+  }
+  oneof anchor {
+    Record record = 1;
+    Empty genesis = 2;
+  }
+  // The writer's seal, with its segment's genesis. A covering seal is
+  // present when the writer has sealed its tip. A retained frame
+  // carries its Exact seal on a named-position read or an erase receipt.
+  // Position zero uses the genesis anchor without a batch seal.
+  SealEvidence sealed = 3;
+  // R79 evidence for a cut spanning owners: the authenticated home judge, placement trail and covering owner proofs.
+  // A single-log strict scan uses the Exact Home frame in this certificate.
+  CutCertificate certificate = 4;
+  FrameEvidence frame = 5;
+  // The frame's Exact seal when sealed is a requested Covering seal.
+  SealEvidence frame_sealed = 6;
+}
+
+// An authenticated cut on the version line.
+message CutCertificate {
+  reserved 2 to 4;
+  reserved "mark_w", "mark_grants", "seals";
+  reserved 5 to 10, 13, 14;
+  reserved "judge", "at_version", "rows", "owners", "placement", "tables", "reuse_of", "reused_owners";
+
+  uint64 version = 1;
+  reserved 11;
+  reserved "tenancy";
+  // The portion of the requested cells completed by one strict scan page.
+  CellWindow scan_window = 12;
+  // The pool attests the original queries and these bindings at this cut.
+  ReadSelectionBindings read_selection = 15;
+
+  // A verifier requires an opening and refuses a critical arm it does not support.
+  oneof opening {
+    // The Exact frame and seal for a single-log owner page or strict scan.
+    OwnerFrame.Sealed single_log = 16;
+  }
+  reserved 17;
+  reserved "critical_placed";
+}
+
+message ReadSelectionBindings {
+  message TableBinding {
+    Table table = 1;
+    uint32 oid = 2;
+  }
+  message RowCell {
+    bytes place = 1;
+    bytes id = 2;
+    // The row's iid[0..8], read big-endian.
+    fixed64 cell = 3;
+  }
+  message QueryBinding {
+    // All tables in the query, including membership registries, in name order.
+    repeated TableBinding tables = 1;
+    // The keyed windows covering this query's logical place selection.
+    repeated CellWindow windows = 2;
+    // Present for a placed exact row query. Windows are precisely the single-cell
+    // ranges of these cells. A named cut with only cell-bound queries carries a
+    // Pinned certificate without an Exact anchor.
+    repeated RowCell row_cells = 3;
+  }
+  repeated QueryBinding queries = 1;
+  bytes seal = 2;
+}
+
+// Canonical leaf encodings for the relevant tree and the two boundary paths.
+message RangeProof {
+  uint64 first = 1;
+  repeated bytes leaves = 2;
+  repeated bytes left = 3;
+  repeated bytes right = 4;
+}
+
+message OwnerFrame {
+  reserved 1, 2, 3;
+  reserved "shard", "sealed", "fenced";
+
+  message Sealed {
+    SealEvidence sealed = 1;
+    FrameEvidence frame = 2;
+    reserved 3, 4, 5;
+    reserved "row_at_frame", "segment", "tenure";
+  }
+}
+
+// One measure of physical work, with how far it is known.
+
+message WorkBound {
+  oneof bound {
+    uint64 exact = 1;
+    uint64 upper_bound = 2;
+    uint64 lower_bound = 3;
+    Empty unknown = 4;
+  }
+}
+
+// Logical work for one query at the page's admitted cut.
+message QueryWork {
+  enum AccessPath {
+    ACCESS_PATH_UNSPECIFIED = 0;
+    NO_ACCESS = 1;
+    PLACE_SEEK = 2;
+    ORDERED_INDEX_SEEK = 3;
+    UNITS_SEEK = 4;
+    WHOLE_TABLE = 5;
+    TEXT = 6;
+    VECTOR_EXACT = 7;
+    VECTOR_APPROXIMATE = 8;
+    SPATIAL = 9;
+    FUSE = 10;
+    TOTAL = 11;
+    PRIMARY_KEY_SEEK = 12;
+  }
+
+  AccessPath access = 1;
+  // Declared projection names. A fused read names its text and vector indexes.
+  optional string index = 2;
+  optional string secondary_index = 3;
+  // Admitted logical entries used, with at most one per examined version slice per index leg.
+  uint64 index_entries = 4;
+  // Admitted row slices used by the query. A summary counts its live contributions.
+  uint64 rows_examined = 5;
+  // Row payloads on this page. Scalar and grouped summaries carry no row payloads.
+  uint64 rows_returned = 6;
+  uint64 ranked_candidates = 7;
+  // Logical index views contributing admitted entries, independent of physical layout.
+  uint64 sections_read = 8;
+  // Monotonic server time spent serving the query, including its share of any coalesced seek.
+  uint64 serve_ns = 9;
+  // Whether the ranking is exact. True for unranked queries.
+  bool exact = 10;
+  // Distinct admitted PlaceSet member roots, including roots without matching rows.
+  uint64 member_roots = 11;
+  // The submit variant of Refusal.work. The query counters are unset.
+  SubmitWork submit = 12;
+}
+
+message SubmitWork {
+  // Logical receipt lookups, authenticated witness checks, guard judgments and
+  // mutation judgments reached by the attempt. A rejudgment contributes again.
+  uint64 receipt_checks = 1;
+  uint64 witness_checks = 2;
+  uint64 guard_checks = 3;
+  uint64 mutation_checks = 4;
+}
+
+// The file and live-segment coverage at one cut, across the owners that answered.
+message SectionCoverage {
+  uint64 held = 1;
+  uint64 missing = 2;
+  uint32 owners = 3;
+}
+
+message OrderedBoundAttempt {
+  bytes attempt_sha256 = 1;
+  Cut predecessor = 2;
+  optional sint64 judged_at_micros = 3;
+  bytes incarnation = 4;
+}

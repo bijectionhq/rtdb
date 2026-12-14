@@ -1,0 +1,451 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "data/evidence.proto";
+import "data/submit.proto";
+import "data/types.proto";
+
+// Selects one typed table under the writer's epoch and complete table read authority.
+message PlaceCensusRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  Table table = 4;
+  uint32 limit = 5;
+  // An absent start opens at the writer's confirmed head.
+  oneof start {
+    uint64 at = 6;
+    bytes continuation = 7;
+  }
+  // Selects a live feed pin of this principal. Each continuation reads at a fresh cut.
+  optional uint64 pin_id = 8;
+}
+
+message PlaceCensusReply {
+  Cut cut = 1;
+  // Distinct occupied place keys, sorted in ascending byte order.
+  repeated bytes places = 2;
+  oneof next {
+    bytes continuation = 3;
+    // On the final page. Pass this seal to Guard.witnessed on Submit or Publish.
+    bytes witness = 4;
+  }
+  // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
+  // The pinned census ends when the reply carries no continuation.
+  optional bytes range_witness = 5;
+  reserved 6;
+  reserved "edep_max";
+  reserved 7;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 8;
+}
+
+// Capabilities takes Empty and returns Capabilities with no rows.
+message Capabilities {
+  reserved 2;
+  reserved "max_row_selections";
+  AppendEnvelope append_envelope = 1;
+  uint32 max_row_deadlines = 3;
+  // Build revision, empty when the build did not supply it.
+  string revision = 4;
+  repeated string features = 5;
+  // The big-endian unit prefix for a standalone unit anchored at Home.
+  // Present whenever the feature units.home-prefix is advertised.
+  optional fixed64 home_unit_prefix = 6;
+}
+
+message AppendEnvelope {
+  // Counts include both mutation arms and every member of an alternative
+  // condition group. An asserting condition is a guard; an add is a mutation.
+  uint32 max_guards = 1;
+  uint32 max_mutations = 2;
+  // Caps the encoded SubmitRequest plus the key and value bytes charged each time a guard
+  // or mutation references a row. Submit accounts for answer recipe contents in
+  // max_answer_recipe_bytes and for their protobuf framing here.
+  uint32 max_bytes = 3;
+  // One sealed guard, mutation or non-predicate condition member's encoded protobuf message
+  // plus the key and value bytes of every row it references. Submit accounts for answer
+  // recipe contents in max_answer_recipe_bytes.
+  uint32 max_bytes_per_operation = 4;
+  // Total sealed answer recipe bytes in one Submit, including guards in its condition.
+  // The maximum is the same byte budget as one Read or SealedRead request.
+  uint32 max_answer_recipe_bytes = 5;
+}
+
+// Which declared columns a row answer carries. System columns always come back.
+message Projection {
+  message Columns { repeated string names = 1; }
+  oneof projection {
+    Empty all = 1;
+    Columns columns = 2;
+  }
+}
+
+message Measure {
+  oneof measure {
+    Empty count = 1;
+    string sum = 2;
+    string min = 3;
+    string max = 4;
+  }
+}
+
+// A ranked page resumes strictly after this position at the same retained cut.
+// Fuse uses descending score, then ascending table, place bytes, id bytes and valid_from_micros.
+// Other ranked reads break score ties by id, place, version and valid-time start.
+message RankedCursor {
+  Cut cut = 1;
+  bytes generation = 2;
+  double score = 3;
+  bytes id = 4;
+  bytes place = 5;
+  reserved 6;
+  reserved "system_from_micros";
+  uint64 ordinal = 7;
+  bytes ranking = 8;
+  sint64 valid_from_micros = 9;
+  // Required presence. Zero identifies staged hits and logical replay positions.
+  optional uint64 version = 10;
+  // Present for a fused position.
+  Table table = 11;
+}
+
+// Continues a bounded section page at the same retained cut.
+// The authenticated position is opaque to the reader.
+message SectionCursor {
+  Cut cut = 1;
+  bytes token = 2;
+}
+
+// A place-free schema read for a database operator or the kernel.
+message Describe { Table table = 1; }
+
+message Query {
+  message Rows {
+    Projection project = 1;
+    repeated OrderKey order = 2;
+    // Zero selects the server default; at most 4096.
+    uint32 limit = 3;
+    // Echo Answer.Rows.resume, exclusive. Single-place ID order uses a binary
+    // storage key followed by a valid start on valid-time tables.
+    Keyset after = 4;
+  }
+  // One committed page in unit-index key order. The predicate must require
+  // Contains{_units, binary unit}. Each selected key contributes all its
+  // admitted valid-time slices, in valid-start order.
+  message UnitRows {
+    Projection project = 1;
+    // Number of row identities. Zero selects the server default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.Rows.resume (one binary storage key), exclusive. It carries
+    // no cut. Omit ReadRequest.at to choose a fresh cut for each page.
+    Keyset after = 3;
+  }
+  // One committed page in ascending primary storage-key order.
+  message PrimaryRows {
+    Projection project = 1;
+    // Number of visible row slices. Zero selects the default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.Rows.resume, exclusive. It holds a binary storage key
+    // followed by a valid start on valid-time tables. Omit ReadRequest.at
+    // to select a fresh cut or supply a retained cut for a pinned sweep.
+    Keyset after = 3;
+  }
+  // One committed page in physical IID order, covering only whole cells.
+  // Request one StrictScan per Read. Echo the reply's SectionCursor to continue at the same cut.
+  // Home tables use the same IID prefix for ordering, with Home as their sole owner.
+  message StrictScan {
+    CellWindow cells = 1;
+    Projection project = 2;
+    // Target number of examined row identities. Zero selects the default; at most 4096.
+    // The page can finish a whole cell or stop earlier at a placement boundary.
+    uint32 limit = 3;
+  }
+  // Scan live bindings on the selected routes throughout a family.
+  // Use as the only query of a head Read on the family root.
+  // The client must send x-rtdb-require: typed.family-subject-hits.
+  message FamilySubjects {
+    // Exactly 32 bytes. The predicate names sys.unit_bindings and the routes.
+    bytes subject = 1;
+    // Zero selects the server default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.FamilySubjectPage.next to continue the same member set and ceilings.
+    bytes after = 3;
+    WorkBudget work_budget = 4;
+  }
+  message Aggregate {
+    repeated string group_by = 1;
+    repeated Measure measures = 2;
+  }
+  // The chosen column must follow the equality or IN prefix in the named
+  // ordered index. The predicate must be covered by the resulting ranges.
+  // Returns one ungrouped Answer.groups measure, null when no values qualify.
+  // The existing value witness fires on a new minimum or a change to its ties.
+  message LiveMin {
+    string index = 1;
+    string column = 2;
+  }
+  // On one explicit place, test the leading binary column of an ordered
+  // index for rows in [lower, upper) during (after, answering cut].
+  message EmptyRange {
+    string index = 1;
+    uint64 after = 2;
+    bytes lower = 3;
+    bytes upper = 4;
+  }
+  // Reads a single group from a total projection. The predicate selects
+  // places and valid time.
+  message Total {
+    message Frame {
+      sint64 live_at_micros = 1;
+      // When true, the predicate's valid instant advances with frame time.
+      bool moving_valid_time = 2;
+    }
+    string index = 1;
+    repeated TypedValue group = 2;
+    // When omitted, expiry is evaluated at the recorded cut's system time.
+    Frame frame = 3;
+  }
+  message Text {
+    string index = 1;
+    // Uses the index analyzer with AND, OR, NOT, phrases in double quotes, * and ? wildcards, and ~, ~1 and ~2 fuzzy terms.
+    // Adjacency means AND, and parentheses group expressions.
+    string query = 2;
+    Projection project = 3;
+    // At most 128 hits. Zero selects 128.
+    uint32 limit = 4;
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 5;
+  }
+  message Vector {
+    string index = 1;
+    repeated float vector = 2;
+    Projection project = 3;
+    // At most 128 hits. Zero selects 128.
+    uint32 limit = 4;
+    // Omitted uses approximate mode at the index default. Recall is a target in (0, 1].
+    oneof nearness {
+      Empty exact = 5;
+      double recall = 6;
+    }
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 7;
+  }
+  // Weighted reciprocal-rank fusion of 2 to 32 rankings at the read's cut.
+  // The enclosing Query has no predicate or staged overlay for this shape.
+  message Fuse {
+    message Component {
+      Table table = 1;
+      repeated bytes places = 2;
+      oneof rank {
+        Text text = 3;
+        Vector vector = 4;
+      }
+      // Finite and nonnegative. At least one component has positive weight.
+      double weight = 5;
+      Filter filter = 6;
+      repeated bytes families = 7;
+      ValidSelect valid = 8;
+      Staged staged = 9;
+    }
+    repeated Component components = 1;
+    Projection project = 2;
+    uint32 limit = 3;
+    RankedCursor after = 4;
+  }
+  message Within {
+    double west = 1;
+    double south = 2;
+    double east = 3;
+    double north = 4;
+  }
+  message Near {
+    double lon = 1;
+    double lat = 2;
+    double radius_m = 3;
+  }
+  message Intersects {
+    // ISO XY WKB with straight edges in longitude/latitude coordinates.
+    bytes wkb = 1;
+  }
+  message Knn {
+    double lon = 1;
+    double lat = 2;
+  }
+  message Spatial {
+    string index = 1;
+    oneof area {
+      Within within = 2;
+      Near near = 3;
+      Intersects intersects = 6;
+      Knn knn = 7;
+    }
+    Projection project = 4;
+    // At most 128 hits. Zero selects 128.
+    uint32 limit = 5;
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 8;
+  }
+  message Staged {
+    message Key {
+      bytes id = 1;
+      bytes place = 2;
+    }
+    message Row {
+      Key key = 1;
+      repeated bytes units = 2;
+      optional sint64 valid_from_micros = 3;
+      optional sint64 valid_to_micros = 4;
+      optional sint64 expires_micros = 5;
+      repeated TypedValue.Field columns = 6;
+    }
+    // These edits apply only to the predicate's table and places.
+    // Each edited key replaces its visible timeline with the supplied row, if any.
+    // Signed totals require a committed view.
+    // At most 1024 edits and 1 MiB of staged messages per read.
+    repeated Row additions = 1;
+    repeated Key retractions = 2;
+  }
+  // Redeem one held Count at its exact cut. Echo its predicate, staged
+  // edits and input section cursor. The recipe selects Count or CompleteCount.
+  message CountContributors {
+    bytes handle = 1;
+    bytes answer_recipe = 2;
+    // Explicit declared metadata fields, for example application release sources.
+    repeated string columns = 3;
+    // Zero for the first page. Echo CountContributorPage.next_offset thereafter.
+    uint64 offset = 4;
+  }
+  Predicate predicate = 1;
+  oneof shape {
+    Rows rows = 2;
+    Empty count = 3;
+    Aggregate aggregate = 4;
+    Text text = 5;
+    Vector vector = 6;
+    Spatial spatial = 7;
+    Total total = 20;
+    Fuse fuse = 21;
+    Describe describe = 23;
+    UnitRows unit_rows = 24;
+    PrimaryRows primary_rows = 25;
+    // Combines the entire committed count at one cut, including selections
+    // whose ordinary Count has multiple section pages.
+    Empty complete_count = 26;
+    CountContributors count_contributors = 27;
+    // Folds all covered committed group prefixes once at one cut and returns a live value witness.
+    Aggregate complete_groups = 28;
+    LiveMin live_min = 29;
+    EmptyRange empty_range = 30;
+    StrictScan strict_scan = 31;
+    FamilySubjects family_subjects = 32;
+  }
+  Staged staged = 8;
+  SectionCursor section_after = 22;
+}
+
+message ReadRequest {
+  // Omit the selector for a linearizable head read. A pool writer certifies the
+  // cut and a follower answers at that exact cut after applying it. Naming a position requires
+  // a database id and returns Exact frame evidence while the cut is within
+  // the published history window or retained by a pin, except a placed exact row
+  // read carries a Pinned certificate over its rows' cells.
+  // Position zero is the empty prefix and uses the genesis anchor.
+  optional bytes database_id = 1;
+  oneof selector {
+    uint64 at = 2;
+    // The least applied cut the read may see, potentially served by a follower.
+    uint64 min_cut = 12;
+    // The live seat's published speculative head. No durable cut evidence is available.
+    Empty speculative = 15;
+  }
+  // At most 64 queries, all answered at one cut. A read with none reads the
+  // cut alone, as a writer's opening head read does.
+  // The encoded request has a 4 MiB budget apart from the shared section cursor allowance.
+  repeated Query queries = 3;
+  // For a head lookup, include the frame identity and requested seal kind.
+  // A named position always includes cut evidence.
+  bool require_cut_evidence = 6;
+  reserved 8;
+  reserved "preparation_estimate";
+  // The kind of seal a head lookup's cut evidence carries. EXACT requires
+  // require_cut_evidence. A read of a named position always uses EXACT.
+  SealKind seal_evidence = 9;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 10;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  // An absent epoch requires unrestricted Read for every-place queries.
+  optional uint64 writer_epoch = 11;
+  // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
+  uint32 wait_millis = 13;
+  // Include one logical work report per query.
+  bool report_work = 14;
+}
+
+// Internal exchange between authenticated pool members under the caller's authority.
+message ReadIndexRequest {
+  string database = 1;
+  optional bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bool want_covering_seal = 4;
+}
+
+message ReadIndexReply {
+  Cut cut = 1;
+  uint32 followers = 2;
+  uint64 ticket = 3;
+  SealEvidence covering_seal = 4;
+}
+
+// Independent positive bounds on one family subject exchange.
+message WorkBudget {
+  uint32 member_visits = 1;
+  uint32 rows_scanned = 2;
+}
+
+message PlaceRequest {
+  string database = 1;
+  optional bytes database_id = 2;
+  Table table = 3;
+  // The canonical storage key of the typed base row.
+  bytes key = 4;
+}
+
+message PlaceReply {
+  // A 64-bit placement cell, absent for a row in Home.
+  optional fixed64 cell = 1;
+  reserved 2;
+  reserved "owner_hint";
+  // The first eight bytes, big-endian, of a unit anchored with this row.
+  // This is cell for a placed row and HOME_UNIT_PREFIX for a row in Home.
+  // Present whenever the feature units.home-prefix is advertised.
+  optional fixed64 unit_prefix = 3;
+}
+
+// SealedRead. Unary, served on a node of the database's pool without a
+// database route or writer epoch, beside SealedChanges and under the same
+// authority. Answers typed queries at one exact cut of a terminally sealed
+// database, a range split's sealed parent included, while its retention hold
+// is live, including after a drop during the hold: the snapshot a reader
+// pinned before a split finishes on the parent. The page is Read's, answered
+// at the named cut, with the cut's frame digest and its Exact writer seal
+// with inline genesis (genesis anchor alone at position zero). Custody and
+// erase masking apply as they do to every read. A query naming no place and
+// no family selects every place and requires unrestricted Read. Refuses CutRetired below the pinned restorable floor,
+// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
+// disposed, CutUnsealable above terminal, and Undone inside a restore's
+// undone span.
+
+message SealedReadRequest {
+  bytes database_id = 1;
+  // The exact cut (pinned floor <= at <= terminal).
+  uint64 at = 2;
+  // 1 to 64 queries, all answered at at, with a 4 MiB encoded request budget apart from section cursors.
+  repeated Query queries = 3;
+  reserved 4;
+  reserved "preparation_estimate";
+  // Include one logical work report per query.
+  bool report_work = 5;
+}

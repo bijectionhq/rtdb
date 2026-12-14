@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/submit.proto"
       ],
       "require": {
         "Put reserves the singular attachment and carries generations only in the repeated field": "message Put \\{[^}]*?reserved 4;\\s*reserved \"generation_unit\";[^}]*?repeated GenerationUnit generation_units = 5;\\s*\\}"

@@ -25,7 +25,7 @@
       }
     },
     {
-      "paths": ["rust/proto/rtdb.data.v1.proto"],
+      "paths": ["rust/proto/data/refusal.proto"],
       "require": {
         "the retired Data movement refusal keeps its number and name reserved": "message Refusal \\{[\\s\\S]*?reserved 125 to 128, 130 to 133;\\s*reserved \"slice_coordinate_malformed\", \"iid_collision\", \"shard_moved\","
       }

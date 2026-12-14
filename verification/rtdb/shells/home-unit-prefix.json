@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/read.proto"
       ],
       "require": {
         "PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)": "message PlaceReply \\{[^}]*optional fixed64 unit_prefix = 3;",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Refuses duplicate field numbers or names, reuse of reserved numbers or names, and deprecated
-protobuf options across every client proto (`rust/proto/*.proto`) and every owner proto
+protobuf options across every client proto (`rust/proto/**/*.proto`) and every owner proto
 (`rust/crates/*/proto/**/*.proto`), and verifies every owner proto is compiled by its crate's
 `build.rs`.
 
@@ -202,7 +202,17 @@ def selftest():
             encoding="utf-8",
         )
         assert any("deprecated = true" in e for e in check_repo(root)), "missed client option deprecated = true"
-    print("proto-schemas: selftest passed (7 mutants killed)")
+
+        (root / "rust/proto/client.proto").write_text(good, encoding="utf-8")
+        domain = root / "rust/proto/data"
+        domain.mkdir()
+        (domain / "types.proto").write_text(
+            'syntax = "proto3";\nmessage Row {\n  reserved 2;\n  string id = 2;\n}\n',
+            encoding="utf-8",
+        )
+        assert any("types.proto" in e and "reuses reserved number 2" in e for e in check_repo(root)), \
+            "missed reserved number in a nested client proto"
+    print("proto-schemas: selftest passed (8 mutants killed)")
 
 
 def main():

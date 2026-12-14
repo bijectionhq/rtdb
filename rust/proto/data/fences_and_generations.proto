@@ -1,0 +1,295 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "data/evidence.proto";
+import "data/types.proto";
+
+// A writer raises the inclusive minimum for one wrapping protection.
+// A request below the current floor leaves the current floor in force.
+message RaiseGenerationFloor {
+  bytes protection = 1;
+  optional uint64 minimum_generation = 2;
+}
+
+message FenceValue {
+  oneof v {
+    uint64 at = 1;
+    Empty sealed = 2;
+  }
+}
+
+message FenceId {
+  bytes namespace = 1;
+  bytes key = 2;
+}
+
+message Lineage {
+  uint64 generation = 1;
+  bytes lineage = 2;
+  uint64 store_epoch = 3;
+}
+
+message RaiseFence {
+  bytes key = 1;
+  FenceValue value = 2;
+  Lineage issued_under = 3;
+}
+
+message SealFenceRange {
+  bytes from = 1;
+  oneof upper {
+    bytes to = 2;
+    Empty id_end = 3;
+  }
+  Lineage issued_under = 4;
+}
+
+message ConfirmFences {
+  bytes from = 1;
+  // The next lineage prefix. Empty at the end of the ledger's id.
+  bytes to = 2;
+  Lineage issued_under = 3;
+}
+
+message LineageStamp {
+  Lineage stamp = 1;
+  repeated bytes sealed_ids = 2;
+  bytes sealed_below = 3;
+  bool ledger = 4;
+}
+
+message FenceClaim {
+  FenceId fence = 1;
+  uint64 value = 2;
+}
+
+message FenceState {
+  FenceId fence = 1;
+  FenceValue value = 2;
+  uint64 raised_at = 3;
+}
+
+message FenceRange {
+  bytes namespace = 1;
+  bytes from = 2;
+  // An empty upper endpoint means the end of the ledger.
+  bytes to = 3;
+  uint64 raised_at = 4;
+  optional bytes incarnation = 5;
+}
+
+message ReadFencesRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bytes namespace = 4;
+  optional bytes after = 5;
+  uint32 limit = 6;
+}
+
+message FencePage {
+  Cut head = 1;
+  bytes incarnation = 2;
+  repeated FenceRange confirmed = 3;
+  repeated FenceRange sealed = 4;
+  repeated FenceState fences = 5;
+  optional bytes next = 6;
+  uint64 stamp_floor = 7;
+  LineageStamp highest_stamp = 8;
+}
+
+message ListFenceEnrollmentsRequest {
+  optional bytes after = 1;
+  uint32 limit = 2;
+}
+
+message Enrollment {
+  bytes ledger_id = 1;
+  bytes database_id = 2;
+  optional string name = 3;
+  bool disposed = 4;
+}
+
+message ListFenceEnrollmentsReply {
+  repeated Enrollment enrollments = 1;
+  optional bytes next = 2;
+}
+
+message SwapFenceLineageRequest {
+  bytes next = 1;
+  repeated bytes sealed_ids = 2;
+  bytes sealed_below = 3;
+  bool force = 4;
+  // Required only on the control listener for an operator's forced swap.
+  optional bytes namespace = 5;
+}
+
+message SwapFenceLineageReply {
+  oneof outcome {
+    uint64 swapped = 1;
+    Lineage current = 2;
+  }
+  // The full content the winner must stamp in its ledger before acting.
+  LineageStamp stamp = 3;
+}
+
+// The selected mutation arm adds to the deciding owner's counter range.
+// The Store assigns the owner and tenure, and the add names no data cell.
+message OwnerCounterAdd {
+  sint64 window_end_micros = 1;
+  bytes scope = 2;
+  sint64 close_at_micros = 3;
+  uint64 amount = 4;
+}
+
+message OwnerCounterAddress {
+  bytes database_id = 1;
+  uint32 owner = 2;
+  uint64 epoch = 3;
+  sint64 window_end_micros = 4;
+  bytes scope = 5;
+}
+
+// A standalone Submit mutation. The exact revision names the closed image.
+message OwnerCounterSettlement {
+  message Retry {
+    uint64 delay_micros = 1;
+    uint32 attempt = 2;
+  }
+  OwnerCounterAddress address = 1;
+  uint64 revision = 2;
+  uint32 serving_owner = 6;
+  oneof outcome {
+    Empty retire = 3;
+    Retry retry = 4;
+    string park = 5;
+  }
+}
+
+message OwnerCounterCursor {
+  OwnerCounterAddress after = 1;
+  bytes incarnation = 2;
+  uint64 writer_epoch = 3;
+  uint32 owner = 4;
+  uint64 owner_epoch = 5;
+  int64 due_through_micros = 6;
+}
+
+message OwnerCounterPageRequest {
+  string database = 1;
+  bytes database_id = 2;
+  uint64 writer_epoch = 3;
+  uint32 owner = 4;
+  bytes continuation = 5;
+  // The due wake being swept. This is a selection bound, never a clock witness.
+  optional int64 due_through_micros = 6;
+}
+
+message OwnerCounterPage {
+  message Counter {
+    OwnerCounterAddress address = 1;
+    bytes amount = 2;
+    uint64 revision = 3;
+    uint32 attempt = 4;
+  }
+  Cut through = 1;
+  uint64 owner_epoch = 2;
+  ChangesRestored last_restore = 3;
+  reserved 4;
+  reserved "erasure_dependency";
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
+  repeated Counter counters = 5;
+  bytes continuation = 6;
+  bool deferred = 7;
+  bytes incarnation = 8;
+}
+
+// The ticket returned by the reservation authority. Pass every field back unchanged.
+message DedicatedTurnTicket {
+  bytes database_id = 1;
+  uint64 sequence = 2;
+  optional sint64 lapse_micros = 3;
+}
+
+message DedicatedTurnGrant {
+  DedicatedTurnTicket ticket = 1;
+  uint64 lease_micros = 2;
+}
+
+message SetGlobal {
+  bytes key = 1;
+  bytes value_digest = 2;
+}
+
+message GlobalRef {
+  message Definition { Table table = 1; }
+  message Named { bytes key = 1; }
+  oneof record {
+    Definition definition = 1;
+    Named named = 2;
+  }
+}
+
+message ExpectGlobal {
+  GlobalRef record = 1;
+  uint64 generation = 2;
+}
+
+message ReadGlobalGenerationsRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  // Select an exact retained cut, or omit to read the confirmed head.
+  optional uint64 at = 4;
+  // One to 64 records, under unrestricted database read authority.
+  repeated GlobalRef records = 5;
+}
+
+message ReadGlobalGenerationsReply {
+  message Entry {
+    GlobalRef record = 1;
+    // Absent if the record did not exist at cut.
+    optional uint64 generation = 2;
+  }
+  Cut cut = 1;
+  // Pass to PublicationTarget.expected_incarnation or SubmitRequest.expected_incarnation.
+  bytes incarnation = 2;
+  // One entry for each requested record, in request order.
+  repeated Entry entries = 3;
+  ReadCutEvidence evidence = 4;
+  // Pool-signed binding of the cut evidence, incarnation and entries for a capability call.
+  bytes seal = 5;
+}
+
+// A subscription to 1 to 64 distinct named globals in the serving Home's commit order.
+// Requires unrestricted database read authority and typed.named-global-changes.
+message SubscribeGlobalChangesRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  repeated bytes keys = 4;
+  // With no cursor the first page acknowledges the current applied head.
+  GlobalChangesCursor resume = 5;
+}
+
+message GlobalChangesCursor {
+  // Exclusive commit cursor. All selected changes at this position have been delivered.
+  uint64 position = 1;
+  // The database and restore marker in the same encoding as expected_incarnation.
+  // An old incarnation or a cursor below the retained floor requires a new open.
+  bytes incarnation = 2;
+}
+
+message GlobalChangesPage {
+  message Change {
+    bytes key = 1;
+    uint64 generation = 2;
+  }
+
+  GlobalChangesCursor cursor = 1;
+  // In ascending Home generation, then ascending key bytes. A page never splits a commit.
+  repeated Change changes = 2;
+}

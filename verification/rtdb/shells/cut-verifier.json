@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/evidence.proto"
       ],
       "require": {
         "the retired R58 cut certificate fields reserve their tags and names": "message CutCertificate \\{\\s*reserved 2 to 4;\\s*reserved \"mark_w\", \"mark_grants\", \"seals\";"

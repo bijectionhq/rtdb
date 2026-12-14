@@ -1,0 +1,266 @@
+syntax = "proto3";
+
+package rtdb.cell.v1;
+
+import "data/refusal.proto";
+
+// GrantRoots. Public verification material, like a JWKS: answered to any
+// client of the node's listener, with no credential, chain or account, on the
+// listener's server-authenticated TLS under the cell CA, and under its
+// concurrent-call limit. The answer carries public keys, signature rules,
+// maximum scopes, root ids and versions, and no secret. Only the node's fresh
+// observation answers: a stale or unobserved set is refused Unavailable, and a
+// pool other than the node's own Forbidden.
+
+message GrantRootsRequest {
+  string pool = 1;
+}
+
+message GrantRoot {
+  string root_id = 1;
+  // The cell root set version that installed this root's current definition; for "pool-signer", the signer's
+  // activation.
+  uint64 version = 2;
+  // UTF-8 JSON signature rule and maximum scope, both public. The rule is {"kind":"single","key":K}
+  // or {"kind":"threshold","k":k,"keys":[K...]}: a threshold rule names 2 to 32
+  // distinct keys in ascending SubjectPublicKeyInfo order, of which 1 <= k <= n
+  // must sign each first link and rotation.
+  bytes rule = 3;
+  bytes maximum_scope = 4;
+}
+
+// The cell's grant roots every pool admits chains under, with this pool's own signer first as root "pool-signer".
+message GrantRootSet {
+  // The cell root set version.
+  uint64 version = 1;
+  repeated GrantRoot roots = 2;
+}
+
+message GrantRootsReply {
+  oneof outcome {
+    GrantRootSet roots = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// RotateGrantRoot. Any data node of the cell forwards it to the control
+// lifecycle desk. The request names an installed root and the version to
+// replace. Its detached COSE_Sign1 envelopes sign canonical CBOR
+// [cell, root_id, from_version, maximum_scope, next_rule] in the domain
+// "rtdb.trust/root-rotation/v4" (rtdb_trust::rotation::Rotation::statement).
+// Each signatures entry is a tagged COSE_Sign1 envelope with a null payload,
+// as produced by Signed::sign(statement, signer)?.into_detached().
+// The current rule determines the required distinct signers. The unchanged
+// maximum_scope and next_rule use the same JSON encodings as GrantRoot.
+// Once applied, an authorized retry of the installed transition returns the
+// original versions. A superseded or absent root is refused as stale.
+
+message RotateGrantRootRequest {
+  string root_id = 1;
+  uint64 from_version = 2;
+  bytes next_rule = 3;
+  bytes maximum_scope = 4;
+  repeated bytes signatures = 5;
+}
+
+message GrantRootRotated {
+  // The set version assigned by the rotation and the root's installing
+  // version. Both refer to the original publication on retry.
+  uint64 set_version = 1;
+  uint64 root_version = 2;
+}
+
+message RotateGrantRootReply {
+  oneof outcome {
+    GrantRootRotated rotated = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message RecoveryIssuerMark {
+  bytes issuer_id = 1;
+  uint64 position = 2;
+  bytes chain_digest = 3;
+}
+
+message RecoveryIssuerLink {
+  RecoveryIssuerMark before = 1;
+  uint64 position = 2;
+  bytes effect_digest = 3;
+}
+
+message RecoveryRegionalKey {
+  string region = 1;
+  uint64 generation = 2;
+}
+
+message RecoveryBucket {
+  string domain = 1;
+  bytes database_id = 2;
+  bytes founder_id = 3;
+  string retention_class = 4;
+  uint64 format_epoch = 5;
+  int64 start_micros = 6;
+  int64 expires_at_micros = 7;
+  repeated RecoveryRegionalKey regional_keys = 8;
+  uint64 escrow_generation = 9;
+}
+
+message RecoveryDatabaseCut {
+  RecoveryBucket bucket = 1;
+  uint64 writer_epoch = 2;
+  uint64 covered_position = 3;
+  int64 covered_time_micros = 4;
+  string certificate_locator = 5;
+  bytes database_certificate_digest = 6;
+}
+
+message CellRecoveryManifest {
+  string source_cell = 1;
+  string source_region = 2;
+  string partner_region = 3;
+  string prefix = 4;
+  uint64 barrier = 5;
+  repeated RecoveryDatabaseCut databases = 6;
+}
+
+// The manifest link and its suffix reach the independently obtained fresh key-home ReadIndex.
+message CellRecoveryCertificate {
+  CellRecoveryManifest manifest = 1;
+  RecoveryIssuerMark before = 2;
+  repeated RecoveryIssuerLink successors = 3;
+}
+
+message CoveredCut {
+  uint64 covered_position = 1;
+  bytes manifest_digest = 2;
+  bytes database_certificate_digest = 3;
+}
+
+// A loss is admitted by surviving Control and is bound to the exact source cut and replacement Cell.
+message RegionLoss {
+  bytes operation_id = 1;
+  string source_cell = 2;
+  string replacement_cell = 3;
+  string partner_region = 4;
+  bytes manifest_digest = 5;
+  uint64 expected_writer_generation = 6;
+}
+
+message RegionLossWriterFence {
+  RegionLoss loss = 1;
+  uint64 writer_generation = 2;
+  int64 reader_expires_at_micros = 3;
+}
+
+message FenceRegionLossRequest {
+  RegionLoss loss = 1;
+  CellRecoveryCertificate certificate = 2;
+}
+
+message ReadCellRecoveryRequest {
+  string source_cell = 1;
+}
+
+message RecoveryLiveBucket {
+  RecoveryBucket bucket = 1;
+  uint64 width_micros = 2;
+  uint64 window_micros = 3;
+  uint64 restorable_floor = 4;
+}
+
+// Accept this view only from the independently authenticated surviving operator connection.
+message CellRecoveryView {
+  string source_cell = 1;
+  RecoveryIssuerMark head = 2;
+  int64 witnessed_now_micros = 3;
+  optional bytes latest_manifest_digest = 4;
+  repeated RecoveryLiveBucket live_buckets = 5;
+  RegionLossWriterFence writer_fence = 6;
+}
+
+message ReadCellRecoveryReply {
+  CellRecoveryCertificate certificate = 1;
+  CellRecoveryView view = 2;
+}
+
+message RegionRecoveryImportRequest {
+  RegionLossWriterFence fence = 1;
+  CellRecoveryCertificate certificate = 2;
+  bytes source_database_id = 3;
+  bytes replacement_database_id = 4;
+}
+
+// The replacement authority signs the committed birth and its exact certified provenance.
+message DeclaredLossBirth {
+  RegionLossWriterFence fence = 1;
+  bytes source_database_id = 2;
+  uint64 covered_position = 3;
+  bytes database_certificate_digest = 4;
+  bytes replacement_database_id = 5;
+  bytes replacement_birth_digest = 6;
+  bytes signature = 7;
+}
+
+// SetCellAccount. Control records the AWS account after provisioning it, or
+// closes its issuance admission before retiring the account. Zero expected
+// revision means no record has ever been written. Repeating an applied step
+// succeeds while that revision and state still hold.
+enum CellAccountState {
+  CELL_ACCOUNT_STATE_UNSPECIFIED = 0;
+  CELL_ACCOUNT_STATE_OPEN = 1;
+  CELL_ACCOUNT_STATE_CLOSED = 2;
+}
+
+message SetCellAccountRequest {
+  string account_id = 1;
+  uint64 expected_revision = 2;
+  CellAccountState state = 3;
+}
+
+message CellAccountRecord {
+  uint64 revision = 1;
+  CellAccountState state = 2;
+}
+
+message CellAccountConflict {
+  // Absent if the account has never been recorded.
+  CellAccountRecord current = 1;
+}
+
+message SetCellAccountReply {
+  oneof outcome {
+    CellAccountRecord recorded = 1;
+    CellAccountConflict conflict = 2;
+  }
+}
+
+// GetCellAccount reads the current durable register for one cell account.
+message GetCellAccountRequest {
+  string account_id = 1;
+}
+
+message GetCellAccountReply {
+  // Absent if the cell account has never been recorded.
+  CellAccountRecord current = 1;
+}
+
+message ListCellAccountsRequest {
+  // Exclusive twelve-digit account id. Omit for the first page.
+  optional string after_account_id = 1;
+  // Zero selects the default (100). The maximum is 256.
+  uint32 limit = 2;
+}
+
+message CellAccountEntry {
+  string account_id = 1;
+  CellAccountRecord record = 2;
+}
+
+message ListCellAccountsReply {
+  // Includes Open and Closed accounts in ascending account-id order.
+  // Revisions are per account. Pages expose live reads, without a shared snapshot.
+  repeated CellAccountEntry accounts = 1;
+  // The last returned account id when another page is available. Omit at the end.
+  optional string next_after_account_id = 2;
+}

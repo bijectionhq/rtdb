@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/changes.proto"
       ],
       "require": {
         "ChangesOpen reserves the retired certificate reuse flag": "message ChangesOpen \\{[^}]*?reserved 13;\\s*reserved \"reuse_certificates\";"

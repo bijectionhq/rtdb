@@ -1,0 +1,639 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "data/evidence.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// A standing legal hold an erase copies its versions into sys.held under.
+// The erase writes the original image and masks the source at the same commit.
+// Scoped readers of a copy must have the hold ID in their admitted read labels.
+message Hold {
+  bytes id = 1;
+  bytes place = 2;
+  // Copy each version at its own source place, including during an erase reapplied to a restored cut.
+  // Leave place empty when using this placement.
+  Empty source_place = 3;
+}
+
+// Erase every row version carrying any of units, in every typed table, in all
+// history and in every database forked from this one. A reached row whose
+// versions do not all carry an erased unit keeps its visible versions that
+// carry none, put back at the batch.
+message EraseUnits {
+  repeated bytes units = 1;
+  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
+  bytes permit_digest = 2;
+  Hold hold = 3;
+  // Close these exact generations through the same family mask as units.
+  repeated GenerationUnit generation_units = 4;
+}
+
+message EraseScope {
+  Table table = 1;
+  // The union of these half-open ranges in this table.
+  repeated ByteRange ranges = 2;
+}
+
+message Floor {
+  Table table = 1;
+  uint64 through = 2;
+  bytes permit_digest = 3;
+}
+
+// The erase submission (an `erase` operation on `Submit`).
+// The erase covers every version with system time at or below its admission
+// time, in this database and, by its reach, the databases forked from it.
+// Data written after the admission time is not covered.
+
+// EraseStatus. Unary; no rows.
+message EraseStatusRequest {
+  bytes database_id = 1;
+  // The 16-byte erasure id an Applied reply returned.
+  bytes erasure = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 4;
+}
+
+// One place the store or its operator manages erased bytes.
+enum PurgeSurface {
+  reserved 6 to 11;
+  reserved "PURGE_SURFACE_LAKE", "PURGE_SURFACE_EXPORT", "PURGE_SURFACE_CUSTOMER_CATALOG",
+           "PURGE_SURFACE_TARGET", "PURGE_SURFACE_OUTBOUND_CALL", "PURGE_SURFACE_CLIENT_DEVICE";
+
+  PURGE_SURFACE_UNSPECIFIED = 0;
+  // Table and index files at every level, historical ones included.
+  PURGE_SURFACE_PAGES = 1;
+  // Log segments on every replica.
+  PURGE_SURFACE_LOG = 2;
+  // Superseded objects and their object versions.
+  PURGE_SURFACE_OBJECTS = 3;
+  // Backups: pins on a database's own history. deleted_count counts the pins
+  // live at the read that hold history from before the erase, whose files the
+  // page patch rewrote; the object punctures cover their superseded copies.
+  PURGE_SURFACE_BACKUPS = 4;
+  // Text and vector files, caches and spill files.
+  PURGE_SURFACE_DERIVED = 5;
+  // Index sections beside table files at every level, their summaries
+  // included: each holding an entry of an erased version is rewritten without
+  // it, and its replaced copy punctured with the data.
+  PURGE_SURFACE_INDEX_SECTIONS = 12;
+  // In-memory head index sections, which hide an erased version's entries from
+  // the erase cut on.
+  PURGE_SURFACE_INDEX_HEAD = 13;
+  // Retired vector router generations trained on an erased unit. No line is
+  // issued while no index routes vectors.
+  PURGE_SURFACE_INDEX_ROUTERS = 14;
+  // Sealed history and checkpoint copies in the designated recovery region.
+  PURGE_SURFACE_REPLICA = 15;
+}
+
+// One surface's line of a purge receipt.
+message SurfacePurge {
+  reserved 5, 6;
+  reserved "held", "forwarded";
+
+  PurgeSurface surface = 1;
+  oneof status {
+    // Still running; past the deadline this is a breach.
+    Empty pending = 2;
+    // Every copy was deleted or rewritten without the erased versions.
+    Empty deleted = 3;
+    // Every remaining copy is unreadable: its key was punctured and no key
+    // copy survives.
+    Empty punctured = 4;
+  }
+  // Files, pages, segments or objects deleted or rewritten, summed over every
+  // pass of the erase job; for backups, the pins reached.
+  uint64 deleted_count = 7;
+  // Keys punctured.
+  uint64 punctured_count = 8;
+  // 32 bytes: the digest of the surface's evidence.
+  bytes digest = 9;
+  // When the surface settled: for surfaces the erase job settles, the upper
+  // bound of the keeper-witnessed time its passing audit recorded; for the log,
+  // the read that found every puncture logged. Absent while pending or where
+  // no witness answered.
+  optional sint64 settled_micros = 10;
+}
+
+// The writer's attestation that an erase left every physical copy it
+// operates, surface by surface. Comparable with the store's manifests; not a
+// cryptographic proof.
+message PurgeReceipt {
+  message KeptTotal {
+    // The database or shard database that confirmed the carry.
+    bytes database_id = 1;
+    Table table = 2;
+    string index = 3;
+    // The table incarnation under which the section received the carry.
+    uint64 generation = 4;
+    // Exactly 32 bytes, identifying the projection.
+    bytes projection = 5;
+  }
+  message MemberSettlement {
+    // Exactly 16 bytes, identifying the member or owner database.
+    bytes database_id = 1;
+    // The covered erase in the issuer's log, equal to erased.position.
+    uint64 erase_position = 2;
+    oneof discharge {
+      // The issuer's erase position whose completed claim rewrote the member.
+      uint64 rewritten_at = 3;
+      // The issuer's erase position whose completed claim found the member clear.
+      uint64 clear_at = 4;
+      // The end of the member's disposed log, in the member's coordinates.
+      uint64 disposed_end = 5;
+      // The audited coverage watermark in the member's coordinates.
+      uint64 covered_through = 6;
+    }
+  }
+  message DurableSettlement {
+    // One entry per settled database, in database id order.
+    repeated MemberSettlement members = 1;
+    // Issuer erase positions, in ascending order, whose punctured keyrings
+    // are settled in both the serving and recovery regions.
+    repeated uint64 key_shredded_positions = 2;
+  }
+  message Retirement {
+    // The minimum signed restorable floor of the whole lineage, in the issuer's ledger coordinates.
+    uint64 floor = 1;
+    // Exactly 32 bytes. Commits to the retired ledger entries and closed-unit digests.
+    bytes digest = 2;
+  }
+  bytes erasure = 1;
+  // The commit that masked the units, at the fork-family root.
+  Cut erased = 2;
+  sint64 purged_micros = 3;
+  reserved 4, 5;
+  reserved "objects_reaped", "segments_trimmed";
+  // The operational target and the contract deadline.
+  sint64 target_micros = 6;
+  sint64 deadline_micros = 7;
+  // One line per surface; each surface at most once.
+  repeated SurfacePurge surfaces = 8;
+  // 32 bytes: the key posture after the purge, which key generations remain
+  // for the punctured pages and log frames, in the serving region and in the
+  // recovery region. A receipt exists only once every regional copy of the
+  // punctured keyrings holds the punctures; until then the erase is pending.
+  bytes key_posture = 9;
+  // The 16-byte ids of every database of the fork family the erase reached,
+  // root first.
+  repeated bytes databases = 10;
+  // The held copies the erase made in sys.held.
+  uint64 held = 11;
+  // 32 bytes: the digest of the erase's audit record.
+  bytes audit = 12;
+  // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
+  // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
+  // the receipt's canonical content: every field but this one, in field order
+  // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals list
+  // and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
+  // admitted under a capability, whose deployment has no pool signer.
+  bytes seal = 13;
+  // Distinct totals that kept erased contributions, in owner and projection order.
+  repeated KeptTotal kept_totals = 14;
+  // The erase's durable physical-removal evidence. Absent for embedded memory.
+  DurableSettlement durable_settlement = 15;
+  // 32 bytes: the issuer, erase cut, exact unit digests and committed version selectors.
+  // Empty for embedded memory or a receipt issued before this evidence was introduced.
+  bytes family_mask_digest = 16;
+  // Retirement evidence, present only after the family purge receipt has been archived and the erase retired.
+  Retirement retired = 17;
+}
+
+// Masked at erased; the physical purge is still owed, aimed at target_micros
+// and due by erase_by_micros. An erase stays pending until every regional copy settles.
+message ErasePending {
+  message UnavailableRegion {
+    string region = 1;
+    optional sint64 since_micros = 2;
+  }
+  message ReplicaUnavailable {
+    // Nonempty and ordered by region.
+    repeated UnavailableRegion regions = 1;
+  }
+  Cut erased = 1;
+  sint64 erase_by_micros = 2;
+  sint64 target_micros = 3;
+  // The issuer committed the mask for its fork family, including forks and
+  // restore-chain incarnations. Read admission obeys this mask. Purge is
+  // reported separately by a PurgeReceipt naming the covered databases.
+  bool family_masked = 4;
+  // The available Replica regions have settled and the listed regions remain unavailable.
+  ReplicaUnavailable replica_unavailable = 5;
+}
+
+message EraseStatusReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ErasePending pending = 1;
+    PurgeReceipt purged = 2;
+    Refusal refusal = 3;
+    PurgeReceipt retired = 4;
+  }
+}
+
+// Current recovery evidence for the exact database and writer generation.
+// The caller supplies a fresh 32-byte challenge for each dispatch decision.
+message ReadRecoveryCertificateRequest {
+  bytes database_id = 1;
+  string database = 2;
+  uint64 expected_writer_epoch = 3;
+  bytes challenge = 4;
+}
+
+message ReadRecoveryCertificateReply {
+  oneof outcome {
+    RecoveryCertificateRead certificate = 1;
+    // Current authority affirmatively found no eligible certificate.
+    Empty no_recovery_certificate = 2;
+    // Recovery is disabled or current authoritative evidence is unavailable.
+    Empty recovery_certificate_unavailable = 3;
+    // Required authenticated evidence failed to open or disagreed.
+    Empty recovery_certificate_integrity = 4;
+    Refusal refusal = 5;
+  }
+}
+
+message RecoveryCertificateRead {
+  bytes sealed_certificate = 1;
+  RecoveryCertifiedHead certified_head = 2;
+  RecoveryFamilyHead checked_family_head = 3;
+  sint64 witnessed_now_micros = 4;
+  uint64 route_generation = 5;
+  // COSE_Sign1 by the current pool slot under rtdb.data.v1/recovery-certificate-read/v1.
+  bytes seal = 6;
+}
+
+message RecoveryCertifiedHead {
+  // The inclusive logical version and authenticated time on this database's history line.
+  Cut cut = 1;
+  uint64 writer_epoch = 2;
+  string storage_domain = 3;
+  bytes founder_id = 4;
+  string retention_class = 5;
+  uint64 format_epoch = 6;
+  sint64 bucket_start_micros = 7;
+  sint64 bucket_end_micros = 8;
+  sint64 bucket_expires_at_micros = 9;
+  // Exactly two distinct regions in ascending order.
+  repeated RecoveryCertificateRegionalKey regional_keys = 10;
+  uint64 escrow_generation = 11;
+  RecoveryFamilyHead certified_family_head = 12;
+  // Exact physical keeper position covered by the signed inventory.
+  uint64 covered_log_position = 13;
+}
+
+message RecoveryCertificateRegionalKey {
+  string region = 1;
+  uint64 generation = 2;
+}
+
+message RecoveryFamilyHead {
+  uint64 revision = 1;
+  bytes digest = 2;
+}
+
+message HeadQuery {
+  reserved 2;
+  reserved "since_last";
+
+  // 16 bytes.
+  bytes database_id = 1;
+  // When present, also require the incarnation generation of this cell-wide
+  // name. The name must currently bind database_id.
+  optional string incarnation_name = 3;
+}
+
+// RetainedFootprint. Unary, with no rows or database route.
+// A footprint capability or permission to read the database's head admits
+// the call. It never wakes, attaches, or resumes a database.
+
+message RetainedFootprintRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated HeadQuery databases = 1;
+}
+
+message RetainedFootprints {
+  // One entry per query, in request order.
+  repeated RetainedFootprintEntry databases = 1;
+}
+
+message RetainedFootprintEntry {
+  bytes database_id = 1;
+  oneof outcome {
+    RetainedFootprint footprint = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message RetainedFootprint {
+  enum BoundReason {
+    BOUND_REASON_UNSPECIFIED = 0;
+    BOUND_REASON_WRITER_QUARANTINED = 1;
+    BOUND_REASON_AWAKE = 2;
+    BOUND_REASON_INVENTORY_UNAVAILABLE = 3;
+    BOUND_REASON_HEAD_CHANGED = 4;
+    BOUND_REASON_INCOMPLETE_INVENTORY = 5;
+  }
+
+  uint64 head_version = 1;
+  // The head register's recorded cut. For an unknown footprint this only
+  // identifies the observation.
+  Cut cut = 2;
+  WorkBound retained_bytes = 3;
+  // The inclusive restore boundary in the same head observation.
+  Cut restorable_floor = 4;
+  // Set for every non-exact bound.
+  BoundReason bound_reason = 5;
+}
+
+message RetainedFootprintReply {
+  oneof outcome {
+    RetainedFootprints read = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// RestorableFloors. Unary, with no rows or database route, admitted as
+// RetainedFootprint is (a footprint capability or permission to read the
+// database's head). It never wakes, attaches, or resumes a database.
+// The restorable floor of every writer incarnation of the database, read in
+// one head observation, so a reader keys its records by incarnation and never
+// pairs restore records with incarnations itself. An incarnation is the
+// database's birth or an in-place restore, which opens a new one at its
+// marker and retires the one before it.
+//   - The live incarnation's floor is the database's restorable floor F, the
+//     restore chain's end.
+//   - A retired incarnation's floor is F where F lies at or below the cap of
+//     the restore that retired it, otherwise that cap.
+//   - An incarnation not listed was retired below F: all of it is below the
+//     floor.
+// Every floor is lowered to the lowest birth cut of the database's linked fork
+// children: a restore may promote one in the database's place (its own
+// descendants hold only what it holds of the database). Nothing below an
+// incarnation's floor can come back. Refuses Gone or Moved as
+// RetainedFootprint does, and LimitExceeded{BATCH_SIZE} past 1024
+// incarnations or 1024 promotable descendants.
+
+message RestorableFloorsRequest {
+  bytes database_id = 1;
+}
+
+// One writer incarnation of a database.
+message Incarnation {
+  oneof opened {
+    // The database's birth, until its first in-place restore.
+    Empty birth = 1;
+    // The home LSN of the in-place restore that opened it.
+    uint64 restored_at = 2;
+  }
+}
+
+// The in-place restore that retired an incarnation.
+message Retirement {
+  // The restore record's home LSN, where the next incarnation opened.
+  uint64 marker = 1;
+  // The last version the restore kept.
+  Cut cap = 2;
+  // The version the restore record holds. Omitted when equal to the home LSN.
+  optional uint64 marker_version = 3;
+}
+
+message IncarnationFloor {
+  Incarnation incarnation = 1;
+  // Absent for the live incarnation.
+  Retirement retired = 2;
+  // The lowest cut, in the database's positions, a restore may still
+  // reinstate of the incarnation.
+  Cut floor = 3;
+}
+
+message RestorableFloors {
+  // The head version of the one observation the floors were read in.
+  uint64 head_version = 1;
+  // The database's own restorable floor, the restore chain's end.
+  Cut database_floor = 2;
+  // Newest first: the live incarnation, then each the restore chain retired,
+  // back to the floor or birth.
+  repeated IncarnationFloor incarnations = 3;
+  // The 16-byte ids of every promotable descendant whose birth bounds the
+  // floors, ascending; the database itself is not listed.
+  repeated bytes targets = 4;
+  // The pool signer's COSE_Sign1 seal, domain
+  // "rtdb.data.v1/restorable-floors/v1", over CBOR
+  // [activation, cell, pool, digest], where digest is the SHA-256 of the
+  // floors' canonical content: every field but this one, in field order
+  // (rtdb_adapter_api::evidence::floors::restorable_floors_digest). Empty when the
+  // call was not admitted under a capability, whose deployment has no pool
+  // signer.
+  bytes seal = 5;
+}
+
+message RestorableFloorsReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RestorableFloors floors = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// RaiseFloor. Unary. Raises a database's history floor to the batch at a
+// cut: from the raise on, no read below it is served (CutRetired, live and
+// sealed alike), and the history below it, pages, roots and log, is left to
+// collection. Monotone: the floor never falls, and a raise to or below the
+// floor in force changes nothing. Never past a cut something still reads:
+// the raise is clamped to the lowest cut a live hold, a scoped hold, a
+// pinned read or a fork child's birth (pending or linked) keeps, and the
+// reply names what clamped it. The raise is recorded as the restorable
+// floor of the root it publishes (writer_history_floor), and a Changes feed
+// on the database receives one RestorableFloorsAdvanced for it.
+// Admitted under Write as EraseStatus is: one under the database's own
+// authority wakes a parked database, and a suspended one is still raised.
+// Refuses InvalidRequest for a cut past the head.
+
+message RaiseFloorRequest {
+  bytes database_id = 1;
+  // The database's current name, which routes the call; the id in the body
+  // must be its id.
+  string database = 2;
+  // The writer epoch the call is bound to; absent for a call under the
+  // database's own authority.
+  optional uint64 writer_epoch = 3;
+  // The position of the batch the floor is raised to.
+  uint64 floor = 4;
+}
+
+enum FloorHolder {
+  FLOOR_HOLDER_UNSPECIFIED = 0;
+  // A live history pin, feed Hold, or durable keyed lane.
+  FLOOR_HOLDER_HOLD = 1;
+  // A live scoped hold.
+  FLOOR_HOLDER_SCOPED_HOLD = 2;
+  // A read pinned at a cut of the database.
+  FLOOR_HOLDER_PINNED_CUT = 3;
+  // A fork child's birth cut, pending or linked.
+  FLOOR_HOLDER_FORK_BIRTH = 4;
+  reserved 5, 6;
+  reserved "FLOOR_HOLDER_OWNER_ROOT", "FLOOR_HOLDER_OPEN_XACT";
+  // The cut snapped to the end of a complete time group or below an undone interval.
+  FLOOR_HOLDER_TIE_GROUP = 7;
+}
+
+// What held a raise below the cut it asked for.
+message FloorClamp {
+  FloorHolder holder = 1;
+  // The binding cut to which the raise went.
+  uint64 at = 2;
+  reserved 3;
+  reserved "shard";
+}
+
+message RaisedFloor {
+  // The position the raise asked for.
+  uint64 requested = 1;
+  // The position the raise went to: requested, or the clamp below it.
+  uint64 raised_to = 2;
+  // The restorable floor in force after the raise, which the root it
+  // published records.
+  Cut floor = 3;
+  // Absent when nothing held the raise below requested.
+  FloorClamp clamp = 4;
+  // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/raised-floor/v1",
+  // over CBOR [activation, cell, pool, digest], where digest is the SHA-256
+  // of the raise's canonical content: the database id, then every field but
+  // this one, in field order (rtdb_adapter_api::evidence::floors::raised_floor_digest).
+  // Empty when the call was not admitted under a capability.
+  bytes seal = 5;
+}
+
+message RaiseFloorReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RaisedFloor raised = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// RetainedFloor. Unary. Reads a database's floor and durable collection
+// progress under the same authority as RetainedFootprint.
+message RetainedFloorRequest {
+  bytes database_id = 1;
+}
+
+message RetainedFloor {
+  // The floor in force for reads and restore.
+  Cut floor = 1;
+  // Every historical copy strictly below this position has been collected
+  // and settled in every region. Zero means no prefix has been certified.
+  // Collection of the floor in force is pending while this is below floor.
+  uint64 collected_before = 2;
+  // Pool signer's COSE_Sign1 under "rtdb.data.v1/retained-floor/v1".
+  // Empty for a configured principal without a pool signer.
+  bytes seal = 3;
+}
+
+message RetainedFloorReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RetainedFloor retained = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// LogicalCensus. A batched footprint read with no rows or
+// database route. An expected version addresses that head's recorded cut.
+
+message LogicalCensusRequest {
+  reserved 1, 2;
+  reserved "database_id", "expected_head_version";
+  // At most 1024 entries, with distinct database ids.
+  repeated LogicalCensusQuery databases = 3;
+}
+
+message LogicalCensusQuery {
+  bytes database_id = 1;
+  uint64 expected_head_version = 2;
+}
+
+enum CensusUnknown {
+  reserved 2, 3;
+  reserved "CENSUS_UNKNOWN_INVENTORY_UNAVAILABLE", "CENSUS_UNKNOWN_INCOMPLETE_COVERAGE";
+  CENSUS_UNKNOWN_UNSPECIFIED = 0;
+  CENSUS_UNKNOWN_WRITER_QUARANTINED = 1;
+}
+
+message CensusTotals {
+  uint64 live_keys = 1;
+  uint64 logical_key_bytes = 2;
+  uint64 logical_value_bytes = 3;
+  uint64 index_bytes = 4;
+  // First moments (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian each.
+  bytes live_keys_moment = 5;
+  bytes logical_key_bytes_moment = 6;
+  bytes logical_value_bytes_moment = 7;
+  bytes index_bytes_moment = 8;
+}
+
+message LogicalCensus {
+  reserved 3;
+  reserved "tables";
+  message Group {
+    string name = 1;
+    CensusTotals totals = 2;
+  }
+  message Groups {
+    repeated Group groups = 1;
+    CensusTotals ungrouped = 2;
+    repeated Counter counters = 3;
+  }
+  message Counter {
+    string name = 1;
+    sint64 value = 2;
+    // First moment (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian.
+    bytes moment = 3;
+  }
+  uint64 head_version = 1;
+  Cut cut = 2;
+  uint32 register_version = 5;
+  bytes register_digest = 6;
+  // Keeper-witnessed time at the read; every later batch of this database is timed at or after this value.
+  sint64 as_of_micros = 8;
+  oneof contents {
+    CensusUnknown unknown = 4;
+    Groups groups = 7;
+  }
+}
+
+message LogicalCensusEntry {
+  message HeadChanged {
+    uint64 current_head_version = 1;
+    Cut current_cut = 2;
+    SuspensionIdentity held = 3;
+    uint32 register_version = 4;
+    bytes register_digest = 5;
+  }
+  oneof outcome {
+    LogicalCensus census = 1;
+    HeadChanged head_changed = 2;
+    Refusal refusal = 3;
+  }
+  bytes database_id = 4;
+}
+
+message LogicalCensuses {
+  // One entry per query, in request order.
+  repeated LogicalCensusEntry databases = 1;
+}
+
+message LogicalCensusReply {
+  reserved 1, 2, 3;
+  oneof outcome {
+    LogicalCensuses read = 4;
+    Refusal refusal = 5;
+  }
+}

@@ -2,29 +2,71 @@
   "checks": [
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/submit.proto"
       ],
       "require": {
         "D5 SubmitRequest retires 26 and carries 27": "(?s)message\\s+SubmitRequest\\s+\\{.*?reserved\\s+26;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+27;",
-        "D5 PublishRequest retires 13 and carries 14": "(?s)message\\s+PublishRequest\\s+\\{.*?reserved\\s+13;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+14;",
+        "D5 PublishRequest retires 13 and carries 14": "(?s)message\\s+PublishRequest\\s+\\{.*?reserved\\s+13;.*?reserved\\s+\"edep_cover\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+14;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/read_results.proto"
+      ],
+      "require": {
         "D5 ReadPage retires 15 and carries 16": "(?s)message\\s+ReadPage\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+16;",
         "D5 ReadFootprint retires 10 and carries 11": "(?s)message\\s+ReadFootprint\\s+\\{.*?reserved\\s+10;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+11;",
+        "D5 FamilyMemberPageReply retires 9 and carries 10": "(?s)message\\s+FamilyMemberPageReply\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/changes.proto"
+      ],
+      "require": {
         "D5 RowChangePage retires 15 and carries 17": "(?s)message\\s+RowChangePage\\s+\\{.*?reserved\\s+15;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+17;",
         "D5 WitnessInvalidated retires 4 and carries 5": "(?s)message\\s+WitnessInvalidated\\s+\\{.*?reserved\\s+4;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+5;",
-        "D5 OwnerCompleteThrough retires 9 and carries 10": "(?s)message\\s+OwnerCompleteThrough\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
+        "D5 OwnerCompleteThrough retires 9 and carries 10": "(?s)message\\s+OwnerCompleteThrough\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/refusal.proto"
+      ],
+      "require": {
         "D5 Refusal retires 140 and carries 141": "(?s)message\\s+Refusal\\s+\\{.*?reserved\\s+140;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;",
         "D5 RegistryOwnerEvidence retires 3 and carries 4": "(?s)message\\s+RegistryOwnerEvidence\\s+\\{.*?reserved\\s+3;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;",
-        "D5 PlaceCensusReply retires 7 and carries 8": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?reserved\\s+7;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;",
-        "D5 FamilyMemberPageReply retires 9 and carries 10": "(?s)message\\s+FamilyMemberPageReply\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
-        "D5 OwnerCounterPage retires 9 and carries 10": "(?s)message\\s+OwnerCounterPage\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
         "D5 refuses reuse of floor refusal": "(?s)reserved\\s+139;.*?reserved\\s+\"edep_floor_unwitnessed\";",
-        "D5 preserves the registry owner envelope": "repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;",
+        "D5 preserves the registry owner envelope": "repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/read.proto"
+      ],
+      "require": {
+        "D5 PlaceCensusReply retires 7 and carries 8": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?reserved\\s+7;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/fences_and_generations.proto"
+      ],
+      "require": {
+        "D5 OwnerCounterPage retires 9 and carries 10": "(?s)message\\s+OwnerCounterPage\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/evidence.proto"
+      ],
+      "require": {
         "D5 oneof preserves scalar presence": "message EdepEvidence \\{\\s*oneof observation \\{\\s*uint64 base = 1;\\s*\\}\\s*reserved 2;\\s*reserved \"critical_placed\";"
       }
     },
     {
       "paths": [
-        "rust/proto/rtdb.cell.v1.proto"
+        "rust/proto/cell/lifecycle.proto"
       ],
       "require": {
         "D5 CreateRequest retires 12 and carries 13": "(?s)message\\s+CreateRequest\\s+\\{.*?reserved\\s+12;.*?reserved\\s+\"edep_stamp\";.*?optional\\s+uint64\\s+custody_edep\\s+=\\s+13;",

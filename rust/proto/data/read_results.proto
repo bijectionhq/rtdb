@@ -1,0 +1,430 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "rtdb.admission.v1.proto";
+
+import "data/evidence.proto";
+import "data/read.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// Internal exchange between members of the same pool.
+message MemberReadDelegation {
+  reserved 1;
+  reserved "principal";
+  bytes grant_chain = 2;
+  bytes request_digest = 3;
+  bytes member = 4;
+  sint64 not_after = 5;
+  bytes signature = 6;
+  // The issuer-qualified proved actor, bound by the pool signature.
+  rtdb.admission.v1.Actor admission = 7;
+}
+
+// A client-authenticated member exchange through the same cell's ingress.
+message RoutedFamilyMember {
+  bytes root = 1;
+  bytes member = 2;
+  string authorized_pool = 3;
+}
+
+message FamilyMemberPosition {
+  // The table and physical owner segment at the fixed member ceiling.
+  uint32 part = 1;
+  // The exclusive ordered candidate, including candidates filtered out of the hit page.
+  bytes suffix = 2;
+  bytes place = 3;
+  // Zero selects the bindings table and one selects the attachments table.
+  uint32 table = 4;
+}
+
+message FamilyMemberPageRequest {
+  MemberReadDelegation delegation = 1;
+  ReadRequest query = 2;
+  // Absent at intake, which captures this member's ceiling.
+  optional uint64 ceiling = 3;
+  reserved 4;
+  reserved "keyset";
+  RoutedFamilyMember routed = 5;
+  // Zero captures the intake ceiling without scanning rows.
+  uint32 rows_scanned = 6;
+  FamilyMemberPosition position = 7;
+}
+
+message FamilyMemberPageReply {
+  uint64 ceiling = 1;
+  reserved 2;
+  reserved "units";
+  reserved 3;
+  reserved "keyset";
+  reserved 4;
+  reserved "edep_max";
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
+  repeated FamilySubjectHit hits = 5;
+  // Echoes the admitted logical member even on an empty page.
+  bytes member_database_id = 6;
+  uint32 rows_scanned = 7;
+  FamilyMemberPosition next = 8;
+}
+
+// Point probes use the same member authority as family pages.
+message DescendantBindingProbeRequest {
+  MemberReadDelegation delegation = 1;
+  bytes parent_request_digest = 2;
+  repeated UnitBindingRef bindings = 3;
+  RoutedFamilyMember routed = 4;
+}
+
+// Private cell ingress exchange. Open is first, then one result per requested member.
+message FamilyScanCommand {
+  oneof command {
+    ReadRequest open = 1;
+    FamilyScanResult member = 2;
+  }
+}
+
+message FamilyScanResult {
+  FamilyMemberPageReply page = 1;
+  uint64 answer_deadline_nanos = 2;
+}
+
+message FamilyScanMember {
+  string pool = 1;
+  FamilyMemberPageRequest request = 2;
+}
+
+message FamilyScanStep {
+  oneof step {
+    FamilyScanMember member = 1;
+    FamilyScanFinished finished = 2;
+  }
+}
+
+message FamilyScanFinished {
+  ReadReply reply = 1;
+  optional uint64 answer_deadline_nanos = 2;
+}
+
+message DescendantBindingProbeReply {
+  repeated BindingProbeResult bindings = 1;
+  repeated BindingProbeMark basis = 2;
+}
+
+message BindingProbeResult {
+  message Live {
+    bytes unit = 1;
+    uint64 issued = 2;
+  }
+  oneof state {
+    Live live = 1;
+    Empty freezing = 2;
+    Empty not_live = 3;
+  }
+}
+
+message BindingProbeMark {
+  bytes issuer = 1;
+  uint64 through = 2;
+}
+
+message Group {
+  repeated TypedValue key = 1;
+  repeated TypedValue measures = 2;
+}
+
+// Dependency of an index-served read, independent of the number of results.
+// Empty places and families select the entire table.
+message ReadFootprint {
+  Table table = 1;
+  repeated bytes places = 2;
+  repeated bytes families = 3;
+  oneof dependency {
+    // Opaque authenticated dependency. Pass these bytes unchanged to a witnessed guard.
+    bytes derived = 4;
+    // Use the table, places and families to make a whole-place guard.
+    Empty place_wide = 5;
+  }
+  // The text ranking used exact admitted statistics after exceeding the epoch partition limit.
+  bool text_statistics_partition_limit = 6;
+  // The fixed 32-byte contributor digest authenticated by a complete signed Count's derived witness.
+  optional bytes count_contributor_digest = 7;
+  // The fixed 32-byte signed contributor digest authenticated by a complete Groups or Total witness.
+  optional bytes aggregate_contributor_digest = 8;
+  reserved 9;
+  reserved "edep_max";
+  reserved 10;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 11;
+}
+
+message VectorServed {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_EXACT = 1;
+    MODE_APPROXIMATE = 2;
+  }
+  // Nearness mode requested by the query.
+  Mode mode = 1;
+  double recall_target = 2;
+  // Every eligible vector with a defined cosine distance was scored.
+  bool exact = 3;
+  // Inclusive lower bound on omitted cosine distances, in [0, 2].
+  // The bound is 2 when no candidate was omitted.
+  double bound = 4;
+  // Number of candidates scored, including candidates before the cursor.
+  uint64 examined = 5;
+}
+
+// The single staged index whose coverage a writer is asked to observe.
+message IndexCoverageScope {
+  bytes database_id = 1;
+  Table table = 2;
+  string index = 3;
+  bytes identity = 4;
+  bytes lease_owner = 5;
+}
+
+// A resume point for the same database, table, staged projection and owner.
+// Its revision identifies the contributing catalog publications.
+message IndexCoverageCursor {
+  IndexCoverageScope scope = 1;
+  bytes revision = 2;
+}
+
+message WatchIndexCoverageRequest {
+  string database = 1;
+  optional uint64 writer_epoch = 2;
+  IndexCoverageScope scope = 3;
+  IndexCoverageCursor after = 4;
+  uint32 wait_millis = 5;
+}
+
+message WatchIndexCoverageReply {
+  IndexCoverageCursor cursor = 1;
+  oneof state {
+    Described.PreparedIndex staged = 2;
+    Empty stage_gone = 3;
+    Empty unchanged = 4;
+  }
+}
+
+message Described {
+  message PreparedIndex {
+    string name = 1;
+    bytes identity = 2;
+    bytes owner = 3;
+    sint64 expires_at_micros = 4;
+    SectionCoverage coverage = 5;
+    // A recorded backfill failure for a missing section at this cut.
+    optional string stall_code = 6;
+  }
+  TableDef def = 1;
+  map<string, uint64> added = 2;
+  repeated PreparedIndex staged = 3;
+}
+
+// A binding read under the selected logical member's delegated authority.
+message FamilySubjectHit {
+  // Exactly 16 bytes. Identifies the scanned member even for an inherited
+  // binding or a row served from one of that member's physical owners.
+  bytes member_database_id = 1;
+  bytes unit = 2;
+  // Exact logical member place, including for a family selector.
+  bytes place = 3;
+  // The binding row's admitted visibility label (sys.unit_bindings uses _place).
+  bytes label = 4;
+}
+
+message Answer {
+  message FamilySubjectPage {
+    reserved 1;
+    reserved "units";
+    bytes next = 2;
+    repeated FamilySubjectHit hits = 3;
+  }
+  message EmptyRange {
+    // Absent if the range stayed empty. Then summary_footprint.derived
+    // authenticates the interval for Guard.witnessed and Interest.witnessed.
+    optional uint64 first_occupied = 1;
+  }
+  message Rows {
+    // The rows with _origin. A staged row has origin zero.
+    // Ranked rows carry Float64 _score, best first.
+    // BM25 sorts descending. Spatial distance sorts ascending in metres.
+    // Spatial containment and intersection matches have score zero.
+    bytes arrow_ipc = 1;
+    // The last returned row's position if the scan can continue.
+    // UnitRows and PrimaryRows carry cut-independent positions.
+    Keyset resume = 2;
+    // The last hit's position when more ranked matches follow.
+    RankedCursor ranked_resume = 3;
+    // Present on ranked answers and witnessed typed rows, including empty answers.
+    ReadFootprint footprint = 4;
+  }
+  message Groups { repeated Group groups = 1; }
+  message SectionPage {
+    message Measure {
+      oneof contribution {
+        TypedValue value = 1;
+        // Signed 128-bit big-endian sum, converted after all pages are merged.
+        bytes integer_sum = 2;
+      }
+    }
+    message Group {
+      repeated TypedValue key = 1;
+      repeated Measure measures = 2;
+    }
+    message Groups { repeated Group groups = 1; }
+    oneof fragment {
+      Rows rows = 1;
+      uint64 count = 2;
+      Groups groups = 3;
+    }
+    // Absent on the last aggregate fragment. Merge all fragments for an exact aggregate.
+    // An ordered row fragment may contain no rows before this continuation.
+    SectionCursor resume = 4;
+  }
+  message Total {
+    uint64 count = 1;
+    // Exactly 16 bytes per sum, signed two's-complement, most significant
+    // byte first. Sums are in the order declared by IndexDef.Total.
+    // Decimal coefficients have the scale of the corresponding column in the
+    // definition at this cut. Int64 sums use scale zero.
+    repeated bytes sums = 2;
+  }
+  message Nearest {
+    // Rows with _origin and ascending Float64 cosine distance _score in [0, 2].
+    bytes arrow_ipc = 1;
+    RankedCursor resume = 2;
+    ReadFootprint footprint = 3;
+    // Present even when the answer contains zero rows.
+    VectorServed served = 4;
+  }
+  message Fused {
+    message Rank { optional uint32 rank = 1; }
+    message Hit {
+      Table table = 1;
+      Query.Staged.Row row = 2;
+      double score = 3;
+      // One slot per component. Present ranks start at one.
+      repeated Rank ranks = 4;
+      uint64 origin = 5;
+      bytes origin_database = 6;
+    }
+    message Component {
+      ReadFootprint footprint = 1;
+      VectorServed served = 2;
+      bytes recorded_answer = 3;
+      bytes answer_recipe = 4;
+    }
+    repeated Hit hits = 1;
+    RankedCursor resume = 2;
+    ReadFootprint footprint = 3;
+    repeated Component components = 4;
+  }
+  oneof answer {
+    Rows rows = 1;
+    uint64 count = 2;
+    Groups groups = 3;
+    Rows ranked = 4;
+    Nearest nearest = 5;
+    Total total = 20;
+    Fused fused = 21;
+    SectionPage section_page = 23;
+    Described described = 25;
+    EmptyRange empty_range = 28;
+    FamilySubjectPage family_subjects = 29;
+  }
+  // Present for a section-served or witnessed count, group aggregate or total.
+  ReadFootprint summary_footprint = 22;
+  // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
+  bytes recorded_answer = 24;
+  // Replay input to echo with recorded_answer in Guard.answer_recipe.
+  bytes answer_recipe = 26;
+  // Metadata for this Count or Count fragment on explicit held redemption.
+  CountContributorPage count_contributors = 27;
+}
+
+// A bounded projection of exactly the contributing occurrences, in primary
+// storage order then effective valid-time start. Consume through the last page
+// before using the Count under an authority or custody gate.
+message CountContributorPage {
+  message Occurrence {
+    // Omitted for this database, otherwise the originating database's id.
+    optional bytes database_id = 1;
+    uint64 position = 2;
+    // Opaque version identity, including within-commit ordinal.
+    bytes version = 3;
+  }
+  message Contributor {
+    bytes id = 1;
+    bytes place = 2;
+    optional bytes label = 3;
+    repeated bytes units = 4;
+    sint64 valid_from_micros = 5;
+    optional sint64 valid_to_micros = 6;
+    repeated TypedValue.Field columns = 7;
+    // Present only for a committed occurrence eligible for strict reuse.
+    Occurrence occurrence = 8;
+  }
+  repeated Contributor contributors = 1;
+  optional uint64 next_offset = 2;
+}
+
+message SpeculativeReadHeader {
+  SpeculativeGeneration generation = 1;
+  uint64 position = 2;
+}
+
+message ReadPage {
+  Cut cut = 1;
+  // One answer per query, in request order.
+  repeated Answer answers = 2;
+  // StrictScan returns one reply per call. False means a SectionCursor
+  // continues the requested cells at this cut in the next Read call.
+  bool complete = 3;
+  // Exact authenticated frame identity of cut, including non-Batch
+  // entries at the position.
+  ReadCutEvidence evidence = 4;
+  reserved 6;
+  reserved "preparation";
+  // Census register identity in force at cut: version and canonical SHA-256
+  // digest of CensusRegister.
+  uint32 register_version = 7;
+  bytes register_digest = 8;
+  // The definition at cut of each table a query names, once each, in the
+  // order the queries first name them. A client that ranks the rows a query
+  // selected finds its index's column here.
+  repeated TableDef definitions = 9;
+  // One report per query, in request order, when requested. Counts apply the caller's
+  // visibility and the family erase mask at this cut.
+  repeated QueryWork work = 10;
+  // Present on speculative answers. Position is the same as cut.position.
+  SpeculativeReadHeader speculative = 11;
+  reserved 12, 13;
+  reserved "placed_from", "ack_roster";
+  reserved 14;
+  reserved "edep_max";
+  reserved 15;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 16;
+}
+
+message ReadReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ReadPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message SealedReadReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ReadPage page = 1;
+    Refusal refusal = 2;
+  }
+}

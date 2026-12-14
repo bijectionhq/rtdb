@@ -20684,7 +20684,7 @@ class ShellTests(unittest.TestCase):
              'refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)|', ('refusal.registry_owners = std::iter::empty().map(|(owner, dependency)|',)),
             ('registry-discovery-edep', 'R103 Changes discovery refusals use the same read evidence encoder',
              'attach_read_evidence(&mut refusal, evidence)', ('Ok(())',)),
-            ('read-reply-edep', 'R103 the census and typed refusal declare their dependency with presence',
+            ('read-reply-edep', 'R103 the typed refusal declares its dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
              'edep_evidence,\n    })', ('edep_evidence: None,\n    })',)),

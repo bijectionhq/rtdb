@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/changes.proto"
       ],
       "require": {
         "OP1 the archive request carries its owner scope at tag 12": "OwnerScope\\ owner_scope\\ =\\ 12;"

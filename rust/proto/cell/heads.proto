@@ -1,0 +1,335 @@
+syntax = "proto3";
+
+package rtdb.cell.v1;
+
+import "data/erasure_and_retention.proto";
+import "data/evidence.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// Heads. Served on any node of the cell for databases of any pool, with no
+// database route.
+// Each database's scope, cut, recorded time and frame digest come from a
+// single observation of its head register. The read never wakes or attaches
+// a database. A parked checkpoint carries its matching retained Exact seal or its verified FenceBacked evidence.
+// For a scoped confirmation, the final check validates the selected remote observation's epoch and reads suspension before replying.
+// Each database is authorized as a read of it is; one the principal may not
+// read is refused Unauthorized in its own entry, and the others are answered.
+
+message HeadsRequest {
+  // At most 1024 entries, with distinct database ids.
+  repeated rtdb.data.v1.HeadQuery databases = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+message HeadsRead {
+  // One entry per query, in request order.
+  repeated HeadEvidence heads = 1;
+}
+
+message HeadsReply {
+  oneof outcome {
+    HeadsRead read = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// SealsAfter.
+
+message SealsAfterRequest {
+  bytes database_id = 1;
+  oneof start {
+    // A signed batch end with inline genesis. The next batch must link to it.
+    rtdb.data.v1.SealEvidence after = 2;
+    // The first returned batch must link directly to this admitted genesis.
+    GenesisStart genesis = 4;
+  }
+  rtdb.data.v1.Cut through = 3;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 5;
+}
+
+message GenesisStart {
+  // The admitted segment's 16-byte SegmentGenesis::id, in big-endian order.
+  bytes segment_id = 1;
+  // The 32-byte Logkeeper chain_base(segment_id).
+  bytes chain_base = 2;
+  // The cut immediately before the segment's first record (genesis.base - 1).
+  uint64 position = 3;
+}
+
+message SealedFrames {
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // Every frame in the signed batch in position order.
+  repeated rtdb.data.v1.FrameEvidence frames = 2;
+}
+
+message CreatedBirthEvidence {
+  // The database's singleton birth batch at position 1 with genesis inline
+  // (Predecessor::Empty, base 1, binding database_id, cell, pool and feed_key).
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // The birth header carries the database id and birth writer epoch.
+  rtdb.data.v1.FrameEvidence frame = 2;
+}
+
+message ForkBirthEvidence {
+  // The child's singleton birth batch with genesis inline.
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // The birth header carries the child, parent cut and optional hiding filter digest.
+  rtdb.data.v1.FrameEvidence frame = 2;
+  // The full placed predecessor selection at the signed parent cut.
+  reserved 3;
+  reserved "parent_certificate";
+}
+
+// Every database has exactly one immutable signed singleton birth: either
+// created empty or forked from a parent cut.
+
+message BirthEvidence {
+  oneof birth {
+    CreatedBirthEvidence created = 1;
+    ForkBirthEvidence forked = 2;
+  }
+}
+
+// ForkFilterOpening. Send to a node serving the child's pool.
+// Requires a feed grant covering the child's immutable feed key or current read access to the child.
+
+message ForkFilterOpeningRequest {
+  bytes child_database_id = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+message ForkFilterOpening {
+  // Canonical ForkFilter::split_bytes: compact JSON, byte strings as arrays of unsigned integers,
+  // {"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"places":[[...],...]},"ids":{"start":[...],"end":[...]}},
+  //             {"table":{...},"selector":{"family":[...]},"ids":null}]}.
+  // Entries are 1 to 64, strictly ascending by (table schema, table name, selector, ids), where places sort before a
+  // family, a selector's places ascend, and an absent id range sorts first; an unbounded id range has "end":null.
+  bytes canonical_filter = 1;
+  // The derived 32-byte fork-filter sub-salt salt_f = SHA-256("rtdb/fork-filter-salt/v1\0" || record_salt).
+  // Verify the signed birth header, then check its filter digest against
+  // SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter). Never the birth record's salt.
+  bytes salt = 2;
+}
+
+message ForkFilterOpeningReply {
+  oneof outcome {
+    ForkFilterOpening opening = 1;
+    // CutUnsealable if the child has no readable filtered birth, including after erasure.
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message SealsAfterPage {
+  // Writer-signed batches in chain order with inline genesis.
+  repeated SealedFrames entries = 1;
+  // Echo as after with the same through cut. Absent once a batch holds through.
+  rtdb.data.v1.SealEvidence continuation = 2;
+}
+
+message SealsAfterReply {
+  oneof outcome {
+    SealsAfterPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// Keyless opening of {marker_position, marker_version, cap, previous_marker, restore_time}
+// against FrameHeader.restore_digest.
+// Carries the derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt)
+// and the closed canonical encoding of those four fields; never reveals the record salt,
+// record key, other control fields, or tenant row data.
+
+message RestoredRecordOpening {
+  // The Restored marker's physical LSN in the home log.
+  uint64 marker_position = 1;
+  // The surviving version the restore rolled back to.
+  rtdb.data.v1.Cut cap = 2;
+  // The immediately preceding Restored marker version, or absent for the first restore after birth.
+  optional uint64 previous_marker = 3;
+  // The authenticated R127 commit instant of the Restored marker. Required in a valid opening.
+  optional int64 restore_time_micros = 4;
+  // Derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt).
+  // FrameHeader.restore_digest equals SHA-256("rtdb/restore-open/v1\0" || salt_r || plaintext).
+  bytes salt = 5;
+  // Closed canonical encoding of the control fields. Extra bytes are refused.
+  bytes plaintext = 6;
+  // The version the signed marker frame holds.
+  optional uint64 marker_version = 7;
+}
+
+// One authenticated Restored control record in a database's restore chain.
+
+message SealedRestore {
+  // Exact batch seal authenticating the Restored marker frame at opening.marker_position.
+  rtdb.data.v1.SealEvidence sealed = 1;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  rtdb.data.v1.FrameEvidence frame = 2;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 3;
+}
+
+// RestoreChain. Authorized like heads.
+// Returns successive authenticated Restored-record openings backward from
+// from_marker (or the head's newest restore when absent) to birth or to the restorable floor.
+
+message RestoreChainRequest {
+  // 16 bytes.
+  bytes database_id = 1;
+  // Optional starting Restored marker version (inclusive). When absent, starts
+  // from the newest restore recorded on the database's head.
+  optional uint64 from_marker = 2;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 3;
+}
+
+message RestoreChainPage {
+  // Authenticated Restored-record openings in reverse marker order (newest to oldest).
+  repeated SealedRestore entries = 1;
+  oneof end {
+    // Pass as from_marker for the next page.
+    uint64 next_marker = 2;
+    // The chain reached birth (the oldest entry has no previous_marker, or the database has no restores).
+    rtdb.data.v1.Empty birth = 3;
+    // The chain reached the database's restorable floor; earlier openings lie below this authenticated floor.
+    RestorableFloor floor = 4;
+    // The oldest entry's previous marker is the first version of a loss successor's own line, which its signed SucceedsLoss
+    // birth places above its log position and no Restored record holds: the chain reached that birth.
+    ForkBirthEvidence succession = 5;
+  }
+}
+
+message RestoreChainReply {
+  oneof outcome {
+    RestoreChainPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// One database's head, as its head register held it at version.
+
+message HeadEvidence {
+  reserved 5;
+  reserved "ended";
+
+  bytes database_id = 1;
+  // The register's version, which rises with each seal and floor advance.
+  // Zero with a refusal.
+  uint64 version = 2;
+  oneof head {
+    AwakeHead awake = 3;
+    ParkedHead parked = 4;
+    rtdb.data.v1.Refusal refusal = 6;
+  }
+  // The serving scope at this version. Absent on a refusal.
+  rtdb.data.v1.ServingScope scope = 7;
+  // The position recorded in the register and its cut time.
+  // At a restore marker the time is the restore cap, omitted if absent.
+  // Otherwise the time is the newest batch time at or below the position, if any.
+  // An awake head records the end preceding its current segment.
+  rtdb.data.v1.Cut cut = 8;
+  // 32 bytes when the cut names a frame in this database's log.
+  optional bytes frame_digest = 9;
+  // Every awake or parked head carries its inclusive restore boundary from this same register version.
+  // An awake floor can lie in the current segment, above cut.
+  // A fork or declared-loss successor starts at its inherited cut.
+  // The first completed raise replaces that cut with a retained cut of its own.
+  RestorableFloor restorable_floor = 10;
+  // The database's immutable signed singleton birth (created or forked),
+  // read from this same register observation and retained after restorable_floor
+  // advances past birth. Absent on a refusal or before the first writer seals
+  // the birth batch.
+  BirthEvidence birth = 11;
+  // The newest in-place restore committed to this database, read from this
+  // same register observation. Absent on a refusal or when there was no restore.
+  LastRestoreEvidence last_restore = 12;
+  // Present for a successful HeadQuery with incarnation_name. One unsigned
+  // 128-bit big-endian number: the durable name birth generation, then the
+  // latest restore marker version in this head observation (zero at birth).
+  // Compare only generations of the same cell-wide name.
+  optional bytes incarnation_generation = 13;
+  reserved 14, 15;
+  reserved "placed_from", "placement_mark";
+}
+
+// The newest in-place restore committed to a database, from the same head
+// register observation as HeadEvidence.
+
+message LastRestoreEvidence {
+  // The Restored marker cut in this database. Its time is the restore cap,
+  // omitted if absent.
+  rtdb.data.v1.Cut marker = 1;
+  // The surviving cut the restore rolled back to, in this database.
+  rtdb.data.v1.Cut cap = 2;
+  // Exact batch seal authenticating the Restored marker frame at marker.position.
+  rtdb.data.v1.SealEvidence sealed = 3;
+  // Keyless opening of the marker frame in sealed's plaintext root.
+  rtdb.data.v1.FrameEvidence frame = 4;
+  // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
+  RestoredRecordOpening opening = 5;
+}
+
+message RestorableFloor {
+  reserved 5;
+  reserved "declared_loss";
+
+  // This cut is in the database named by HeadEvidence.
+  rtdb.data.v1.Cut cut = 1;
+  oneof evidence {
+    rtdb.data.v1.SealEvidence exact = 2;
+    // At position zero. Segment id and chain are empty until a genesis exists.
+    GenesisStart genesis = 3;
+    // The child's Exact birth batch authenticates the parent cut or declared-loss start point in its frame header.
+    ForkBirthEvidence fork_birth = 4;
+  }
+  // Required with Exact evidence. The signed frame binds cut.position (a version) to its physical LSN.
+  rtdb.data.v1.FrameEvidence exact_frame = 6;
+}
+
+// Hot: one segment, one writer.
+
+message AwakeHead {
+  reserved 2;
+  reserved "path";
+
+  // The observed segment's inline genesis. The batch seal is empty.
+  rtdb.data.v1.SealEvidence sealed = 1;
+}
+
+// Cold: parked, and no keeper holds anything for it. The register's root
+// stands for the whole history through through.
+
+message ParkedHead {
+  uint64 through = 1;
+  // 32 bytes: the chain digest at through.
+  bytes chain = 2;
+  // The root reference bytes, which basis names by root_digest.
+  bytes root = 3;
+  // RootBasis::put: the checkpoint, fork, re-root or loss evidence for root.
+  // A checkpoint's Committed evidence is the writer's seal at through; its
+  // Sealed evidence is the keepers' fence certificate of the parked segment.
+  bytes basis = 4;
+  uint64 last_masking = 5;
+  oneof evidence {
+    // The retained inline genesis and Exact batch seal at the checkpoint cut.
+    rtdb.data.v1.SealEvidence exact = 6;
+    // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
+    // It binds scope.writer_epoch and cut, and confers no batch coverage.
+    FenceBacked fence_backed = 7;
+  }
+}
+
+// An exact fenced end proved by a keeper quorum. It carries no writer signature and confers no batch coverage.
+// Among custody receipts, only TerminalSealed can carry this arm. Erase, revocation and fork receipts use Exact anchors.
+
+message FenceBacked {
+  // Canonical Logkeeper Checkpoint bytes, with Sealed evidence and the signing members' cell-CA certificate chains.
+  // Verify the checkpoint offline against the trusted cell CA, including its database, cut and chain.
+  // Terminality and the RTDB epoch come from the settled head.
+  bytes checkpoint = 1;
+  // The epoch of the parked checkpoint. For a terminal receipt it equals the decision's writer_epoch.
+  uint64 writer_epoch = 2;
+}

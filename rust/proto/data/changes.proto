@@ -1,0 +1,575 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "rtdb.admission.v1.proto";
+
+import "data/erasure_and_retention.proto";
+import "data/evidence.proto";
+import "data/reactions_and_deadlines.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// The rows of one table, at named places, a change feed selects.
+// Changes bounds the encoded selection registration, and SealedChanges bounds
+// its request, by the same byte budget as Read.
+message Selection {
+  Table table = 1;
+  // Empty places and families select every place. The request or Changes
+  // interest needs the current writer epoch or unrestricted Read over the database.
+  repeated bytes places = 2;
+  repeated bytes families = 5;
+  // An exact-destination PlaceSetUnion selects its distinct named places.
+  // On live Changes, a PlaceSet or indexed PlaceSetUnion captures its distinct
+  // destinations at the registration cursor's complete basis. Positioned feeds
+  // deliver matching data row events there until the registry dependency changes.
+  Filter filter = 3;
+  // Only Delete, Erased and Schema events, and Touched for each put.
+  bool ids_only = 4;
+}
+
+// One target under an id the client chooses, distinct among the feed's live
+// interests. SealedChanges accepts selection targets.
+message Interest {
+  // Whole-row updates of one place family in a table without valid time.
+  message LatestRows {
+    Table table = 1;
+    bytes family = 2;
+  }
+  message HeldAnswerWithRecipe {
+    // The opaque Answer.recorded_answer.
+    bytes handle = 1;
+    // The matching opaque Answer.answer_recipe.
+    bytes answer_recipe = 2;
+  }
+  message KeyedRows {
+    Table table = 1;
+    bytes place = 2;
+    ChangeKeySelector key = 3;
+    CoordinateRange lane_range = 4;
+    bool ids_only = 5;
+    // Both fields identify a durable reaction lane. Omit both for a range filter without an enrollment.
+    bytes reaction = 6;
+    ReactionLaneGuard lane = 7;
+  }
+
+  uint64 id = 1;
+  oneof target {
+    Selection selection = 2;
+    // The opaque bytes in ReadFootprint.derived, redeemed under InterestAuthority.
+    // Witness advancement is independent of the row cursor, including partial commit positions.
+    // Positioned Changes also deliver data-table events at the witnessed destinations.
+    bytes witnessed = 3;
+    // The opaque Answer.recorded_answer of a committed indexed PlaceSet read.
+    // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
+    bytes held_answer = 4;
+    // A held answer of a committed read, including reads with dependencies too
+    // large to carry in a ReadFootprint.derived.
+    // Positioned Changes also apply the recipe's row predicate to those events.
+    HeldAnswerWithRecipe held_answer_with_recipe = 5;
+    // Requires ChangesOpen.event_pages. Within each delivered cursor interval
+    // only the last admitted point change per (place,id) survives, without
+    // before-images. Schema, range erasures and address-only erasures retain
+    // their ordering and visibility. Resume from the page's through cursor.
+    LatestRows latest_rows = 6;
+    // Positioned Changes at one exact place and a nonempty half-open key hash range.
+    KeyedRows keyed_rows = 7;
+  }
+}
+
+// Changes. Bidi, one stream per client process and database: the typed change
+// feed over a persistent, server-side interest index. The first command opens
+// the feed at an exclusive cursor. Later commands manage one interest or
+// acknowledge a pinned cursor. A client keeps one registration per live query
+// and never resends the set. The server matches each batch after the feed's
+// position against the index by table and place, and pushes one page per
+// advance of the position, covering (after, through] with the events of every
+// interest registered when the page was read. A feed with no interest reads
+// nothing and waits for a registration.
+//
+// A feed registers each authority under a stream-local handle. The opener's
+// credentials authorise opening the feed under Read and cursor controls
+// under Write. Each interest names its authority handle. Its selection must
+// be admitted under that authority and its events use that authority's reader
+// scope. Each active authority is checked before the page and again after
+// the snapshot it answers from. Failure ends that authority and each of its
+// interests before delivery can continue.
+//
+// RenewAuthority re-admits a credential for a live handle. The admitted
+// reader scope and target admission constraints are fixed for the handle.
+// Renewal keeps the interests and the feed's position. A refused renewal
+// leaves the current credential in place. UnregisterAuthority releases an
+// unused handle and its memory. Expiry ends the handle and its interests.
+//
+// The feed is served where the database's writer applies, on this node or
+// relayed to the writer's node, and holds the database awake while it is open.
+// Its interests are charged to the call's memory, at most CHANGE_FEED_BYTES
+// (64 MiB) per feed; a registration past it is refused
+// Overloaded{CHANGE_FEED_BYTES} and the feed goes on.
+//
+// The feed ends after a Refusal or a ChangesRestored; a client reopens it at
+// the last page's through, or, after ChangesRestored, as that marker directs,
+// and registers its interests again.
+// A pinned feed also admits its opener's Write right for cursor controls.
+// On a database with one owner it responds CursorPinned before serving interests.
+// An acknowledged partial cursor retains its whole commit.
+// The same principal can reopen a live pin at its acknowledged commit without extending the deadline.
+// Disconnect leaves the hold live until that deadline.
+
+message ChangesOpen {
+  bytes database_id = 1;
+  // Exclusive starting cursor. Pages have inclusive through positions.
+  uint64 after = 2;
+  // Maximum batch groups per page. Zero selects the server default.
+  uint32 limit_groups = 3;
+  // Require the writer's seal with each page (RowChangePage.sealed).
+  bool require_seal_evidence = 4;
+  SealKind seal_evidence = 5;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 6;
+  // A feed binds no writer epoch; each interest's InterestAuthority names its own.
+  reserved 7;
+  reserved "writer_epoch";
+  // Enables partial commit pages. Omit for complete commit groups.
+  ChangePageOptions event_pages = 8;
+  // Enroll this cursor under a caller-chosen id scoped to the opener's principal. Requires Write as Hold does.
+  optional uint64 cursor_pin_id = 9;
+  // Reads one installed owner of this logical database over one table and cell window.
+  OwnerScope owner_scope = 10;
+  // Inclusive final version, strictly greater than after. Presence requests evidence.
+  optional uint64 through = 11;
+  // A named PinFeed hold of the opener, already admitted through the selected history.
+  optional uint64 pin_id = 12;
+  reserved 13;
+  reserved "reuse_certificates";
+}
+
+message ChangePageOptions {
+  // When present, resume within the commit in ChangesOpen.after.
+  ChangeEventPosition after = 1;
+  // Maximum receipt-and-interest deliveries. All fragments of a delivery count once.
+  // Zero selects the server maximum.
+  uint32 limit_events = 2;
+  // Target encoded bytes of RowChangePage.groups and RowChangePage.rows, including field framing.
+  // A larger first delivery is sent alone if the reply fits the hard transport limit.
+  // Zero selects the server maximum target.
+  uint32 limit_bytes = 3;
+}
+
+// The acknowledged cursor and its fixed keeper-time deadline. Used for enrollment and the pre-lapse notice.
+message ChangeCursorPin {
+  ChangeCursor cursor = 1;
+  sint64 expires_at_micros = 2;
+}
+
+// The credential a feed authority is admitted, read and delivered under.
+message InterestAuthority {
+  // A capability chain encoded as x-rtdb-capability-chain is, admitted
+  // against the TLS client's proved key and any account of the opener.
+  // At most 7168 bytes. An empty chain uses the opener's own credentials
+  // only when the opener is not authenticated by a capability chain.
+  bytes capability_chain = 1;
+  // When present, the chain reads under this current writer epoch.
+  optional uint64 writer_epoch = 2;
+}
+
+message RegisterInterest {
+  reserved 2;
+  reserved "authority";
+  Interest interest = 1;
+  optional uint64 authority_handle = 3;
+}
+
+message RegisterAuthority {
+  uint64 handle = 1;
+  InterestAuthority credential = 2;
+}
+
+message RenewAuthority {
+  uint64 handle = 1;
+  InterestAuthority credential = 2;
+}
+
+message ChangesCommand {
+  reserved 2, 5;
+  reserved "register", "renew_interest";
+  oneof command {
+    // The first command, and only the first.
+    ChangesOpen open = 1;
+    // Adds an interest under its own authority, matched against every batch
+    // after the position its InterestRegistered names. An id already live is
+    // refused InvalidRequest in InterestRefused.
+    RegisterInterest register_interest = 4;
+    // Drops the live interest with this id; an id not live is acknowledged
+    // alike.
+    uint64 unregister = 3;
+    // Acknowledge a cursor through the last page delivered. The pin advances only on this command.
+    ChangeCursor acknowledge_cursor = 6;
+    RegisterAuthority register_authority = 7;
+    RenewAuthority renew_authority = 8;
+    // Unused or absent handles are acknowledged. A handle with interests is refused.
+    uint64 unregister_authority = 9;
+  }
+}
+
+// An interest is live: it matches every batch after `after`. A read at any cut
+// at or above `after`, joined with the feed's later pages, misses no change it
+// selects.
+message InterestRegistered {
+  uint64 id = 1;
+  uint64 after = 2;
+  // When the interest's authority lapses unless renewed: its leaf's expiry,
+  // in microseconds since the Unix epoch. Absent, it does not lapse.
+  optional sint64 lapses_at_micros = 3;
+  ChangeEventPosition after_event = 4;
+  // The current durable cursor when registration binds a reaction lane.
+  ReactionLaneCursor lane_cursor = 5;
+}
+
+// A handle accepts interest registrations until it is unregistered or ends.
+message AuthorityRegistered {
+  uint64 handle = 1;
+  optional sint64 lapses_at_micros = 2;
+}
+
+message AuthorityRenewed {
+  uint64 handle = 1;
+  optional sint64 lapses_at_micros = 2;
+}
+
+message AuthorityRefused {
+  uint64 handle = 1;
+  Refusal refusal = 2;
+}
+
+message AuthorityEnded {
+  uint64 handle = 1;
+  Refusal refusal = 2;
+}
+
+// An interest registration was refused. The feed and its interests go on.
+message InterestRefused {
+  uint64 id = 1;
+  Refusal refusal = 2;
+}
+
+// A live interest ended because its own authority no longer holds:
+// Unauthorized when it lapsed without a renewal, otherwise the refusal its
+// check met. Only this interest ends; the feed and its other interests go on.
+message InterestEnded {
+  uint64 id = 1;
+  Refusal refusal = 2;
+}
+
+// One change to a row an interest selects. Each delivered image matches the
+// interest's selection and visibility. A put moving out of the selection is
+// seen as a delete. An erased version reads as Erased without images.
+// A row several interests select has one event per interest.
+message RowEvent {
+  reserved 1;
+  reserved "selection";
+  // The id of the interest the event matched.
+  uint64 interest = 10;
+  Table table = 2;
+  bytes place = 3;
+  bytes id = 4;
+  // Row indices in this table's stream for the readable valid-time slices
+  // replaced by the event. Empty for keys-only interests and erases.
+  // With typed.delete-before-image, delete includes the selected images from
+  // the latest replaced versions held in the receipt owner's row history.
+  // If a replaced image is masked, the admitted delete instead uses erased_address.
+  repeated uint32 before = 11;
+  ChangeWriterReceipt writer_receipt = 12;
+  oneof event {
+    // The row's index in the page's stream for this table.
+    uint32 put = 5;
+    Empty touched = 6;
+    Empty delete = 7;
+    Empty erased = 8;
+    // The table was defined, redefined or dropped.
+    Empty schema = 9;
+    // Half-open storage-key bounds. The start encodes this event's place and id.
+    // A place-wide erase starts at the place prefix and ends at its successor.
+    ByteRange erased_range = 13;
+    // An event position whose images were erased. Its address is the table
+    // and writer receipt alone: place, id and before are empty.
+    Empty erased_address = 14;
+  }
+}
+
+// Writer position of a delivered change, independent of interest and images.
+message ChangeWriterReceipt {
+  // Its position is the version that committed this event, even when its
+  // images have been erased. An erasure can re-emit a surviving older image.
+  Cut commit = 1;
+  // The opaque 32-byte identity of the event within the commit.
+  bytes event_key = 2;
+  // The original write admission of the readable event. Omitted from redaction and repair records.
+  rtdb.admission.v1.WriteAdmission write_admission = 3;
+}
+
+message RowChangeGroup {
+  reserved 3;
+  reserved "rows";
+  uint64 at = 1;
+  repeated RowEvent events = 2;
+}
+
+message RowChangePage {
+  uint64 after = 1;
+  // The version range covered, qualified by after_event and through_event.
+  // Without those fields the page covers (after, through.position].
+  Cut through = 2;
+  repeated RowChangeGroup groups = 3;
+  SealEvidence sealed = 4;
+  ChangeEventPosition after_event = 5;
+  // If present, the commit at through.position is only partly covered.
+  ChangeEventPosition through_event = 6;
+  // Whole-version delivery coverage of each explicit place range selected by an interest.
+  // An empty range of events still advances. A partial commit is excluded.
+  repeated ChangeRangeCompleteness range_completeness = 7;
+  CutCertificate certificate = 11;
+  FrameEvidence frame = 8;
+  // The frame's Exact seal when sealed is a requested Covering seal.
+  SealEvidence frame_sealed = 9;
+  reserved 10;
+  reserved "placement_boundary";
+  // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
+  OwnerCompleteThrough owner_complete_through = 12;
+  reserved 13;
+  reserved "tenancy_boundary";
+  reserved 14;
+  reserved "edep_max";
+  reserved 15;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 17;
+  // Shared before and put images. An event's indexes name this page's stream for its table.
+  repeated TableRows rows = 16;
+}
+
+message OwnerCompleteThrough {
+  uint32 owner = 1;
+  uint64 epoch = 2;
+  uint64 version = 3;
+  // Exclusive window-closing bound. Absence means no time is available.
+  optional sint64 time_micros = 4;
+  CutCertificate certificate = 5;
+  TimeWitness time_witness = 6;
+  reserved 7;
+  reserved "tenancy";
+  reserved 8;
+  reserved "edep";
+  reserved 9;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 10;
+}
+
+message TimeWitness {
+  oneof source {
+    // The certificate's own signed time, from its Mark or single-log frame.
+    Empty judge = 1;
+    OwnerFrame.Sealed owner_frame = 2;
+  }
+}
+
+message ChangeRangeCompleteness {
+  uint64 interest = 1;
+  // The half-open storage-key range of the named place in that interest's table.
+  ByteRange range = 2;
+  // Inclusive version in the page's database, under the interest's selection and authority.
+  uint64 complete_through = 3;
+}
+
+message ChangesReply {
+  reserved 7;
+  reserved "renewed";
+  bytes database_id = 100;
+  oneof outcome {
+    // The next page starts at the previous page's complete or partial cursor,
+    // or at the open's cursor for the first page.
+    RowChangePage page = 1;
+    // Ends the feed.
+    Refusal refusal = 2;
+    // Ends the feed.
+    ChangesRestored restored = 3;
+    InterestRegistered registered = 4;
+    InterestRefused interest_refused = 5;
+    // The interest with this id is no longer live.
+    uint64 unregistered = 6;
+    InterestEnded ended = 8;
+    // The database's restorable floors rose. The feed goes on.
+    RestorableFloorsAdvanced floors_advanced = 9;
+    // The durable collection boundary advanced. The feed goes on.
+    RetainedFloorAdvanced retained_floor_advanced = 10;
+    WitnessInvalidated witness_invalidated = 11;
+    // The pin holds from its starting commit until the fixed deadline, including during idle periods.
+    ChangeCursorPin cursor_pinned = 12;
+    // Sent once before the pin expires, including on an idle feed.
+    ChangeCursorPin cursor_pin_lapsing = 13;
+    ChangeCursor cursor_acknowledged = 14;
+    AuthorityRegistered authority_registered = 15;
+    AuthorityRenewed authority_renewed = 16;
+    AuthorityRefused authority_refused = 17;
+    uint64 authority_unregistered = 18;
+    AuthorityEnded authority_ended = 19;
+  }
+}
+
+// A witnessed read may have changed by observed. Carries no row data.
+// This consumes the interest. Read again and register the replacement witness.
+message WitnessInvalidated {
+  uint64 id = 1;
+  Cut observed = 2;
+  reserved 3;
+  reserved "edep_max";
+  reserved 4;
+  reserved "edep_cover";
+  EdepEvidence edep_evidence = 5;
+}
+
+// The restorable floors of the feed's database rose: its own floor, or the
+// floor of a writer incarnation of its restore chain, a retired incarnation's
+// included, is higher than in the floors the feed last read. The feed reads
+// them when it opens, as its baseline (not pushed), and again each time the
+// database's writer raises the floor; it pushes one advance per rise it
+// reads, and raises between two reads coalesce into one carrying the newest
+// floors. A rise without a floor raise (a promotable fork disposed) is read
+// at the next raise. An advance is delivered under each live interest's own
+// authority, never the opener's: it names the interests whose authority
+// admits a RestorableFloors read of the database (a capability granting
+// ReadFootprint, or configured credentials reading its head), and is pushed
+// only when one does. A listener serving no directory reads carries none; a
+// client registering or reopening reads RestorableFloors for the floors in
+// force.
+message RestorableFloorsAdvanced {
+  // The feed position the advance is ordered at: every page through at
+  // precedes it and every page after at follows it.
+  uint64 at = 1;
+  // The floors as RestorableFloors answers them, sealed alike, by the pool
+  // signer of an admitting interest's capability (unsealed when every
+  // admitting interest reads under configured credentials).
+  RestorableFloors floors = 2;
+  // The ids of the live interests it is delivered under, ascending.
+  repeated uint64 interests = 3;
+}
+
+// The database's durable collected_before advanced, or a new interest
+// caught up to a nonzero boundary during registration. Advances can coalesce.
+// Each named interest must be authorized to read RetainedFloor.
+message RetainedFloorAdvanced {
+  // The feed position when the event is delivered.
+  uint64 at = 1;
+  // The same snapshot and pool-signer seal as a RetainedFloor read.
+  RetainedFloor retained = 2;
+  // The ids of the live interests it is delivered under, ascending.
+  repeated uint64 interests = 3;
+}
+
+message SealedChangesRequest {
+  bytes database_id = 1;
+  // Exclusive starting cursor C (pinned floor <= after <= terminal).
+  uint64 after = 2;
+  // Optional inclusive upper cut (after <= through <= terminal).
+  // Absent selects through the terminal cut.
+  optional uint64 through = 3;
+  reserved 4, 5, 7, 8;
+  reserved "ranges", "projection", "table", "selections";
+  // Maximum selected batch groups per page. Zero selects the server default.
+  uint32 limit_groups = 6;
+  // 1 to 64 interests with distinct ids; each event names the interest it
+  // matched.
+  repeated Interest interests = 10;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 9;
+  // For indexed interests, the 32-byte digest from the registry pin at after.
+  // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
+  // Omit to open a new window.
+  optional bytes expected_registry_digest = 11;
+  // Reads one owner from retained sealed sources. A single-log Home uses the whole keyspace.
+  // The request has no writer epoch.
+  OwnerScope owner_scope = 12;
+  // A named PinFeed hold of the caller, checked before and after each page read.
+  optional uint64 pin_id = 13;
+}
+
+message SealedChangesReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RowChangePage page = 1;
+    Refusal refusal = 2;
+    ChangesRestored restored = 3;
+    IndexedSealedChangesPage indexed_page = 4;
+    SealedChangesRegistryChanged registry_changed = 5;
+  }
+}
+
+// With typed.indexed-sealed-changes, a selection can use PlaceSet or PlaceSetUnion.
+// A window checks at most 64 further complete cuts. An indexed page affirms registry coverage through page.through,
+// even when no events matched. The ordinary Exact seal applies to this cut.
+message IndexedSealedChangesPage {
+  RowChangePage page = 1;
+  SealedChangesRegistryPin registry_frontier = 2;
+}
+
+message SealedChangesRegistryPin {
+  Cut cut = 1;
+  // Opaque 32-byte digest of the scoped selector state. This is the service's observation at cut.
+  bytes digest = 2;
+}
+
+// The first complete cut where an indexed selector's admitted membership differs ends the window.
+// The prefix holds only commits strictly before registry_pin.cut. Reopen from registry_pin.cut with the new registry.
+// No row event of the changing commit is delivered by the old window.
+message SealedChangesRegistryChanged {
+  IndexedSealedChangesPage prefix = 1;
+  SealedChangesRegistryPin registry_pin = 2;
+  SealEvidence sealed = 3;
+}
+
+// A feed pin durably retains the log suffix after a feed cursor.
+// The database holds at most 64; one more is refused Overloaded{pins}.
+
+message PinFeedRequest {
+  bytes database_id = 1;
+  // Identity of this durable pin, scoped to the authenticated principal.
+  // Repeating a live pin at the same cursor returns the original recorded cut.
+  // A later expiry within the maximum history window renews the pin.
+  // An earlier or equal expiry leaves the pin unchanged.
+  // The same identity with another cursor is refused PinConflict.
+  uint64 pin_id = 2;
+  uint64 after = 3;
+  // Required. The pin expires once the folded keeper-witnessed lower bound on
+  // now reaches this instant, never by a node's clock. An absent until, or one
+  // beyond the database's history window, is refused OutOfWindow.
+  optional sint64 until_micros = 4;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 5;
+}
+
+message PinFeedReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Cut recorded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// Releases a feed pin.
+
+message ReleaseFeedPinRequest {
+  bytes database_id = 1;
+  // The pin id under this request's authenticated principal.
+  uint64 pin_id = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
+}
+
+message ReleaseFeedPinReply {
+  bytes database_id = 100;
+  oneof outcome {
+    // The pin is released, or was already absent under this principal.
+    Empty released = 1;
+    Refusal refusal = 2;
+  }
+}

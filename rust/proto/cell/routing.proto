@@ -1,0 +1,376 @@
+syntax = "proto3";
+
+package rtdb.cell.v1;
+
+import "cell/administration.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// ServingScope.
+// It requires read access to the named database and returns the scope from its directory head register.
+// It works on a parked database without waking it and never reads the log history.
+
+message ServingScopeRequest {
+  bytes database_id = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+message ServingScopeReply {
+  bytes database_id = 100;
+  oneof outcome {
+    rtdb.data.v1.ServingScope scope = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+  // Latest independently certified position for this database, when available.
+  CoveredCut recovery_coverage = 3;
+}
+
+// Route: where a database lives (round 28 G3). Any node of any pool of the
+// cell answers it from the cell's route register, which with the pools' head
+// registers is the only authority for a database's pool; it wakes no database
+// and reads no log. It requires read access to the named database: a
+// capability of any pool of the cell that grants Read on the database, or a
+// configured principal with Read on its name. A client re-pins to pool (its
+// host name `<pool>.<store suffix>`) and keeps the highest route_generation it
+// has seen: a lower one never replaces it. A database whose move has not
+// reached its route yet is refused Unavailable; a dropped, rebound or unknown
+// database Gone.
+
+message RouteRequest {
+  bytes database_id = 1;
+}
+
+// A database's pool and RTDB's route generation for that placement: 1 when its
+// database id was first routed, one more at every pool move.
+message DatabaseRoute {
+  string pool = 1;
+  uint64 route_generation = 2;
+}
+
+message RouteReply {
+  bytes database_id = 100;
+  oneof outcome {
+    DatabaseRoute route = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// The route feed (wave 46 R14): every change of the cell's route register, in
+// the order the register took them, so a client keeps a complete table of
+// where each database of the cell lives (database -> pool, route generation)
+// without waiting for a Moved refusal.
+//
+// The route register is keyed by database id and is the only placement
+// authority. Name bindings are separate. A pool commits a journal page
+// containing consecutive positions. The feed preserves the same per-entry
+// cursor whether a page is pending settlement or already archived.
+//
+// Both reads are polls answered by any node of any pool of the cell; neither
+// wakes a database or reads a log. Each poll is authorised on its own: a
+// capability chain of this cell whose coverage is the whole cell (Coverage
+// Cell) and whose rights there include Read ("Read on the cell"). The feed
+// names every database of the cell, so no narrower coverage reads it: a
+// capability covering key ranges or one database, a configured principal, or
+// a chain of another cell is refused Unauthorized.
+//
+// To keep a cell-wide hint table, list RouteSnapshot for each pool and resume
+// RouteChanges from each snapshot's position independently. A move publishes
+// its final route in the destination feed. Merge across pools by database
+// and route generation; discard changes older than a known generation.
+// Positions are comparable only within one pool.
+
+// RetirePool runs on the control desk through any live hosted pool endpoint.
+// Both modes require a TLS-key-bound, cell-wide retire-pool capability.
+// A chain under the assignment root also requires Recover access.
+message RetirePoolRequest {
+  string pool = 1;
+  // 16 to 64 bytes, starting with positive big-endian issued_at milliseconds.
+  bytes retry_key = 2;
+  // Any presence is refused. Pool retirement has no writer epoch.
+  optional uint64 writer_epoch = 3;
+  // BeginDrain closes incoming admission. RetireIfEmpty checks the settled
+  // route references and permanently retires the pool when they are empty.
+  PoolRetirementMode mode = 4;
+}
+
+enum PoolRetirementMode {
+  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 0;
+  POOL_RETIREMENT_MODE_BEGIN_DRAIN = 1;
+}
+
+message PoolRetired {
+  string pool = 1;
+  // Position of the pool_closed event in the pool's journal, also returned on replay.
+  uint64 position = 2;
+}
+
+message PoolDraining {
+  string pool = 1;
+  uint64 position = 2;
+}
+
+message RetirePoolReply {
+  oneof outcome {
+    PoolRetired retired = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+    PoolDraining draining = 3;
+  }
+}
+
+message RouteChangesRequest {
+  // The exclusive resume cursor: the position of the last change applied, or 0
+  // before the first change in the selected pool.
+  uint64 after = 1;
+  // Zero selects the default of 256. Maximum 1024.
+  uint32 limit = 2;
+  // At the tip, hold until a change or this deadline. Zero returns immediately.
+  // The node caps the wait at 30000 ms.
+  uint32 wait_millis = 3;
+  // Required for the partitioned route feed. Identify one data pool.
+  optional string pool = 4;
+}
+
+message RouteChangesReply {
+  oneof outcome {
+    RouteChangesPage page = 1;
+    // A cursor that names a position the journal has not reached is refused
+    // InvalidRequest.
+    rtdb.data.v1.Refusal refusal = 2;
+    // DEFINITE: the cursor lies below the oldest retained change. The journal
+    // keeps the newest 1048576 changes. Re-list with RouteSnapshot and resume
+    // after its position.
+    RouteCursorExpired cursor_expired = 3;
+  }
+}
+
+message RouteChangesPage {
+  // The changes at positions after + 1, after + 2, ... in order; fewer than
+  // limit when the page reached the journal's newest change, and empty when
+  // after was already the newest.
+  repeated RouteChange changes = 1;
+  string pool = 2;
+}
+
+// One change in the pool's route journal.
+message RouteChange {
+  // Its journal position: the resume cursor once it is applied.
+  uint64 position = 1;
+  // Empty for a pool event.
+  bytes database_id = 2;
+  // Zero for a pool event.
+  // RTDB's route generation after the change: 1 for a claim, one more for each
+  // move; a Gone carries the generation of the route that ended.
+  uint64 route_generation = 3;
+  oneof change {
+    // The database id first received a route to this pool.
+    RouteClaimed claimed = 4;
+    // The database moved between pools.
+    RouteMoved moved = 5;
+    // Disposal after a drop or a declared loss ended the database's route.
+    RouteGone gone = 6;
+    RoutePoolClosed pool_closed = 7;
+    // Published by the source. The database still routes to from_pool.
+    RouteMoveReserved move_reserved = 8;
+    // The destination admitted the move and cannot retire while it is held.
+    RouteMoveAdmitted move_admitted = 9;
+    // The destination had closed. The source released the reservation.
+    RouteMoveCancelled move_cancelled = 10;
+    // Admission closed while existing databases can still leave.
+    RoutePoolDraining pool_draining = 11;
+    // The pool admitted a birth that has yet to publish its database id.
+    RouteBirthReserved birth_reserved = 12;
+    // The destination released an admitted move after the source ended without moving.
+    RouteMoveAborted move_aborted = 13;
+  }
+}
+
+message RouteClaimed {
+  string to_pool = 1;
+}
+
+message RouteMoved {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteGone {
+  string from_pool = 1;
+}
+
+message RoutePoolClosed {
+  string pool = 1;
+}
+
+message RoutePoolDraining {
+  string pool = 1;
+}
+
+message RouteBirthReserved {
+  string pool = 1;
+}
+
+message RouteMoveAborted {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteMoveReserved {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteMoveAdmitted {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteMoveCancelled {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteCursorExpired {
+  // The oldest retained position in pool: a cursor of floor - 1 resumes.
+  uint64 floor = 1;
+  string pool = 2;
+}
+
+// RouteSnapshot lists the routes currently placed in the selected pool.
+// Every page carries the first page's settled position in that partition.
+// The first page carries the pool's permanent closure when one exists.
+
+message RouteSnapshotRequest {
+  optional bytes continuation = 1;
+  // Zero selects the default of 256. Maximum 1024.
+  uint32 limit = 2;
+  // Required; repeat this pool when continuing the snapshot.
+  optional string pool = 3;
+}
+
+message RouteSnapshotReply {
+  oneof outcome {
+    RouteSnapshotPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message RouteSnapshotPage {
+  // Follow RouteChanges from after = position once the listing completes.
+  uint64 position = 1;
+  repeated RoutedDatabase routes = 2;
+  // Permanent closures, including those older than the journal retention window.
+  repeated ClosedRoutePool closed_pools = 5;
+  string pool = 6;
+  repeated ClosedRoutePool draining_pools = 7;
+  oneof remainder {
+    bytes continuation = 3;
+    rtdb.data.v1.Empty complete = 4;
+  }
+}
+
+message ClosedRoutePool {
+  string pool = 1;
+  uint64 position = 2;
+}
+
+message RoutedDatabase {
+  bytes database_id = 1;
+  string pool = 2;
+  uint64 route_generation = 3;
+  // The journal position of the change that wrote this route.
+  uint64 position = 4;
+}
+
+// Opaque to clients. The binding covers the cell, pool, and starting position.
+
+message RouteSnapshotCursor {
+  string cell = 1;
+  uint64 position = 2;
+  string after = 3;
+  string pool = 4;
+}
+
+// PoolEnvelope: the addressed pool's limits and headroom in one record
+// (round 28 converged item 3), for clients placing databases and for Control
+// deciding when a class needs another pool. Limits are the pool root's node
+// configuration, which every node of the pool runs under; headroom is the
+// pool's membership summary register (`membership-summary`), which the
+// answering node already holds, including the writer capacity observations.
+// The read touches no register and no log. Any capability of the cell and
+// any configured principal may read it. It returns Unavailable until the
+// node holds a complete view of its pool's membership.
+
+message PoolEnvelopeRequest {}
+
+message PoolLimits {
+  // The most nodes the pool scales to; absent in a cell that bounds none.
+  optional uint32 max_nodes = 1;
+  // The most databases one node holds awake.
+  uint32 max_open_per_node = 2;
+  // The retained bytes one database may hold.
+  uint64 quota_bytes = 3;
+  // The largest record a database appends.
+  uint64 max_record_bytes = 4;
+  // Estimated whole Logkeeper batches per second for one writer at its
+  // effective pipeline depth. Each observing node divides depth by its mean
+  // acknowledged nonempty append round time in the current one-second bucket
+  // and the preceding 59 buckets. The pool reports the lowest fresh estimate
+  // from its live, undrained nodes. A node's observation expires when its
+  // newest contributing bucket would leave the window. Absent without a
+  // fresh estimate or when the membership summary is stale.
+  optional uint64 writer_appends_per_second = 5;
+  // Lowest fresh per-node mean among the same live, undrained nodes, in
+  // thousandths of a submit per Logkeeper batch (2500 means 2.5), rounded down.
+  // Counts staged submits in acknowledged physical batches in the same window.
+  // Absent when the summary is stale or no eligible node has fresh grouping.
+  optional uint64 writer_submits_per_batch = 6;
+  // Whole submits per second for one writer, rounded down from
+  // writer_appends_per_second * writer_submits_per_batch / 1000, saturating at
+  // the uint64 maximum.
+  // Absent when either input is absent. Grouping rises with load, so this is
+  // a lower bound at low load, reporting capacity at the observed grouping.
+  optional uint64 writer_submits_per_second = 7;
+}
+
+message PoolHeadroom {
+  // The membership summary's publish version: a client replaces an envelope
+  // of this pool only with one at a higher version.
+  uint64 summary_version = 1;
+  int64 updated_at_millis = 2;
+  // Past this the summary is stale; the pool's nodes are refreshing it.
+  int64 refresh_by_millis = 3;
+  // Nodes whose lease is live, of which draining_nodes take no placement.
+  uint32 live_nodes = 4;
+  uint32 draining_nodes = 5;
+  // The free share of the live nodes that take placement, in nodes: the sum
+  // of 1 - utilization. The pool can still grow by max_nodes - live_nodes.
+  double free_node_capacity = 6;
+}
+
+message PoolEnvelope {
+  string pool = 1;
+  PoolLimits limits = 2;
+  PoolHeadroom headroom = 3;
+}
+
+message PoolEnvelopeReply {
+  oneof outcome {
+    PoolEnvelope envelope = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// Confirm up to 1024 distinct serving scopes without opening any database.
+
+message ConfirmScopesRequest {
+  repeated bytes database_ids = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+// One result, with its database_id, per input id in input order.
+
+message ConfirmScopesReply {
+  repeated ServingScopeReply scopes = 1;
+}

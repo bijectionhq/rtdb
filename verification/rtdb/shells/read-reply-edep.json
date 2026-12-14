@@ -11,10 +11,18 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/read.proto"
       ],
       "require": {
-        "R103 the census and typed refusal declare their dependency with presence": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;.*?message\\s+Refusal\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;.*?message\\s+RegistryOwnerEvidence\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;.*?repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
+        "R103 the census declares its dependency with presence": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/refusal.proto"
+      ],
+      "require": {
+        "R103 the typed refusal declares its dependency with presence": "(?s)message\\s+Refusal\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+141;.*?message\\s+RegistryOwnerEvidence\\s+\\{.*?EdepEvidence\\s+edep_evidence\\s+=\\s+4;.*?repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
       }
     },
     {

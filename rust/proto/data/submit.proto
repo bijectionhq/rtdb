@@ -1,0 +1,547 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "rtdb.admission.v1.proto";
+
+import "data/erasure_and_retention.proto";
+import "data/evidence.proto";
+import "data/fences_and_generations.proto";
+import "data/reactions_and_deadlines.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// The rows of one table at the named places and place families that satisfy an
+// optional filter. A family selects every place whose bytes up to the member
+// separator (a zero byte) are the family.
+// Selectors in a guard predicate count toward the whole append's byte budget.
+// A PlaceSetUnion names its families inside the filter and leaves both lists empty.
+// Otherwise, empty places and families select every place of the table. RTDB admits an
+// every-place read to a request under the current writer epoch or with
+// unrestricted Read over the database. A Submit using an every-place guard
+// without an epoch also needs Write and an explicit SPAN grant.
+message Predicate {
+  Table table = 1;
+  repeated bytes places = 2;
+  repeated bytes families = 5;
+  ValidSelect valid = 3;
+  Filter filter = 4;
+}
+
+message Unchanged {
+  Predicate predicate = 1;
+  // No commit in (since, decision position] wrote, deleted or erased a
+  // version whose before- or after-image satisfies the predicate. An erase, a
+  // restore or a new definition of the table after since fails it.
+  uint64 since = 2;
+}
+
+message Guard {
+  // An exact-destination PlaceSetUnion in a predicate guards its distinct named places.
+  // A PlaceSet or indexed PlaceSetUnion resolves at the predecessor for Absent
+  // and at Unchanged.since for Unchanged. A changed registry dependency can
+  // fail Unchanged even when the data table did not change.
+  oneof guard {
+    Unchanged unchanged = 1;
+    // No row version visible at the decision satisfies the predicate.
+    Predicate absent = 2;
+    // The opaque derived dependency returned by an index-served Read.
+    bytes witnessed = 3;
+    // The opaque recorded answer returned in Answer.recorded_answer.
+    bytes answer = 4;
+  }
+  // Replay inputs paired with the recorded-answer handle.
+  bytes answer_recipe = 5;
+}
+
+// A commit term fills one column of a put at ordering: a declared column, or
+// _valid_from, _valid_to or _expires.
+message CommitTerm {
+  string column = 1;
+  oneof term {
+    // The batch's history time plus this, saturating, as a timestamp.
+    sint64 commit_time_plus_micros = 2;
+    // The batch's position, as an Int64.
+    Empty commit_position = 3;
+  }
+}
+
+// Put the row at `row` of this table's TableRows, whole.
+message Put {
+  Table table = 1;
+  uint32 row = 2;
+  repeated CommitTerm terms = 3;
+  reserved 4;
+  reserved "generation_unit";
+  // One exact generation per wrapping protection, up to 64.
+  // A reseal writes a whole replacement row with the new set.
+  repeated GenerationUnit generation_units = 5;
+}
+
+// Attach the exact units the carrier was sealed under in the selected arm.
+// Each binding owner judges its proposal at the ordered predecessor.
+message PutBound {
+  Put carrier = 1;
+  repeated UnitBindingRef bindings = 2;
+}
+
+// A row is its table, place and id: the same id at two places names two rows.
+message RowId {
+  Table table = 1;
+  bytes id = 2;
+  bytes place = 3;
+}
+
+message ValidTimeBound {
+  oneof bound {
+    sint64 at_micros = 1;
+    sint64 commit_time_plus_micros = 2;
+  }
+}
+
+// Remove the overlapping valid-time slices of one row at ordering. Omitted
+// bounds are unbounded. The lower bound is inclusive and the upper exclusive.
+message Retract {
+  RowId row = 1;
+  ValidTimeBound from = 2;
+  ValidTimeBound to = 3;
+}
+
+// A store-applied add to an Int64 column of one row. A null column reads as
+// zero; an absent row is created at place with only this column set. A row
+// whose _expires is at or before the batch's commit time is absent: the add
+// starts from zero and creates the row afresh.
+message BoundedAdd {
+  Table table = 1;
+  bytes place = 2;
+  bytes id = 3;
+  string column = 4;
+  sint64 delta = 5;
+  sint64 min = 6;
+  sint64 max = 7;
+  Overflow overflow = 8;
+  // The row's absolute _expires in UTC microseconds, admitted only in a table
+  // with a lifetime (InvalidMutation otherwise). A row the add creates takes
+  // it; a live row's expiry rises to it and never falls, and a row with no
+  // expiry keeps none. An add whose resulting expiry is at or before the
+  // batch's commit time refuses Expired, and is false inside a condition.
+  // Bound the commit time with Submit.within to keep a late add inside its
+  // window.
+  optional sint64 expires_at_micros = 9;
+  // Erasure units for a newly created counter. A live counter keeps its units.
+  repeated bytes units_on_create = 10;
+  repeated BoundDebit bound_debits = 11;
+}
+
+message DropTable {
+  Table table = 1;
+  bytes permit_digest = 2;
+}
+
+message PrepareIndex {
+  reserved 1;
+  reserved "table";
+  TableDef def = 2;
+  bytes owner = 3;
+  // Exclusive lease end in history-time microseconds. The owner is at most 64 bytes.
+  optional sint64 expires_at_micros = 4;
+}
+
+// Requires at most one live row at this exact ordered-index tuple in the selected arm's final overlay.
+message UniqueCondition {
+  Table table = 1;
+  string index = 2;
+  bytes place = 3;
+  repeated TypedValue values = 4;
+}
+
+message UniqueGroup {
+  // Nonempty list of complete ordered-index tuples.
+  repeated UniqueCondition tuples = 1;
+}
+
+message Mutation {
+  reserved 19, 23, 27;
+  reserved "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
+  oneof op {
+    TableDef define = 1;
+    DropTable drop_table = 2;
+    Put put = 3;
+    RowId delete = 4;
+    BoundedAdd add = 5;
+    EraseUnits erase = 6;
+    Floor floor = 7;
+    RowDeadlineEdit row_deadline = 8;
+    Retract retract = 9;
+    PrepareIndex prepare_index = 10;
+    UniqueCondition require_unique = 11;
+    ReactionEdit reaction = 12;
+    RaiseGenerationFloor raise_generation_floor = 13;
+    RaiseFence raise_fence = 14;
+    SealFenceRange seal_fence_range = 15;
+    ConfirmFences confirm_fences = 16;
+    LineageStamp lineage_stamp = 17;
+    SetGlobal set_global = 20;
+    // Assert a guard at the ordered predecessor only if this arm is selected.
+    // Requires typed.arm-observations. It does not choose or change the arm.
+    Guard observe = 21;
+    // Requires typed.ordered-unit-binding-proposals.
+    PutBound put_bound = 22;
+    OwnerCounterAdd add_owner_counter = 24;
+    OwnerCounterSettlement settle_owner_counter = 25;
+  }
+  repeated BoundDebit bound_debits = 26;
+}
+
+message BoundedAddGroup {
+  // Nonempty, with distinct cells, each refusing overflow. Check every add at
+  // one predecessor. A false bound discards all the group's deltas.
+  // Adds to different columns of a new row must agree on its erasure units.
+  repeated BoundedAdd adds = 1;
+}
+
+message AssertionGroup {
+  // Nonempty. Check every guard at one predecessor, using its own basis.
+  // A false guard selects the common fallback.
+  repeated Guard guards = 1;
+}
+
+message BoundGroup {
+  Table table = 1;
+  string index = 2;
+  repeated TypedValue scope = 3;
+}
+
+message AdmittedBoundFit {
+  repeated BoundGroup groups = 1;
+}
+
+enum BoundDisposition {
+  BOUND_DISPOSITION_UNSPECIFIED = 0;
+  BOUND_DISPOSITION_REFUSE = 1;
+  BOUND_DISPOSITION_OWE_DEBT = 2;
+}
+
+message BoundDebit {
+  BoundGroup group = 1;
+  BoundDisposition disposition = 2;
+}
+
+message Alternative {
+  // Common guards must pass. If this condition evaluates false, the
+  // alternative mutations run in place of the primary mutations, atomically.
+  // A true add condition also applies its delta. Unavailable or retired
+  // evidence is a refusal of the whole request.
+  reserved 5;
+  reserved "fits_bound";
+  oneof condition {
+    AssertionGroup guards = 1;
+    BoundedAddGroup adds = 2;
+    // Tests the proposed primary overlay for multiple holders of the complete index tuple.
+    // A duplicate selects on_false.
+    UniqueCondition require_unique = 4;
+    AdmittedBoundFit admitted_bound_fit = 7;
+    // Checks every tuple against the proposed primary overlay. A duplicate selects on_false.
+    UniqueGroup require_unique_all = 6;
+  }
+  // Observe operations in SubmitRequest.mutations are primary premises.
+  // Observe operations here are false-arm premises.
+  repeated Mutation on_false = 3;
+}
+
+message HistoryWindow {
+  // Inclusive lower bound in microseconds since Unix epoch.
+  optional sint64 not_before_micros = 1;
+  // Exclusive upper bound in microseconds since Unix epoch.
+  optional sint64 before_micros = 2;
+}
+
+message SubmitRequest {
+  bytes database_id = 1;
+  // Stable across sessions. The authenticated principal scopes this key.
+  bytes retry_key = 2;
+  repeated Guard guards = 4;
+  repeated Mutation mutations = 5;
+  Alternative alternative = 6;
+  // The kind of seal an Applied reply carries (SealKind).
+  SealKind seal_evidence = 7;
+  // Optional witnessed history-time window judged against the RTDB-assigned time.
+  HistoryWindow within = 9;
+  // The rows puts name, one entry per table.
+  repeated TableRows rows = 10;
+  // A submit session binds its database and writer epoch from its first request; a later request naming others is
+  // refused InvalidRequest.
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 11;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 12;
+  reserved 13;
+  reserved "yields_to";
+  // When present, a fresh decision requires the live speculative head to be in this generation.
+  // A retry can recover a retained receipt after the generation ends.
+  SpeculativeGeneration basis_generation = 14;
+  reserved 15;
+  reserved "reservation_ticket";
+  reserved 16;
+  reserved "reader_scope_token";
+  reserved 17;
+  reserved "reserve_on_conflict";
+  // Requests the work performed by this attempt if it refuses.
+  bool report_work = 18;
+  reserved 19;
+  reserved "standing";
+  // Common to both arms, judged at the ordered predecessor.
+  repeated FenceClaim fence_claims = 20;
+  optional bytes expected_incarnation = 21;
+  repeated ExpectGlobal expect_global = 22;
+  reserved 23;
+  reserved "external_tenure";
+  reserved 24;
+  reserved "tenancy_claims";
+  reserved 25;
+  reserved "edep_stamp";
+  reserved 26;
+  reserved "edep_cover";
+  optional uint64 custody_edep = 27;
+  DedicatedTurnTicket dedicated_turn = 30;
+  optional sint64 reserve_dedicated_turn_before_micros = 31;
+  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
+  // Ordered generation admission evidence. Empty means absent.
+  bytes generation_lease = 33;
+}
+
+message PublicationTarget {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  // 16 to 64 bytes, scoped to the authenticated principal and database.
+  bytes publication_key = 4;
+  // Required on any request that supplies expect_global. A staged part binds it into its digest.
+  optional bytes expected_incarnation = 5;
+}
+
+message PublicationCell {
+  message Span {
+    fixed64 start = 1;
+    // Exclusive upper bound, or the end of the cell space when absent.
+    optional fixed64 end = 2;
+  }
+  oneof location {
+    Empty home = 1;
+    Span span = 2;
+  }
+}
+
+message PublicationPart {
+  repeated Guard guards = 1;
+  // On a single owner, reaction edits settle at Publish in the selected branch's decision.
+  // SetGlobal in a staged part belongs to Home and takes effect at the publication's applied cut.
+  repeated Mutation mutations = 2;
+  // A part may supply condition members, false-arm mutations, or both.
+  // A nonempty on_false may omit the condition when another part supplies it.
+  Alternative alternative = 3;
+  repeated TableRows rows = 4;
+  repeated FenceClaim fence_claims = 5;
+  // Common guards, judged only at Publish against the deciding owner's predecessor.
+  repeated ExpectGlobal expect_global = 6;
+  reserved 7;
+  reserved "tenancy_claims";
+}
+
+message AdmitPublicationPartRequest {
+  PublicationTarget target = 1;
+  PublicationCell cell = 2;
+  bytes part_name = 3;
+  // The SHA-256 digest of the part to replace. Absent for an insert.
+  optional bytes expected_part = 4;
+  // One bounded append envelope. Admitting a part has no row effects.
+  PublicationPart part = 5;
+  reserved 6;
+  reserved "reader_scope_token";
+  reserved 7;
+  reserved "standing";
+  // Lease this leg until an absolute keeper-time deadline. It must be in
+  // the next 30 seconds. Admit the part again with the same body, expected_part
+  // naming that body, and a later deadline to renew before it lapses.
+  optional sint64 lease_until_micros = 8;
+}
+
+message AdmitPublicationPartReply {
+  bytes part_digest = 1;
+  bytes manifest = 2;
+  // Present for a leased publication part. The installed lease lasts at least until
+  // this acknowledged deadline; repeating an older request cannot shorten it.
+  optional sint64 lease_until_micros = 3;
+}
+
+message PublishRequest {
+  // The target must name the current writer epoch.
+  PublicationTarget target = 1;
+  // The exact SHA-256 manifest returned by AdmitPublicationPart.
+  bytes manifest = 2;
+  HistoryWindow within = 3;
+  SealKind seal_evidence = 4;
+  reserved 5;
+  reserved "reader_scope_token";
+  // One bounded final part, ordered with the staged manifest. It may carry erasure.
+  PublicationPart terminal = 6;
+  reserved 7;
+  reserved "reservation_ticket";
+  reserved 8;
+  reserved "yields_to";
+  reserved 9;
+  reserved "reserve_on_conflict";
+  reserved 10;
+  reserved "standing";
+  // Common guards on the whole publication, also allowed without a terminal part.
+  repeated ExpectGlobal expect_global = 11;
+  reserved 12;
+  reserved "edep_stamp";
+  reserved 13;
+  reserved "edep_cover";
+  optional uint64 custody_edep = 14;
+  DedicatedTurnTicket dedicated_turn = 17;
+  optional sint64 reserve_dedicated_turn_before_micros = 18;
+  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 19;
+  // Ordered generation admission evidence. Empty means absent.
+  bytes generation_lease = 20;
+}
+
+// Commitment to the canonical SubmitReply, including its original commit version,
+// frame and cut evidence. Decode the assembled payload as one SubmitReply.
+message PublicationReplyCommitment {
+  bytes database_id = 1;
+  bytes receipt_key = 2;
+  bytes manifest = 3;
+  uint64 length = 4;
+  bytes reply_sha256 = 5;
+  // Pool signature when the call is admitted under a capability.
+  bytes seal = 6;
+  // SHA-256 of the canonical PublishRequest including its optional terminal part.
+  bytes request_sha256 = 7;
+}
+
+// Contiguous slices of one encoded SubmitReply. The final slice ends at commitment.length.
+message PublicationReplyPage {
+  PublicationReplyCommitment commitment = 1;
+  uint64 offset = 2;
+  bytes payload = 3;
+}
+
+message AbandonRequest {
+  PublicationTarget target = 1;
+  bytes manifest = 2;
+}
+
+message AbandonReply {
+  uint64 released_bytes = 1;
+}
+
+message Applied {
+  // The stored batch's witnessed history cut assigned by RTDB. Its position
+  // is the commit version, shared by Submit, Publish and assembled PublishPages.
+  Cut cut = 1;
+  bool took_alternative = 2;
+  // SHA-256 of the committed frame bytes at cut.position.
+  bytes batch_digest = 3;
+  // The seal of the kind requested. An applied submit is one frame of the
+  // batch holding cut.position, which other submits may share.
+  // RTDB keeps its original Exact seal before sending a reply, and an Exact
+  // retry under the same key returns that seal and the original frame digest
+  // while the receipt is retained, including after the segment is dropped.
+  // A read at cut.position returns the rows there with the same frame
+  // digest and Exact seal for as long as that cut is retained.
+  // A covering reply may omit its seal when the writer cannot seal its tip.
+  // An Exact seal always inlines the segment genesis.
+  SealEvidence sealed = 4;
+  // Present exactly with an Exact seal: the inclusion proof of this submit's
+  // own frame under that seal, whose header carries cut.position (through its
+  // coordinates) and cut.time_micros. An Exact retry returns the original.
+  FrameEvidence frame = 8;
+  // One result per bounded add in the selected mutation arm, in ordinal
+  // order, including zero deltas. A retained retry returns the original results.
+  repeated AddResult adds = 5;
+  repeated RowDeadlineEdited row_deadlines = 6;
+  // Every row deadline armed before the batch, fired or not, that ended
+  // because the batch removed its row: deleted it, erased its visible version
+  // or dropped its table. No deadline outlives its row. Each is listed once,
+  // at the first removal of its row, in mutation order. A retained retry
+  // returns the original list.
+  repeated RowDeadlineCancelled cancelled_deadlines = 9;
+  // One result per add in the successful condition, by index in BoundedAddGroup.adds.
+  // A fallback or a guard condition contributes no results here.
+  repeated AddResult condition_adds = 10;
+  // Failed fit targets in request order, committed with the denial arm.
+  repeated BoundGroup fit_denials = 11;
+  // The committed value and last change of each point raise.
+  // A fence-only no-op answers from the committed head without a frame, digest or seal.
+  repeated FenceState fences = 12;
+  reserved 13;
+  reserved "escrow";
+  reserved 14;
+  reserved "extension", "xact_opening";
+  // One 16-byte erasure id per erase in the selected arm, in ordinal order:
+  // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
+  // then four zero bytes. erase_status answers for it.
+  repeated bytes erasures = 7;
+}
+
+message AddResult {
+  // For Applied.adds, zero-based index into mutations or on_false as selected.
+  // For Applied.condition_adds, zero-based index into BoundedAddGroup.adds.
+  uint32 mutation_ordinal = 1;
+  sint64 effective_delta = 2;
+}
+
+message Validated {
+  // The cut at which the write-free outcome was validated.
+  // Its time is the last history time at that cut. A resend can revalidate.
+  Cut cut = 1;
+  bool took_alternative = 2;
+}
+
+// Advisory progress after the single-owner seat publishes a speculative head containing this decision.
+// A later speculative read in this generation answers at or above the decided position.
+// A final reply or stream failure can still report withdrawal or an unknown outcome.
+message Decided {
+  uint64 position = 1;
+  // Present on every emitted Decided.
+  SpeculativeGeneration generation = 2;
+}
+
+message SubmitReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Applied applied = 1;
+    Validated validated = 2;
+    Refusal refusal = 3;
+    Decided decided = 5;
+  }
+  // On a conditional refusal, the list addressed by mutation_index:
+  // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
+  optional SubmitSite refusal_site = 4;
+}
+
+message HandoffRequest {
+  bytes database_id = 1;
+  // When absent, the authorized handoff resolves the current epoch in order.
+  optional uint64 from_epoch = 2;
+  // The database's current name, which routes the call; the id in the body must be its id.
+  string database = 3;
+}
+
+message Handoff {
+  Cut cut = 1;
+  // RTDB writer fence. Application coordinates are in cut.
+  uint64 epoch = 2;
+  optional bytes last_writer = 3;
+}
+
+message HandoffReply {
+  bytes database_id = 100;
+  oneof outcome {
+    Handoff handed_off = 1;
+    Refusal refusal = 2;
+  }
+}

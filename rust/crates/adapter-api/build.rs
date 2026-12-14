@@ -1,14 +1,10 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let include = [
-        std::path::PathBuf::from("../../proto"),
-        protoc_bin_vendored::include_path()?,
-    ];
-    let protos = [
-        "../../proto/rtdb.data.v1.proto",
-        "../../proto/rtdb.cell.v1.proto",
-    ];
-    for proto in &protos {
-        println!("cargo:rerun-if-changed={proto}");
+    let root = std::path::Path::new("../../proto");
+    let include = [root.to_path_buf(), protoc_bin_vendored::include_path()?];
+    let protos = [root.join("rtdb.data.v1.proto"), root.join("rtdb.cell.v1.proto")];
+    let domains = [root.join("data"), root.join("cell")];
+    for path in protos.iter().chain(&domains) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 
     let mut config = prost_build::Config::new();

@@ -1,0 +1,513 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+// Typed rows (TableRows.arrow_ipc). Every typed row carries the system columns
+//   _id: Binary (non-null), _place: Binary (non-null),
+//   _units: List<Binary> (non-null), _valid_from, _valid_to, _expires:
+//   Timestamp(Microsecond, "UTC") (nullable)
+// then one nullable column per declared column it carries:
+//   Bool -> Boolean, Int64 -> Int64, Float64 -> Float64, Utf8 -> Utf8,
+//   Decimal(precision, scale) -> Decimal128(precision, scale),
+//   Binary -> Binary, Timestamp -> Timestamp(Microsecond, "UTC"),
+//   Id -> Binary with field metadata rtdb.typed = "id",
+//   Vector{dims} -> FixedSizeList<Float32>(dims),
+//   Point -> Struct{lon: Float64, lat: Float64} with rtdb.typed = "point",
+//   List<T> -> List<T>, Struct -> Struct.
+// A read row adds _origin: UInt64 (the originating commit version, or zero for a staged row),
+// _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor)
+// and, in a ranked answer, _score: Float64.
+
+message Empty {}
+
+message Table {
+  string schema = 1;
+  string name = 2;
+}
+
+message KeyRange {
+  Table table = 1;
+  // Half-open, unsigned lexicographic byte order. No end means unbounded.
+  bytes start = 2;
+  optional bytes end = 3;
+}
+
+message ByteRange {
+  bytes start = 1;
+  optional bytes end = 2;
+}
+
+message Cut {
+  // The 16-byte database id. An in-place restore keeps it.
+  bytes database_id = 1;
+  // The cut on the database's version line. In a recorded outcome this is
+  // the original commit version, including on an idempotent retry.
+  uint64 position = 2;
+  // Absent if no Batch has assigned history time at or below position.
+  optional sint64 time_micros = 3;
+}
+
+message Key {
+  Table table = 1;
+  uint32 row = 2;
+}
+
+// One typed value. A value's type is its column's.
+message TypedValue {
+  message Point {
+    double lon = 1;
+    double lat = 2;
+  }
+  message Values { repeated TypedValue values = 1; }
+  message Field {
+    string name = 1;
+    TypedValue value = 2;
+  }
+  message Fields { repeated Field fields = 1; }
+  message Vector { repeated float values = 1; }
+  message Decimal {
+    // Exactly 16 bytes, signed two's-complement, most significant byte first.
+    bytes unscaled = 1;
+    // Must match the declared column's scale when used as a column value.
+    uint32 scale = 2;
+  }
+  oneof value {
+    Empty null = 1;
+    bool bool = 2;
+    sint64 int64 = 3;
+    double float64 = 4;
+    string utf8 = 5;
+    bytes binary = 6;
+    sint64 timestamp_micros = 7;
+    bytes id = 8;
+    Vector vector = 9;
+    Point point = 10;
+    Values list = 11;
+    Fields struct = 12;
+    Decimal decimal = 13;
+  }
+}
+
+message ColumnType {
+  message Vector { uint32 dims = 1; }
+  message Fields { repeated FieldType fields = 1; }
+  message Decimal {
+    // From 1 to 38 digits inclusive.
+    uint32 precision = 1;
+    // From 0 to precision inclusive.
+    uint32 scale = 2;
+  }
+  oneof type {
+    Empty bool = 1;
+    Empty int64 = 2;
+    Empty float64 = 3;
+    Empty utf8 = 4;
+    Empty binary = 5;
+    Empty timestamp = 6;
+    Empty id = 7;
+    Vector vector = 8;
+    Empty point = 9;
+    ColumnType list = 10;
+    Fields struct = 11;
+    Decimal decimal = 12;
+  }
+}
+
+message FieldType {
+  string name = 1;
+  ColumnType type = 2;
+  bool nullable = 3;
+}
+
+message ColumnDef {
+  string name = 1;
+  ColumnType type = 2;
+  bool nullable = 3;
+  // The value the versions written before the define that added the column
+  // read; a version written by that define's batch or later reads what it was
+  // put with, null included. Only the define that adds the column sets it: a
+  // later define repeats it unchanged or omits it, which keeps it, and any
+  // other value is refused IncompatibleDefinition.
+  TypedValue backfill = 4;
+}
+
+enum VectorRouter {
+  VECTOR_ROUTER_UNSPECIFIED = 0;
+  VECTOR_ROUTER_LEARNED_PER_PLACE = 1;
+}
+
+// _place leads every index.
+message IndexDef {
+  message Ordered { repeated string columns = 1; }
+  message Total {
+    enum OnExpire {
+      ON_EXPIRE_DROP = 0;
+      ON_EXPIRE_FOLD = 1;
+    }
+    repeated string group_by = 1;
+    // Int64 or Decimal columns, in answer order. A null contributes zero.
+    // Each Decimal sum uses its declared column's scale.
+    repeated string sums = 2;
+    // Keep only aggregate contributions outside erasable unit coverage.
+    bool keeps_erased = 3;
+    // Applied to each final sum outside the signed 128-bit coefficient range.
+    // Refuse returns NumericValueOutOfRange. Clamp uses the nearest endpoint.
+    Overflow overflow = 4;
+    // Fold retains the admitted contribution after an event's lifetime.
+    OnExpire on_expire = 5;
+    // An optional bound on the total (SHARD-v2 R59, R45's capacity condition
+    // over a declared total). After reclaim at one cut, a spend that does not
+    // fit is refused to a cleared writer or committed as debt for an uncleared
+    // writer. Refunds and credits are negative amounts and are never refused.
+    // The quantity is read through an ordinary Total read. Absent: the total
+    // is unbounded.
+    Bound bound = 6;
+    message Bound {
+      // One of sums, an Int64 column; empty bounds the total's row count.
+      string sum = 1;
+      // Zero through int64 max. At zero, positive spends do not fit.
+      // Lowering it on a redefine reclaims every block.
+      uint64 max = 2;
+      // A subset of group_by: each distinct value of these columns is its own
+      // bound. Empty is one bound over the whole total. A redefine cannot
+      // change sum or scope.
+      repeated string scope = 3;
+      reserved 4;
+      reserved "cleared_reader_scopes";
+      reserved 5;
+      reserved "cleared_reader_scope_column";
+    }
+  }
+  string name = 1;
+  oneof kind {
+    Ordered ordered = 2;
+    // BM25 over one Utf8 column, with statistics over the read's selected places.
+    string text = 3;
+    // Cosine distance over one Vector column.
+    string vector = 4;
+    // Distance and containment over one Point column.
+    string spatial = 5;
+    Total total = 20;
+  }
+  // For a text index. Defaults to "simple". Language analyzers ending in
+  // "_stop" remove that language's stop words.
+  optional string text_analyzer = 6;
+  // Ordered scalar columns copied into text postings for predicate checks.
+  repeated string text_filter_fields = 7;
+  // Ordered scalar columns copied into vector entries for predicate checks.
+  repeated string vector_filter_fields = 8;
+  // Default vector recall target in (0, 1]. Omitted selects 0.95.
+  optional double vector_recall = 9;
+  // Embedding model identity for the vector projection.
+  optional string vector_model = 10;
+  // Required for a vector index.
+  VectorRouter vector_router = 11;
+  // Ordered scalar equality prefix following _place in a spatial index.
+  repeated string spatial_partition_fields = 12;
+}
+
+// A typed table's whole definition. An accepted definition clears its staged indexes.
+// A definition that evolves the defined one keeps its rows:
+// it keeps every column with its type and backfill, relaxes columns to
+// nullable, adds nullable or backfilled columns, adds a lifetime or changes
+// indexes. A column it adds cannot follow a put to the table in the same
+// batch. Any other change to a defined table is refused
+// IncompatibleDefinition; a drop and a define reinstall it empty.
+// A half-open window of placement coordinates. The exclusive end can be 2^32.
+message CoordinateRange {
+  uint32 start = 1;
+  uint64 end = 2;
+}
+
+// Only the app schema is defined by a submit; sys.held is built in.
+message TableDef {
+  message Visibility { string column = 1; }
+  // Presence places each row of the table, and of its index tables, across owners by the `_place` component of the
+  // row's key (SHARD-v2), so a row's place is fixed by its key.
+  // The message names no column: a string that accepted only `_place` would make an illegal state representable.
+  // `column = 1` was never adopted and is withdrawn (hard cutover).
+  message PlaceBy {
+    reserved 1;
+    reserved "column";
+    reserved 2, 3;
+    reserved "slice", "tenancy_namespace";
+  }
+
+  Table table = 1;
+  repeated ColumnDef columns = 2;
+  repeated IndexDef indexes = 3;
+  bool valid_time = 4;
+  bool expires = 5;
+  // The Binary label column, including intrinsic _place.
+  // A definition can establish a stable visibility column before the table has rows.
+  // Omission preserves any visibility already declared.
+  Visibility visibility = 6;
+  // Placement is part of the table's definition and never changes: a define that adds, changes or drops it is refused.
+  // Omission leaves the table unplaced at Home, as a table defined before this field.
+  PlaceBy place_by = 7;
+  // Fields outside unit coverage for kept summaries, fixed by the first define.
+  // Omission on a redefine preserves the original declaration.
+  repeated string uncovered_fields = 8;
+}
+
+message Column {
+  oneof column {
+    Empty id = 1;
+    Empty units = 2;
+    Empty valid_from = 3;
+    Empty valid_to = 4;
+    Empty expires = 5;
+    string field = 6;
+  }
+}
+
+enum CompareOp {
+  COMPARE_OP_EQ = 0;
+  COMPARE_OP_NE = 1;
+  COMPARE_OP_LT = 2;
+  COMPARE_OP_LE = 3;
+  COMPARE_OP_GT = 4;
+  COMPARE_OP_GE = 5;
+}
+
+// _id ascending always follows the last key, so every order is total.
+message OrderKey {
+  Column column = 1;
+  bool descending = 2;
+}
+
+enum KeysetSide {
+  // Strictly after the position, in the order's direction.
+  KEYSET_SIDE_AFTER = 0;
+  // At or before the position, in the order's direction.
+  KEYSET_SIDE_THROUGH = 1;
+}
+
+// One value per order key, then the row's _id.
+message Keyset { repeated TypedValue values = 1; }
+
+message Filter {
+  message Compare {
+    Column column = 1;
+    CompareOp op = 2;
+    TypedValue value = 3;
+  }
+  message In {
+    Column column = 1;
+    repeated TypedValue values = 2;
+  }
+  message Prefix {
+    Column column = 1;
+    TypedValue prefix = 2;
+  }
+  // The column's list holds the value. A top-level conjunct
+  // Contains{_units, binary unit} is served from the table's units index:
+  // the read or guard seeks that unit's rows at every place at once instead
+  // of the rows at its places, then applies its whole filter.
+  message Contains {
+    Column column = 1;
+    TypedValue value = 2;
+  }
+  message KeysetBound {
+    repeated OrderKey order = 1;
+    Keyset key = 2;
+    KeysetSide side = 3;
+  }
+  message Filters { repeated Filter filters = 1; }
+  // An outer read filter for one Predicate family.
+  message PlaceSet {
+    message Tuple { repeated TypedValue values = 1; }
+    // Tuple bounds are inclusive below and exclusive above.
+    message OrderedRange {
+      Tuple lower = 1;
+      Tuple upper = 2;
+    }
+    Table table = 1;
+    string index = 2;
+    bytes place = 3;
+    // Complete group. Mutually exclusive with prefix and range.
+    repeated TypedValue group = 4;
+    Filter residual = 5;
+    // On a bitemporal membership table, absence selects the admitted cut's valid instant.
+    ValidSelect valid = 6;
+    oneof ordered_selector {
+      Tuple prefix = 7;
+      OrderedRange range = 8;
+    }
+    // Required Binary or Id column in the ordered index. Its value names the member place.
+    string member_column = 9;
+  }
+  // An outer read filter with one selector per grant and one residual over the union of resolved places.
+  message PlaceSetUnion {
+    message Interval {
+      bytes family = 1;
+      PlaceSet.OrderedRange range = 2;
+    }
+    message IntervalSet { repeated Interval intervals = 1; }
+    message Selector {
+      bytes family = 1;
+      // The registry selector. Its residual must be omitted.
+      PlaceSet membership = 2;
+      // Literal data place, exclusive of family and membership. Presence permits the empty place.
+      optional bytes exact_destination = 3;
+      // Registry only in membership, with one family per sorted, disjoint ordered interval.
+      IntervalSet interval_set = 4;
+    }
+    repeated Selector selectors = 1;
+    Filter residual = 2;
+  }
+  oneof filter {
+    Compare compare = 1;
+    In in = 2;
+    Prefix prefix = 3;
+    Column is_null = 4;
+    Contains contains = 5;
+    KeysetBound keyset = 6;
+    Filters and = 7;
+    Filters or = 8;
+    Filter not = 9;
+    PlaceSet place_set = 10;
+    PlaceSetUnion place_set_union = 11;
+  }
+}
+
+message ValidSelect {
+  message Range {
+    sint64 from_micros = 1;
+    optional sint64 to_micros = 2;
+  }
+  oneof select {
+    Empty all = 1;
+    sint64 at_micros = 2;
+    Range overlaps = 3;
+  }
+}
+
+message UnitBindingRef {
+  bytes place = 1;
+  bytes subject = 2;  // 32-byte opaque subject at this place.
+  reserved 3;
+  reserved "expected_unit_digest";
+  // 32 bytes: an 8-byte big-endian R97 cell, ASCII RTDBIND2, 6 big-endian
+  // bytes of Unix milliseconds and 10 bytes of entropy.
+  // A malformed binding reference is refused InvalidRequest before ordering.
+  bytes proposed_unit = 4;
+  // Require a live match even on vacancy.
+  bool must_exist = 5;
+  // Adopt the exact unit from this 16-byte descendant database ID. Mutually exclusive with must_exist.
+  optional bytes descendant = 6;
+  // Attach a descendant-issued unit to this carrier without creating a local binding.
+  // Requires descendant and is mutually exclusive with must_exist.
+  bool attach_only = 7;
+}
+
+// An exact generation of a caller-assigned protection identity.
+// RTDB carries this unit unchanged through copies and inherited history.
+message GenerationUnit {
+  bytes protection = 1; // 32 bytes.
+  uint64 generation = 2;
+}
+
+enum Overflow {
+  // Refuse a bounded add with CounterBound or an overflowing total with NumericValueOutOfRange.
+  OVERFLOW_REFUSE = 0;
+  // Limit a bounded add or total sum to its nearest allowed endpoint.
+  OVERFLOW_CLAMP = 1;
+}
+
+message TableRows {
+  Table table = 1;
+  // One Arrow IPC stream: a schema message and record batches.
+  bytes arrow_ipc = 2;
+}
+
+// An opaque incarnation and its generation counter. Both fields must be passed back unchanged.
+message SpeculativeGeneration {
+  bytes incarnation = 1;
+  uint64 generation = 2;
+}
+
+message ChangeEventPosition {
+  bytes event_key = 1;
+  // Projections of the same event are ordered by interest id.
+  uint64 interest = 2;
+}
+
+message ChangeCursor {
+  uint64 position = 1;
+  // If absent, the entire commit at position has been consumed.
+  ChangeEventPosition event = 2;
+}
+
+// SealedChanges. Unary, served on a node of the database's pool
+// without a database route or writer epoch. Reads paged, Exact typed row
+// changes over (after, terminal] on a terminally sealed database while its
+// retention hold is live, including after a drop during the hold. The page is
+// the typed change feed's, selected as the request's interests select.
+// Custody and erase masking apply before paging so nothing masked is revealed.
+// Every positive-position page carries its Exact writer seal with inline
+// genesis. Refuses CursorExpired below the pinned restorable floor,
+// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
+// disposed, and CutUnsealable above terminal.
+
+message CellWindow {
+  fixed64 start = 1;
+  // Exclusive end. Absence denotes the top of the 64-bit cell space.
+  optional fixed64 end = 2;
+}
+
+message OwnerScope {
+  Table table = 1;
+  CellWindow cells = 2;
+  optional uint32 owner_hint = 3;
+  reserved 4;
+  reserved "tenancy";
+}
+
+// The database was restored in place: the batches in (cap, at) read as never
+// written, and the log goes on after at. Both are commit positions in the
+// requested database, which keeps its id.
+//
+// Every cursor that crosses at receives this marker before any page past at.
+// A request whose cursor is before cap receives pages through cap first, so a
+// cursor reaches the marker from cap or from inside (cap, at).
+// A cursor at or below cap has seen nothing the restore undid: it resumes after
+// at with no rebuild. A cursor in (cap, at) has seen undone batches: it
+// rebuilds from cap, then resumes after at. A request positioned in (cap, at)
+// always receives this marker, never a page.
+
+message ChangesRestored {
+  // The last commit position visible after the restore.
+  optional uint64 cap = 1;
+  // The commit position of the restore's own record.
+  optional uint64 at = 2;
+  // The system time of the batch at cap, for display. Absent for the empty prefix.
+  optional sint64 cap_time_micros = 3;
+}
+
+message SuspensionIdentity {
+  bytes retry_key = 1;
+  ServingScope scope = 2;
+}
+
+message FeedKeyInterval {
+  bytes start = 1;
+  optional bytes end = 2;
+}
+
+// The database and writer epoch named by a scoped request.
+
+message ScopeRef {
+  bytes database_id = 1;
+  uint64 writer_epoch = 2;
+}
+
+// The placement of one database as recorded in its directory head.
+// For an awake database the epoch identifies the current writer's installation and survives in-place segment rolls.
+// A parked database reports the epoch of its parked head.
+
+message ServingScope {
+  ScopeRef ref = 1;
+  string pool = 2;
+  string cell = 3;
+}

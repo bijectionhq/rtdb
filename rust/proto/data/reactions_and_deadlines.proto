@@ -1,0 +1,375 @@
+syntax = "proto3";
+
+package rtdb.data.v1;
+
+import "data/evidence.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+message RowDeadlineAddress {
+  Table table = 1;
+  // Ordinary deadlines use the row's place length (two bytes, big-endian), place and id.
+  // Unkeyed reaction events use 0xffff, the 16-byte enrollment id and the member place.
+  // Keyed reaction events use 0xfffe, the 16-byte enrollment id, the four-byte big-endian lane start hash and the member place.
+  // Both reaction address forms use purpose "reaction".
+  bytes row_key = 2;
+  string purpose = 3;
+}
+
+message RowDeadlineEdit {
+  reserved 2;
+  reserved "set_at_millis";
+  message Move {
+    reserved 2;
+    reserved "at_millis";
+    bytes event_id = 1;
+    sint64 at_micros = 3;
+  }
+  message MoveAtCommit {
+    bytes event_id = 1;
+    sint64 commit_time_plus_micros = 2;
+  }
+  message SetMinimum {
+    optional sint64 at_micros = 1;
+    optional sint64 commit_time_plus_micros = 2;
+  }
+  message Cancel { bytes event_id = 1; }
+
+  RowDeadlineAddress address = 1;
+  oneof edit {
+    Move move = 3;
+    Cancel cancel = 4;
+    sint64 set_at_micros = 5;
+    // typed.row-deadline-commit-time: the assigned commit time plus the signed offset, saturating.
+    // The resulting absolute time must be nonnegative.
+    sint64 set_at_commit_time_plus_micros = 6;
+    MoveAtCommit move_at_commit = 7;
+    // typed.row-deadline-minimum: both terms are required.
+    // The ordered commit arms their minimum, choosing the absolute arm on equality.
+    SetMinimum set_minimum = 8;
+  }
+}
+
+// A due event published for a row deadline slot.
+//
+// In-place restore semantics (rtdb-8c): row-deadline slots live in the folded
+// state and rewind with their rows. A deadline armed above the restore cap is
+// gone; one disarmed or moved above the cap returns as it was at the cap; one
+// that fired above the cap (whose RowDueEvent was already published) returns
+// armed and fires again with a NEW event_id derived from the restore marker,
+// because the earlier firing was undone with its history. Both pool_watch
+// (PoolWatchLifecycle RESTORED) and
+// pending_row_dues (PendingRowDuesReply.restored / PendingRowDuesPage.last_restore)
+// report the discontinuity before that re-fired event so consumers can tell.
+
+message RowDueEvent {
+  reserved 3, 7;
+  reserved "at_millis", "fired_at_millis";
+  ServingScope scope = 1;
+  RowDeadlineAddress address = 2;
+  bytes event_id = 4;
+  bytes edit_generation = 5;
+  // COSE_Sign1 over the deterministic CBOR row-deadline attestation.
+  bytes ticket = 6;
+  optional uint64 sequence = 8;
+  reserved 9;
+  reserved "range_shard";
+  sint64 at_micros = 10;
+  sint64 fired_at_micros = 11;
+  // The shard whose slot the read accepted, including explicit zero for home.
+  optional uint32 owner = 12;
+  // The 16-byte founding database id of the logical database's fork family.
+  optional bytes lineage_id = 13;
+}
+
+// Resolve the current lane of an exact keyed RowDueEvent under typed.reaction-lane-lookup.
+// The address locates the slot and the UUID must still be pending in this database.
+// Requires the enrolling principal and unrestricted database read authority.
+message LookupReactionLaneRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  RowDeadlineAddress address = 4;
+  bytes event_id = 5;
+}
+
+message LookupReactionLaneReply {
+  reserved 5, 6;
+  reserved "previous", "next";
+  // The pending slot and current lane come from the same committed deadline root.
+  // Use this guard in a lane edit, which checks its revision again at ordering.
+  ReactionLaneGuard guard = 1;
+  CoordinateRange lane_range = 2;
+  // Ordered, disjoint ranges tiling lane_range, each with its own exclusive cursor.
+  // Event positions have interest 0.
+  repeated ReactionLaneCursor.Window windows = 3;
+  ChangeKeySelector key = 4;
+}
+
+// Returns one never-placed keyed enrollment's layout and its common-guard witness.
+message LookupReactionLayoutRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bytes id = 4;
+}
+
+message LookupReactionLayoutReply {
+  Cut cut = 1;
+  optional uint64 layout_generation = 2;
+  optional uint32 lane_count = 3;
+  bytes witness = 4;
+}
+
+// PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
+// row's in firing order, and it reads only the selected rows' part of the fired index.
+
+message PendingRowDuesRequest {
+  bytes database_id = 1;
+  // An absent range selects every table and key. Omit the range table to select across tables.
+  KeyRange range = 2;
+  optional bytes continuation = 3;
+  // Zero selects the default page size of 64. Maximum 128.
+  uint32 limit = 4;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 5;
+  // Scope the read to the dues in one half-open window of the placement coordinate (the lineage-keyed hash of the due's row
+  // within its place; a row at home and a reaction custody address lie at coordinate 0). Absent selects every coordinate.
+  optional PlaceHashRange place_hash = 6;
+  // Scope the read to the dues one owner (shard) holds; absent selects every owner. A database of one shard has the one
+  // owner 0. A scoped read reads only its owner's head, so a continuation over it expires only on that owner's changes.
+  optional uint32 owner = 7;
+  // Resume strictly after a watermark from an earlier page of the same selection, at any cut: it is bound to the selection
+  // alone, not to the roots or cut it was read at. Mutually exclusive with continuation. A due that fires in a row before the
+  // watermark is found by the next pass from the start of the selection.
+  optional bytes watermark = 8;
+}
+
+// A half-open window [start, end) of the placement coordinate.
+message PlaceHashRange {
+  uint32 start = 1;
+  // Exclusive upper bound, at most 2^32, with start < end.
+  uint64 end = 2;
+}
+
+message PendingRowDuesReply {
+  bytes database_id = 1;
+  oneof outcome {
+    PendingRowDuesPage page = 2;
+    Refusal refusal = 3;
+    // Returned when a continuation cursor predates an in-place restore, before
+    // any re-fired dues past the restore marker.
+    ChangesRestored restored = 4;
+  }
+}
+
+// Exact outstanding reaction slots at one deadline root. Requires unrestricted row visibility on the database.
+// The place must have one live deadline holder. A place spanning holders is refused as unsupported.
+message ReactionDebtRequest {
+  bytes database_id = 1;
+  Table table = 2;
+  // The nonzero, 16-byte reaction enrollment UUID.
+  bytes reaction_id = 3;
+  // The exact canonical member-place bytes from the reaction address.
+  bytes place = 4;
+}
+
+message ReactionDebtReply {
+  oneof outcome {
+    ReactionDebtObservation observation = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message ReactionDebtObservation {
+  // The cut of the one deadline holder whose slot tree was read.
+  Cut through = 1;
+  // The authoritative slot-tree root, which can change without advancing through. Absent for an empty tree.
+  optional bytes slots_root = 2;
+  // Counts include every outstanding reaction slot for this tuple, including superseded keyed generations.
+  // Two zero counts certify that this tuple has no slots at this root.
+  // This is a slot observation; it does not certify the absence of receipts or the existence of an enrollment.
+  uint64 armed = 3;
+  uint64 fired = 4;
+  // Absolute Store microseconds. Present exactly when armed is positive.
+  optional sint64 earliest_armed_at_micros = 5;
+}
+
+message PendingRowDuesPage {
+  Cut through = 1;
+  SealEvidence sealed = 2;
+  bool terminal = 3;
+  repeated RowDueEvent dues = 4;
+  oneof remainder {
+    bytes continuation = 5;
+    Empty complete = 6;
+  }
+  // Newest in-place restore folded at or below through, when the database has
+  // ever been restored. Reported on every page so consumers can detect a
+  // restore discontinuity before processing re-fired dues.
+  ChangesRestored last_restore = 7;
+  // The position of the page's last due; absent when the page lists none. Resume a later pass of the same selection with it
+  // in PendingRowDuesRequest.watermark.
+  optional bytes watermark = 8;
+}
+
+message PendingRowDuesWatermark {
+  bytes selection_digest = 1;
+  // The cut the page was read at: a resume reports a restore folded above it as a discontinuity.
+  uint64 through = 2;
+  bytes after = 3;
+}
+
+message PendingRowDuesCursor {
+  reserved 6, 7, 8;
+  reserved "fired_at_millis", "event_id", "fired_at_micros";
+  bytes selection_digest = 1;
+  bytes fired_root = 2;
+  uint64 through = 3;
+  uint64 writer_epoch = 4;
+  bool terminal = 5;
+  // The fired key of the page's last due: its row (table, then row key), then when and under which event it fired.
+  // Pages follow that order, and a page reads only the selected rows' part of the fired index.
+  bytes after = 9;
+}
+
+message ArmedRowDeadline {
+  reserved 1;
+  reserved "at_millis";
+  bytes event_id = 2;
+  bytes edit_generation = 3;
+  sint64 at_micros = 4;
+}
+
+message RowDeadlineEdited {
+  enum MinimumArm {
+    MINIMUM_ARM_UNSPECIFIED = 0;
+    MINIMUM_ARM_ABSOLUTE = 1;
+    MINIMUM_ARM_COMMIT_RELATIVE = 2;
+  }
+  uint32 mutation_ordinal = 1;
+  RowDeadlineAddress address = 2;
+  oneof outcome {
+    ArmedRowDeadline armed = 3;
+    Empty cancelled = 4;
+  }
+  // Present for set_minimum. armed.at_micros carries the selected absolute instant.
+  optional MinimumArm minimum_arm = 5;
+}
+
+// An ordered reaction enrollment or cursor mutation. The Submit principal owns and pays for the enrollment.
+// The owner applies the selected branch's enrollments and withdrawals before matching its row changes.
+message ReactionEdit {
+  message Places { repeated bytes place = 1; }
+  message KeyHashRange {
+    uint32 start = 1;
+    // Exclusive upper bound, at most 2^32, in the lineage-keyed placement coordinate.
+    uint64 end = 2;
+  }
+  message Enroll {
+    // A nonzero 16-byte UUID, unique within this database.
+    bytes id = 1;
+    // The enrollment can observe matching changes at its applied receipt version, inclusive.
+    Table table = 2;
+    // Omit to observe every place of the table.
+    oneof members {
+      Places places = 3;
+      bytes family = 4;
+    }
+    KeyHashRange range = 5;
+  }
+  message Withdraw { bytes id = 1; }
+  message Advance {
+    bytes id = 1;
+    bytes place = 2;
+    // The exact pending event id returned by Cell.FiredDeadlines.
+    bytes event_id = 3;
+    // The consumed database version, at or after enrollment and below the cursor commit.
+    optional uint64 through = 4;
+  }
+  message EnrollKeyed {
+    Enroll enrollment = 1;
+    ChangeKeySelector key = 2;
+    reserved 3;
+    reserved "lane_range";
+    optional uint32 lane_count = 4;
+  }
+  // Select in Publish or PublishPages. This is the only reaction edit for its ID in that arm.
+  message Repartition {
+    bytes id = 1;
+    optional uint64 expected_generation = 2;
+    optional uint32 lane_count = 3;
+  }
+  oneof edit {
+    Enroll enroll = 1;
+    Withdraw withdraw = 2;
+    Advance advance = 3;
+    EnrollKeyed enroll_keyed = 4;
+    ReactionLaneEdit lane = 5;
+    Repartition repartition = 6;
+  }
+}
+
+// Selects the immutable key hashed by a keyed Changes interest or reaction enrollment.
+message ChangeKeySelector {
+  oneof by {
+    Empty row_id = 1;
+    string declared_column = 2;
+  }
+}
+
+message ReactionLaneGuard {
+  optional uint32 start = 1;
+  // The committed version that last changed or reopened this lane.
+  // On restore this is the R60 marker's version, even when the start hash is unchanged.
+  // On a fork the inherited lane opens under the child's birth version.
+  optional uint64 revised_at = 2;
+  optional uint64 layout_generation = 3;
+}
+
+message ReactionLaneCursor {
+  message Window {
+    CoordinateRange range = 1;
+    ChangeCursor after = 2;
+  }
+  ReactionLaneGuard guard = 1;
+  CoordinateRange lane_range = 2;
+  // Ordered, disjoint ranges tiling lane_range. Each has its own exclusive cursor.
+  // A durable lane holds feed history from its oldest window while enrolled.
+  // An implicit member lane holds from the enrollment predecessor or fork birth.
+  // Restore reopens the checkpoint's frontiers under its new guard if their history remains retained.
+  // A fork inherits the selected ranges and starts their receipt line at its birth cut.
+  repeated Window windows = 3;
+}
+
+// These edits settle with the selected Submit arm and its other effects.
+message ReactionLaneEdit {
+  message Advance {
+    ReactionLaneGuard lane = 1;
+    bytes event_id = 2;
+    ChangeCursor through = 3;
+  }
+  message CheckFiring {
+    ReactionLaneGuard lane = 1;
+    bytes event_id = 2;
+    // Inclusive end of the exact lane prefix checked for this firing.
+    ChangeCursor through = 3;
+  }
+  reserved 4, 5;
+  reserved "split", "merge";
+  bytes reaction = 1;
+  bytes place = 2;
+  oneof edit {
+    Advance advance = 3;
+    CheckFiring check_firing = 6;
+  }
+}
+
+message RowDeadlineCancelled {
+  // The operation of the selected arm whose removal ended the deadline.
+  uint32 mutation_ordinal = 1;
+  RowDeadlineAddress address = 2;
+  // The deadline as it was armed.
+  ArmedRowDeadline armed = 3;
+}

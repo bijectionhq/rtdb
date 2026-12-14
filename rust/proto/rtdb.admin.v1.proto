@@ -27,8 +27,6 @@ service Admin {
   rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
   // Requires the cell's control-pool client certificate and returns the winning create-only register row.
   rpc RevokePrincipal(RevokePrincipalRequest) returns (PrincipalRevoked);
-  // Requires the cell's control-pool client certificate. The keeper fences the departing epoch before the new issuer is bound.
-  // Retired RPC: RotateEscrowIssuer.
 }
 message CreateInstallationRequest {
   // Born parked under this name, at the tier's default history window.
@@ -132,5 +130,3 @@ message PrincipalRevoked {
   // Identifies the terminal Control row. An individual database's admission cut has separate log evidence.
   bytes revocation_id = 2;
 }
-
-// Retired P9 scopes: RotateEscrowIssuerRequest and EscrowIssuerRotated.

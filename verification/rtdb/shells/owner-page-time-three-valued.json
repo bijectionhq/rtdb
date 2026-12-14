@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/proto/rtdb.data.v1.proto"
+        "rust/proto/data/changes.proto"
       ],
       "require": {
         "OP4 owner page time has presence and leaves the ordinary certificate tag unchanged": "CutCertificate certificate = 11;[\\s\\S]*?OwnerCompleteThrough owner_complete_through = 12;[\\s\\S]*?optional sint64 time_micros = 4;\\s*CutCertificate certificate = 5;\\s*TimeWitness time_witness = 6;"
