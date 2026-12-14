@@ -113,10 +113,15 @@ mod tests {
     /// of a lost home carries each cursor hold at or below `C` and none above it, nor a named hold that is no cursor's.
     #[test]
     fn a_successor_carries_the_cursor_holds_at_or_below_its_cut() -> Result<()> {
+        use rtdb_history::history_pin::CursorPinWindow;
+
+        let started = Timestamp(20);
+        let time = Timestamp(5);
+        let expires = CursorPinWindow::starting(started, Some(time))?.expires;
         let cursor = |meta: &DbHead, name: &str, after: u64| meta.fold_control(&control_section(&HistoryPin {
-            name: name.into(), time: 5, expires: 100, after: Some(rtdb_value::coord::Version(after)), original_at: None,
-            cursor_started: Some(1),
-        }), after);
+            name: name.into(), time: time.0, expires: expires.0, after: Some(rtdb_value::coord::Version(after)), original_at: None,
+            cursor_started: Some(started.0),
+        }), after + 1);
         let lost = cursor(&cursor(&pin(&DbHead::genesis([1; 16]), "nightly", 5, 100)?, "at-or-below", 30)?, "above", 40)?;
         let carried = DbHead::genesis([2; 16]).with_carried_holds(&lost, 30);
         assert!(carried.pin("at-or-below").is_some(), "a cursor at or below C continues on the successor");
