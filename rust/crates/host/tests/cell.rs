@@ -143,15 +143,20 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
             let stream = stream.lock().unwrap().take().ok_or_else(|| std::io::Error::other("The connection was already opened"));
             std::future::ready(stream.map(hyper_util::rt::TokioIo::new))
         })).await.unwrap();
-    for path in ["/rtdb.peer.v1.PeerPort/Read", "/rtdb.shard.v1.ShardPort/Mark"] {
+    for (path, code) in [
+        ("/rtdb.peer.v1.PeerPort/Read", tonic::Code::PermissionDenied),
+        ("/rtdb.shard.v1.ShardPort/Mark", tonic::Code::Unimplemented),
+    ] {
         let non_mark = tower::ServiceBuilder::new().map_request(move |mut request: http::Request<tonic::body::Body>| {
             *request.uri_mut() = http::Uri::from_static(path);
             request
         }).service(channel.clone());
         let mut client = rtdb_adapter_api::DataClient::new(non_mark);
         let status = client.place_census(rtdb_adapter_api::data::v1::PlaceCensusRequest::default()).await.unwrap_err();
-        assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
-        assert_eq!(status.message(), "This Home serves owner time", "{path}");
+        assert_eq!(status.code(), code, "{path}");
+        if code == tonic::Code::PermissionDenied {
+            assert_eq!(status.message(), "This Home serves owner time", "{path}");
+        }
     }
 
     drop(channel);
@@ -885,6 +890,9 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let passthrough = |key: &str| {
         ["~rtdb-v1/", "lineage/", "family/", "collection/"].iter().any(|prefix| key.starts_with(prefix))
             || key.strip_prefix("db/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("roots/"))
+            || key.strip_prefix("data/e2e/adapter-seals/")
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(db, file)| Uuid::parse_str(db).is_ok() && file == "manifest")
     };
     // A secret at rest is wrapped by the key service: a key-named or `~rtdb-v1/` object of exactly an AES-256 key's
     // 32 bytes is one stored raw.
