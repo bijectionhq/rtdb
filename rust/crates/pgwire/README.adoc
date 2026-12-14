@@ -41,8 +41,7 @@ Device authentication sends the pinned authentication-success and URL notice bef
 GSS negotiation is unsupported, matching the reference.
 
 Simple Query supports multiple statements, implicit transaction completion, explicit transaction controls, empty statements, session parameters, SHOW, SQL PREPARE/EXECUTE, and COPY IN.
-Simple Query preserves the parser's distinction between an initial statement mismatch and an unwanted first token for selected unquoted ASCII identifiers.
-The error message uses the normalized statement batch, and the structured detail retains the original SQL message.
+Simple Query reports the native parser's diagnostic with byte positions in the normalized statement batch.
 Shared control parsing and execution live in `rtdb-sql` and `rtdb-node`.
 Parse/Bind/Describe/Execute/Close/Flush/Sync retain named prepared statements and portals across protocol messages.
 Extended Parse validates the grammar of every SQL `PREPARE` body before sending ParseComplete.
@@ -86,7 +85,7 @@ Statement close releases portals bound from that registration, including portals
 Transaction completion releases transaction-scoped portals.
 
 Queries from all clients and SQL `PREPARE` bodies use ordinary SQL preparation.
-Startup `options` extracts `-c name=value` assignments with the reference's ASCII word grammar and echoes the original parameter.
+Startup `options` accepts escaped values and the `-c name=value` and `--name=value` forms. The server reports the resulting public session settings.
 The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
 `SET ROLE` follows the pinned no-response visitor.

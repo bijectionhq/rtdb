@@ -18,10 +18,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use rustls::pki_types::CertificateDer;
 
-fn initial_statement_mismatch(line: usize, column: usize) -> String {
-    format!(
-        "Errors parsing SQL statement:\n  - line {line}:{column} mismatched input 'SELEC' expecting {{'(', 'ASSERT', 'ATTACH', 'BEGIN', 'COMMIT', 'COPY', 'CREATE', 'DELETE', 'DETACH', 'DISCARD', 'ERASE', 'EXECUTE', 'EXPLAIN', 'FROM', 'GRANT', 'INSERT', 'PATCH', 'PREPARE', 'RECORDS', 'REVOKE', 'ROLLBACK', 'SELECT', 'SET', 'SETTING', 'SHOW', 'START', 'UPDATE', 'VALUES', 'WITH', 'XTQL'}}"
-    )
+fn assert_sql_span(detail: &serde_json::Value, start: usize, token_len: usize) {
+    let end = start + token_len;
+    assert_eq!(detail["category"], "incorrect");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
+    assert_eq!(detail["data"]["position"], start + 1);
+    assert_eq!(detail["data"]["span"], serde_json::json!({ "start": start, "end": end }));
 }
 
 fn assert_statement_token(message: &str, detail: &serde_json::Value, source: &str, token: &str) {
@@ -187,16 +189,13 @@ async fn copy_to_arrow_stream_streams_plain_utf8_at_the_original_cut() {
 }
 
 #[tokio::test]
-async fn duration_literal_overflow_occurs_only_when_query_output_demands_value() {
+async fn duration_literals_use_the_native_temporal_range() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
 
     let frames = client.query("SELECT DURATION 'PT9223372037S'").await;
-    assert_eq!(tags(&frames), b"TEZ");
-    let error: serde_json::Value = serde_json::from_slice(
-        frames[1].1.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap(),
-    ).unwrap();
-    assert_eq!(error["code"], "rtdb.lang/overflow-error");
+    assert_eq!(tags(&frames), b"TDCZ");
+    assert_eq!(rows(&frames), [vec![Some(b"PT2562047H47M17S".to_vec())]]);
 
     let frames = client.query("SELECT DURATION 'PT9223372037S' WHERE FALSE").await;
     assert_eq!(tags(&frames), b"TCZ");
@@ -267,18 +266,20 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
 async fn begin_syntax_errors_report_the_grammar_diagnostic() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    for (sql, expected) in [
-        ("BEGIN not valid sql!", "line 1:6 mismatched input 'not'"),
-        ("BEGIN SERIALIZABLE", "line 1:6 extraneous input 'SERIALIZABLE'"),
+    for (sql, token, expected) in [
+        ("BEGIN not valid sql!", "!", "Invalid character in SQL source"),
+        ("BEGIN SERIALIZABLE", "SERIALIZABLE", "transaction option"),
     ] {
         let frames = client.query(sql).await;
         assert_eq!(tags(&frames), b"EZ", "{sql}");
-        let (_, message, _) = error_fields(&frames[0].1);
+        let (_, message, detail) = error_fields(&frames[0].1);
+        assert_sql_span(&detail, sql.find(token).unwrap(), token.len());
         assert!(message.contains(expected), "{sql}: {message}");
         client.parse("", sql, &[]).await; client.send(b'S', &[]).await;
         let frames = client.through(b'Z').await;
         assert_eq!(tags(&frames), b"EZ", "extended {sql}");
-        let (_, message, _) = error_fields(&frames[0].1);
+        let (_, message, detail) = error_fields(&frames[0].1);
+        assert_sql_span(&detail, sql.find(token).unwrap(), token.len());
         assert!(message.contains(expected), "extended {sql}: {message}");
     }
     drop(client);
@@ -918,6 +919,7 @@ async fn numeric_parameters_keep_numeric_result_types_through_integer_arithmetic
 async fn describe_sends_parameter_oids_only_for_the_reference_statement_kinds() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 0)").await), b"CZ");
     for (name, sql, supplied, expected, result) in [
         ("dml_missing", "UPDATE docs SET v=$2", vec![], Some(vec![]), b'n'),
         ("dml_extra", "DELETE FROM docs", vec![23, 0], Some(vec![23, 25]), b'n'),
@@ -1376,8 +1378,8 @@ async fn simple_batch_rejects_sql_grammar_before_session_effects() {
         "SET TIME ZONE 'America/New_York'; SELEC 7",
         "SET TIME ZONE 'America/New_York'; BEGIN READ ONLY, CLOCK_TIME = )",
         "SET TIME ZONE 'America/New_York'; PREPARE p AS PREPARE q AS SELEC 7",
-        "SET TIME ZONE 'America/New_York'; PREPARE BEGIN AS SELECT 7",
-        "SET TIME ZONE 'America/New_York'; PREPARE p AS PREPARE BEGIN AS SELECT 7",
+        "SET TIME ZONE 'America/New_York'; PREPARE SELECT AS SELECT 7",
+        "SET TIME ZONE 'America/New_York'; PREPARE p AS PREPARE SELECT AS SELECT 7",
         "SET TIME ZONE 'America/New_York';; SELECT 7",
         "SET TIME ZONE 'America/New_York'; XTQL $$($$; SELEC 7",
     ] {
@@ -1413,7 +1415,7 @@ async fn simple_batch_binds_each_statement_and_continues_after_reached_errors() 
     let frames = client.query("PREPARE first_query AS SELECT 7; EXECUTE first_query;").await;
     assert_eq!(tags(&frames), b"CTDCZ");
     assert_eq!(rows(&frames), [vec![Some(b"7".to_vec())]]);
-    for name in ["\"BEGIN\"", "SELECT"] {
+    for name in ["\"BEGIN\"", "ordinary_name"] {
         let frames = client.query(&format!("PREPARE {name} AS SELECT 5; EXECUTE {name};")).await;
         assert_eq!(tags(&frames), b"CTDCZ", "{name}");
         assert_eq!(rows(&frames), [vec![Some(b"5".to_vec())]]);
@@ -1685,22 +1687,20 @@ async fn single_range_grammar_error_keeps_an_extended_transaction_open_until_syn
 async fn simple_batch_reports_the_first_statement_grammar_error_after_lexing() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let limit_all = "Errors parsing SQL statement:\n  - line 1:15 mismatched input 'ALL' expecting {UNSIGNED_INTEGER, POSTGRES_PARAMETER_SPECIFICATION, '?'}".to_owned();
-    let invalid_returning = "Errors parsing SQL statement:\n  - line 3:32 no viable alternative at input 'CAST(aASBLOB'".to_owned();
-    for (source, expected) in [
-        ("SELEC 7; SELECT 1 LIMIT ALL", initial_statement_mismatch(1, 0)),
-        ("SELECT 1 LIMIT ALL; SELEC 7", limit_all),
-        ("SELEC 7; SELECT @", initial_statement_mismatch(1, 0)),
-        ("SELECT 1;\n  INSERT INTO docs (_id) VALUES (1)\n  RETURNING CAST(a /* gap */ AS BLOB), COUNT(ALL *);\nSELECT 2", invalid_returning.clone()),
-        ("SELECT s._id FROM source_docs AS s WHERE s._id > 0;\n  DELETE FROM \"🙂\".\"select\" WHERE \"returning\" = 1\n  RETURNING CAST(a /* gap */ AS BLOB);\nUPDATE docs SET a 1", invalid_returning),
+    for (source, marker, token_len, message_fragment) in [
+        ("SELEC 7; SELECT 1 LIMIT ALL", "SELEC", 5, "expected SELECT"),
+        ("SELECT 1 LIMIT ALL; SELEC 7", "ALL", 3, "LIMIT requires an unsigned integer or parameter"),
+        ("SELEC 7; SELECT @", "@", 1, "Invalid character in SQL source"),
+        ("SELECT 1;\n  INSERT INTO docs (_id) VALUES (1)\n  RETURNING CAST(a /* gap */ AS );\nSELECT 2", ");", 1, "identifier"),
+        ("SELECT '🙂'; DELETE FROM docs RETURNING CAST(a AS ); UPDATE docs SET a 1", ");", 1, "identifier"),
     ] {
         let frames = client.query(source).await;
-        assert_eq!(tags(&frames), b"EZ");
+        assert_eq!(tags(&frames), b"EZ", "{source}");
         assert_eq!(frames[1].1, b"I");
         let (state, message, detail) = error_fields(&frames[0].1);
         assert_eq!(state, "08P01");
-        assert_eq!(message, expected);
-        assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "rtdb.sql/sql-error", "message": expected, "data": {"sql": source}}));
+        assert!(message.contains(message_fragment), "{source}: {message}");
+        assert_sql_span(&detail, source.find(marker).unwrap(), token_len);
     }
     drop(client);
     running.stop().await;
@@ -2130,33 +2130,21 @@ async fn nested_simple_prepare_emits_terminal_planning_warnings_when_the_child_i
 }
 
 #[tokio::test]
-async fn extended_parse_reports_the_reference_multi_statement_grammar_error() {
+async fn extended_parse_reports_native_syntax_before_refusing_multiple_statements() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    for (source, expected) in [
-        ("SELEC 7", initial_statement_mismatch(1, 0)),
-        (
-            "INSERT INTO docs (_id) VALUES (1) RETURNING CAST(a AS BLOB)",
-            "Errors parsing SQL statement:\n  - line 1:54 no viable alternative at input 'CAST(aASBLOB'".to_owned(),
-        ),
-        (
-            "  /* 🙂 leading */\n\tUPDATE \"🙂\".\"select\" SET \"returning\" = $1 RETURNING CAST(a AS BLOB);  ",
-            "Errors parsing SQL statement:\n  - line 2:62 no viable alternative at input 'CAST(aASBLOB'".to_owned(),
-        ),
-        (
-            "SELECT 1; UPDATE docs SET a 1 RETURNING CAST(a AS BLOB); DELETE docs",
-            "Errors parsing SQL statement:\n  - line 1:28 missing '=' at '1'".to_owned(),
-        ),
+    for (source, marker, token_len, message_fragment) in [
+        ("SELEC 7", "SELEC", 5, "expected SELECT"),
+        ("SELECT '🙂';\nSELECT 1 LIMIT ALL; DELETE docs", "ALL", 3, "LIMIT requires an unsigned integer or parameter"),
+        ("SELECT 1; UPDATE docs SET a 1; DELETE docs", "1;", 1, "expected ="),
     ] {
         client.parse("broken", source, &[]).await;
         client.send(b'S', &[]).await;
         let frames = client.through(b'Z').await;
         assert_eq!(tags(&frames), b"EZ");
         let (_, message, detail) = error_fields(&frames[0].1);
-        assert_eq!(message, expected);
-        assert_eq!(detail["code"], "rtdb.sql/sql-error");
-        assert_eq!(detail["category"], "incorrect");
-        assert_eq!(detail["data"]["sql"], source);
+        assert!(message.contains(message_fragment), "{source}: {message}");
+        assert_sql_span(&detail, source.rfind(marker).unwrap(), token_len);
     }
     client.parse("multiple", "SELECT 1; SELECT 2", &[]).await;
     client.send(b'S', &[]).await;
@@ -2581,11 +2569,11 @@ async fn startup_sends_default_application_name_before_server_parameters() {
     assert_eq!(custom_apps, [("application_name", "custom-client")]);
     assert!(!custom_params.iter().any(|(_, v)| v == "RTDB PGWire"));
 
-    let options = "-c datestyle=iso8601é";
+    let options = r"-c application_name=option\ worker --timezone=Europe/London";
     let (mut option_client, option_params) = connect_params(&running.server, &[("options", options)]).await;
-    assert!(option_params.iter().any(|(key, value)| key == "options" && value == options));
-    assert_eq!(rows(&option_client.query("SHOW DateStyle").await), [vec![Some(b"iso8601".to_vec())]]);
-
+    assert!(option_params.iter().all(|(key, _)| key != "options"));
+    assert!(option_params.iter().any(|(key, value)| key == "application_name" && value == "option worker"));
+    assert_eq!(rows(&option_client.query("SHOW TIME ZONE").await), [vec![Some(b"Europe/London".to_vec())]]);
     drop((default_client, custom_client, option_client));
     running.stop().await;
 }
