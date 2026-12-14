@@ -47,21 +47,14 @@ impl HostedCell {
         }
         let memory = MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
-            monotonic: rtdb_effects::system::monotonic(),
-            wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
-            flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
-            memory: Arc::clone(&memory),
             buffer_bytes: 1 << 20,
-            lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
-            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
-            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
-            erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
+            ..DatabaseSettings::placed(
+                rtdb_effects::system::monotonic(), Arc::new(ClosureWall(clock)), Arc::clone(&memory),
+                Arc::new(rtdb_keys::memory::FixedLineageSecret), rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+                rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
+            )
         };
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
@@ -155,11 +148,8 @@ impl HostedCell {
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
-    pub async fn purge_held_answers(&self, db: Uuid) -> Result<()> {
-        let storage = self.collection.erasure(self.logs.storage());
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.store()), db)
-            .purge(storage.object_retirement())
-            .await
+    pub fn object_retirement(&self) -> ObjectRetirement {
+        self.collection.erasure(self.logs.storage()).object_retirement().clone()
     }
 
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a

@@ -137,21 +137,14 @@ impl FakeStorage {
             let memory = MemoryBudget::new(64 << 20);
             let effects = rtdb_effects::system::effects();
             let settings = DatabaseSettings {
-                monotonic: Arc::clone(effects.monotonic()),
-                wall: Arc::clone(effects.wall()),
                 limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
-                fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
-                flush_max_age: Duration::from_secs(60),
                 cache_bytes: 1 << 20,
-                memory: Arc::clone(&memory),
                 buffer_bytes: 1 << 20,
-                lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
-                erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
-                erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
-                adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-                legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
-                erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-                hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
+                ..DatabaseSettings::placed(
+                    Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(&memory),
+                    Arc::new(rtdb_keys::memory::FixedLineageSecret), rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+                    rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
+                )
             };
             let lease = Arc::new(ManualLeaseClock::default());
             let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease))

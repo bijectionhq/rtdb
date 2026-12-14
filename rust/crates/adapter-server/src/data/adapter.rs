@@ -1953,7 +1953,8 @@ mod tests {
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
-            cell.purge_held_answers(DATABASE).await.unwrap();
+            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE)
+                .purge(&cell.object_retirement()).await.unwrap();
             assert!(matches!(port.admit_held_witness(
                 interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
