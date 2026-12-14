@@ -1,34 +1,6 @@
 {
-  "shell": [
-    "change-feed: missing the adapter change feed re-checks scope and reader authority after the snapshot, before delivery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "owner-idle-time-floor: missing R96 the live feed emits only a higher time at the same cut in rust/crates/adapter-server/src/verbs.rs",
-    "registry-discovery-edep: missing R103 a refused live witness carries the report of its own discovery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "sliced-places: missing PO-3 replay requires the exact admissions of the inherited root in rust/crates/tx/src/replay.rs"
-  ],
+  "shell": [],
   "layering": [],
   "cycles": [],
-  "persisted": [
-    "persisted: error.code rtdb.catalog/unknown-procedure changed or disappeared",
-    "persisted: error.code rtdb.catalog/unknown-relation changed or disappeared",
-    "persisted: error.code rtdb.lang/invalid-period changed or disappeared",
-    "persisted: error.code rtdb.lang/unrecognized-configuration-parameter changed or disappeared",
-    "persisted: error.code rtdb.pgwire/invalid-arg-representation changed or disappeared",
-    "persisted: error.code rtdb.regex/undefined-group changed or disappeared",
-    "persisted: error.code rtdb/invalid-date-time changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Answer.Fused.arrow_ipc=1 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Answer.Fused.vector_served=4 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.InterestRenewed.id=1 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.InterestRenewed.lapses_at_micros=2 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Query.Fuse.after=5 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Query.Fuse.limit=4 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Query.Fuse.project=3 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Query.Fuse.text=1 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.Query.Fuse.vector=2 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.RenewInterest.authority=2 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.RenewInterest.id=1 changed or disappeared",
-    "persisted: proto.field rtdb.data.v1.SurfacePurge.Forwarded.acknowledged=1 changed or disappeared",
-    "persisted: proto.message rtdb.data.v1.InterestRenewed changed or disappeared",
-    "persisted: proto.message rtdb.data.v1.RenewInterest changed or disappeared",
-    "persisted: proto.message rtdb.data.v1.SurfacePurge.Forwarded changed or disappeared"
-  ]
+  "persisted": []
 }
