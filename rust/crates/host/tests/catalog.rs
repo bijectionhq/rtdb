@@ -119,13 +119,13 @@ async fn query(context: &Arc<QueryContext>, sql: &str) -> Vec<Vec<Value>> {
 }
 
 #[tokio::test]
-async fn information_schema_test_pg_namespace_has_reference_oids() {
+async fn information_schema_pg_namespace_has_stable_catalog_oids() {
     let context = context(false, None);
     assert_eq!(query(&context, "SELECT oid, nspname, nspowner, nspacl FROM pg_namespace ORDER BY nspname").await, vec![
-        vec![Value::I32(1980112537), Value::Utf8("information_schema".into()), Value::I32(1376455703), Value::Null],
-        vec![Value::I32(2125819141), Value::Utf8("pg_catalog".into()), Value::I32(1376455703), Value::Null],
-        vec![Value::I32(1106696632), Value::Utf8("public".into()), Value::I32(1376455703), Value::Null],
-        vec![Value::I32(683075021), Value::Utf8("xt".into()), Value::I32(1376455703), Value::Null],
+        vec![Value::I32(1_293_199_410), Value::Utf8("information_schema".into()), Value::I32(1_529_305_405), Value::Null],
+        vec![Value::I32(8_633_665), Value::Utf8("pg_catalog".into()), Value::I32(1_529_305_405), Value::Null],
+        vec![Value::I32(2_119_235_542), Value::Utf8("public".into()), Value::I32(1_529_305_405), Value::Null],
+        vec![Value::I32(1_998_037_642), Value::Utf8("xt".into()), Value::I32(1_529_305_405), Value::Null],
     ]);
 }
 
