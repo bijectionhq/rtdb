@@ -201,7 +201,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             let route = self.budget.run(records.read_route(cell, Db(database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
             if route.is_none_or(|route| route.value.pool != pool) { return Ok(None); }
-            Ok(Some((pool, database, writer_epoch, writer)))
+            Ok::<_, Anomaly>(Some((pool, database, writer_epoch, writer)))
         }).buffered(RECOVERY_HEAD_READS);
         let mut homes = Vec::new();
         while let Some(checked) = checks.next().await {

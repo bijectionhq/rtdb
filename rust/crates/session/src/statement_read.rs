@@ -304,10 +304,6 @@ impl StatementRead {
         self.0.reading(async { Ok(()) }).await
     }
 
-    pub async fn delivery_grant(&self) -> Result<DeliveryGrant> {
-        self.0.delivery_grant().await.map(DeliveryGrant::from)
-    }
-
     pub fn database_names(&self) -> impl Iterator<Item = &str> {
         self.0.catalog.database_names()
     }
