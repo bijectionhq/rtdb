@@ -24,7 +24,7 @@
     {
       "paths": ["rust/crates/maintenance/src/jobs.rs"],
       "require": {
-        "the worker checks the channel after decoding and again before sending": "serde_json::from_slice::<JobRequest>[\\s\\S]*?check_live\\(stream\\)\\?;\\s*let reply = match builder\\.build[\\s\\S]*?check_live\\(stream\\)\\?;\\s*write_frame"
+        "the worker checks the channel after decoding and again before sending": "serde_json::from_slice::<JobRequest>[\\s\\S]*?check_live\\(&mut \\*\\*stream\\.get_mut\\(\\)\\)\\?;[\\s\\S]*?builder\\.build[\\s\\S]*?check_live\\(&mut \\*\\*stream\\.get_mut\\(\\)\\)\\?;\\s*write_frame"
       }
     },
     {

@@ -15,7 +15,7 @@ impl JobWorkers for NoWorkers {
     async fn workers(&self, _: &StorageDomain) -> Result<Vec<NodeId>> {
         Ok(Vec::new())
     }
-    async fn request(&self, _: NodeId, _: &rtdb_maintenance::jobs::JobRequest) -> Result<rtdb_maintenance::jobs::JobReply> {
+    async fn request(&self, _: NodeId, _: &rtdb_maintenance::jobs::JobRequest, _: &tokio_util::sync::CancellationToken) -> Result<rtdb_maintenance::jobs::JobReply> {
         panic!("No remote job workers")
     }
 

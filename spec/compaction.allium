@@ -121,4 +121,6 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Only enabled cycle drivers accept automatic signals, including follow-up signals.
 -- A worker installs the requested catalog once and builds against the lineage erasure view at the request's ledger mark.
 -- The writer scans the catalog for units due in its deadline window, and a worker replans only the requested table against all closed units at the mark.
+-- A dispatch pass can build publications for independent tables concurrently, with one active job per table.
+-- Cancelling dispatch stops new work and sends cancellation to the active build, including when a remote writer closes its job connection.
 -- Intrinsic entity-history builds read the owner in bounded pages and keep their staging files through publication.

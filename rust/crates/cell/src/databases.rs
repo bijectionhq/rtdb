@@ -161,10 +161,14 @@ impl JobWorkers for MemberWorkers {
         Ok(self.worker_peers().iter().map(WorkerPeer::node).collect())
     }
 
-    async fn request(&self, worker: NodeId, request: &JobRequest) -> Result<JobReply> {
+    async fn request(&self, worker: NodeId, request: &JobRequest, cancellation: &tokio_util::sync::CancellationToken) -> Result<JobReply> {
         let member = self.worker_peers().into_iter().find(|member| member.node() == worker)
             .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
-        self.request_to(&member, request).await
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => Err(Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")),
+            result = self.request_to(&member, request) => result,
+        }
     }
 }
 
@@ -255,7 +259,7 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);
-        assert_eq!(workers.request(writer_id, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request(writer_id, &request, &cancel).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
 
         publish(2, now, refresh_by, worker_id);
         let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
@@ -266,7 +270,7 @@ mod tests {
         assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
-        assert!(matches!(workers.request(worker_id, &request).await.unwrap(), JobReply::NotOffered));
+        assert!(matches!(workers.request(worker_id, &request, &cancel).await.unwrap(), JobReply::NotOffered));
         cancel.cancel();
         serving.await.unwrap().unwrap();
         assert_eq!(dispatched.load(Ordering::SeqCst), 1);

@@ -4,7 +4,9 @@
 //! so one table's jobs keep landing on one worker while it lives, and to the next one when it does not answer.
 //! A domain with no workers builds in the writer's own process, under the same lease, so a single node still compacts.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
+
+use futures::{StreamExt, stream::FuturesUnordered};
 
 use rtdb_catalog::Decision;
 use rtdb_keys::StorageDomain;
@@ -20,8 +22,11 @@ use super::{RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobReque
 #[async_trait::async_trait]
 pub trait JobWorkers: Send + Sync {
     async fn workers(&self, domain: &StorageDomain) -> Result<Vec<NodeId>>;
-    async fn request(&self, worker: NodeId, request: &JobRequest) -> Result<JobReply>;
+    async fn request(&self, worker: NodeId, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply>;
 }
+
+/// Maximum concurrent tables in one writer pass.
+const TABLE_CONCURRENCY: usize = 4;
 
 /// Passive: sends a writer's jobs to the domain's workers.
 pub struct JobDispatcher {
@@ -41,12 +46,13 @@ impl JobDispatcher {
     }
 
     async fn dispatch_with_cancellation(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<JobReply>> {
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
         let workers = self.workers.workers(self.jobs.domain()).await?;
         if workers.is_empty() {
             let built = self.jobs.build(request, cancellation).await?;
             return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
         }
-        dispatch_remote(self.workers.as_ref(), workers, request).await
+        dispatch_remote(self.workers.as_ref(), workers, request, cancellation).await
     }
 
     /// One pass over the newest Home catalog and its router maintenance.
@@ -131,32 +137,80 @@ impl JobDispatcher {
     async fn publish_requests(
         &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
     ) -> Result<Vec<Decision>> {
-        let mut decisions = Vec::new();
-        for request in requests {
-            if cancellation.is_cancelled() { break; }
-            match self.dispatch_with_cancellation(&request, cancellation).await {
-                // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
-                Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
-                    Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => {}
-                    Err(error) if matches!(&request.job, JobKind::Sections { .. }) => {
-                        tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a file's index section failed");
-                    }
-                    decided => decisions.push(decided?),
-                },
-                Ok(Some(JobReply::NotOffered) | None) => {}
-                Err(error) => {
-                    tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
-                }
-            }
-        }
-        Ok(decisions)
+        run_requests(requests, cancellation, move |request, token| async move {
+            self.publish_request(db_writer, &request, &token).await
+        }).await
     }
 
+    async fn publish_request(
+        &self, db_writer: &dyn JobWriter, request: &JobRequest, cancellation: &CancellationToken,
+    ) -> Result<Option<Decision>> {
+        let reply = self.dispatch_with_cancellation(request, cancellation).await;
+        if cancellation.is_cancelled() { return Ok(None); }
+        match reply {
+            Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+                Err(error) if matches!(&request.job, JobKind::Sections { .. }) => {
+                    tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a file's index section failed");
+                    Ok(None)
+                }
+                decided => decided.map(Some),
+            },
+            Ok(Some(JobReply::NotOffered) | None) => Ok(None),
+            Err(error) => {
+                if let JobKind::Compaction { table, output } = &request.job
+                    && let Ok(trie) = output.parse()
+                {
+                    use crate::CompactionObserver as _;
+                    crate::LoggingCompactionObserver.failed(&crate::CompactionFailure::new(table, &trie, &error));
+                } else {
+                    tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
+                }
+                Ok(None)
+            }
+        }
+    }
 }
 
-async fn dispatch_remote(workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest) -> Result<Option<JobReply>> {
+async fn run_requests<F>(
+    requests: Vec<JobRequest>, cancellation: &CancellationToken,
+    publish: impl Fn(JobRequest, CancellationToken) -> F,
+) -> Result<Vec<Decision>>
+where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
+    let cancellation = &cancellation.child_token();
+    let mut queued = std::collections::VecDeque::from(requests);
+    let mut active = BTreeSet::new();
+    let mut running = FuturesUnordered::new();
+    let mut decisions = Vec::new();
+    let mut failure = None;
+    loop {
+        while !cancellation.is_cancelled() && running.len() < TABLE_CONCURRENCY {
+            let Some(index) = queued.iter().position(|request| !active.contains(request.job.table())) else { break; };
+            let request = queued.remove(index).expect("A queued job was selected");
+            let table = request.job.table().clone();
+            active.insert(table.clone());
+            let publication = publish(request, cancellation.clone());
+            running.push(async move { (table, publication.await) });
+        }
+        let Some((table, result)) = running.next().await else { break; };
+        active.remove(&table);
+        match result {
+            Ok(decision) => decisions.extend(decision),
+            Err(error) => {
+                failure.get_or_insert(error);
+                cancellation.cancel();
+            }
+        }
+    }
+    failure.map_or(Ok(decisions), Err)
+}
+
+async fn dispatch_remote(
+    workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, cancellation: &CancellationToken,
+) -> Result<Option<JobReply>> {
     for node in ranked(&request.affinity(), candidates) {
-        match workers.request(node.clone(), request).await {
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        match workers.request(node.clone(), request, cancellation).await {
             Ok(reply) => return Ok(Some(reply)),
             Err(error) if error.category() == AnomalyCategory::Unavailable => {
                 tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
@@ -198,7 +252,7 @@ mod tests {
             panic!("The caller supplies the candidates")
         }
 
-        async fn request(&self, worker: NodeId, _: &JobRequest) -> Result<JobReply> {
+        async fn request(&self, worker: NodeId, _: &JobRequest, _: &CancellationToken) -> Result<JobReply> {
             let mut seen = self.seen.lock().unwrap();
             seen.push(worker);
             if seen.len() == 1 {
@@ -207,6 +261,41 @@ mod tests {
                 Ok(JobReply::NotOffered)
             }
         }
+    }
+
+    #[tokio::test]
+    async fn dispatch_overlaps_independent_tables_but_never_overtakes_a_job_of_the_same_table() {
+        use rtdb_value::{id::TableRef, timestamp::Timestamp};
+
+        let request = |table, output| JobRequest {
+            database_id: [1; 16],
+            root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
+            ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
+            job: JobKind::Compaction { table: TableRef::new("public", table), output: String::from(output) },
+        };
+        let requests = vec![request("left", "first"), request("left", "second"), request("right", "independent")];
+        let first = tokio::sync::Semaphore::new(0);
+        let independent = tokio::sync::Semaphore::new(0);
+        let started = std::sync::Mutex::new(Vec::new());
+        let cancellation = CancellationToken::new();
+        let (first, independent, started) = (&first, &independent, &started);
+        let mut dispatch = Box::pin(run_requests(requests, &cancellation, move |request, _| async move {
+            let JobKind::Compaction { output, .. } = &request.job else { unreachable!() };
+            started.lock().unwrap().push(output.clone());
+            match output.as_str() {
+                "first" => first.acquire().await.unwrap().forget(),
+                "independent" => independent.acquire().await.unwrap().forget(),
+                _ => {}
+            }
+            Ok(Some(Decision::Applied))
+        }));
+        assert!(futures::poll!(dispatch.as_mut()).is_pending());
+        assert_eq!(&*started.lock().unwrap(), &["first", "independent"]);
+        first.add_permits(1);
+        assert!(futures::poll!(dispatch.as_mut()).is_pending());
+        assert_eq!(&*started.lock().unwrap(), &["first", "independent", "second"]);
+        independent.add_permits(1);
+        assert_eq!(dispatch.await.unwrap(), vec![Decision::Applied; 3]);
     }
 
     #[tokio::test]
@@ -222,10 +311,10 @@ mod tests {
         };
         let order = ranked(&request.affinity(), candidates.clone());
         let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable) };
-        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request).await.unwrap(), Some(JobReply::NotOffered)));
+        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unavailable.seen.lock().unwrap(), &order[..2]);
         let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid) };
-        assert!(dispatch_remote(&invalid, candidates, &request).await.is_err());
+        assert!(dispatch_remote(&invalid, candidates, &request, &CancellationToken::new()).await.is_err());
         assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
     }
 

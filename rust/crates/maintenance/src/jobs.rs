@@ -143,10 +143,7 @@ impl JobRequest {
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.database_id.to_vec();
-        let table = match &self.job {
-            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => table,
-            JobKind::Sections { key, .. } => &key.table,
-        };
+        let table = self.job.table();
         key.extend_from_slice(table.schema.as_bytes());
         key.push(0);
         key.extend_from_slice(table.table.as_bytes());
@@ -201,16 +198,33 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S, check_live: impl Fn(&mut S) -> Result<()>, builder: &dyn JobBuilder,
     cancellation: &CancellationToken,
 ) -> Result<()> {
+    use tokio::io::{AsyncBufReadExt as _, BufReader};
+
+    let mut stream = BufReader::new(stream);
     loop {
         let request = tokio::select! {
             () = cancellation.cancelled() => return Ok(()),
-            frame = read_frame(stream) => match frame? {
+            frame = read_frame(&mut stream) => match frame? {
                 Some(bytes) => serde_json::from_slice::<JobRequest>(&bytes).map_err(malformed)?,
                 None => return Ok(()),
             },
         };
-        check_live(stream)?;
-        let reply = match builder.build(&request, cancellation).await {
+        check_live(&mut **stream.get_mut())?;
+        let token = cancellation.child_token();
+        let build = builder.build(&request, &token);
+        tokio::pin!(build);
+        let result = tokio::select! {
+            result = &mut build => result,
+            peek = stream.fill_buf() => {
+                if !matches!(peek, Ok(bytes) if !bytes.is_empty()) {
+                    token.cancel();
+                    let _ = build.await;
+                    return Ok(());
+                }
+                build.await
+            }
+        };
+        let reply = match result {
             Ok(Some(record)) => WireReply::Built(
                 rtdb_fold_persisted::sections::CatalogPublish(record.planned_under(&request.ledger.0)?).encode()?,
             ),
@@ -218,8 +232,8 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             Err(error) => WireReply::Failed(error),
         };
         let frame = serde_json::to_vec(&reply).map_err(malformed)?;
-        check_live(stream)?;
-        write_frame(stream, &frame).await?;
+        check_live(&mut **stream.get_mut())?;
+        write_frame(&mut stream, &frame).await?;
     }
 }
 
@@ -369,6 +383,39 @@ use std::sync::Mutex;
         tokio::join!(served, asked);
         let seen = builder.1.lock().unwrap().iter().map(|request| request.job.clone()).collect::<Vec<_>>();
         assert_eq!(seen, ["a", "b", "c"].map(|output| request(output).job));
+    }
+
+    #[tokio::test]
+    async fn closing_the_writer_connection_cancels_and_joins_its_build() {
+        struct Waiting {
+            started: tokio::sync::Notify,
+            stopped: std::sync::atomic::AtomicBool,
+        }
+
+        #[async_trait::async_trait]
+        impl JobBuilder for Waiting {
+            async fn build(&self, _: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+                self.started.notify_one();
+                cancellation.cancelled().await;
+                self.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+                Err(crate::closed())
+            }
+        }
+
+        let (mut writer, mut worker) = tokio::io::duplex(8192);
+        let builder = Waiting { started: Default::default(), stopped: Default::default() };
+        let cancellation = CancellationToken::new();
+        let server = serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation);
+        let client = async {
+            write_frame(&mut writer, &serde_json::to_vec(&request("waiting")).unwrap()).await.unwrap();
+            builder.started.notified().await;
+            drop(writer);
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::join!(server, client)
+        }).await.unwrap();
+        result.unwrap();
+        assert!(builder.stopped.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[tokio::test]
