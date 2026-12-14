@@ -55,7 +55,7 @@ impl Upload {
             match &mut arguments { Some(arguments) => arguments.append(next).map_err(status)?, None => arguments = Some(next) }
         }
         if arguments.is_none() {
-            if let Some(batch) = self.decoder.empty_batch()? {
+            if let Some(batch) = self.decoder.empty_batch() {
                 arguments = Some(UploadedSqlArguments::from_arrow(batch, self.service.memory()).map_err(status)?);
             }
         }
@@ -90,7 +90,7 @@ impl Service {
                     let params = match upload.next().await? {
                         Some(batch) if batch.as_record_batch().num_columns() != 0 => Some(wire::BoundParameters::new(batch, self.memory())?),
                         Some(_) => None,
-                        None => upload.decoder.empty_batch()?
+                        None => upload.decoder.empty_batch()
                             .map(|batch| wire::BoundParameters::new(batch, self.memory())).transpose()?,
                     };
                     *prepared.params.lock().expect("prepared parameters lock") = params; Ok(Vec::new())

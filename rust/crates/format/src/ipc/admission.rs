@@ -1,7 +1,8 @@
 //! Arrow IPC layout inspection, memory admission bounds, and stream admission.
 
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, Read, Seek, SeekFrom};
+use std::num::TryFromIntError;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use super::{
     decoded_schema, invalid, nulls, read_error,
     read::{
         OwnedStream, StreamSource, align_ipc_block, decode_schema_message, decode_stream_batch,
-        normalize_message_null_counts, revalidate_normalized_message, schema_message_metadata,
+        revalidate_normalized_message, schema_message_metadata,
         stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
@@ -386,11 +387,18 @@ fn visit_decoded_buffer_lengths(batch: arrow_ipc::RecordBatch<'_>, body_length: 
 }
 
 pub(super) fn codec_workspace(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
-    match batch.compression().map(|compression| compression.codec()) {
+    match batch.compression() {
         None => Ok(0),
-        Some(arrow_ipc::CompressionType::LZ4_FRAME) => Ok(64 << 20),
-        Some(arrow_ipc::CompressionType::ZSTD) => Ok(1 << 20),
-        _ => Err(invalid("Unknown Arrow compression codec")),
+        Some(compression) => codec_workspace_bytes(compression.codec())
+            .ok_or_else(|| invalid("Unknown Arrow compression codec")),
+    }
+}
+
+pub(super) fn codec_workspace_bytes(codec: arrow_ipc::CompressionType) -> Option<usize> {
+    match codec {
+        arrow_ipc::CompressionType::LZ4_FRAME => Some(64 << 20),
+        arrow_ipc::CompressionType::ZSTD => Some(1 << 20),
+        _ => None,
     }
 }
 
@@ -408,15 +416,42 @@ pub(super) fn decoded_buffer_span(
     buffer: &arrow_ipc::Buffer, body_length: usize, compressed: bool,
     compressed_length: impl FnOnce(usize) -> Result<i64>,
 ) -> Result<(Range<usize>, usize, bool)> {
-    let start = usize::try_from(buffer.offset()).map_err(invalid)?;
-    let length = usize::try_from(buffer.length()).map_err(invalid)?;
-    let end = allocation_add(start, length)?;
-    if end > body_length { return Err(invalid("Arrow buffer exceeds its message body")); }
+    checked_buffer_layout(buffer, body_length, compressed, compressed_length).map_err(|error| match error {
+        BufferLayoutError::Integer(error) => invalid(error),
+        BufferLayoutError::ExtentOverflow => invalid("Arrow allocation exceeds addressable memory"),
+        BufferLayoutError::OutsideBody => invalid("Arrow buffer exceeds its message body"),
+        BufferLayoutError::MissingPrefix => invalid("Compressed Arrow buffer has no length"),
+        BufferLayoutError::Read(error) => error,
+    })
+}
+
+pub(super) enum BufferLayoutError<E> {
+    Integer(TryFromIntError),
+    ExtentOverflow,
+    OutsideBody,
+    MissingPrefix,
+    Read(E),
+}
+
+pub(super) fn checked_buffer_layout<E>(
+    buffer: &arrow_ipc::Buffer,
+    body_length: usize,
+    compressed: bool,
+    compressed_length: impl FnOnce(usize) -> std::result::Result<i64, E>,
+) -> std::result::Result<(Range<usize>, usize, bool), BufferLayoutError<E>> {
+    let start = usize::try_from(buffer.offset()).map_err(BufferLayoutError::Integer)?;
+    let length = usize::try_from(buffer.length()).map_err(BufferLayoutError::Integer)?;
+    let end = start.checked_add(length).ok_or(BufferLayoutError::ExtentOverflow)?;
+    if end > body_length { return Err(BufferLayoutError::OutsideBody); }
     let span = start..end;
     if !compressed || length == 0 { return Ok((span, length, false)); }
-    if length < 8 { return Err(invalid("Compressed Arrow buffer has no length")); }
-    let decoded = compressed_length(start)?;
-    if decoded == -1 { Ok((span, length - 8, false)) } else { Ok((span, usize::try_from(decoded).map_err(invalid)?, decoded > 0)) }
+    if length < 8 { return Err(BufferLayoutError::MissingPrefix); }
+    let decoded = compressed_length(start).map_err(BufferLayoutError::Read)?;
+    if decoded == -1 {
+        Ok((span, length - 8, false))
+    } else {
+        Ok((span, usize::try_from(decoded).map_err(BufferLayoutError::Integer)?, decoded > 0))
+    }
 }
 
 pub(super) fn decoded_buffer_bound(length: usize) -> Result<usize> { allocation_add(allocation_mul(length, 4)?, 512) }
@@ -430,31 +465,42 @@ pub(super) fn validate_lz4_batch(batch: arrow_ipc::RecordBatch<'_>, body: &[u8])
     if !batch.compression().is_some_and(|compression| compression.codec() == arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
     if let Some(buffers) = batch.buffers() {
         for buffer in buffers {
-            let start = usize::try_from(buffer.offset()).map_err(invalid)?;
-            let length = usize::try_from(buffer.length()).map_err(invalid)?;
-            let bytes = body.get(start..allocation_add(start, length)?).ok_or_else(|| invalid("Arrow buffer exceeds its message body"))?;
-            if bytes.is_empty() { continue; }
-            let prefix: [u8; 8] = bytes.get(..8).ok_or_else(|| invalid("Compressed Arrow buffer has no length"))?.try_into().map_err(invalid)?;
-            let expected = i64::from_le_bytes(prefix);
-            if expected == -1 || expected == 0 { continue; }
-            let expected = usize::try_from(expected).map_err(invalid)?;
-            validate_lz4_frame(&bytes[8..], expected)?;
+            let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
+                compressed_buffer_length(body, start)
+            })?;
+            if decompresses { validate_lz4_frame(&body[span.start + 8..span.end], expected)?; }
         }
     }
     Ok(())
 }
 
 pub(super) fn validate_lz4_frame(bytes: &[u8], expected: usize) -> Result<()> {
+    check_lz4_frame(bytes, expected).map_err(|error| match error {
+        Lz4FrameError::Read(error) => invalid(error),
+        Lz4FrameError::ExtentOverflow => invalid("Arrow allocation exceeds addressable memory"),
+        Lz4FrameError::Oversize => invalid("LZ4 data exceeds its declared Arrow buffer length"),
+        Lz4FrameError::Short => invalid("LZ4 data differs from its declared Arrow buffer length"),
+    })
+}
+
+pub(super) enum Lz4FrameError {
+    Read(std::io::Error),
+    ExtentOverflow,
+    Oversize,
+    Short,
+}
+
+pub(super) fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(), Lz4FrameError> {
     let mut decoder = lz4_flex::frame::FrameDecoder::new(bytes);
-    let mut scratch = [0; 8192];
-    let mut decoded = 0;
+    let mut decoded = 0usize;
     loop {
-        let read = decoder.read(&mut scratch).map_err(invalid)?;
-        if read == 0 { break; }
-        decoded = allocation_add(decoded, read)?;
-        if decoded > expected { return Err(invalid("LZ4 data exceeds its declared Arrow buffer length")); }
+        let block = decoder.fill_buf().map_err(Lz4FrameError::Read)?.len();
+        if block == 0 { break; }
+        decoded = decoded.checked_add(block).ok_or(Lz4FrameError::ExtentOverflow)?;
+        if decoded > expected { return Err(Lz4FrameError::Oversize); }
+        decoder.consume(block);
     }
-    if decoded != expected { return Err(invalid("LZ4 data differs from its declared Arrow buffer length")); }
+    if decoded != expected { return Err(Lz4FrameError::Short); }
     Ok(())
 }
 

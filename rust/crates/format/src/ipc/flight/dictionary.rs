@@ -6,9 +6,8 @@ use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedColumn;
-use tonic::Status;
 
-use super::status;
+use super::FlightDecodeError;
 
 #[allow(deprecated)]
 pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
@@ -40,7 +39,7 @@ pub(super) fn decode(
     body_charge: Option<Arc<MemoryReservation>>,
     version: &MetadataVersion,
     memory: &Arc<MemoryBudget>,
-) -> Result<FundedColumn, Status> {
+) -> Result<FundedColumn, FlightDecodeError> {
     let raw_body = Buffer::from(body);
     let (body, body_owner) = match body_charge {
         Some(reservation) => rtdb_columnar::ipc::fund_ipc_body(&raw_body, reservation, None),
@@ -56,13 +55,5 @@ pub(super) fn decode(
         memory,
         None,
     )
-    .map_err(status)
-}
-
-pub(super) fn append(
-    current: &FundedColumn,
-    incoming: &FundedColumn,
-    memory: &Arc<MemoryBudget>,
-) -> Result<FundedColumn, Status> {
-    rtdb_columnar::kernel::concat(&[current, incoming], memory).map_err(status)
+    .map_err(FlightDecodeError::Admission)
 }

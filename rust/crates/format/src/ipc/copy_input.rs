@@ -1,13 +1,13 @@
 //! Structural preflight and whole-input decoder bounds for Arrow COPY FROM.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Anomaly;
 
 use super::{
-    admission::record_batch_descriptor_bound,
+    admission::{BufferLayoutError, checked_buffer_layout, record_batch_descriptor_bound},
     read::{read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
@@ -124,9 +124,10 @@ fn message_allocation(
     let next = body.checked_add(body_length).filter(|next| *next <= end)
         .ok_or(CopyInputError::Framing("IPC body exceeds file"))?;
     let record = message.header_as_record_batch().is_some();
+    let body_bytes = usize::try_from(body_length).map_err(read_error)?;
     let mut bound = add(
         scaled(length, 64, 0, "IPC metadata allocation overflow")?,
-        scaled(usize::try_from(body_length).map_err(read_error)?, 4, 0, "IPC body allocation overflow")?,
+        scaled(body_bytes, 4, 0, "IPC body allocation overflow")?,
     )?;
     if let Some(batch) = stream_batch_header(&message) {
         let compressed = batch.compression().is_some();
@@ -141,24 +142,19 @@ fn message_allocation(
             }
         }
         for buffer in batch.buffers().into_iter().flatten() {
-            let start = u64::try_from(buffer.offset()).map_err(read_error)?;
-            let size = u64::try_from(buffer.length()).map_err(read_error)?;
-            if start.checked_add(size).is_none_or(|end| end > body_length) {
-                return Err(CopyInputError::Framing("Arrow buffer exceeds IPC body"));
-            }
-            let decoded = if compressed && size != 0 {
-                if size < 8 { return Err(CopyInputError::Framing("Compressed Arrow buffer has no length")); }
-                reader.seek(SeekFrom::Start(body + start)).map_err(read_error)?;
+            let (_, decoded, _) = checked_buffer_layout(buffer, body_bytes, compressed, |start| {
+                reader.seek(SeekFrom::Start(body + start as u64))?;
                 let mut value = [0; 8];
-                reader.read_exact(&mut value).map_err(read_error)?;
-                match i64::from_le_bytes(value) {
-                    -1 => size - 8,
-                    length => u64::try_from(length).map_err(read_error)?,
+                reader.read_exact(&mut value)?;
+                Ok::<_, io::Error>(i64::from_le_bytes(value))
+            }).map_err(|error| match error {
+                BufferLayoutError::Integer(error) => read_error(error),
+                BufferLayoutError::ExtentOverflow | BufferLayoutError::OutsideBody => {
+                    CopyInputError::Framing("Arrow buffer exceeds IPC body")
                 }
-            } else {
-                size
-            };
-            let decoded = usize::try_from(decoded).map_err(read_error)?;
+                BufferLayoutError::MissingPrefix => CopyInputError::Framing("Compressed Arrow buffer has no length"),
+                BufferLayoutError::Read(error) => read_error(error),
+            })?;
             bound = add(bound, scaled(decoded, 4, 512, "Arrow decompression allocation overflow")?)?;
         }
     }

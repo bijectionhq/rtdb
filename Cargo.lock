@@ -4679,7 +4679,6 @@ dependencies = [
  "bytes",
  "futures",
  "http 1.5.0",
- "lz4_flex",
  "prost",
  "rtdb-auth",
  "rtdb-budget",
