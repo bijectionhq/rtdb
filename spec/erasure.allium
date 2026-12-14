@@ -23,6 +23,8 @@
 -- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
 -- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
 -- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
+-- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the digest of the sealed certificate.
+-- The effect consumer checks the outstanding challenge and consults independent live generation evidence before using certified coverage.
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Client erasure requires the independent Erase right, a proved actor and whole-target label coverage.

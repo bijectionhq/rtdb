@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs"],
+      "require": {
+        "read attestation verifies the outstanding route and challenge under the selected slot": "(?s)pub fn verify\\(.*?Statement::from_read\\(read, context, slot\\.version\\(\\)\\).*?\\.verify\\(slot\\.key\\(\\)\\)\\?;.*?if signed != expected.*?route_generation != context\\.route_generation\\.get\\(\\).*?certified\\.database != context\\.database\\.0 \\|\\| certified\\.writer_epoch != context\\.writer_epoch\\.get\\(\\).*?challenge: context\\.challenge,.*?sealed_digest: Sha256::digest\\(&read\\.sealed_certificate\\)",
+        "the relayed canonical seal distinguishes the logical cut from the keeper position": "(?s)const DOMAIN: &'static str = \"rtdb\\.data\\.v1/recovery-certificate-read/v1\";.*?encoder\\.array\\(9\\).*?wire\\.u64\\(self\\.activation\\).*?put_family\\(wire, self\\.checked\\).*?wire\\.i64\\(self\\.now\\).*?self\\.certified\\.encode\\(wire\\).*?wire\\.bytes\\(&self\\.sealed_digest\\).*?wire\\.array\\(13\\)\\?\\.array\\(3\\)\\?\\.bytes\\(&self\\.database\\)\\?\\.u64\\(self\\.version\\)\\?\\.i64\\(self\\.cut_time\\).*?put_family\\(wire, self\\.family\\)\\?;\\s*wire\\.u64\\(self\\.log_position\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/data/service/recovery.rs"],
       "require": {
         "disabled recovery reads check the request, exact bound authority and unrestricted scope before admitting unavailability": "(?s)decode::data::database\\(&body\\.database_id\\)\\?;.*?require\\(body\\.expected_writer_epoch > 0,.*?require\\(body\\.challenge\\.len\\(\\) == 32,.*?require_unrestricted_read\\(&request\\.admitted\\.principal\\(\\)\\.reader_scope\\(&body\\.database\\)\\).*?self\\.unary_writer_read\\(.*?\\(&body\\.database, Some\\(body\\.expected_writer_epoch\\), &body\\.database_id\\).*?match call\\.bound_scope\\(\\)\\.await.*?require_unrestricted_read\\(&call\\.reader_scope\\(\\)\\).*?Outcome::RecoveryCertificateUnavailable"
