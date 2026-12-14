@@ -3,6 +3,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell::decide::{LossEvidence, Outcome, Place};
+use rtdb_database::attached::TenantAccess;
+use rtdb_value::names::CellName;
+use rtdb_value::tenant::TenantMember;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
@@ -172,7 +175,9 @@ fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleAc
 }
 
 async fn publish_source(heads: &QuietHeads, acts: &LifecycleActs, records: &ControlRecords, db: Db, name: &DatabaseName) {
-    records.create_named(acts.cell(), db, &NamedRecord::new(name.as_str())).await.unwrap();
+    let access = TenantAccess::for_local(CellName::try_from(acts.cell().to_string()).unwrap(), "alice").unwrap();
+    let named = NamedRecord { birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
+    records.create_named(acts.cell(), db, &named).await.unwrap();
     records.bind_name(acts.cell(), acts.pool(), name.as_str(), db, RouteClaim::Claim).await.unwrap();
     heads.insert_hot(db);
 }
@@ -199,6 +204,11 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
 
             assert!(matches!(loss.await.unwrap(), LifecycleOutcome::Lost { successor: s, .. } if s == successor));
             assert!(matches!(heads.read_standing(db).await.unwrap().2, Standing::Ended(TerminalDecision::Lost { .. })));
+            let source = records.binding(acts.cell(), db).await.unwrap().unwrap();
+            let successor = records.binding(acts.cell(), successor).await.unwrap().unwrap();
+            assert_eq!(successor.access, source.access);
+            assert!(successor.access.admits(Some(TenantMember::Local("alice"))));
+            assert!(!successor.access.admits(Some(TenantMember::Local("bob"))));
         })
     });
 }

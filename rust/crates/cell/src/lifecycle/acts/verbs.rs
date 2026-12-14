@@ -291,14 +291,8 @@ impl LifecycleActs {
             admit_fork_filter(filter)?;
         }
         self.records.require_rebuildable(&self.cell, parent).await?;
-        let source = self.records.binding(&self.cell, parent).await?;
-        let access = match source.map(|binding| binding.access) {
-            Some(AttachmentAccess::Open) => TenantAccess::Open,
-            Some(AttachmentAccess::Restricted { identities, .. }) => TenantAccess::restricted(identities),
-            Some(AttachmentAccess::Closed) | None => TenantAccess::Hidden,
-        };
         let named = NamedRecord {
-            birth_access: Some(access),
+            birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
@@ -313,6 +307,15 @@ impl LifecycleActs {
             writer_epoch: born.writer_epoch,
             pool: self.pool.clone(),
             birth_bytes: born.birth_bytes,
+        })
+    }
+
+    async fn inherited_tenant_access(&self, source: Db) -> Result<TenantAccess> {
+        let binding = self.records.binding(&self.cell, source).await?;
+        Ok(match binding.map(|binding| binding.access) {
+            Some(AttachmentAccess::Open) => TenantAccess::Open,
+            Some(AttachmentAccess::Restricted { identities, .. }) => TenantAccess::restricted(identities),
+            Some(AttachmentAccess::Closed) | None => TenantAccess::Hidden,
         })
     }
 
@@ -773,7 +776,12 @@ impl LifecycleActs {
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
-        let named = NamedRecord { succeeds: Some(db), ordering, ..NamedRecord::new(successor_name.as_str()) };
+        let named = NamedRecord {
+            succeeds: Some(db),
+            ordering,
+            birth_access: Some(self.inherited_tenant_access(db).await?),
+            ..NamedRecord::new(successor_name.as_str())
+        };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window, custody_edep }, named, IdClaim::Again).await?;
         // A declared loss introduces no predecessor dues. Its previous report remains
         // in force until End, so planning the seal needs no read from the lost segment.

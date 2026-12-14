@@ -972,6 +972,7 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
 rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits before birthing the successor and sealing End.Lost.
     -- The successor inherits the latest authenticated durable root or the birth root when no checkpoint stands.
+    -- The successor's birth preserves the lost database's effective tenant access.
     -- Sealing the loss needs no read above that durable cut.
     -- The exact due report replaces the predecessor's standing dues after the seal.
     -- The End CAS checks that the exact head annex it replaces is well formed, including on an annex-only retry.
