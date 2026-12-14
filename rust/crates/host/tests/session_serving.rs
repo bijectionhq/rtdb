@@ -2145,6 +2145,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
         name: "by_text".into(),
         kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
+    let projection = rtdb_typed::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"a", Some("before"))]);
@@ -2156,10 +2157,16 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 
     let table = notes().table_ref();
     let head = writer.applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
-    let sections = head.snapshot().trie_entries(&table).into_iter().map(|trie| trie.index_sections())
-        .max_by_key(|sections| sections.last_written).unwrap();
-    let [(_, lost)] = sections.sections.as_slice() else { panic!("expected the updated row's total section") };
-    cell.lose_units(&BTreeSet::from([lost.key.clone()])).await;
+    let lost = head.snapshot().trie_entries(&table).into_iter()
+        .flat_map(|trie| {
+            let sections = trie.index_sections();
+            sections.sections.iter().filter(move |((identity, _), _)| *identity == projection)
+                .map(move |(_, section)| (sections.last_written, &section.key))
+        })
+        .max_by_key(|(last_written, _)| *last_written)
+        .expect("the updated row publishes the by_text total section");
+    assert!(lost.0.is_some_and(|last_written| last_written >= second.basis.position()));
+    cell.lose_units(&BTreeSet::from([lost.1.clone()])).await;
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let query = |value: &str| notes_query(Shape::Total { frame: None, index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
@@ -2189,6 +2196,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     definition.indexes.push(IndexDef {
         name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
+    let projection = rtdb_typed::index_projection::section_key(&definition, "by_text", 0).unwrap().identity;
     let put = |text, until| {
         let mut mutation = note_write(b"a", Some(text));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
@@ -2219,7 +2227,8 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
     assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time));
     let sections = head.snapshot().trie_entries(&table).into_iter().flat_map(|trie| {
-        trie.index_sections().sections.iter().map(|(_, object)| object.key.clone())
+        trie.index_sections().sections.iter().filter(|((identity, _), _)| *identity == projection)
+            .map(|(_, object)| object.key.clone())
     }).collect::<Vec<_>>();
     let files = driver.handle().files();
     assert!(!sections.is_empty());
