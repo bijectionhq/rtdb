@@ -5,7 +5,6 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_plan::access::IdentityParameters;
 use rtdb_value::error::Result;
 
 /// The statements of `sql`, bound against `head`'s catalog: what a write's route reads (SHARD-v1 §3).
@@ -14,14 +13,6 @@ pub(crate) fn bound_statements(head: &CapturedHead, database: &str, sql: &str, m
     rtdb_sql::parse_in(sql, memory)?.into_iter()
         .map(|statement| Ok(statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?.statement))
         .collect()
-}
-
-/// A statement routed before it is executed binds no parameter values: a parameter bounds no place.
-pub(crate) struct NoParameters;
-
-impl IdentityParameters for NoParameters {
-    fn known(&self, _index: usize) -> Option<&rtdb_value::value::Value> { None }
-    fn arrow_cell(&self, _index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { None }
 }
 
 struct Lookups<'a> {

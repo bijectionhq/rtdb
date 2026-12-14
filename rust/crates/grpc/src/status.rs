@@ -1,10 +1,7 @@
 //! Status helpers shared by the RTDB gRPC services.
 
 use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
-use rtdb_wire::{
-    error_codec,
-    grpc::{anomaly, as_status, detail, with_error_detail},
-};
+use rtdb_wire::grpc::{anomaly, as_status, detail};
 use tonic::{Code, Status};
 
 pub fn incorrect(message: &str) -> Status {
@@ -28,20 +25,6 @@ pub fn unavailable(message: &str) -> Status {
         crate::errors::UNAVAILABLE,
         message,
     ))
-}
-
-pub fn map_read_status(status: Status) -> Status {
-    if status.code() != Code::Unauthenticated {
-        return map_status(status);
-    }
-    if status.metadata().get_bin("rtdb-error-bin").is_some() {
-        return status;
-    }
-    let detail = error_codec::encode_code(
-        crate::errors::UNAUTHENTICATED,
-        status.message(),
-    );
-    with_error_detail(status, detail)
 }
 
 pub fn map_status(status: Status) -> Status {

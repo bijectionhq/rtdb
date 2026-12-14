@@ -54,35 +54,6 @@ impl S3CredentialPort for AwsBoundCredentials {
     }
 }
 
-/// Static AWS credentials supplied explicitly by host configuration.
-pub struct StaticAwsCredentials {
-    credential: S3Credential,
-}
-
-impl StaticAwsCredentials {
-    pub fn new(
-        access_key_id: impl Into<String>,
-        secret_access_key: impl Into<String>,
-        session_token: Option<String>,
-    ) -> Self {
-        Self {
-            credential: S3Credential {
-                access_key_id: access_key_id.into(),
-                secret_access_key: secret_access_key.into(),
-                session_token,
-                expires_at: None,
-            },
-        }
-    }
-}
-
-#[async_trait]
-impl S3CredentialPort for StaticAwsCredentials {
-    async fn credential(&self) -> Result<S3Credential> {
-        Ok(self.credential.clone())
-    }
-}
-
 #[derive(Deserialize)]
 struct AwsTokenFilePayload {
     access_key_id: String,

@@ -70,13 +70,6 @@ impl ResolvesServerCert for ChargedIdentity {
     fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> { Some(Arc::clone(&self.key)) }
 }
 
-/// The TLS identity a private Flight listener serves from `directory`'s `certificate.pem` and `key.pem`.
-pub(crate) fn private_flight_tls(directory: &std::path::Path) -> Result<rustls::ServerConfig> {
-    let certificate = read_private_input(&directory.join("certificate.pem"), 64 * 1024)?;
-    let key = Zeroizing::new(read_private_input(&directory.join("key.pem"), 64 * 1024)?);
-    from_pem_identity(&certificate, &key)
-}
-
 /// Reads a regular file no group or other user can read, of at most `limit` bytes.
 fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
