@@ -22,9 +22,10 @@ use parking_lot::{Mutex, RwLock};
 use rtdb_effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
+use crate::lifecycle::DispatchBudget;
 use crate::records::{
     CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
-    MembershipSummaryRecord, membership_view_bucket,
+    MembershipSummaryRecord, ProbeCoverage, membership_view_bucket,
 };
 use crate::registers::Registers;
 use crate::registers::ring_position;
@@ -55,6 +56,7 @@ pub enum HomeWriter {
 }
 
 /// A checked advertisement for a writer in an exact cell and pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WriterPeer {
     cell: Cell,
     pool: Pool,
@@ -76,7 +78,7 @@ impl WriterPeer {
 
     pub fn addr(&self) -> &str { &self.addr }
 
-    pub(crate) fn node(&self) -> &NodeId { &self.node }
+    pub fn node(&self) -> &NodeId { &self.node }
 
     pub(crate) fn writer(&self) -> logkeeper_contract::KeyDigest { self.writer }
 
@@ -122,11 +124,25 @@ const CELL_REFRESH_CONCURRENCY: usize = 32;
 /// Log entries a checkpoint may trail its summary by before the refresher writes a new checkpoint.
 pub(crate) const COMPACT_EVERY: u64 = 64;
 
+/// The already-admitted routing key and its schema requirements.
+pub(crate) struct DispatchQuery<'a> {
+    pub(crate) cell: &'a Cell,
+    pub(crate) pool: &'a Pool,
+    pub(crate) key: &'a str,
+    pub(crate) schemas: Option<&'a AdmittedSchemas>,
+}
+
+pub(crate) enum DispatchResolution {
+    Live(Vec<WriterPeer>),
+    NoEligibleMember,
+    Unknown,
+}
+
 /// The latest published membership views. A node follows its own pool and a cell edge follows each pool.
 pub struct Membership {
     pools: RwLock<BTreeMap<Pool, Arc<PoolView>>>,
     changed: tokio::sync::watch::Sender<()>,
-    arrivals: Mutex<BTreeMap<Pool, Weak<PoolArrival>>>,
+    dispatch_probes: Mutex<BTreeMap<Pool, Weak<DispatchProbe>>>,
 }
 
 impl Default for Membership {
@@ -134,27 +150,29 @@ impl Default for Membership {
         Self {
             pools: RwLock::default(),
             changed: tokio::sync::watch::channel(()).0,
-            arrivals: Mutex::default(),
+            dispatch_probes: Mutex::default(),
         }
     }
 }
 
-/// One pending first-create wait, owned by its callers.
-struct PoolArrival {
+/// One bounded authority refresh and point-read probe, driven by its callers.
+struct DispatchProbe {
     membership: Weak<Membership>,
     pool: Pool,
-    ready: Shared<BoxFuture<'static, ()>>,
+    budget: DispatchBudget,
+    observed: tokio::sync::watch::Receiver<Vec<MemberRecord>>,
+    settled: Shared<BoxFuture<'static, ProbeCoverage>>,
 }
 
-impl Drop for PoolArrival {
+impl Drop for DispatchProbe {
     fn drop(&mut self) {
         if let Some(membership) = self.membership.upgrade() {
-            let mut arrivals = membership.arrivals.lock();
-            if arrivals
+            let mut probes = membership.dispatch_probes.lock();
+            if probes
                 .get(&self.pool)
                 .is_some_and(|wait| wait.strong_count() == 0)
             {
-                arrivals.remove(&self.pool);
+                probes.remove(&self.pool);
             }
         }
     }
@@ -262,7 +280,6 @@ pub struct PoolView {
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
-    arrival_through: Millis,
     pub(crate) workers: Vec<MemberRecord>,
     /// The pool's read followers, every one the summary leases, sorted by ring key.
     followers: Vec<Candidate>,
@@ -369,18 +386,9 @@ impl PoolView {
         followers.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let repair_expiry = RingExpiry::new(&nodes);
-        // A shared arrival serves every create key. The first K ring positions
-        // for each key must include an undrained writer before a partial view can release it.
-        let arrival_through = (0..nodes.len()).map(|start| {
-            (0..K.min(nodes.len()))
-                .map(|offset| &nodes[(start + offset) % nodes.len()].record)
-                .filter(|record| !record.draining())
-                .map(|record| record.expires_at_millis)
-                .max().unwrap_or(0)
-        }).min().unwrap_or(0);
         Ok(Self {
             version: summary.version, tag, summary: Arc::new(summary), adverts, log, records, nodes, node_positions,
-            repair_expiry, arrival_through, workers, followers, cache_zones,
+            repair_expiry, workers, followers, cache_zones,
         })
     }
 
@@ -422,10 +430,6 @@ impl PoolView {
         } else {
             CensusCoverage::Incomplete
         }
-    }
-
-    fn settles_arrival(&self, now: Millis) -> bool {
-        self.is_fresh(now) && (self.coverage().is_complete() || self.arrival_through > now)
     }
 
     /// Every data member with both an advertisement and a lease, by node.
@@ -484,6 +488,13 @@ impl PoolView {
     pub fn rank(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
         if !self.is_fresh(now) { return Vec::new(); }
         placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, schemas)
+    }
+
+    fn writer_peers(&self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<WriterPeer> {
+        self.rank(key, now, schemas).into_iter().filter_map(|candidate| {
+            let valid_before = self.refresh_by().min(candidate.record.expires_at_millis);
+            WriterPeer::observed(cell, pool, &candidate.record, valid_before)
+        }).collect()
     }
 
     /// The followers a read of `key` is relayed to, best first: every live, undrained follower that reads `schemas`,
@@ -671,10 +682,7 @@ impl Membership {
         &self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>,
     ) -> Vec<WriterPeer> {
         let Some(view) = self.pool(pool) else { return Vec::new() };
-        view.rank(key, now, schemas).into_iter().filter_map(|candidate| {
-            let valid_before = view.refresh_by().min(candidate.record.expires_at_millis);
-            WriterPeer::observed(cell, pool, &candidate.record, valid_before)
-        }).collect()
+        view.writer_peers(cell, pool, key, now, schemas)
     }
 
     pub(crate) fn resolve_followers(
@@ -724,83 +732,101 @@ impl Membership {
 
     pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> { self.changed.subscribe() }
 
-    /// Shares a bounded wait for usable membership evidence across concurrent lifecycle acts in a pool.
-    pub(crate) async fn await_initial_view(
-        self: &Arc<Self>,
-        registers: &Registers,
-        pool: &Pool,
-        wall: &Arc<dyn WallClock>,
-    ) {
-        if self.pool(pool).is_some_and(|view| view.settles_arrival(crate::wall_millis(wall.as_ref()))) {
-            return;
+    /// Resolve a routing demand through the latest joined publication and one shared bounded probe.
+    pub(crate) async fn resolve_dispatch(
+        self: &Arc<Self>, registers: &Registers, wall: &Arc<dyn WallClock>,
+        query: DispatchQuery<'_>, budget: DispatchBudget,
+    ) -> DispatchResolution {
+        let mut published = self.changes();
+        for _ in 0..2 {
+            if budget.expired() { break; }
+            let now = crate::wall_millis(wall.as_ref());
+            let peers = self.ranked_writer_peers(query.cell, query.pool, query.key, now, query.schemas);
+            if !peers.is_empty() && !budget.expired() { return DispatchResolution::Live(peers); }
+            if budget.expired() { break; }
+
+            let probe = self.dispatch_probe(registers, query.pool, budget);
+            let mut observed = probe.observed.clone();
+            let mut work = probe.settled.clone();
+            let mut settlement = None;
+            while !budget.expired() && (settlement.is_some() || !probe.budget.expired()) {
+                let now = crate::wall_millis(wall.as_ref());
+                let view = self.pool(query.pool);
+                if let Some(view) = &view {
+                    let peers = view.writer_peers(query.cell, query.pool, query.key, now, query.schemas);
+                    if !peers.is_empty() && !budget.expired() { return DispatchResolution::Live(peers); }
+                }
+
+                let candidates = observed.borrow_and_update().iter().cloned().map(Candidate::of).collect();
+                let peers: Vec<_> = placement_order(query.key, candidates, now, query.schemas).into_iter()
+                    .filter_map(|candidate| WriterPeer::observed(query.cell, query.pool, &candidate.record, candidate.record.expires_at_millis))
+                    .collect();
+                if !peers.is_empty() && !budget.expired() { return DispatchResolution::Live(peers); }
+
+                if settlement.is_some() {
+                    let complete_publication = view.is_some_and(|view| {
+                        view.is_fresh(now) && view.coverage().is_complete()
+                            && !view.records().iter().any(|member| member.is_candidate(now, query.schemas))
+                    });
+                    if !budget.expired() && (settlement == Some(ProbeCoverage::Complete) || complete_publication) {
+                        return DispatchResolution::NoEligibleMember;
+                    }
+                    if probe.budget.expired() { break; }
+                }
+
+                tokio::select! {
+                    biased;
+                    _ = tokio::time::sleep_until(budget.deadline()) => return DispatchResolution::Unknown,
+                    _ = tokio::time::sleep_until(probe.budget.deadline()) => break,
+                    result = &mut work, if settlement.is_none() => settlement = Some(result),
+                    Ok(()) = observed.changed() => {},
+                    Ok(()) = published.changed() => {},
+                }
+            }
         }
-        let arrival = {
-            let mut arrivals = self.arrivals.lock();
-            if let Some(arrival) = arrivals.get(pool).and_then(Weak::upgrade) {
-                arrival
-            } else {
-                let membership = Arc::clone(self);
-                let registers = registers.clone();
-                let waiting = pool.clone();
-                let wall = Arc::clone(wall);
-                let ready = async move {
-                    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-                    let wait = async {
-                        let mut changes = membership.changes();
-                        let settled = || membership.pool(&waiting)
-                            .is_some_and(|view| view.settles_arrival(crate::wall_millis(wall.as_ref())));
-                        let published = async {
-                            while !settled() && changes.changed().await.is_ok() {}
-                        };
-                        let authority = async {
-                            if let Err(error) = membership.refresh_authority(&registers, &waiting).await {
-                                tracing::warn!(pool = %waiting, code = %error.code, "Could not load the pool's first membership summary");
-                            }
-                        };
-                        let lookup = async {
-                            let now = crate::wall_millis(wall.as_ref());
-                            registers.control_records().probe_member_advertisements(&waiting, deadline, |member| {
-                                member.is_candidate(now, None)
-                            }).await
-                        };
-                        tokio::pin!(published, authority, lookup);
-                        let mut loading = true;
-                        let mut probing = true;
-                        let mut absent = false;
-                        while loading || !absent {
-                            tokio::select! {
-                                biased;
-                                _ = &mut published => return,
-                                _ = &mut authority, if loading => loading = false,
-                                observed = &mut lookup, if probing => {
-                                    probing = false;
-                                    match observed {
-                                        Ok(LookupStatus::Absent) => absent = true,
-                                        Err(error) => tracing::warn!(pool = %waiting, code = %error.code, "Could not probe the pool's first advertisements"),
-                                        _ => {}
-                                    }
-                                }
-                            }
-                        }
-                    };
-                    tokio::select! {
-                        biased;
-                        _ = tokio::time::sleep_until(deadline) => {}
-                        _ = wait => {}
+        DispatchResolution::Unknown
+    }
+
+    fn dispatch_probe(
+        self: &Arc<Self>, registers: &Registers, pool: &Pool, budget: DispatchBudget,
+    ) -> Arc<DispatchProbe> {
+        let mut probes = self.dispatch_probes.lock();
+        let prior = probes.get(pool).and_then(Weak::upgrade);
+        if let Some(probe) = &prior && !probe.budget.expired()
+        {
+            return Arc::clone(probe);
+        }
+        let membership = Arc::clone(self);
+        let registers = registers.clone();
+        let scoped_pool = pool.clone();
+        let (progress, observed) = tokio::sync::watch::channel(Vec::new());
+        let settled = async move {
+            let authority = async {
+                if let Err(error) = membership.refresh_authority(&registers, &scoped_pool).await {
+                    tracing::warn!(pool = %scoped_pool, code = %error.code, "Could not load the pool membership summary");
+                }
+            };
+            let records = registers.control_records();
+            let direct = records.observe_member_page(&scoped_pool, budget.deadline(), |member| {
+                progress.send_modify(|observed| observed.push(member));
+            });
+            let work = async {
+                let ((), direct) = tokio::join!(authority, direct);
+                match direct {
+                    Ok(coverage) => coverage,
+                    Err(error) => {
+                        tracing::warn!(pool = %scoped_pool, code = %error.code, "Could not complete the membership probe");
+                        ProbeCoverage::Incomplete
                     }
                 }
-                .boxed()
-                .shared();
-                let arrival = Arc::new(PoolArrival {
-                    membership: Arc::downgrade(self),
-                    pool: pool.clone(),
-                    ready,
-                });
-                arrivals.insert(pool.clone(), Arc::downgrade(&arrival));
-                arrival
-            }
-        };
-        arrival.ready.clone().await
+            };
+            budget.run(work).await.unwrap_or(ProbeCoverage::Incomplete)
+        }.boxed().shared();
+        let probe = Arc::new(DispatchProbe { membership: Arc::downgrade(self), pool: pool.clone(), budget, observed, settled });
+        probes.insert(pool.clone(), Arc::downgrade(&probe));
+        drop(probes);
+        drop(prior);
+        probe
     }
 
     pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
@@ -1110,22 +1136,7 @@ mod tests {
             assert!(snapshot.rank("orders", now, None).is_empty());
             assert!(snapshot.seat_candidates(now).is_empty());
             assert!(!snapshot.ranks_first(&live.node, "orders", now));
-            assert!(!snapshot.settles_arrival(now));
         }
-    }
-
-    #[test]
-    fn only_a_current_view_that_settles_every_create_window_releases_the_shared_wait() {
-        let mut partial = view(50, vec![node_record("live", 100)]);
-        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
-        assert!(partial.settles_arrival(10));
-        assert!(!partial.settles_arrival(50));
-
-        let mut records: Vec<_> = (0..K).map(|id| node_record(&format!("expired-{id}"), 5)).collect();
-        records.push(node_record("live", 100));
-        let mut partial = view(50, records);
-        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
-        assert!(!partial.settles_arrival(10));
     }
 
     #[test]
@@ -1140,73 +1151,18 @@ mod tests {
         assert_eq!(view.coverage(), CensusCoverage::Incomplete);
     }
 
-    #[tokio::test]
-    async fn concurrent_first_creates_share_the_arrival_and_release_it() {
+    #[test]
+    fn concurrent_dispatch_demands_share_the_remaining_probe() {
         let membership = Arc::new(Membership::default());
         let registers = Registers::in_memory();
         let pool = Pool::new("first");
-        let wall = rtdb_effects::manual::FixedWall::at_micros(0);
-        let member = MemberRecord {
-            node: NodeId::new("writer"),
-            instance: Default::default(),
-            zone: "z".into(),
-            role: MemberRole::Node {
-                writer_key: [1; 32],
-                addr: "[fd00::1]:1".into(),
-                peer_cache: None,
-                cache: None,
-                schemas: Default::default(),
-                draining: false,
-            },
-            expires_at_millis: 100,
-            utilization: 0.0,
-            writer_append_capacity: None,
-            placement_load: None,
-        };
-        let records = registers.control_records();
-        let key = records.member_key(&pool, &member.node).unwrap();
-        assert!(matches!(
-            records.members().create(&key, &member).await.unwrap(),
-            rtdb_store::register::CasOutcome::Applied(_)
-        ));
-
-        let mut first = Box::pin(membership.await_initial_view(&registers, &pool, &wall));
-        let mut second = Box::pin(membership.await_initial_view(&registers, &pool, &wall));
-        assert!(futures::poll!(first.as_mut()).is_pending());
-        assert!(futures::poll!(second.as_mut()).is_pending());
-        assert_eq!(
-            membership
-                .arrivals
-                .lock()
-                .get(&pool)
-                .unwrap()
-                .strong_count(),
-            2
-        );
-
+        let first = membership.dispatch_probe(&registers, &pool, DispatchBudget::standard());
+        let second = membership.dispatch_probe(&registers, &pool, DispatchBudget::standard());
+        assert!(Arc::ptr_eq(&first, &second));
         drop(first);
-        let mut partial = view(1_000, Vec::new());
-        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
-        membership.replace(&pool, None, Some(partial));
-        assert!(futures::poll!(second.as_mut()).is_pending());
-        let prior = membership.pool(&pool).unwrap();
-        let arrived = PoolView::published(prior.version + 1, 0, 1_000, vec![member]);
-        membership.replace(&pool, Some(prior.as_ref()), Some(arrived));
-        second.await;
-        assert!(membership.arrivals.lock().is_empty());
-    }
-
-    fn follower(node: &str, draining: bool, expires_at: Millis, utilization: f64) -> MemberRecord {
-        MemberRecord {
-            node: NodeId::new(node),
-            instance: Default::default(),
-            zone: "z".into(),
-            role: MemberRole::Follower { addr: format!("{node}:1"), cache: None, schemas: Default::default(), draining },
-            expires_at_millis: expires_at,
-            utilization,
-            writer_append_capacity: None,
-            placement_load: None,
-        }
+        assert!(membership.dispatch_probes.lock().contains_key(&pool));
+        drop(second);
+        assert!(membership.dispatch_probes.lock().is_empty());
     }
 
     #[test]
@@ -1541,27 +1497,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_first_create_waits_for_an_advertised_pools_published_view() {
+    async fn admitted_dispatch_uses_an_exact_advertisement_before_publication() {
         let wall = rtdb_effects::system::wall();
         let registers = Registers::in_memory();
         let pool = Pool::new("pool");
-        let router = crate::routing::CellRouter::new(
-            registers.clone(), rtdb_store::register::Cell::new("cell"), HEARTBEAT, None, Arc::clone(&wall),
-        );
-        let membership = router.membership();
-        membership.await_initial_view(&registers, &pool, &wall).await;
-        assert!(router.ranked_members(pool.as_str(), "db").next().is_none());
-
+        let cell = Cell::new("cell");
+        let membership = Arc::new(Membership::default());
+        let query = || DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
+        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query(), DispatchBudget::standard()).await,
+            DispatchResolution::NoEligibleMember));
         let now = wall.now().as_millis().max(0);
         advertise(&registers.control_records(), &pool, &node_record("node", now + 60_000)).await;
-        let mut waiting = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
-        assert!(futures::poll!(&mut waiting).is_pending());
 
-        publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
-        router.membership().refresh_authority(&registers, &pool).await.unwrap();
-        waiting.await;
-        let members: Vec<_> = router.ranked_members(pool.as_str(), "db").map(|member| member.record.addr().to_owned()).collect();
-        assert_eq!(members, ["[::1]:7000"]);
+        let DispatchResolution::Live(peers) = membership.resolve_dispatch(
+            &registers, &wall, query(), DispatchBudget::standard(),
+        ).await else { panic!("The independently verified advertisement was lost") };
+        assert_eq!(peers[0].node().as_str(), "node");
+        assert!(membership.pool(&pool).is_none());
     }
 
     #[tokio::test]
@@ -1577,8 +1529,10 @@ mod tests {
         registers.control_records().put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
         assert!(membership.refresh_authority(&registers, &pool).await.is_err());
 
-        let mut wait = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
-        assert!(futures::poll!(&mut wait).is_ready());
+        let cell = Cell::new("cell");
+        let query = DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
+        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query, DispatchBudget::standard()).await,
+            DispatchResolution::NoEligibleMember));
         assert!(membership.pool(&pool).is_none());
     }
 
@@ -1610,13 +1564,60 @@ mod tests {
             let registers = Registers::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
             let membership = Arc::new(Membership::default());
             let wall = rtdb_effects::manual::FixedWall::at_micros(0);
-            let mut wait = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
+            let cell = Cell::new("cell");
+            let query = DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
+            let mut wait = std::pin::pin!(membership.resolve_dispatch(&registers, &wall, query, DispatchBudget::standard()));
             assert!(tokio::time::timeout(Duration::from_secs(1), &mut wait).await.is_err());
             assert!(membership.pool(&pool).is_none());
             assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"));
-            tokio::time::timeout(summary_delay, &mut wait).await.unwrap();
+            assert!(matches!(tokio::time::timeout(summary_delay, &mut wait).await.unwrap(),
+                DispatchResolution::Live(_)));
             let view = membership.pool(&pool).unwrap();
             assert_eq!(view.by_node(&healthy.node, 0), MemberStatus::Live(healthy));
+        });
+    }
+
+    #[test]
+    fn a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget() {
+        use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+        use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+        let (opened, _) = MemoryBlobStore::new("late-dispatch-waiter")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let pool = Pool::new("first");
+        let records = Registers::new(opened.registers.clone()).control_records();
+        let key = records.membership_summary_key(&pool).unwrap();
+        let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
+        let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+            process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
+            detail: Some(qualified.to_string()), occurrence: Occurrence::Every,
+            fault: CallFault::Delay(Duration::from_secs(10)),
+        })).unwrap();
+        effects.block_on(async {
+            let registers = Registers::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+            let membership = Arc::new(Membership::default());
+            let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+            let cell = Cell::new("cell");
+            let now = tokio::time::Instant::now();
+            let short = DispatchBudget::until(now + Duration::from_secs(2));
+            let long = DispatchBudget::until(now + Duration::from_secs(4));
+            let mut first = std::pin::pin!(membership.resolve_dispatch(&registers, &wall,
+                DispatchQuery { cell: &cell, pool: &pool, key: "orders", schemas: None }, short));
+            assert!(futures::poll!(&mut first).is_pending());
+            let mut late = std::pin::pin!(membership.resolve_dispatch(&registers, &wall,
+                DispatchQuery { cell: &cell, pool: &pool, key: "items", schemas: None }, long));
+            assert!(futures::poll!(&mut late).is_pending());
+            assert_eq!(membership.dispatch_probes.lock().get(&pool).unwrap().strong_count(), 2);
+            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"));
+            advertise(&records, &pool, &node_record("arrived", 60_000)).await;
+
+            let (first, late) = tokio::join!(&mut first, &mut late);
+            assert!(matches!(first, DispatchResolution::Unknown));
+            let DispatchResolution::Live(peers) = late else { panic!("The late caller lost its remaining budget") };
+            assert_eq!(peers[0].node().as_str(), "arrived");
+            assert!(tokio::time::Instant::now() < long.deadline());
+            assert!(membership.pool(&pool).is_none());
+            assert!(membership.dispatch_probes.lock().is_empty());
         });
     }
 

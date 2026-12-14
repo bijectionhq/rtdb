@@ -140,8 +140,8 @@ impl HeadAuthority for StubHeads {
 struct Direct(Arc<LifecycleActs>);
 #[async_trait]
 impl ActDispatcher for Direct {
-    async fn dispatch(&self, _: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> { self.0.act(act).await }
-    async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
+    async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
 }
 
 async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {

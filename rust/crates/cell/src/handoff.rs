@@ -10,7 +10,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::membership::Membership;
+use crate::{lifecycle::DispatchBudget, membership::Membership};
 use crate::peer::{Answer, Dialer, Request, Verdict};
 use rtdb_value::coord::DatabaseId;
 
@@ -45,6 +45,7 @@ impl HandToSuccessor {
     }
 
     async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest) -> Result<()> {
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let key = Db(db_id.uuid()).to_string();
         let now = crate::wall_millis(self.wall.as_ref());
@@ -53,7 +54,7 @@ impl HandToSuccessor {
                 crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
             ))?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
-        match self.dialer.request_writer_peer(&successor, &request).await? {
+        match self.dialer.request_writer_peer(&successor, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             other => Err(Anomaly::from_code(crate::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.addr()))),
         }
@@ -198,14 +199,15 @@ mod tests {
         let dialer = Dialer::new(network.clone(), source.clone(), SEAL_WITHIN, wall).unwrap();
         let at_cutoff = rtdb_effects::manual::FixedWall::at_micros(cutoff * 1_000);
         let stale_dialer = Dialer::new(network, source, SEAL_WITHIN, at_cutoff).unwrap();
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
 
         for request in &requests {
-            assert_eq!(dialer.request_writer_peer(&wrong, request).await.unwrap_err().code, crate::errors::WRITER_MOVING);
-            assert_eq!(stale_dialer.request_writer_peer(&correct, request).await.unwrap_err().code, crate::errors::WRITER_MOVING);
+            assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, crate::errors::WRITER_MOVING);
+            assert_eq!(stale_dialer.request_writer_peer(&correct, request, budget).await.unwrap_err().code, crate::errors::WRITER_MOVING);
         }
         assert!(recorded.0.lock().is_empty());
         for request in &requests {
-            assert!(matches!(dialer.request_writer_peer(&correct, request).await.unwrap(), Answer::Verdict(Verdict::Accept { .. })));
+            assert!(matches!(dialer.request_writer_peer(&correct, request, budget).await.unwrap(), Answer::Verdict(Verdict::Accept { .. })));
         }
         assert_eq!(recorded.0.lock().as_slice(), requests.as_slice());
 

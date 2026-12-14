@@ -398,6 +398,16 @@ rule MoverWriterPeerDispatched {
         frame.destination = peer
 }
 
+rule LifecycleDispatchUsesCallerDeadline {
+    -- The admitted caller carries one monotonic deadline through membership, dialing, frame exchange and retry waits.
+    -- A lost mutation reply can reopen the exact original receipt after the deadline.
+    when: LifecyclePeerAttempt(caller, attempt, now)
+    requires: now < caller.deadline
+
+    ensures:
+        attempt.deadline = caller.deadline
+}
+
 rule FollowerRelayPeerDispatched {
     -- The relay uses the requested prefix of the eligible follower rank and rotates within that prefix.
     -- The selected follower's certificate and freshness are checked after TLS and before sending the adapter opening.
@@ -419,15 +429,14 @@ entity MembershipReader {
     -- A view is fresh strictly before its published refresh deadline on the membership lease clock.
     -- A stale view answers Unknown, and a fresh incomplete view can answer Live or Unknown.
     -- A view replaces the held one only at an equal or higher summary version.
-    -- Concurrent create requests without usable membership evidence share one bounded arrival wait.
-    -- The wait prefers a usable published summary and can inspect one bounded page of direct member keys while the authority is unresolved.
-    -- A stalled or failed summary read leaves the independent member inspection available under the same deadline.
-    -- A direct absence result settles the wait once any in-progress summary read settles, preserving a usable published lease within the deadline.
-    -- The first eligible advertisement ends the lookup and waits for publication within the request deadline.
+    -- Concurrent dispatch requests without usable evidence share a bounded summary refresh and name-page probe for their pool.
+    -- Each caller evaluates its own routing key, schema requirements and deadline against the shared observations.
+    -- A verified eligible advertisement can answer its caller while the summary or another member read remains pending.
+    -- A complete probe can answer that there is no eligible dispatch target only once the summary read settles and the latest publication is checked.
     -- Advertisement reads make bounded concurrent progress, and a timed-out advertisement cannot suppress a readable sibling.
     -- A direct lookup issues no new reads at or after its caller deadline and settles a result only strictly before that deadline.
     -- Only an exhaustive inspection with no unreadable advertisements can establish absence.
-    -- A partial lookup waits within the same request deadline for a fresh view with a complete census or an eligible writer in every bounded routing window.
+    -- A late caller can replace an expired probe once within its own deadline.
     through: Integer
     summary_version: Integer
     observed_at: Integer

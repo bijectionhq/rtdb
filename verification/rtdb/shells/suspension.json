@@ -25,7 +25,7 @@
         "the first non erase remains sticky and prevents resume": "\\(Some\\(a\\), Some\\(b\\)\\) => Some\\(a\\.min\\(b\\)\\)[\\s\\S]*?verified_through: if merged_non_erase\\.is_none\\(\\) \\{\\s*\\(\\*verified_through\\)\\.max\\(next_cut\\.head_position\\)\\s*\\} else \\{\\s*\\*verified_through\\s*\\},\\s*non_erase_at: merged_non_erase[\\s\\S]*?if let Some\\(position\\) = \\*non_erase_at \\{\\s*return Err\\(StandingRefusal::NonEraseObserved \\{ position \\}\\)",
         "a successor must exceed the entire retired floor": "if selected\\.successor_epoch <= retired_through \\{\\s*return Err\\(StandingRefusal::EpochRetired[\\s\\S]*?if successor_epoch != selected\\.successor_epoch",
         "a matching prior suspension returns the original fence without another park": "if let Standing::Live \\{ service: Service::Suspended \\{ identity: held, fence: cut, \\.\\. \\}, \\.\\. \\} = &current\\s*&& held == &identity\\s*\\{\\s*return Ok\\(LifecycleOutcome::Suspended \\{ identity, cut: \\*cut \\}\\)",
-        "a completed desk receipt takes precedence over another Resume dispatch": "ReceiptAdmissionStep::Replay\\(outcome\\) => return Ok\\(outcome\\),\\s*ReceiptAdmissionStep::Dispatch => \\{\\}[\\s\\S]*?let outcome = work\\(created_fresh, confirmed_watermark, selected\\)\\.await\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?"
+        "a completed desk receipt takes precedence over another Resume dispatch": "ReceiptAdmissionStep::Replay\\(outcome\\) => return Ok\\(outcome\\),\\s*ReceiptAdmissionStep::Dispatch => \\{\\}[\\s\\S]*?let attempted = work\\(created_fresh, confirmed_watermark, selected\\)\\.await;[\\s\\S]*?let outcome = attempted\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?"
       }
     },
     {
@@ -227,7 +227,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?let\\s*outcome\\s*=\\s*work\\(created_fresh,\\s*confirmed_watermark, selected\\)\\.await\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?;",
+        "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?let attempted = work\\(created_fresh, confirmed_watermark, selected\\)\\.await;[\\s\\S]*?let outcome = attempted\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?;",
         "the suspend retry uses its register decision after reserving the key": "LifecycleRequest::Suspend\\s+\\{\\s+name,\\s+db,\\s+identity,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+LifecycleAct::Suspend\\s+\\{\\s+name:\\s+name\\.clone\\(\\),\\s+db:\\s+\\*db,\\s+identity:\\s+identity\\.clone\\(\\)\\s+\\}\\s+\\}[\\s\\S]*?self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),"
       }
     },

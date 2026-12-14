@@ -65,7 +65,7 @@ struct MoveDispatch {
 
 #[async_trait::async_trait]
 impl ActDispatcher for MoveDispatch {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
         let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
         let prepared = match &act {
             LifecycleAct::MovePool { db, .. } => Some(*db),
@@ -80,7 +80,7 @@ impl ActDispatcher for MoveDispatch {
         Ok(result)
     }
 
-    async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
 }
@@ -268,7 +268,7 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
 }
 
 #[tokio::test]
-async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
+async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -276,7 +276,6 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
     let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
     advertise(&registers, &p, "x", key(1)).await;
-    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     let db = created(&registers, &x, "n").await;
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
@@ -291,12 +290,13 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     assert_eq!(y.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
     let answer = x.wake(db, false).await.expect("x answers");
     assert_eq!(answer, Outcome::Redirect { writer: key(2) });
-    let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer).await.expect("follow") else {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer, deadline).await.expect("follow") else {
         panic!("no redirect");
     };
-    assert_eq!(writer.key.node.as_str(), "y");
-    assert_eq!(writer.record.addr(), "y:7000");
-    assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "y", "the cache now leads with the writer");
+    assert_eq!(writer.node().as_str(), "y");
+    assert_eq!(writer.addr(), "y:7000");
+    assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "x");
 }
 
 // -------------------------------------------------------------------------------------------------

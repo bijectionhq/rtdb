@@ -149,7 +149,8 @@ impl ControlPlane {
                 if self.execute_balance_move(&plan).await? { Some(BalanceWork::Publish(plan)) } else { None }
             }
             BalanceWork::Publish(plan) => {
-                self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &Relocation::Balance(plan.order)).await?;
+                let budget = DispatchBudget::standard();
+                self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &Relocation::Balance(plan.order), budget).await?;
                 None
             }
             BalanceWork::Retire(pool) => {
@@ -260,6 +261,7 @@ impl ControlPlane {
     }
 
     async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
+        let budget = DispatchBudget::standard();
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);
@@ -276,9 +278,9 @@ impl ControlPlane {
             }
             Err(error) => return Err(error),
         };
-        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), MoveAuthority::Route(source)).await {
+        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), MoveAuthority::Route(source), budget).await {
             Ok(LifecycleOutcome::PoolMoved { .. }) => Ok(true),
-            Err(_) if self.desk.move_source_ended_without_moving(&work.from, work.db).await? => {
+            Err(_) if self.desk.move_source_ended_without_moving(&work.from, work.db, budget).await? => {
                 records.abort_admitted_move(cell, work.db, &work.from, &owner).await?;
                 Ok(false)
             }

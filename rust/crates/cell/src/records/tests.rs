@@ -45,20 +45,14 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
         ));
     }
 
-    use crate::membership::snapshot_step::LookupStatus;
-
     let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-
-    let present = records.probe_member_advertisements(&pool, deadline, |member| {
-        member.node.as_str() == "0001"
+    let mut nodes = BTreeSet::new();
+    let partial = records.observe_member_page(&pool, deadline, |member| {
+        nodes.insert(member.node);
     }).await.unwrap();
-    assert!(matches!(present, LookupStatus::Live(())));
-
-    let hidden = format!("{beyond_bound:04}");
-    let partial = records.probe_member_advertisements(&pool, deadline, |member| {
-        member.node.as_str() == hidden.as_str()
-    }).await.unwrap();
-    assert!(matches!(partial, LookupStatus::Unknown));
+    assert!(matches!(partial, ProbeCoverage::Incomplete));
+    assert!(nodes.contains(&NodeId::new("0001")));
+    assert!(!nodes.contains(&NodeId::new(format!("{beyond_bound:04}"))));
 
     let dotted_pool = Pool::new("dotted");
     let dotted = NodeId::new(".member");
@@ -67,12 +61,14 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
         .await.unwrap().unwrap().value;
     member.node = dotted.clone();
     register.create(&records.member_key(&dotted_pool, &dotted).unwrap(), &member).await.unwrap();
-    let found = records.probe_member_advertisements(&dotted_pool, deadline, |ad| ad.node == dotted).await.unwrap();
-    assert!(matches!(found, LookupStatus::Live(())));
+    let mut nodes = Vec::new();
+    assert!(matches!(records.observe_member_page(&dotted_pool, deadline, |ad| nodes.push(ad.node)).await.unwrap(),
+        ProbeCoverage::Complete));
+    assert_eq!(nodes, [dotted]);
 
-    let absent = records.probe_member_advertisements(&Pool::new("empty"), deadline, |_| true)
+    let absent = records.observe_member_page(&Pool::new("empty"), deadline, |_| panic!("Unexpected member"))
         .await.unwrap();
-    assert!(matches!(absent, LookupStatus::Absent));
+    assert!(matches!(absent, ProbeCoverage::Complete));
 }
 
 /// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt encodes exactly the bytes it

@@ -327,12 +327,12 @@ struct DirectDispatcher {
 
 #[async_trait]
 impl ActDispatcher for DirectDispatcher {
-    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
         self.dispatches.lock().push(format!("{act:?}"));
         self.acts.act(act).await
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.acts.read(read).await
     }
 }

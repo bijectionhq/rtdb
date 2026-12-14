@@ -5741,3 +5741,14 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `unit-binding-retirement` · ordered binding disclosure requires every selected write label | STRENGTHENED | The shared judge checks every binding label in the selected effect before entering carrier judgment. The existing proposal horizon and point admission remain bound. The source control bypasses the selected write grants. |
 | `erased-units` · binding write authority is checked before observing the point | STRENGTHENED | The selected arm's label check precedes the call that can observe a binding point. The source control skips the label check while keeping the point read. |
+
+## Cell membership dispatch and caller deadline
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| A direct absence leaves an in-progress summary read available. | Rebound to the concurrent authority and page join and the caller's final publication check. | `membership.json` requires the join. The mutant consumes only direct coverage. A delayed positive summary still wins over an empty page. |
+| A partial publication must cover every possible arrival window before releasing a first Create. | GONE BY DESIGN. The admitted dispatch evaluates its own key and eligibility. | The cold result may carry an independently verified point read. A sibling failure or stalled summary still leaves that positive available. The mutant waits for the summary before it can return a direct positive. |
+| A redirect replaces the first element in a cached database rank. | GONE BY DESIGN. A redirect resolves the named writer for its own request. | The redirect regression checks that the published rank still names its original first target. |
+| Selected writer identity and freshness precede every protected frame. | Preserved with the caller cutoff on both dial and exchange. | The membership and tenure-fences bindings still require the same certificate and after-TLS freshness checks. The Mover and handoff bindings still require the exact candidate. |
+| Membership, peer retries, and forwarding share the caller deadline. | Strengthened to reject an attempt at equality and to allow a late waiter one fresh probe within its own deadline. | The mutants restore a private retry delay or remove the late waiter's replacement attempt. |
+| A durable original decision takes precedence over another lifecycle dispatch. | Preserved on normal admission and strengthened for an elapsed exchange whose request may have been used. | Replay opens the same receipt and checks the fingerprint before returning its outcome. Existing receipt-watermark, expiry, adoption and source cleanup bindings retain their order. |

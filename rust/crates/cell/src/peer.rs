@@ -317,14 +317,19 @@ impl Dialer {
     }
 
     pub(crate) async fn request_writer_peer(
-        &self, member: &crate::membership::WriterPeer, request: &Request,
+        &self, member: &crate::membership::WriterPeer, request: &Request, budget: crate::lifecycle::DispatchBudget,
     ) -> Result<Answer> {
+        use crate::lifecycle::dispatch_unavailable;
+
         let addr = member.addr();
-        let (stream, peer) = self.dial(addr).await?;
+        let (stream, peer) = budget.run(self.dial(addr)).await.ok_or_else(dispatch_unavailable)??;
         if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
             return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The selected member changed; retry"));
         }
-        self.exchange(stream, addr, request).await
+        if budget.expired() { return Err(dispatch_unavailable()); }
+        budget.run(self.exchange(stream, addr, request)).await
+            .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
+            .map_err(Anomaly::with_prior_use_unknown)
     }
 
     pub(crate) async fn request_control_member(

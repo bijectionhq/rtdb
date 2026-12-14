@@ -14,6 +14,7 @@
 //! It NEVER reads or seals a database head.
 
 use super::extension::ExtensionPayload;
+use super::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -735,9 +736,9 @@ pub struct LifecycleReadRequest {
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
 #[async_trait]
 pub trait ActDispatcher: Send + Sync {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome>;
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome>;
     /// Answers `read` on the node holding `pool`.
-    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer>;
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer>;
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
@@ -756,14 +757,15 @@ pub struct LifecycleDesk {
 
 impl LifecycleDesk {
     pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
-        match self.dispatcher.read(pool, LifecycleRead::Head { db }).await? {
+        let budget = DispatchBudget::standard();
+        match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
             _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }
 
-    pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db) -> Result<bool> {
-        match self.dispatcher.read(pool, LifecycleRead::Head { db }).await? {
+    pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db, budget: DispatchBudget) -> Result<bool> {
+        match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
                 head.standing.is_quarantined() || head.standing.is_ended()
             })),

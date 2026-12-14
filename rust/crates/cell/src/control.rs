@@ -26,11 +26,12 @@ use uuid::Uuid;
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use crate::lifecycle::extension::unsupported;
+use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
 };
-use crate::membership::{ControlQuery, ControlRank, Membership};
+use crate::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PlacementCapacity, PoolClass, placement_pool};
@@ -129,23 +130,17 @@ struct ControlDispatcher {
     edge: Arc<CellRouter>,
     dialer: Dialer,
     registers: Registers,
-    wall: Arc<dyn WallClock>,
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
 }
 
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
-        let no_node = || Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the act on {key}"));
-        let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
+        let targets = self.targets(pool, &key, budget).await;
         if targets.is_empty() {
-            self.edge.membership().await_initial_view(&self.registers, pool, &self.wall).await;
-            targets = self.edge.ranked_members(pool.as_str(), &key).collect();
-        }
-        if targets.is_empty() {
-            return Err(no_node());
+            return Err(dispatch_unavailable());
         }
         if matches!(&act, LifecycleAct::Create { .. }) {
             let control = self.dialer.identity();
@@ -190,15 +185,13 @@ impl ActDispatcher for ControlDispatcher {
                 Err(error) => return Err(error),
             }
         }
-        targets.truncate(CANDIDATES);
-        targets.reverse();
         let request = peer::Request::Act(act);
         let mut failure = None;
-        while let Some(target) = targets.pop() {
-            let target = &target.record;
-            let Some(writer_key) = target.writer_key() else { continue };
-            let answer = match self.dialer.request_member(target.addr(), pool, &target.node, writer_key, &request).await {
+        for target in targets.into_iter().take(CANDIDATES) {
+            if budget.expired() { return Err(dispatch_unavailable()); }
+            let answer = match self.dialer.request_writer_peer(&target, &request, budget).await {
                 Ok(answer) => answer,
+                Err(error) if error.prior_use_unknown() => return Err(error),
                 Err(error) => {
                     failure = Some(error);
                     continue;
@@ -210,11 +203,10 @@ impl ActDispatcher for ControlDispatcher {
                     rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(refusal),
                     rtdb_value::error::Retry::Now => failure = Some(refusal),
                     rtdb_value::error::Retry::Later => {
-                        if let Some(delay) = refusal.retry_after() {
-                            let delay = delay.min(ACT_TIMEOUT);
-                            if !delay.is_zero() {
-                                tokio::time::sleep(delay).await;
-                            }
+                        if let Some(delay) = refusal.retry_after()
+                            && !budget.retry_after(delay).await
+                        {
+                            return Err(dispatch_unavailable());
                         }
                         failure = Some(refusal);
                     }
@@ -224,17 +216,16 @@ impl ActDispatcher for ControlDispatcher {
                 }
             }
         }
-        Err(failure.unwrap_or_else(no_node))
+        Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
     }
 
-    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         let key = read.db().map(ToString::to_string).unwrap_or_default();
         let request = peer::Request::Read(read);
         let mut failure = None;
-        for target in self.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
-            let target = &target.record;
-            let Some(writer_key) = target.writer_key() else { continue };
-            match self.dialer.request_member(target.addr(), pool, &target.node, writer_key, &request).await {
+        for target in self.targets(pool, &key, budget).await.into_iter().take(CANDIDATES) {
+            if budget.expired() { return Err(dispatch_unavailable()); }
+            match self.dialer.request_writer_peer(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
                 Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
                     return Err(refusal);
@@ -246,9 +237,16 @@ impl ActDispatcher for ControlDispatcher {
                 Err(error) => failure = Some(error),
             }
         }
-        Err(failure.unwrap_or_else(|| {
-            Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the read on {key}"))
-        }))
+        Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
+    }
+}
+
+impl ControlDispatcher {
+    async fn targets(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> Vec<WriterPeer> {
+        match self.edge.resolve_dispatch(pool, key, budget).await {
+            DispatchResolution::Live(targets) => targets,
+            DispatchResolution::NoEligibleMember | DispatchResolution::Unknown => Vec::new(),
+        }
     }
 }
 
@@ -316,9 +314,15 @@ impl ControlLifecycleClient {
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
-        let ordered = Membership::resolve_control(&self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::Lifecycle(key))).await?;
+        let budget = DispatchBudget::standard();
+        let ordered = budget.run(Membership::resolve_control(
+            &self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::Lifecycle(key)),
+        )).await.ok_or_else(dispatch_unavailable)??;
         for member in ordered.iter().take(CANDIDATES) {
-            match self.dialer.request_control_member(&self.records, member, &request).await {
+            if budget.expired() { return Err(dispatch_unavailable()); }
+            match budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
+                .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
+            {
                 Ok(Answer::Refused(error)) => return Err(error),
                 Ok(answer) => return Ok(answer),
                 Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request"),
@@ -511,7 +515,7 @@ impl ControlPlane {
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let dispatcher = Arc::new(ControlDispatcher {
-            edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(), wall: Arc::clone(&wall),
+            edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(),
             heads: Arc::clone(&heads),
         });
         let desk = LifecycleDesk::new(
@@ -669,6 +673,7 @@ impl ControlPlane {
         {
             return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "This operator is outside the cell's Control scope"));
         }
+        let budget = DispatchBudget::standard();
         let caller = self.admin_caller();
         match request {
             Request::RotateFounderTrust { expected_revision, roots_der } => {
@@ -712,7 +717,7 @@ impl ControlPlane {
                 let audience = self.desk.local_audience(caller.principal(), tenant_grants)?;
                 let outcome = self
                     .desk
-                    .admit(
+                    .admit_until(
                         &caller,
                         &key,
                         now,
@@ -726,6 +731,7 @@ impl ControlPlane {
                             census: CensusRegister::ungrouped(),
                             audience,
                         },
+                        budget,
                     )
                     .await?;
                 match outcome {
@@ -747,21 +753,21 @@ impl ControlPlane {
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
                 let quarantined = matches!(
                     self.desk
-                        .read(&caller, LifecycleReadRequest {
+                        .read_until(&caller, LifecycleReadRequest {
                             name: db_name.clone(),
                             pool: pool.clone(),
                             read: LifecycleRead::Head { db },
-                        })
+                        }, budget)
                         .await?,
                     LifecycleReadAnswer::Head(Some(view)) if view.standing.is_quarantined()
                 );
                 let lo_micros = match self
                     .desk
-                    .read(&caller, LifecycleReadRequest {
+                    .read_until(&caller, LifecycleReadRequest {
                         name: db_name.clone(),
                         pool: pool.clone(),
                         read: LifecycleRead::ForkTime,
-                    })
+                    }, budget)
                     .await?
                 {
                     LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
@@ -772,7 +778,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(&caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope })
+                    .admit_until(&caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope }, budget)
                     .await?
                 {
                     LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),
@@ -789,11 +795,11 @@ impl ControlPlane {
                 let cut_position = match as_of_micros {
                     Some(ts) => match self
                         .desk
-                        .read(&caller, LifecycleReadRequest {
+                        .read_until(&caller, LifecycleReadRequest {
                             name: parent_name.clone(),
                             pool: pool.clone(),
                             read: LifecycleRead::RestoreTime { db: parent_db, as_of_micros: ts },
-                        })
+                        }, budget)
                         .await?
                     {
                         LifecycleReadAnswer::RestoreTime { cut, .. } => cut.position,
@@ -801,11 +807,11 @@ impl ControlPlane {
                     },
                     None => match self
                         .desk
-                        .read(&caller, LifecycleReadRequest {
+                        .read_until(&caller, LifecycleReadRequest {
                             name: parent_name.clone(),
                             pool: pool.clone(),
                             read: LifecycleRead::Head { db: parent_db },
-                        })
+                        }, budget)
                         .await?
                     {
                         LifecycleReadAnswer::Head(Some(view)) => view.position,
@@ -816,7 +822,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(
+                    .admit_until(
                         &caller,
                         &key,
                         now,
@@ -831,6 +837,7 @@ impl ControlPlane {
                             history_window: window_secs.map(Duration::from_secs),
                             planned: Db(Uuid::new_v4()),
                         },
+                        budget,
                     )
                     .await?
                 {
@@ -852,11 +859,11 @@ impl ControlPlane {
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
                 let to = match self
                     .desk
-                    .read(&caller, LifecycleReadRequest {
+                    .read_until(&caller, LifecycleReadRequest {
                         name: db_name.clone(),
                         pool: pool.clone(),
                         read: LifecycleRead::RestoreTime { db, as_of_micros },
-                    })
+                    }, budget)
                     .await?
                 {
                     LifecycleReadAnswer::RestoreTime { cut, .. } => cut,
@@ -869,7 +876,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(
+                    .admit_until(
                         &caller,
                         &key,
                         now,
@@ -882,6 +889,7 @@ impl ControlPlane {
                             keep_as,
                             history_window: None,
                         },
+                        budget,
                     )
                     .await?
                 {
@@ -899,7 +907,7 @@ impl ControlPlane {
                 let db_name = DatabaseName::parse(&name)?;
                 peer::data_pool(to_pool.as_str())?;
                 let now = crate::wall_millis(self.wall.as_ref());
-                match self.desk.move_named(&caller, db_name, to_pool, now).await {
+                match self.desk.move_named(&caller, db_name, to_pool, now, budget).await {
                     Ok((pool, route_generation)) => {
                         self.edge.forget(&name);
                         Ok(Reply::Routed { name, pool, route_generation })
@@ -916,7 +924,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(
+                    .admit_until(
                         &caller,
                         &key,
                         now,
@@ -929,17 +937,18 @@ impl ControlPlane {
                             history_window: None,
                             evidence,
                         },
+                        budget,
                     )
                     .await?
                 {
                     LifecycleOutcome::Lost { successor, .. } => {
                         let writer_epoch = match self
                             .desk
-                            .read(&caller, LifecycleReadRequest {
+                            .read_until(&caller, LifecycleReadRequest {
                                 name: db_name,
                                 pool: pool.clone(),
                                 read: LifecycleRead::Head { db: successor },
-                            })
+                            }, budget)
                             .await?
                         {
                             LifecycleReadAnswer::Head(Some(view)) => view.writer_epoch,
@@ -973,7 +982,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(&caller, &key, now, LifecycleRequest::EditHistoryWindow { name: db_name, pool, db, window })
+                    .admit_until(&caller, &key, now, LifecycleRequest::EditHistoryWindow { name: db_name, pool, db, window }, budget)
                     .await?
                 {
                     LifecycleOutcome::HistoryWindowEdited { .. } => Ok(Reply::Done),
@@ -987,11 +996,12 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(
+                    .admit_until(
                         &caller,
                         &key,
                         now,
                         LifecycleRequest::EditCensusRegister { name: db_name, pool, db, declaration },
+                        budget,
                     )
                     .await?
                 {
@@ -1018,11 +1028,11 @@ impl ControlPlane {
                     Some(evidence) => {
                         let status = match self
                             .desk
-                            .read(&caller, LifecycleReadRequest {
+                            .read_until(&caller, LifecycleReadRequest {
                                 name: db_name,
                                 pool,
                                 read: LifecycleRead::Head { db },
-                            })
+                            }, budget)
                             .await?
                         {
                             LifecycleReadAnswer::Head(Some(view)) => match view.standing {
@@ -1060,7 +1070,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(&caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, seal })
+                    .admit_until(&caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, seal }, budget)
                     .await?
                 {
                     LifecycleOutcome::QuarantineCleared { .. } => Ok(Reply::Done),
@@ -1082,11 +1092,11 @@ impl ControlPlane {
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
                 match self
                     .desk
-                    .read(&caller, LifecycleReadRequest {
+                    .read_until(&caller, LifecycleReadRequest {
                         name: db_name,
                         pool,
                         read: LifecycleRead::RestorePoints { db },
-                    })
+                    }, budget)
                     .await?
                 {
                     LifecycleReadAnswer::RestorePoints(points) => Ok(Reply::RestorePoints { name, points }),

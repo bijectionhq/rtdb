@@ -1221,7 +1221,7 @@ mod pool_desk {
 
     #[async_trait::async_trait]
     impl ActDispatcher for AnsweringPool {
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
             self.acts.lock().unwrap().push(act.clone());
             match act {
                 LifecycleAct::Create { name, db, .. } => {
@@ -1233,7 +1233,7 @@ mod pool_desk {
             }
         }
 
-        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
                 LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
                 other => panic!("unexpected read: {other:?}"),

@@ -28,7 +28,7 @@ struct RecordingDispatcher {
 
 #[async_trait]
 impl ActDispatcher for RecordingDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
         self.acts.lock().push(act.clone());
         match act {
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
@@ -72,7 +72,7 @@ impl ActDispatcher for RecordingDispatcher {
         }
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.reads.lock().push(read.clone());
         match read {
             LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),

@@ -7326,6 +7326,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 Mover dispatch.
   Run `cargo test --locked -p rtdb-cell --lib legacy_takeover_and_maintenance_frames_require_the_selected_live_writer`.
   Qualify both Mover callers with a substituted same-pool member and equality at the selected lease and publication cutoffs after TLS.
+- pc-d37 cold dispatch and the caller deadline.
+  Run `cargo test --locked -p rtdb-cell --lib admitted_dispatch_uses_an_exact_advertisement_before_publication`, `cargo test --locked -p rtdb-cell --lib a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget`, `cargo test --locked -p rtdb-cell --lib a_first_create_probes_while_preserving_a_stalled_summary_read`, `cargo test --locked -p rtdb-cell --lib membership_and_successive_retry_delays_spend_the_same_dispatch_budget` and `cargo test --locked -p rtdb-cell --lib a_lost_dispatch_reply_reopens_the_matching_original_receipt`.
+  Run `cargo test --locked -p rtdb-cell --test lifecycle a_redirect_uses_the_writer_without_modifying_the_membership_rank` and qualify mixed-schema waiters, cancellation of the last waiter, delayed authenticated handshakes and repeated retry replies under a partial remaining budget.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

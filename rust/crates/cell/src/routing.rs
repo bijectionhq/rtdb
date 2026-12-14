@@ -12,9 +12,9 @@ use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Outcome;
+use crate::lifecycle::DispatchBudget;
 use crate::lifecycle::millis;
-use crate::membership::{MemberStatus, Membership, WriterPeer};
-use crate::rank::K;
+use crate::membership::{DispatchQuery, DispatchResolution, HomeWriter, Membership, WriterPeer};
 use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
 
@@ -34,7 +34,7 @@ pub struct Resolved {
 pub enum Next {
     Answered,
     /// To this member: the writer the head names.
-    To(Candidate),
+    To(WriterPeer),
     /// Resolve again: the name moved pools or the route was stale.
     Resolve,
     Gone,
@@ -47,14 +47,6 @@ struct Cached<T> {
     at: Millis,
 }
 
-type Rings = Lru<(Pool, Db), Cached<Ring>>;
-
-#[derive(Clone)]
-struct Ring {
-    version: u64,
-    candidates: Vec<Candidate>,
-}
-
 /// Cell-wide routing cache for `rtdb-edge` ingress and control routing.
 pub struct CellRouter {
     wall: Arc<dyn WallClock>,
@@ -63,7 +55,6 @@ pub struct CellRouter {
     ttl: Duration,
     schemas: Option<rtdb_history::admission::AdmittedSchemas>,
     routes: Mutex<Lru<String, Cached<RouteRecord>>>,
-    rings: Mutex<Rings>,
     membership: Arc<Membership>,
 }
 
@@ -82,7 +73,6 @@ impl CellRouter {
             schemas,
             wall,
             routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
-            rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
             membership: Arc::default(),
         }
     }
@@ -140,26 +130,7 @@ impl CellRouter {
 
     /// The ranked members for `db` in the current membership version.
     pub fn ring(&self, pool: &Pool, db: Db) -> Vec<Candidate> {
-        let Some(snapshot) = self.membership.pool(pool) else {
-            return Vec::new();
-        };
-        let now = crate::wall_millis(self.wall.as_ref());
-        if !snapshot.is_fresh(now) { return Vec::new(); }
-        let key = (pool.clone(), db);
-        let cached = self.fresh(self.rings.lock().get_mut(&key), now);
-        if let Some(ring) = cached.filter(|ring| ring.version == snapshot.version) {
-            return ring
-                .candidates
-                .into_iter()
-                .filter(|candidate| candidate.record.is_candidate(now, self.schemas.as_ref()))
-                .collect();
-        }
-        let candidates = snapshot.rank(&db.to_string(), now, self.schemas.as_ref());
-        if !candidates.is_empty() {
-            let ring = Ring { version: snapshot.version, candidates: candidates.clone() };
-            self.rings.lock().insert(key, Cached { value: ring, at: now }, 1);
-        }
-        candidates
+        self.ranked_members(pool.as_str(), &db.to_string()).collect()
     }
 
     pub fn forget(&self, name: &str) {
@@ -178,38 +149,29 @@ impl CellRouter {
         self.membership.ranked_writer_peers(&self.cell, pool, key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref())
     }
 
+    pub(crate) async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> DispatchResolution {
+        let query = DispatchQuery { cell: &self.cell, pool, key, schemas: self.schemas.as_ref() };
+        self.membership.resolve_dispatch(&self.registers, &self.wall, query, budget).await
+    }
+
     /// The member whose writer key is `writer`.
-    pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
+    async fn writer(&self, pool: &Pool, writer: KeyDigest, deadline: tokio::time::Instant) -> Result<HomeWriter> {
+        if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }
         let now = crate::wall_millis(self.wall.as_ref());
-        // A writer that joined after the view was published is absent from it: only the register settles it.
-        if let Some(view) = self.membership.pool(pool)
-            && let MemberStatus::Live(record) = view.by_writer_key(writer, now)
-        {
-            return Ok(Some(Candidate::of(record)));
+        if let Some(peer) = self.membership.published_writer_peer(&self.cell, pool, writer, now) {
+            return Ok(HomeWriter::Live(peer));
         }
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-        Ok(self
-            .registers
-            .control_records()
-            .member_by_writer(pool, writer, || now, deadline)
-            .await?
-            .map(Candidate::of))
+        Membership::resolve_home_writer(
+            &self.registers.control_records(), &self.cell, pool, pool, writer, self.wall.as_ref(), deadline,
+        ).await
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
-    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome) -> Result<Next> {
+    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome, deadline: tokio::time::Instant) -> Result<Next> {
         match outcome {
-            Outcome::Redirect { writer } => match self.writer(pool, *writer).await? {
-                Some(candidate) => {
-                    let mut rings = self.rings.lock();
-                    if let Some(ring) = rings.get_mut(&(pool.clone(), db)) {
-                        ring.value.candidates.retain(|other| other.key != candidate.key);
-                        ring.value.candidates.insert(0, candidate.clone());
-                        ring.value.candidates.truncate(K);
-                    }
-                    Ok(Next::To(candidate))
-                }
-                None => Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
+            Outcome::Redirect { writer } => match self.writer(pool, *writer, deadline).await? {
+                HomeWriter::Live(candidate) => Ok(Next::To(candidate)),
+                HomeWriter::Unknown => Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
             },
             Outcome::Elsewhere { .. } => {
                 self.forget(name);

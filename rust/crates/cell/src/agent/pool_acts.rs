@@ -3,13 +3,14 @@ use std::sync::{Arc, OnceLock, Weak};
 use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_identity::NodeIdentity;
-use rtdb_store::register::{NodeId, Pool};
+use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
+use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::desk::{ActDispatcher, LifecycleAct, LifecycleRead, LifecycleReadAnswer};
-use crate::peer::{Answer, Dialer, NodeRef, Request};
+use crate::peer::{Answer, Dialer, Request};
 use crate::records::LifecycleOutcome;
 
 use super::NodePresence;
@@ -63,25 +64,27 @@ impl PoolActs {
 
 #[async_trait]
 impl ActDispatcher for PoolActs {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
         if matches!(&act, LifecycleAct::Create { .. }) {
             return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Create is admitted by Control"));
         }
+        if budget.expired() { return Err(dispatch_unavailable()); }
         let (acts, presence) = self.local(pool)?;
         match acts.act(act.clone()).await {
             Ok(outcome) => Ok(outcome),
             Err(error) if error.is_not_here() && act.follows_pool_writer() => {
                 let Some(db) = act.db() else { return Err(error) };
                 let mut last_error = error;
+                let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
                 for _ in 0..3 {
-                    let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {
+                    let Some((_, Place::Writer(writer))) = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)?? else {
                         return Err(last_error);
                     };
-                    let member = presence.node_of(writer).await;
-                    let Some(NodeRef { node, addr: Some(addr) }) = member else {
+                    let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
+                        if budget.expired() { return Err(dispatch_unavailable()); }
                         return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
-                    let reply = self.dialer.request_member(&addr, pool, &NodeId::new(node), writer, &Request::Act(act.clone())).await?;
+                    let reply = self.dialer.request_writer_peer(&member, &Request::Act(act.clone()), budget).await?;
                     match reply {
                         Answer::Acted(outcome) => return Ok(outcome),
                         Answer::Refused(refusal) if refusal.is_not_here() => last_error = refusal,
@@ -97,21 +100,23 @@ impl ActDispatcher for PoolActs {
         }
     }
 
-    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         let (acts, presence) = self.local(pool)?;
-        match acts.read(read.clone()).await {
+        match budget.run(acts.read(read.clone())).await.ok_or_else(dispatch_unavailable)? {
             Ok(answer) => Ok(answer),
             Err(error) if error.is_not_here() => {
                 let Some(db) = read.db().copied() else {
                     return Err(error);
                 };
-                let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {
+                let Some((_, Place::Writer(writer))) = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)?? else {
                     return Err(error);
                 };
-                let Some(NodeRef { node, addr: Some(addr) }) = presence.node_of(writer).await else {
+                let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+                let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
+                    if budget.expired() { return Err(dispatch_unavailable()); }
                     return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };
-                let reply = self.dialer.request_member(&addr, pool, &NodeId::new(node), writer, &Request::Read(read)).await?;
+                let reply = self.dialer.request_writer_peer(&member, &Request::Read(read), budget).await?;
                 match reply {
                     Answer::Read(answer) => Ok(answer),
                     Answer::Refused(refusal) => Err(refusal),

@@ -20,7 +20,7 @@ impl ControlPlane {
         let cell = self.desk.cell();
         let lineages = FenceLineages::new(store.clone(), cell.clone());
         let directory = FenceEnrollments::new(store.clone(), cell.clone());
-        let pools = PoolRecovery { plane: self };
+        let pools = PoolRecovery { plane: self, budget: DispatchBudget::standard() };
         FenceRebuilder { lineages: &lineages, directory: &directory, pools: &pools }
             .rebuild_declared_loss(namespace, rebuild).await
     }
@@ -28,6 +28,7 @@ impl ControlPlane {
 
 struct PoolRecovery<'a> {
     plane: &'a ControlPlane,
+    budget: DispatchBudget,
 }
 
 struct ObservedHome {
@@ -71,7 +72,7 @@ impl PoolRecovery<'_> {
     async fn ask_member(
         &self, member: &WriterPeer, request: &peer::Request,
     ) -> Result<FenceRecoveryAnswer> {
-        let answer = self.plane.dialer.request_writer_peer(member, request).await?;
+        let answer = self.plane.dialer.request_writer_peer(member, request, self.budget).await?;
         match answer {
             Answer::FenceRecovery(answer) => Ok(answer),
             Answer::Refused(error) => Err(error),
@@ -83,7 +84,9 @@ impl PoolRecovery<'_> {
         let key = database.hex();
         let request = peer::Request::FenceRecovery(request);
         let mut unavailable = registers_unavailable();
+        if self.budget.expired() { return Err(unavailable); }
         for candidate in self.plane.edge.ranked_writer_peers(pool, &key).into_iter().take(CANDIDATES) {
+            if self.budget.expired() { return Err(unavailable); }
             match self.ask_member(&candidate, &request).await {
                 Ok(answer) => return Ok(answer),
                 Err(error) => unavailable = error,
@@ -93,8 +96,8 @@ impl PoolRecovery<'_> {
     }
 
     async fn ask_writer(&self, home: &FenceHome, request: FenceRecoveryRequest) -> Result<Option<FenceRecoveryAnswer>> {
-        let address = self.address(&home.pool, home.database).await?;
-        let head = match self.plane.heads.read(&address).await {
+        let address = self.budget.run(self.address(&home.pool, home.database)).await.ok_or_else(registers_unavailable)??;
+        let head = match self.budget.run(self.plane.heads.read(&address)).await.ok_or_else(registers_unavailable)? {
             Ok(head) => head,
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
@@ -102,7 +105,7 @@ impl PoolRecovery<'_> {
         if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let deadline = tokio::time::Instant::now() + ACT_TIMEOUT;
+        let deadline = self.budget.deadline();
         let HomeWriter::Live(member) = Membership::resolve_home_writer(
             self.plane.desk.records(), self.plane.desk.cell(), &control_pool, &home.pool,
             genesis.writer, self.plane.wall.as_ref(), deadline,

@@ -55,7 +55,7 @@
         "a refresher that loses the race for a log version publishes nothing": "if\\s+records\\.append_membership_delta\\(pool,\\s*&delta\\)\\.await\\?\\.applied\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
         "a refresher folds every log entry past its view before it diffs the member records": "while\\s+let\\s+Some\\(delta\\)\\s*=\\s*records\\.read_membership_delta\\(pool,\\s*log\\.through\\(\\)\\s*\\+\\s*1\\)\\.await\\?\\s*\\{[\\s\\S]*?adverts\\s*=\\s*adverts\\.applied\\(&delta\\);\\s*log\\.push\\(delta\\)\\?;\\s*\\}[\\s\\S]*?let census = records\\.list_members\\(pool,\\s*request\\)\\.await\\?;\\s*let\\s+mut\\s+members\\s*=\\s*census\\.members;[\\s\\S]*?let changes = adverts\\.changes_to\\(&members, &census\\.unresolved\\);",
         "a census withdraws only an absent and resolved advertisement": "fn changes_to\\(&self, live: &\\[MemberRecord\\], unresolved: &BTreeSet<NodeId>\\)[\\s\\S]*?let present: BTreeSet<&NodeId> = live\\.iter\\(\\)\\.map\\(\\|record\\| &record\\.node\\)\\.collect\\(\\);\\s*changes\\.extend\\(self\\.iter\\(\\)\\s*\\.filter\\(\\|advert\\| !present\\.contains\\(&advert\\.node\\) && !unresolved\\.contains\\(&advert\\.node\\)\\)\\s*\\.map\\(\\|advert\\| MemberChange::Withdrawn\\(advert\\.node\\.clone\\(\\)\\)\\)\\);",
-        "a direct absence leaves an in-progress summary read available": "while loading \\|\\| !absent \\{\\s*tokio::select! \\{\\s*biased;\\s*_ = &mut published => return,\\s*_ = &mut authority, if loading => loading = false,\\s*observed = &mut lookup, if probing => \\{\\s*probing = false;\\s*match observed \\{\\s*Ok\\(LookupStatus::Absent\\) => absent = true,",
+        "a direct absence leaves an in-progress summary read available": "let \\(\\(\\), direct\\) = tokio::join!\\(authority, direct\\);\\s*match direct",
         "the summary uses the census coverage": "coverage:\\s*census\\.coverage",
         "neither published membership lookup asserts absence from an incomplete census": "pub\\s+fn\\s+by_writer_key\\([\\s\\S]*?LookupStatus::Absent\\s+if\\s+self\\.coverage\\(\\)\\.is_complete\\(\\)\\s*=>\\s*MemberStatus::Absent,[\\s\\S]*?pub\\s+fn\\s+by_node\\([\\s\\S]*?LookupStatus::Absent\\s+if\\s+self\\.coverage\\(\\)\\.is_complete\\(\\)\\s*=>\\s*MemberStatus::Absent,",
         "the summary is replaced only by CAS on the observed tag, and a lost CAS publishes nothing": "let\\s+Some\\(tag\\)\\s*=\\s*records\\.put_membership_summary\\(pool,\\s*current\\.map\\(\\|view\\|\\s*&view\\.tag\\),\\s*&summary\\)\\.await\\?\\.applied\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\};",
@@ -162,7 +162,7 @@
         "rust/crates/cell/src/handoff.rs"
       ],
       "require": {
-        "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request\\)\\.await\\?"
+        "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request, budget\\)\\.await\\?"
       }
     },
     {
@@ -170,7 +170,7 @@
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
-        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?self\\.ranked_writer_peers\\(cell, pool, key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.node != \\*source\\)[\\s\\S]*?fn ranked_writer_peers\\([\\s\\S]*?let Some\\(view\\) = self\\.pool\\(pool\\)[\\s\\S]*?view\\.rank\\(key, now, schemas\\)\\.into_iter\\(\\)\\.filter_map\\(\\|candidate\\| \\{\\s*let valid_before = view\\.refresh_by\\(\\)\\.min\\(candidate\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &candidate\\.record, valid_before\\)"
+        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?self\\.ranked_writer_peers\\(cell, pool, key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.node != \\*source\\)[\\s\\S]*?fn ranked_writer_peers\\([\\s\\S]*?let Some\\(view\\) = self\\.pool\\(pool\\)[\\s\\S]*?view\\.writer_peers\\(cell, pool, key, now, schemas\\)"
       }
     },
     {
@@ -178,7 +178,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*self\\.exchange\\(stream, addr, request\\)\\.await"
+        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await"
       }
     },
     {
@@ -186,8 +186,8 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let to = candidate\\.writer\\(\\);[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(candidate, &Request::Takeover \\{ db_id \\}\\)\\.await\\?",
-        "maintenance forwarding binds the current Home writer and redirect node before sending": "let Some\\(writer\\) = self\\.residency\\.remote_writer\\(db\\)\\.await\\?[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, deadline\\)\\.await\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request\\)\\.await\\?"
+        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let to = candidate\\.writer\\(\\);[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(candidate, &Request::Takeover \\{ db_id \\}, budget\\)\\.await\\?",
+        "maintenance forwarding binds the current Home writer and redirect node before sending": "let Some\\(writer\\) = self\\.residency\\.remote_writer\\(db\\)\\.await\\?[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
         "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|Takeover)"
@@ -215,6 +215,38 @@
       ],
       "require": {
         "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(stream, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/membership.rs"],
+      "require": {
+        "live demand evidence can settle before the shared authority read": "let candidates = observed\\.borrow_and_update\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Candidate::of\\)\\.collect\\(\\);[\\s\\S]*?placement_order\\(query\\.key, candidates, now, query\\.schemas\\)[\\s\\S]*?if !peers\\.is_empty\\(\\) && !budget\\.expired\\(\\) \\{ return DispatchResolution::Live\\(peers\\); \\}",
+        "late dispatch callers may replace an expired probe under their own deadline": "for _ in 0\\.\\.2 \\{\\s*if budget\\.expired\\(\\) \\{ break; \\}[\\s\\S]*?self\\.dispatch_probe\\(registers, query\\.pool, budget\\)[\\s\\S]*?sleep_until\\(budget\\.deadline\\(\\)\\) => return DispatchResolution::Unknown,\\s*_ = tokio::time::sleep_until\\(probe\\.budget\\.deadline\\(\\)\\) => break,",
+        "the ranked writer projection binds the earlier publication and lease deadline": "fn writer_peers\\([\\s\\S]*?self\\.rank\\(key, now, schemas\\)[\\s\\S]*?let valid_before = self\\.refresh_by\\(\\)\\.min\\(candidate\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &candidate\\.record, valid_before\\)"
+      },
+      "forbid": {
+        "dispatch needs only its own routing key": "\\b(?:arrival_through|settles_arrival)\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/control.rs"],
+      "require": {
+        "the Control act shares the resolution budget with the dial and retry delay": "async fn dispatch\\(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget\\)[\\s\\S]*?self\\.targets\\(pool, &key, budget\\)\\.await[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(&target, &request, budget\\)\\.await[\\s\\S]*?!budget\\.retry_after\\(delay\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle.rs"],
+      "require": {
+        "a retry sleeps only within its remaining caller budget": "let now = Instant::now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*tokio::time::sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/routing.rs"],
+      "require": {
+        "redirects resolve one writer under the caller deadline": "Outcome::Redirect \\{ writer \\} => match self\\.writer\\(pool, \\*writer, deadline\\)\\.await\\? \\{\\s*HomeWriter::Live\\(candidate\\) => Ok\\(Next::To\\(candidate\\)\\)"
+      },
+      "forbid": {
+        "redirects cannot rewrite rank candidates": "\\brings\\b"
       }
     }
   ]

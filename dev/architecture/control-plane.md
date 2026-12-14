@@ -13,6 +13,12 @@ Planned moves and maintenance carry the exact selected writer evidence into the 
 A maintenance redirect must still name the Membership candidate for the writer in the current Home head.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.
+An admitted Control lifecycle read or act checks a warm rank for its routing key and then shares an authority refresh and one bounded name-page probe while the rank is unavailable.
+Each caller filters the independently verified advertisements for its own routing key and schema requirements and can use a match while the authority is loading.
+A settled complete probe supplies a dispatch negative after the summary settles and the installed publication is checked.
+The caller shares one monotonic deadline across resolution, forwarding, peer exchange and retry waits in its dispatch.
+If an effect may have crossed the framed connection, the desk can return the exact recorded receipt or preserve indeterminate prior use.
+A redirect resolves its writer for that request and leaves the published rank intact.
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 The in-process founder raise first checks the Control caller and ownership of the retry key.

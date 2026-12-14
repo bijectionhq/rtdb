@@ -712,6 +712,12 @@ enum MemberScan {
     Census(MemberCensusRequest),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeCoverage {
+    Complete,
+    Incomplete,
+}
+
 struct MemberPage {
     keys: Vec<RegisterKey>,
     child_prefixes: Vec<String>,
@@ -1401,22 +1407,19 @@ impl ControlRecords {
         }
     }
 
-    /// Finds one eligible advertisement, or reports whether absence was established.
-    pub(crate) async fn probe_member_advertisements(
-        &self, pool: &Pool, deadline: tokio::time::Instant, accepts: impl Fn(&MemberRecord) -> bool,
-    ) -> Result<crate::membership::snapshot_step::LookupStatus<()>> {
-        use crate::membership::snapshot_step::LookupStatus;
-
+    /// Releases each validated advertisement as it settles within one bounded name page.
+    pub(crate) async fn observe_member_page(
+        &self, pool: &Pool, deadline: tokio::time::Instant, mut observe: impl FnMut(MemberRecord),
+    ) -> Result<ProbeCoverage> {
         let mut coverage = MemberScanCoverage::default();
-        let found = self.scan_member_advertisements(pool, MemberScan::Probe, deadline, &mut coverage, |member| {
-            if accepts(&member) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        self.scan_member_advertisements(pool, MemberScan::Probe, deadline, &mut coverage, |member| {
+            observe(member);
+            ControlFlow::<std::convert::Infallible>::Continue(())
         }).await?;
-        Ok(if found.is_some() {
-            LookupStatus::Live(())
-        } else if coverage.proves_absence() {
-            LookupStatus::Absent
+        Ok(if coverage.proves_absence() {
+            ProbeCoverage::Complete
         } else {
-            LookupStatus::Unknown
+            ProbeCoverage::Incomplete
         })
     }
 

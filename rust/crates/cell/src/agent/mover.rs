@@ -5,7 +5,7 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::Outcome, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{decide::Outcome, lifecycle::DispatchBudget, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
@@ -122,11 +122,11 @@ impl Mover {
     }
 
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
-        let deadline = tokio::time::Instant::now() + TAKEOVER_WITHIN;
-        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), deadline).await.ok_or_else(|| {
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
-        self.hand_over(db_id, &candidate).await
+        self.hand_over(db_id, &candidate, budget).await
     }
 
     pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
@@ -136,18 +136,18 @@ impl Mover {
     pub(crate) async fn maintain(&self, db: Db, work: &crate::due_runner::MaintenanceWork) -> Result<crate::due_runner::FireOutcome> {
         use crate::due_runner::{FireOutcome, MaintenanceWork};
 
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
         let (verdict, hold) = self.residency.maintenance_seat(database).await?;
         let owed = match (verdict, hold) {
             (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
             (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
                 let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(FireOutcome::Rerouted) };
-                let deadline = tokio::time::Instant::now() + TAKEOVER_WITHIN;
-                let Some(candidate) = self.presence.writer_peer(self.residency.seats().cell(), writer, deadline).await
+                let Some(candidate) = self.presence.writer_peer(self.residency.seats().cell(), writer, budget.deadline()).await
                     .filter(|candidate| candidate.node().as_str() == node.as_str())
                 else { return Ok(FireOutcome::Rerouted) };
                 let request = Request::Maintain { db, work: work.clone() };
-                match self.dialer.request_writer_peer(&candidate, &request).await? {
+                match self.dialer.request_writer_peer(&candidate, &request, budget).await? {
                     Answer::Maintenance { owed } => owed,
                     Answer::Refused(error) => return Err(error),
                     _ => return Err(not_held()),
@@ -210,11 +210,11 @@ impl Mover {
 
     /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer) -> Result<()> {
+    async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
         let to = candidate.writer();
         self.residency.plan_jobs(db_id).await?;
         if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
-        match self.dialer.request_writer_peer(candidate, &Request::Takeover { db_id }).await? {
+        match self.dialer.request_writer_peer(candidate, &Request::Takeover { db_id }, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
             other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),
@@ -245,8 +245,9 @@ impl Mover {
             let Some(last) = prioritize_move_page(&mut page) else { return };
             cursor = Some(last);
             for (db_id, _) in page {
+                let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
                 let moved = match self.successor(db_id) {
-                    Some(candidate) => self.hand_over(db_id, &candidate).await,
+                    Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {

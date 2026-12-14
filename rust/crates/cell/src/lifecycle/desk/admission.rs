@@ -47,6 +47,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>,
     ) -> Result<LifecycleOutcome> {
+        let budget = DispatchBudget::standard();
         if receipt_key.principal != caller.principal() || !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
         }
@@ -62,7 +63,7 @@ impl LifecycleDesk {
                 if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
                     return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
                 }
-                let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::ForkTime).await?
+                let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::ForkTime, budget).await?
                     else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
                 (name, self.drop_record(lo_micros, crate::records::DropOrigin::default()).unreadable_by_micros)
             }
@@ -71,9 +72,9 @@ impl LifecycleDesk {
             unreadable_by_micros: deadline,
             origin: crate::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) },
         };
-        self.admit(caller, receipt_key, now_millis, LifecycleRequest::Drop {
+        self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
             name, pool, db: database, record, scope: DropScope::Ordinary,
-        }).await
+        }, budget).await
     }
 
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
@@ -84,6 +85,13 @@ impl LifecycleDesk {
         receipt_key: &ReceiptKey,
         now_millis: i64,
         request: LifecycleRequest,
+    ) -> Result<LifecycleOutcome> {
+        self.admit_until(caller, receipt_key, now_millis, request, DispatchBudget::standard()).await
+    }
+
+    pub(crate) async fn admit_until(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
+        request: LifecycleRequest, budget: DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if receipt_key.principal != caller.principal() {
@@ -102,7 +110,7 @@ impl LifecycleDesk {
             if !caller.admits_pool(&to_pool) {
                 return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
             }
-            return self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint).await;
+            return self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint, budget).await;
         }
 
         // A ledger is never re-created from an earlier cut: refused before any receipt or act.
@@ -132,7 +140,7 @@ impl LifecycleDesk {
                     }) {
                         return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                     }
-                    let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint).await?;
+                    let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         custody_edep: *custody_edep,
                         parent: *parent_db,
@@ -143,7 +151,7 @@ impl LifecycleDesk {
                         feed_key: feed_key.clone(),
                         window,
                         expires_at,
-                    }).await
+                    }, budget).await
                 },
             ).await;
         }
@@ -163,7 +171,7 @@ impl LifecycleDesk {
                         keep_as,
                         window,
                         retry_digest: fingerprint,
-                    }).await
+                    }, budget).await
                 },
             ).await;
         }
@@ -184,7 +192,7 @@ impl LifecycleDesk {
                         .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The original Drop plan is unavailable"))?;
                     self.dispatch(pool_ref, LifecycleAct::Drop {
                         name: plan.name, db: plan.database, record: plan.record, scope: *scope,
-                    }).await
+                    }, budget).await
                 },
             ).await;
         }
@@ -300,9 +308,9 @@ impl LifecycleDesk {
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, watermark).await?;
-                return self.complete_attach(pool_ref, placement, name.clone(), *child).await;
+                return self.complete_attach(pool_ref, placement, name.clone(), *child, budget).await;
             }
-            self.dispatch(pool_ref, act).await
+            self.dispatch(pool_ref, act, budget).await
         }).await
     }
 
@@ -310,6 +318,7 @@ impl LifecycleDesk {
     pub(crate) async fn retire_pool(
         &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64,
     ) -> Result<LifecycleOutcome> {
+        let budget = DispatchBudget::standard();
         let mut hash = Sha256::new();
         hash.update(match mode {
             PoolRetirement::RetireIfEmpty => b"rtdb/retire-pool/v1\0".as_slice(),
@@ -319,7 +328,7 @@ impl LifecycleDesk {
         let fingerprint = hash.finalize().into();
         let pool_ref = &pool;
         self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _, _| async move {
-            self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }).await
+            self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }, budget).await
         }).await
     }
 
@@ -402,7 +411,17 @@ impl LifecycleDesk {
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
-        let outcome = work(created_fresh, confirmed_watermark, selected).await.map_err(|error| {
+        let attempted = work(created_fresh, confirmed_watermark, selected).await;
+        if attempted.as_ref().is_err_and(Anomaly::prior_use_unknown) {
+            let key = self.records.receipt_key(pool, receipt_key)?;
+            if let Ok(Some(settled)) = self.records.receipts().read(&key).await
+                && settled.value.request_fingerprint == fingerprint
+                && let Some(outcome) = settled.value.outcome
+            {
+                return Ok(outcome);
+            }
+        }
+        let outcome = attempted.map_err(|error| {
             if !created_fresh && ([rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code)
                 || error.moved_to().is_some())
             {
@@ -414,14 +433,14 @@ impl LifecycleDesk {
         self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await
     }
 
-    async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32]) -> Result<i64> {
+    async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32], budget: DispatchBudget) -> Result<i64> {
         let key = self.records.receipt_key(pool, receipt)?;
         let records = self.records.receipts();
         let unsettled = || Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The prepared fork receipt is unsettled");
         let known = records.read(&key).await?.filter(|record| record.value.request_fingerprint == fingerprint)
             .ok_or_else(unsettled)?;
         if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
-        let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::ForkTime).await?
+        let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::ForkTime, budget).await?
             else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
         let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
         let outcome = records.cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |current| {

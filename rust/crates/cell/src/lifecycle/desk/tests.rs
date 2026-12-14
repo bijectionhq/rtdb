@@ -24,11 +24,11 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
 
     #[async_trait]
     impl ActDispatcher for ForkDispatcher {
-        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             panic!("unexpected read {read:?}");
         }
 
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             let db = act.db().unwrap();
             if !matches!(&act, LifecycleAct::MarkMoved { .. }) {
                 assert!(self.records.read_route(&self.cell, db).await?.is_none());
@@ -131,10 +131,10 @@ impl AccessAuthorizer for DenyAll {
 struct CountingDispatcher(AtomicUsize);
 #[async_trait]
 impl ActDispatcher for CountingDispatcher {
-    async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
         self.0.fetch_add(1, Ordering::SeqCst);
         match act {
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
@@ -151,7 +151,7 @@ impl ActDispatcher for CountingDispatcher {
 struct FlakyDispatcher(parking_lot::Mutex<Vec<IdClaim>>);
 #[async_trait]
 impl ActDispatcher for FlakyDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
         let LifecycleAct::Create { db, claim, .. } = act else { panic!("unexpected act {act:?}") };
         let mut claims = self.0.lock();
         claims.push(claim);
@@ -160,9 +160,28 @@ impl ActDispatcher for FlakyDispatcher {
         }
         Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
     }
-    async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
+}
+
+#[tokio::test]
+async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
+    use super::admission::ReceiptClaim;
+
+    let pool = Pool::new("p1");
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let desk = LifecycleDesk::new(Cell::new("c1"), records, HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAll), Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: "original".into() };
+    let fingerprint = [7; 32];
+    let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
+
+    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptClaim::Ordinary(None), |_, _, _| async {
+        desk.complete_receipt(&pool, &key, 1_000, fingerprint, expected.clone()).await.unwrap();
+        Err(crate::lifecycle::dispatch_unavailable().with_prior_use_unknown())
+    }).await.unwrap();
+    assert_eq!(answer, expected);
 }
 
 #[tokio::test]
@@ -410,10 +429,10 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
 
     #[async_trait]
     impl ActDispatcher for RacingDispatcher {
-        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             panic!("unexpected read {read:?}")
         }
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
             // Wait so both concurrent retries dispatch before either finishes the receipt.
             self.barrier.wait().await;
@@ -576,10 +595,10 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
     }
     #[async_trait]
     impl ActDispatcher for MoveDispatcher {
-        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             panic!("unexpected read {read:?}")
         }
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             self.calls.lock().push((pool.clone(), act.clone()));
             match act {
                 LifecycleAct::MovePool { db, to_pool, .. } => {
@@ -661,7 +680,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
             assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
             let record = records.receipts().read(&receipt_register).await.unwrap().unwrap();
             assert_eq!(record.value.outcome.as_ref(), Some(&outcome));
-            assert_eq!(desk.move_named(&caller, name.clone(), destination.clone(), 3_001).await.unwrap(),
+            assert_eq!(desk.move_named(&caller, name.clone(), destination.clone(), 3_001, DispatchBudget::standard()).await.unwrap(),
                 (destination.clone(), RouteGeneration(2)));
         } else {
             assert_eq!(desk.admit(&caller, &key, 3_001, request.clone()).await.unwrap(), outcome);
@@ -680,7 +699,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_003, conflicting_request).await.unwrap_err());
         assert!(records.receipts().delete_tagged(&receipt_register, &stored.tag).await.unwrap());
         assert_indeterminate_expiry(&desk.admit(&caller, &key, 3_004, request).await.unwrap_err());
-        assert_eq!(desk.move_named(&caller, name, destination.clone(), 3_005).await.unwrap(),
+        assert_eq!(desk.move_named(&caller, name, destination.clone(), 3_005, DispatchBudget::standard()).await.unwrap(),
             (destination.clone(), RouteGeneration(2)));
 
         let sent = dispatcher.calls.lock().clone();
@@ -756,7 +775,7 @@ async fn a_keyless_move_requires_current_authority_for_an_at_target_reply() {
     let desk = LifecycleDesk::new(cell, records, HistoryPolicy::default(), 30_000, Arc::new(DenyAll),
         Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "op".into() };
-    assert_eq!(desk.move_named(&caller, name, pool, 3_000).await.unwrap_err().code, crate::errors::ACCESS_DENIED);
+    assert_eq!(desk.move_named(&caller, name, pool, 3_000, DispatchBudget::standard()).await.unwrap_err().code, crate::errors::ACCESS_DENIED);
 }
 
 #[test]
@@ -869,10 +888,10 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
 struct ReadDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleRead)>>);
 #[async_trait]
 impl ActDispatcher for ReadDispatcher {
-    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
         panic!("a read dispatches no act {act:?}")
     }
-    async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.0.lock().push((pool.clone(), read));
         Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 })
     }
@@ -1002,13 +1021,13 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
 
     #[async_trait]
     impl ActDispatcher for Plans {
-        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             assert!(matches!(read, LifecycleRead::ForkTime));
             let lo_micros = 10_000 + 20_000 * self.clock_reads.fetch_add(1, Ordering::SeqCst) as i64;
             Ok(LifecycleReadAnswer::ForkTime { lo_micros, hi_micros: lo_micros + 100 })
         }
 
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             match act {
                 LifecycleAct::Restore { db, keep_as: Some((_, child)), .. } => {
                     let mut restores = self.restores.lock();
@@ -1068,7 +1087,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
 
     #[async_trait]
     impl ActDispatcher for EndedSource {
-        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             assert!(matches!(read, LifecycleRead::Head { db } if db == self.0));
             Ok(LifecycleReadAnswer::Head(Some(HeadView {
                 version: 3, position: 9, time_micros: None, writer_epoch: 2,
@@ -1076,7 +1095,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
             })))
         }
 
-        async fn dispatch(&self, _: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             assert!(matches!(act, LifecycleAct::MovePool { db, .. } if db == self.0));
             Err(Anomaly::ended())
         }
@@ -1111,7 +1130,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
 
     #[async_trait]
     impl ActDispatcher for QuarantinedSource {
-        async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
             assert_eq!(pool, &self.source);
             assert!(matches!(read, LifecycleRead::Head { db } if db == self.database));
             let standing = rtdb_standing::Standing::default().step(rtdb_standing::StandingEvent::RecordQuarantine(
@@ -1120,7 +1139,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
             Ok(LifecycleReadAnswer::Head(Some(HeadView { version: 3, position: 9, time_micros: None, writer_epoch: 2, standing })))
         }
 
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
             match act {
                 LifecycleAct::MovePool { db, to_pool, .. } if pool == &self.source && db == self.database => {
                     Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 9 })

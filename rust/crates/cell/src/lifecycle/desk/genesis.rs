@@ -115,6 +115,7 @@ struct GenesisRecord {
 
 impl LifecycleDesk {
     pub(crate) async fn genesis_database(&self, database: &GenesisDatabase) -> Result<()> {
+        let budget = DispatchBudget::standard();
         let GenesisDatabase { name, database_id, pool, .. } = database;
         let access = database.birth_access(&self.cell)?;
         let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[name.as_str()])?;
@@ -170,7 +171,7 @@ impl LifecycleDesk {
                     census: CensusRegister::ungrouped(),
                     access: access.clone(),
                     claim: IdClaim::Genesis,
-                }).await?;
+                }, budget).await?;
                 if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }
                     if database == *database_id && born_pool == pool)
                 {
