@@ -136,7 +136,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         if carries(&held.value)? {
             return Ok(());
         }
-        let next = held.value.record_revocations(accepted)?;
+        let next = held.value.record_revocations(accepted);
         match self.register.publish(held.successor(next)?).await {
             Ok(()) => Ok(()),
             Err(error) => if carries(&self.register.current().await?.value)? { Ok(()) } else { Err(error) },
