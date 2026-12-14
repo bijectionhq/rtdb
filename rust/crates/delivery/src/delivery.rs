@@ -53,13 +53,6 @@ impl ReleasePermit {
     }
 }
 
-pub fn erased_under_view() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(
-        rtdb_blob::error::ERASED_UNDER_VIEW,
-        "The view requires an erased key generation",
-    )
-}
-
 /// A fixed transport cutoff checked by both the scheduling and wall clocks on this host.
 #[derive(Clone)]
 pub struct DeliveryDeadline {

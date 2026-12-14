@@ -4470,7 +4470,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-delivery",
  "rtdb-edge",
  "rtdb-effects",
  "rtdb-embedded",

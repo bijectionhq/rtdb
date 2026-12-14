@@ -190,6 +190,23 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
 }
 
 #[tokio::test]
+async fn a_fresh_head_requires_the_provider_even_when_a_sealed_unit_is_cached() {
+    let domain = Domain::new().await;
+    let node = domain.node().await;
+    let (key, body, digest) = domain.page(&node).await;
+    assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
+    assert_eq!(node.units.head_fresh(&key).await.unwrap().size, body.len() as u64);
+
+    assert!(matches!(node.units.delete(&key).await, Err(Error::Unsupported(_))));
+    assert!(node.local(&key).is_some());
+    let stored_key = rtdb_unit_store::unit_name::stored_key(&key).unwrap();
+    domain.provider.inner.erase(&stored_key).await.unwrap();
+
+    assert_eq!(node.units.head(&key).await.unwrap().size, body.len() as u64);
+    assert!(matches!(node.units.head_fresh(&key).await, Err(Error::MissingObject(_))));
+}
+
+#[tokio::test]
 async fn a_cold_node_reads_a_page_from_a_warm_peer() {
     let domain = Domain::new().await;
     let warm = domain.node().await;
