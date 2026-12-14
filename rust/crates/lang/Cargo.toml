@@ -23,6 +23,7 @@ rtdb-sql-syntax.workspace = true
 rtdb-text.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 serde.workspace = true
+sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

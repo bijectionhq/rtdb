@@ -1,6 +1,7 @@
 //! Full-text search and vector similarity scalar callables (Pass I §3.2, X3r''').
 
 use rtdb_text::{Analyzer, query::Query, score::stored_length};
+use sha2::{Digest, Sha256};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -234,6 +235,33 @@ fn eval_search_term_matches(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     ))
 }
 
+fn eval_search_corpus_fingerprint(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let invalid = || search_err("A search fingerprint requires equally sized arrays of text ids and bodies");
+    let [ids, bodies] = args else { return Err(invalid()); };
+    if is_null(ids) || is_null(bodies) {
+        return Ok(Value::Null);
+    }
+    let (Some(ids), Some(bodies)) = (ids.list_view(), bodies.list_view()) else {
+        return Err(invalid());
+    };
+    if ids.len() != bodies.len() {
+        return Err(invalid());
+    }
+    let mut digest = Sha256::new_with_prefix(b"rtdb.search.corpus.v1\0");
+    for row in 0..ids.len() {
+        ctx.check_cancelled()?;
+        let id = ids.utf8(row).ok_or_else(invalid)?;
+        let body = bodies.utf8(row).ok_or_else(invalid)?;
+        for text in [id, body] {
+            digest.update((text.len() as u64).to_be_bytes());
+            digest.update(text.as_bytes());
+        }
+    }
+    let bytes = digest.finalize();
+    ctx.reserve(bytes.len())?;
+    Ok(Value::Binary(bytes.to_vec()))
+}
+
 fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [count, limit] = args else {
         return Err(search_err("RANK_ADMITTED_COUNT expects a count and a limit"));
@@ -355,10 +383,10 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SearchCorpusFingerprint,
             names: Nameable::named("search_corpus_fingerprint"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
-                volatility: Volatility::Stable,
+                kernel: Kernel::Elementwise(eval_search_corpus_fingerprint),
+                volatility: Volatility::Immutable,
             }]),
         },
         FunctionDef {
@@ -517,5 +545,23 @@ mod tests {
                 assert_eq!(result_type, expected, "{id:?} for {args:?}");
             }
         }
+    }
+
+    #[test]
+    fn corpus_fingerprint_preserves_the_ordered_text_pair_encoding() {
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+        let texts = |values: &[&str]| Value::list(values.iter().map(|text| Value::Utf8((*text).into())).collect());
+        let ids = texts(&["1", "2"]);
+        let bodies = texts(&["a", "b"]);
+        let expected = Value::Binary(vec![
+            0xa0, 0xe7, 0xcf, 0x08, 0x77, 0x4b, 0x88, 0x70, 0x74, 0x9a, 0xa6, 0x87, 0x0b, 0x1a, 0x24, 0xab,
+            0xbf, 0x8f, 0xcb, 0x29, 0x4d, 0xaf, 0xea, 0x58, 0xde, 0x4f, 0x48, 0x85, 0x39, 0xb0, 0xc9, 0xac,
+        ]);
+        assert_eq!(eval_search_corpus_fingerprint(&[ids.clone(), bodies], &ctx).unwrap(), expected);
+        assert_ne!(eval_search_corpus_fingerprint(&[ids.clone(), texts(&["b", "a"])], &ctx).unwrap(), expected);
+        assert_eq!(eval_search_corpus_fingerprint(&[ids.clone(), Value::Null], &ctx).unwrap(), Value::Null);
+        assert_eq!(eval_search_corpus_fingerprint(&[ids, texts(&["a"])], &ctx).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
     }
 }
