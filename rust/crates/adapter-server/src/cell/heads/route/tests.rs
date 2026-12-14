@@ -2695,29 +2695,33 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let cell = Cell::new("cell");
     let source_pool = Pool::new("pool");
     let dest_pool = Pool::new("dest");
-    fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
+    let dest_logs = fixture.add_destination(&dest_pool);
+    let dest_born = dest_logs.database(born_in_dest.0);
+    fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open), ..NamedRecord::new("born-dest")
+    }).await.unwrap();
     fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
+    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    dest_born.heads.birth(&dest_born.db, logkeeper_contract::Birth::empty(dest_born.db.db, image.root)).await.unwrap();
 
     for db in [moved, other] {
         let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
     }
-    let cold = fixture.log.head(&address(moved)).await.unwrap().unwrap();
-    let expected_version = cold.version.0;
-    let dest_pool_id = logkeeper_testkit::test_pool("dest");
-    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, 1000);
-    let destination = Log::new(
-        keepers.port([2; 32], NodeId(2), cell_id(), dest_pool_id.clone()), fixture.head_registers.clone(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), KeeperSet::new(keepers.members()), cell_id(), dest_pool_id.clone(),
-        LogConfig::new(Q), keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
-    ).unwrap();
-    destination.seal(logkeeper_contract::SealEnvelope::new(&address(moved), cold.version, Next::Move { to: dest_pool_id })).await.unwrap();
+    let source = fixture.logs.of(&source_pool).await.unwrap().database(moved.0);
+    let destination = dest_logs.database(moved.0);
+    let cold = source.observe_head().await.unwrap();
+    let expected_version = cold.head.version.0;
+    let move_id = Uuid::from_u128(104);
+    source.fence_parked_for_move(&cold, move_id, Bytes::from_static(b"covered route fixture move")).await.unwrap();
+    destination.adopt_move_at(&source.observe_head().await.unwrap(), move_id).await.unwrap();
 
     // The route, not the source head, names where the database lives: rebind it to the destination pool first.
     let prior_route = fixture.registers.control_records().read_named_route(&cell, "moved").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
     fixture.registers.control_records().move_route(&cell, "moved", &source_pool, &dest_pool, moved).await.unwrap();
+    destination.finish_move(&destination.observe_head().await.unwrap(), move_id, Bytes::new()).await.unwrap();
 
     let expected_moved_refusal = proto::Refusal::new(
         Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1 }),
@@ -2729,10 +2733,17 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         crate::protocol::RefusalEffect::NotApplied,
     );
 
-    // Heads with End(Moved) return Moved with the route's pool and generation for a covered user, Unauthorized for uncovered.
     let route = fixture.heads.clone();
-    let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes()).into()]).await.unwrap();
-    assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_moved_refusal.clone())));
+    let request = DatabaseId(moved.0.into_bytes());
+    let configured = route.bind(reader(&["moved"]).await, None);
+    let covered_heads = configured.heads(vec![request.into()]).await.unwrap();
+    let observed = destination.head().await.unwrap();
+    let Head::Cold(cold) = observed.value else { panic!("expected a parked destination") };
+    assert!(matches!(&covered_heads[0].head, Some(Kind::Parked(parked))
+        if parked.through == cold.cut.through.0 && parked.root == cold.root));
+    assert_eq!(configured.database_route(request).await.unwrap(), proto::DatabaseRoute {
+        pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1,
+    });
     let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes()).into()]).await.unwrap();
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
@@ -2790,7 +2801,6 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_version).unwrap(),
     };
-    let configured = route.bind(reader(&["moved"]).await, None);
     let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
     assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
     let census = configured.logical_census(vec![census_query(moved)]).await.unwrap();
