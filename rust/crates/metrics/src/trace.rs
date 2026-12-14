@@ -186,7 +186,7 @@ impl TraceRecord {
                     ],
                 }),
                 scope_spans: vec![OtlpScopeSpans {
-                    scope: Some(OtlpInstrumentationScope { name: "xtdb".into() }),
+                    scope: Some(OtlpInstrumentationScope { name: "rtdb".into() }),
                     spans: vec![OtlpSpan {
                         trace_id: self.context.trace_id.to_vec(),
                         span_id: self.context.span_id.to_vec(),
