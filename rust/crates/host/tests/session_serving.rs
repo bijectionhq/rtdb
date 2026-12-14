@@ -515,6 +515,7 @@ async fn native_anchor_routing_uses_cached_lineage_keys_without_confirming_a_hea
     let handle = DatabaseHandle::open(writer);
     let key = vec![1; 16];
     let request = OrderedTransaction::from_native(ClientWrite {
+        client_admission_tag: None,
         key: key.clone(), require: vec![], window: Default::default(), requires: vec![], guards: vec![],
         then: Default::default(), otherwise: Default::default(), anchor: Some(anchor.clone()),
     }, cell.memory.reserve(64).unwrap()).unwrap().with_receipt_namespace([4; 32]);
