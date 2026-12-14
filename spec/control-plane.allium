@@ -83,6 +83,8 @@
 -- Fork and loss births enroll the inherited ledger scopes before adopting the cold head.
 -- A move with a fence enrollment is admissible only within the source cell.
 -- A declared namespace-store loss fences lineage reads behind a separate admission record before the recovery scan.
+-- Recovery has a thirty-minute deadline and reads up to thirty-two heads concurrently during its cell census.
+-- The census verifies each observed home against its registered pool binding.
 -- The rebuild drains each live writer through its pool and waits for positively absent evidence before sealing any unresponsive writer.
 -- It reads ledger roots marked for the namespace at or beyond the settled drain points and advances the recovered store epoch once.
 -- It restores the enrollment projection from readable databases and releases the admission only after the new lineage register exists.

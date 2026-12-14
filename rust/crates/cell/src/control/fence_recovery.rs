@@ -14,6 +14,9 @@ use crate::membership::{HomeWriter, MemberStatus};
 
 use super::*;
 
+pub(super) const FENCE_RECOVERY_BUDGET: Duration = Duration::from_secs(30 * 60);
+const RECOVERY_HEAD_READS: usize = 32;
+
 impl ControlPlane {
     pub(super) async fn rebuild_fence_registers(
         &self, namespace: FenceNamespace, rebuild: Uuid, budget: DispatchBudget,
@@ -49,20 +52,36 @@ impl PoolRecovery<'_> {
 
     async fn observed_homes(&self) -> Result<Vec<ObservedHome>> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
-        let mut homes = Vec::new();
         let keys = self.budget.run(self.plane.heads.keys()).await
             .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
-        for key in keys {
-            match self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)? {
-                Ok((id, observed)) => {
-                    let pool = crate::pool_of(&observed.head.pool);
-                    let registered = self.budget.run(self.plane.desk.records().log_pool(&pool)).await
-                        .ok_or_else(registers_unavailable)??;
-                    if registered != observed.head.pool { return Err(invalid_record()); }
-                    homes.push(ObservedHome { pool, database: DatabaseId::from_log_number(id.0), observed });
+        let mut reads = stream::iter(keys).map(|key| {
+            let cell = cell.clone();
+            async move {
+                match self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)? {
+                    Ok((id, observed)) => Ok(Some(ObservedHome {
+                        pool: crate::pool_of(&observed.head.pool),
+                        database: DatabaseId::from_log_number(id.0),
+                        observed,
+                    })),
+                    Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Ok(None),
+                    Err(error) => Err(rtdb_log::log_error(error)),
                 }
-                Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => {},
-                Err(error) => return Err(rtdb_log::log_error(error)),
+            }
+        }).buffered(RECOVERY_HEAD_READS);
+        let mut homes = Vec::new();
+        let mut pools = BTreeMap::new();
+        while let Some(read) = reads.next().await {
+            if let Some(home) = read? {
+                let registered = match pools.entry(home.pool.clone()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let pool = self.budget.run(self.plane.desk.records().log_pool(&home.pool)).await
+                            .ok_or_else(registers_unavailable)??;
+                        entry.insert(pool)
+                    }
+                };
+                if *registered != home.observed.head.pool { return Err(invalid_record()); }
+                homes.push(home);
             }
         }
         Ok(homes)

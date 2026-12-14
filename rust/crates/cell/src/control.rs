@@ -701,7 +701,11 @@ impl ControlPlane {
         {
             return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "This operator is outside the cell's Control scope"));
         }
-        let budget = DispatchBudget::standard();
+        let budget = if matches!(&request, Request::RebuildFenceRegisters { .. }) {
+            DispatchBudget::until(tokio::time::Instant::now() + fence_recovery::FENCE_RECOVERY_BUDGET)
+        } else {
+            DispatchBudget::standard()
+        };
         let caller = self.admin_caller();
         match request {
             Request::RotateFounderTrust { expected_revision, roots_der } => {
