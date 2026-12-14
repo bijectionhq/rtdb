@@ -1,7 +1,3 @@
-mod scalars;
-
-pub use scalars::scalar_defs;
-
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
@@ -403,6 +399,14 @@ pub fn search_plugin() -> SideIndexPlugin {
         claims: Arc::new(SearchClaimProvider),
         reader: Arc::new(SearchReader),
     }
+}
+
+/// Row-local text scalars supplied by the language catalog.
+pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
+    rtdb_lang::functions::search::defs()
+        .into_iter()
+        .filter(|def| matches!(def.id, ScalarId::Match | ScalarId::SearchLength | ScalarId::SearchTokenCount | ScalarId::SearchTerms | ScalarId::SearchTermMatches))
+        .collect()
 }
 
 #[cfg(test)]

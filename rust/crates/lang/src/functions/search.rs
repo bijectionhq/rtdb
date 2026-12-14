@@ -1,5 +1,6 @@
 //! Full-text search and vector similarity scalar callables (Pass I §3.2, X3r''').
 
+use rtdb_text::{Analyzer, query::Query, score::stored_length};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -126,11 +127,111 @@ fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     })
 }
 
+fn parse_analyzer(value: Option<&Value>) -> Result<Analyzer> {
+    match value {
+        None => Ok(Analyzer::Simple),
+        Some(Value::Utf8(name)) => Analyzer::require(name),
+        Some(_) => Err(search_err("Search analyzer must be a string")),
+    }
+}
+
+fn eval_match(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (doc, query_arg, analyzer_arg) = match args {
+        [doc, query] => (doc, query, None),
+        [doc, query, analyzer] => (doc, query, Some(analyzer)),
+        _ => return Err(search_err("MATCH expects 2 or 3 arguments")),
+    };
+    let analyzer = parse_analyzer(analyzer_arg)?;
+    if is_null(doc) || is_null(query_arg) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(query_text) = query_arg else {
+        return Err(search_err("MATCH query must be a string"));
+    };
+    let Value::Utf8(doc_text) = doc else {
+        return Ok(Value::Null);
+    };
+    let parsed = Query::analyzed(analyzer, query_text)?;
+    Ok(Value::Bool(parsed.matches_text(doc_text)))
+}
+
 fn eval_search_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let Some(first) = args.first() else { return Err(search_err("SEARCH_LENGTH expects at least 1 argument")); };
-    if is_null(first) { return Ok(Value::Null); }
-    let Value::Utf8(text) = first else { return Err(search_err("SEARCH_LENGTH requires text input")); };
-    Ok(Value::I64(text.split_whitespace().count() as i64))
+    let (doc, analyzer_arg) = match args {
+        [doc] => (doc, None),
+        [doc, analyzer] => (doc, Some(analyzer)),
+        _ => return Err(search_err("SEARCH_LENGTH expects 1 or 2 arguments")),
+    };
+    let analyzer = parse_analyzer(analyzer_arg)?;
+    if is_null(doc) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(text) = doc else {
+        return Ok(Value::Null);
+    };
+    let count = analyzer.count_tokens(text).len();
+    Ok(Value::I64(i64::from(stored_length(count))))
+}
+
+fn eval_search_token_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (doc, analyzer_arg) = match args {
+        [doc] => (doc, None),
+        [doc, analyzer] => (doc, Some(analyzer)),
+        _ => return Err(search_err("SEARCH_TOKEN_COUNT expects 1 or 2 arguments")),
+    };
+    let analyzer = parse_analyzer(analyzer_arg)?;
+    if is_null(doc) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(text) = doc else {
+        return Ok(Value::Null);
+    };
+    Ok(Value::I64(analyzer.count_tokens(text).len() as i64))
+}
+
+fn eval_search_terms(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (query_arg, analyzer_arg) = match args {
+        [query] => (query, None),
+        [query, analyzer] => (query, Some(analyzer)),
+        _ => return Err(search_err("SEARCH_TERMS expects 1 or 2 arguments")),
+    };
+    let analyzer = parse_analyzer(analyzer_arg)?;
+    if is_null(query_arg) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(text) = query_arg else {
+        return Err(search_err("SEARCH_TERMS requires text input"));
+    };
+    let parsed = Query::analyzed(analyzer, text)?;
+    Ok(Value::list(
+        parsed
+            .terms()
+            .iter()
+            .map(|term| Value::Utf8(term.clone()))
+            .collect(),
+    ))
+}
+
+fn eval_search_term_matches(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let (doc, query_arg, analyzer_arg) = match args {
+        [doc, query] => (doc, query, None),
+        [doc, query, analyzer] => (doc, query, Some(analyzer)),
+        _ => return Err(search_err("SEARCH_TERM_MATCHES expects 2 or 3 arguments")),
+    };
+    let analyzer = parse_analyzer(analyzer_arg)?;
+    if is_null(doc) || is_null(query_arg) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(query_text) = query_arg else {
+        return Err(search_err("SEARCH_TERM_MATCHES query must be a string"));
+    };
+    let Value::Utf8(doc_text) = doc else {
+        return Ok(Value::Null);
+    };
+    let parsed = Query::analyzed(analyzer, query_text)?;
+    let freqs = parsed.term_frequencies(doc_text);
+    Ok(Value::list(
+        freqs.into_iter().map(|count| Value::Bool(count > 0)).collect(),
+    ))
 }
 
 fn eval_rank_admitted_count(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -179,7 +280,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                kernel: Kernel::Elementwise(eval_match),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -217,7 +318,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
-                kernel: Kernel::Elementwise(eval_search_length),
+                kernel: Kernel::Elementwise(eval_search_token_count),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -227,7 +328,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                kernel: Kernel::Elementwise(eval_search_terms),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -237,7 +338,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Bool))),
-                kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                kernel: Kernel::Elementwise(eval_search_term_matches),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -282,4 +383,98 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_budget::memory::MemoryBudget;
+    use crate::{
+        ComputeDispatch, EmptyCatalogNames, FunctionCatalog, NeverCancelled, Resolved, Selected,
+        StatementInstant, UnsupportedEntropy,
+    };
+
+    fn test_ctx<'a>(budget: &'a std::sync::Arc<MemoryBudget>, allocation: &'a rtdb_budget::allocation::AllocationScope) -> EvalContext<'a> {
+        EvalContext {
+            budget,
+            allocation,
+            cancellation: &NeverCancelled,
+            statement_instant: StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
+            timezone: rtdb_value::zone::ZoneId::utc(),
+            entropy: &UnsupportedEntropy,
+            names: &EmptyCatalogNames,
+            text_scores: None,
+            principal: "test",
+            database: "xtdb",
+            search_path: &[],
+            server_version: "test",
+        }
+    }
+
+    #[test]
+    fn match_uses_boolean_phrase_and_pattern_meaning() {
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+        let matches = |doc: &str, query: &str| {
+            eval_match(&[Value::Utf8(doc.into()), Value::Utf8(query.into())], &ctx)
+        };
+        let query = r#""red fox" OR dog~1 AND NOT paid"#;
+        assert_eq!(matches("red fox paid", query).unwrap(), Value::Bool(true));
+        assert_eq!(matches("fox red paid", query).unwrap(), Value::Bool(false));
+        assert_eq!(matches("dogs run", query).unwrap(), Value::Bool(true));
+        assert_eq!(matches("dogs paid", query).unwrap(), Value::Bool(false));
+        assert_eq!(matches("foxes", "fox*").unwrap(), Value::Bool(true));
+        assert_eq!(matches("red fox", r#""red"#).unwrap_err().code, rtdb_text::errors::INVALID_SEARCH_QUERY);
+    }
+
+    #[test]
+    fn search_scalars_register_with_the_deferred_corpus_score() {
+        let catalog = FunctionCatalog::builtins();
+        assert_eq!(catalog.resolve("match"), Some(Resolved::Scalar(ScalarId::Match)));
+        assert_eq!(
+            catalog.resolve("search_score"),
+            Some(Resolved::Scalar(ScalarId::SearchScore))
+        );
+
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+
+        let match_args = [
+            Value::Utf8("quick brown fox".into()),
+            Value::Utf8("\"brown fox\"".into()),
+        ];
+        assert_eq!(eval_match(&match_args, &ctx).unwrap(), Value::Bool(true));
+
+        let arg_types = [
+            LogicalType::Scalar(ScalarType::Utf8),
+            LogicalType::Scalar(ScalarType::Utf8),
+        ];
+        assert!(matches!(
+            catalog.select_scalar(ScalarId::SearchScore, &arg_types).unwrap(),
+            Selected::Compute { .. }
+        ));
+    }
+
+    #[test]
+    fn search_length_and_token_count_use_the_named_analyzer_and_only_length_rounds() {
+        let catalog = FunctionCatalog::builtins();
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+        let args = [
+            Value::Utf8(format!("the {}", "fox ".repeat(41))),
+            Value::Utf8("english_stop".into()),
+        ];
+        let arg_types = [LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::Utf8)];
+        let evaluate = |id| {
+            let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+                catalog.select_scalar(id, &arg_types).unwrap()
+            else { panic!("expected a compute scalar") };
+            catalog.compute_overload(handle).unwrap().kernel.eval_row(&args, &result_type, &ctx).unwrap()
+        };
+        assert_eq!(evaluate(ScalarId::SearchLength), Value::I64(40));
+        assert_eq!(evaluate(ScalarId::SearchTokenCount), Value::I64(41));
+    }
 }

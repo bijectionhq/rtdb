@@ -39,7 +39,9 @@ entity SearchIndex {
 -- BM25 scores each distinct concrete token referenced in positive polarity and sums its contribution once.
 -- A signed term intersection nominates candidates for conjunctions and phrases.
 -- The SQL scalar validates each candidate against the full grammar.
--- Statement execution uses the host-installed row-local scalars even when a scan cannot use index acceleration.
+-- Statement execution uses the same row-local scalars whether the statement uses index acceleration or evaluates rows directly.
+-- SEARCH_TOKEN_COUNT counts tokens from the selected analyzer.
+-- SEARCH_LENGTH applies the BM25 stored-length encoding to that count.
 -- A Native Query over a cell-admitted cut uses these same scalars under its admitted reader scope.
 -- A signed document section includes rows whose score is zero or null.
 -- Historical and current SQL search share the same signed projection regardless of the declaration's history option.

@@ -1,11 +1,12 @@
 # Search subsystem
 
-Spec: [search.allium](../../spec/search.allium) · Lean namespace: `RTDB.Search` · Crates: `rtdb-text`, `rtdb-sql-indexes`.
+Spec: [search.allium](../../spec/search.allium) · Lean namespace: `RTDB.Search` · Crates: `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes`.
 
 ## Scope and invariants
 
 `rtdb-text` owns analyzers, MATCH queries, BM25 scoring and its window bound, and the typed corpus epoch and rank-stability box.
-`rtdb-sql-indexes` owns SQL search claims and the row-local match and term functions.
+`rtdb-sql-indexes` owns SQL search claims.
+`rtdb-lang` defines the row-local search functions using the shared analyzer, query grammar and stored-length encoding from `rtdb-text`.
 A SQL claim takes the active declaration and signed document and term sections from the admitted capture.
 An exact conjunction or phrase nominates versions through term intersection, and the SQL residual checks the full grammar on resolved rows.
 Other bound search expressions nominate candidates from the signed document section for exact SQL evaluation.

@@ -4666,6 +4666,7 @@ dependencies = [
  "rtdb-java-regex",
  "rtdb-pg-codec",
  "rtdb-sql-syntax",
+ "rtdb-text",
  "rtdb-value",
  "serde",
  "uuid",
