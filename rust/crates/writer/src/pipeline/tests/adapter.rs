@@ -508,7 +508,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     assert_eq!(stored_rows_at(&writer, before).await.len(), adapter::SWEEP_PAGE_SIZE + 3);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
@@ -533,7 +533,11 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
         adapter::Mutation::Define(definition.clone()), document(b"gone"), document(b"kept"),
     ]);
     assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
-    let (mut child, _) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    cell.at(1_500);
+    let seed = submission(&cell, &child, 2, vec![], vec![document(b"child-only")]);
+    assert!(matches!(submit(&mut child, child_epoch, seed).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(stored_rows(&child).await.len(), 3);
     let before = child.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
     let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
@@ -541,6 +545,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
         .statistics(before.cut().basis.version(), &[]).unwrap().1.documents;
     assert_eq!(documents(&before), 2);
 
+    end_idle_hold(&child).await;
     cell.at(2_000);
     let erase = request(42, RowEffect::Erase {
         table: definition.table.table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
@@ -551,7 +556,9 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
     let reflected = child.head();
     assert_eq!(reflected.cut(), before.cut());
     assert_eq!(documents(&reflected), 1);
-    let replayed = cell.reader(CHILD).await.head();
+    let reader = cell.reader(CHILD).await;
+    assert_eq!(stored_rows(&reader).await.len(), 2);
+    let replayed = reader.head();
     assert_eq!(replayed.cut(), before.cut());
     assert_eq!(documents(&replayed), 1);
 }
