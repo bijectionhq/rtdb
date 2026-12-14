@@ -168,7 +168,20 @@ fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
 #[test]
 fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is_refused() {
     let writer = Signer::generate().unwrap();
-    let segment = genesis(&writer, 4, Predecessor::Empty);
+    let prior_writer = Signer::generate().unwrap();
+    let prior = genesis(&prior_writer, 1, Predecessor::Empty);
+    let prior_base = chain_base(prior.id());
+    let prior_chain = leaves(prior_base, &[1, 2, 3]);
+    let prior_seal = seal(&prior_writer, &prior, 0, 3, prior_base, prior_chain, 3);
+    let identities = TestIdentities::new();
+    let replies = prior.members.iter().take(2).map(|member| {
+        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), prior.id(),
+            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, [0; 32]).unwrap()
+    }).collect();
+    let segment = genesis(&writer, 4, Predecessor::Segment {
+        id: prior.id(), base: Lsn(1), end: Lsn(3), members: prior.members, chain: prior_chain, seal: Some(prior_seal),
+        fence: FenceCertificate { replies }, checkpoint: None,
+    });
     let start = chain_base(segment.id());
     let batch = VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 7, start, leaves(start, &[4, 5, 6, 7]), 7)).unwrap();
     assert!((4..=7).all(|cut| batch.holds(Lsn(cut))), "every position of the batch (3, 7] is held by its seal");
