@@ -7,13 +7,13 @@ use rtdb_format::{
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
 use rtdb_geometry::GeometryWork;
-use rtdb_index::{section::SignedEntry, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL}};
+use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{ordered_place, prefix_range, split_ordered_place},
-    numeric, value::Value,
+    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
+    numeric, time::TemporalBounds, value::Value,
 };
 
 use crate::common::{
@@ -284,6 +284,28 @@ fn cover(
     Ok(predicate.cover(&prepared, &mut work).ok().flatten())
 }
 
+/// A contiguous key range per covered cell interval, followed by the residual prefix.
+fn spatial_ranges(place: &[u8], cover: Option<&[rtdb_geometry::KeyRange]>) -> impl Iterator<Item = KeyRange> {
+    let prefix = ordered_place(place);
+    let whole = cover.is_none().then(|| prefix_range(prefix.clone()));
+    let residual = cover.is_some().then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
+    cover.into_iter().flatten().map(move |range| {
+        let start = [prefix.as_slice(), &covering_key(range.start)].concat();
+        let end = successor(&[prefix.as_slice(), &covering_key(range.end)].concat());
+        (start, end)
+    }).chain(whole).chain(residual)
+}
+
+fn spatial_entries<'read, 'section>(
+    read: &'read IndexRead<'section>,
+    places: &'read [Vec<u8>],
+    bounds: TemporalBounds,
+    now: i64,
+    seek_cover: Option<&'read [rtdb_geometry::KeyRange]>,
+) -> impl Iterator<Item = &'section SignedEntry> + 'read {
+    place_entries(read, places, bounds, now, move |place| spatial_ranges(place, seek_cover))
+}
+
 fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geometry::KeyRange]>) -> Result<bool> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
     let mut rest = posting_key(entry)?;
@@ -318,14 +340,22 @@ impl IndexReader for SpatialReader {
         let payload = SpatialClaimPayload::decode(&claim.payload)?;
         check_cancellation(partition)?;
         let cover = cover(&payload, partition)?;
-        let range = |place: &[u8]| prefix_range(ordered_place(place));
-        let held = capture(partition, declaration, 0, &range(b"")).await?;
+        let partitions = declaration.partition_columns.len();
+        // Partition values precede the geometry key. A spatial predicate alone cannot bind those prefixes.
+        let (seek_cover, filter_cover) = if partitions == 0 { (cover.as_deref(), None) } else { (None, cover.as_deref()) };
+        let home_range = spatial_ranges(b"", seek_cover).fold(None::<KeyRange>, |hull, range| {
+            Some(match hull {
+                None => range,
+                Some((lo, hi)) => (lo.min(range.0), hi.max(range.1)),
+            })
+        }).expect("spatial ranges always include residual postings");
+        let held = capture(partition, declaration, 0, &home_range).await?;
         let read = held.read();
         let mut candidates = Candidates::new(partition.memory)?;
-        for entry in place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]) {
+        for entry in spatial_entries(&read, held.places(), partition.bounds, partition.index_clock(), seek_cover) {
             check_cancellation(partition)?;
             let iid = Iid(entry.version.iid);
-            if !candidates.contains(iid) && meets_cover(entry, declaration.partition_columns.len(), cover.as_deref())? {
+            if !candidates.contains(iid) && meets_cover(entry, partitions, filter_cover)? {
                 candidates.insert(iid)?;
             }
         }
@@ -367,7 +397,7 @@ mod tests {
     #[test]
     fn signed_spatial_candidates_match_inclusive_cover_and_keep_residual_rows() {
         use rtdb_format::ordered_index_key::AtomRef;
-        use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}, spatial::covering_key};
+        use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}};
         use rtdb_value::index_key::ordered_bytes;
 
         let version = VersionId { iid: [7; 16], system_from: 10, version: 0, ordinal: 1 };
@@ -387,6 +417,48 @@ mod tests {
         assert!(meets_cover(&posting(&covering_key(16)), 1, None).unwrap());
         assert!(meets_cover(&posting(&[GEOMETRY_RESIDUAL]), 1, Some(&[])).unwrap());
         assert!(meets_cover(&posting(&[2]), 1, None).is_err());
+    }
+
+    #[test]
+    fn spatial_cover_seeks_only_covered_cells_and_residuals() {
+        use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, Summary, ValidSlice}};
+        use rtdb_value::index_key::ordered_bytes;
+
+        let posting = |place: &[u8], iid, cell: Option<i64>| {
+            let version = VersionId { iid: [iid; 16], system_from: 10, version: 0, ordinal: 1 };
+            let mut key = ordered_place(place);
+            match cell {
+                Some(cell) => key.extend_from_slice(&covering_key(cell)),
+                None => key.push(GEOMETRY_RESIDUAL),
+            }
+            ordered_bytes(&version.iid, &mut key);
+            version.encode(&mut key);
+            ValidSlice { from: 0, to: 50 }.append(&mut key);
+            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+        };
+        let sections = [Section::new(vec![
+            posting(b"east", 1, Some(i64::MIN)),
+            posting(b"east", 2, Some(-2)),
+            posting(b"east", 3, Some(2)),
+            posting(b"east", 4, Some(3)),
+            posting(b"east", 5, Some(i64::MAX)),
+            posting(b"east", 6, None),
+            posting(b"west", 7, Some(1)),
+            posting(b"west", 8, None),
+            posting(b"other", 9, Some(-1)),
+        ])];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 1, &mask);
+        let places = [b"east".to_vec(), b"west".to_vec()];
+        let cover = [
+            rtdb_geometry::KeyRange { start: -2, end: 2 },
+            rtdb_geometry::KeyRange { start: i64::MAX, end: i64::MAX },
+        ];
+        let visited = |cover| spatial_entries(&read, &places, TemporalBounds::default(), 10, cover)
+            .map(|entry| entry.version.iid[0]).collect::<Vec<_>>();
+        assert_eq!(visited(Some(&cover)), [2, 3, 5, 6, 7, 8]);
+        assert_eq!(visited(Some(&[])), [6, 8]);
+        assert_eq!(visited(None), [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
