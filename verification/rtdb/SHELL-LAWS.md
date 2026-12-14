@@ -5596,6 +5596,18 @@ No shared descriptor source changed in S3E.
 | Family and identity both match before an owner opens its payload. | KEPT | `Framed::decode` retains the family-first check and then compares the exact ID. The unused trait predicate had no callers. |
 | A served named pin preserves its selected cut and cursor semantics. | CORRECTED | The current identity supports cursor omission. A mismatched identity with the same bytes refuses. A future incompatible activation must preserve the pin through authenticated replacement or obtain the owner's terminal discharge. |
 
+## PC-D34 Wave 4 · private write candidates
+
+| Shell and law | Disposition | Binding and control |
+| --- | --- | --- |
+| `reservation-order` · decide before taking the grant and discard a refused candidate | STRENGTHENED | The read rounds hold the candidate privately through the reservation comparison and memory hold. Failure drops the candidate before its key, effects or footprint enter the pipeline. Controls omit reservation error propagation, memory custody or grant correspondence. |
+| `reservation-order` · reservation lapse at assigned time | KEPT | The exclusive lapse comparison reads the candidate cut's ordered system time at its own position. The control admits equality. |
+| `group-commit` · a staged decision records what it wrote | MOVED | Candidate construction derives its footprint. Installation inserts that same footprint beside the staged write, after checking append room, freshness of the position, staging bytes and cut correspondence. The controls omit footprint installation, position ordering or the room limit. |
+| `reservation-order`, `scoped-erase` and `group-commit` · withdrawing a staged suffix ends its generation | KEPT | Full and suffix withdrawal use the generation-ending removal path. The controls omit generation advancement or capture invalidation. |
+| `window-pending` · only an append candidate may take its grant | KEPT | A pending or immediate answer leaves the candidate path before stage and position allocation. The control consumes a grant on the pending arm. |
+| `funded-clock-range`, `window-pending` and `witnessed-assignment` · witnessed grant correspondence | KEPT | The ordered draft keeps its granted version and scoped witness inputs. Allocation checks the current stream mapping and following coordinate before mutating either the speculative prefix or sequencer. The controls substitute the frame, witness or grant, omit alignment or advance from the wrong position. |
+| `timed-global` · the decided transaction frame carries its own entry | MOVED | The encoded entry of the installed candidate supplies the transaction frame's sections. The control substitutes an empty entry. |
+
 ## PC-D5 catalog file section references
 
 | Shell and law | Disposition | Binding and control |

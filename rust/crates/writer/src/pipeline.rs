@@ -11,9 +11,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::Lsn;
-use rtdb_tx::transact::{
-    Decision, TransactState, TransactionRecord,
-};
+use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::{runtime, speculation::SpeculativeHead};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
@@ -248,9 +246,8 @@ impl Speculation {
         Ok(at)
     }
 
-    /// The grant of one arrived transaction: its version, its optional second slot, and its time. At N = 1 the
-    /// sequencer is in process and follows this writer's next log position and its pipeline's predecessor, so the
-    /// grant is the reservation of the next records. Nothing is taken until the decision appends ([`Self::took`]).
+    /// Grants a transaction its version, optional terminal slot and time from the Home writer's next log position
+    /// and speculative predecessor. Nothing is taken until the decision stages an append.
     fn grant_witnessed(
         &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, census_moment: Timestamp,
         window: rtdb_tx::time_window::TimeWindow,
@@ -265,18 +262,18 @@ impl Speculation {
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
     }
 
-    /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.
-    fn took(&mut self, stream: FrameCoordinates, grant: Grant, decision: &Decision) -> Result<()> {
-        if let Decision::Append { position, .. } = decision {
-            if *position != grant.version.0 {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
-            }
-            // The grant followed `self.next`, with nothing reserved since: version − lsn is the stream's offset.
-            stream.check_aligned(self.next, grant.version)?;
-            self.sequencer.took(grant.last());
-            self.next = next(stream.own_lsn(grant.last())?)?;
+    /// Checks the append position and computes the following position before changing the sequencer.
+    fn after_grant(&self, stream: FrameCoordinates, grant: Grant, position: Version) -> Result<Lsn> {
+        if position != grant.version {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
         }
-        Ok(())
+        stream.check_aligned(self.next, position)?;
+        next(stream.own_lsn(grant.last())?)
+    }
+
+    fn take_grant(&mut self, grant: Grant, next: Lsn) {
+        self.sequencer.took(grant.last());
+        self.next = next;
     }
 }
 

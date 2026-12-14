@@ -24,9 +24,9 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
-        Decision, Frame, HeadState, Lookup, PreparedAppend,
+        Frame, HeadState, Lookup,
         Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
-        TransactionRecord, TxKey, read_keys_for_write,
+        TransactionRecord, TxKey,
     },
 };
 use rtdb_value::{
@@ -35,30 +35,18 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-/// The outcome of dispatching any closed [`Request`] through [`SpeculativeHead::decide_kernel`].
-#[derive(Debug)]
-pub enum SpeculationDecision {
+/// The outcome of dispatching a request at the writer's exact predecessor.
+pub(crate) enum SpeculationDecision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the durable head.
     Answer(Receipt),
     /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
-    /// Append `entry` at `position`, in position order.
-    Append { position: u64, entry: rtdb_history::Entry },
+    /// An unpublished candidate. Dropping it leaves the speculative prefix intact.
+    Append(UnpublishedDecision),
     /// The trie-catalog decision for a [`Request::Publication`].
     Publication(PublicationDecision),
     /// Prefetch these keys at the decision head and decide again.
     NeedReads(BTreeSet<ReadKey>),
-}
-
-impl From<Decision> for SpeculationDecision {
-    fn from(decision: Decision) -> Self {
-        match decision {
-            Decision::Answer(receipt) => Self::Answer(receipt),
-            Decision::NotYet { retry_after } => Self::NotYet { retry_after },
-            Decision::Append { position, entry } => Self::Append { position, entry },
-            Decision::NeedReads(keys) => Self::NeedReads(keys),
-        }
-    }
 }
 
 /// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
@@ -135,6 +123,19 @@ struct InFlight {
     cut: Cut,
 }
 
+/// A decision still private to the ordering call, with all the state needed for its installation.
+pub(crate) struct UnpublishedDecision {
+    pending: InFlight,
+    footprint: ReadFootprint,
+    entry: rtdb_history::Entry,
+}
+
+impl UnpublishedDecision {
+    pub(crate) fn cut(&self) -> Cut { self.pending.cut }
+
+    pub(crate) fn write(&self) -> &StagedWrite { &self.pending.write }
+}
+
 /// The writer actor's transient speculative head over the durable [`TransactState`].
 pub struct SpeculativeHead {
     durable: TransactState,
@@ -148,9 +149,6 @@ pub struct SpeculativeHead {
     /// Keys decided but not yet durable.
     deciding: BTreeMap<TxKey, u64>,
     max_in_flight: usize,
-    /// The bytes a decision's staged write may hold, set by [`Self::within_room`] for one decision
-    /// and unbounded otherwise.
-    staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
@@ -174,7 +172,6 @@ impl SpeculativeHead {
             in_flight: VecDeque::new(),
             deciding: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
-            staging_room: u64::MAX,
             erasures: LineageErasures::none(),
             deadline_index: None,
             generation: SpeculativeGeneration { incarnation: uuid::Uuid::new_v4().into_bytes(), generation: 0 },
@@ -328,32 +325,9 @@ impl SpeculativeHead {
 
     pub(crate) fn in_flight(&self) -> usize { self.in_flight.len() }
 
-    /// Runs `decide` with each staged write it would take bounded to `room` bytes.
-    pub fn within_room<T>(&mut self, room: u64, decide: impl FnOnce(&mut Self) -> T) -> T {
-        self.staging_room = room;
-        let decided = decide(self);
-        self.staging_room = u64::MAX;
-        decided
-    }
-
-    /// The bytes the newest decision's staged write holds.
-    pub fn newest_staged_bytes(&self) -> u64 {
-        self.staged.back().map_or(0, |(_, write)| write.retained_batch_bytes())
-    }
-
-    /// The newest decision's staged write and its position: the candidate a reservation's turn is judged against (SHARD-v2 R40).
-    pub fn newest_staged(&self) -> Option<(u64, &StagedWrite)> {
-        self.staged.back().map(|(position, write)| (*position, write.as_ref()))
-    }
-
     /// The head a decision of `request` reads at.
     pub fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }
-    }
-
-    /// The first-round keys of `request`.
-    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>) -> BTreeSet<ReadKey> {
-        read_keys_for_write(&self.meta, self.durable.head().snapshot(), request, authority)
     }
 
     fn root(&self) -> HeadState {
@@ -408,38 +382,20 @@ impl SpeculativeHead {
         Ok((head, keys))
     }
 
-    /// Dispatches any closed [`Request`] through the single exhaustive `rtdb_tx::decide::dispatch_request`
-    /// and stages transaction decisions on the speculative head.
-    pub fn decide_kernel(
-        &mut self,
-        request: &Request,
-        reads: &ReadSet,
-        context: DecisionContext<'_>,
-    ) -> Result<SpeculationDecision> {
-        self.decide_kernel_with_head(request, reads, context, None)
-    }
-
-    /// Applies a router decision against the same speculative cut with its projection catalog leaf held.
-    pub(crate) fn decide_router_kernel(
-        &mut self,
-        request: &Request,
-        reads: &ReadSet,
-        context: DecisionContext<'_>,
-        resident: &HeadState,
-    ) -> Result<SpeculationDecision> {
-        if !matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.cut != resident.cut() {
-            return Err(order_error("A router decision requires its resident speculative head"));
-        }
-        self.decide_kernel_with_head(request, reads, context, Some(resident))
-    }
-
-    fn decide_kernel_with_head(
-        &mut self,
+    /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
+    pub(crate) fn decide_kernel(
+        &self,
         request: &Request,
         reads: &ReadSet,
         mut context: DecisionContext<'_>,
         resident: Option<&HeadState>,
+        staging_room: u64,
     ) -> Result<SpeculationDecision> {
+        if let Some(resident) = resident
+            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.cut != resident.cut())
+        {
+            return Err(order_error("A router decision requires its resident speculative head"));
+        }
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
         context.write.legal_erasure_bound = self.durable.legal_erasure_bound();
 
@@ -495,7 +451,19 @@ impl SpeculativeHead {
             Dispatched::Decided(prepared, write) => (prepared, write),
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
-        self.stage_decided(frame, identity, prepared, write).map(SpeculationDecision::from)
+        if write.retained_batch_bytes() > staging_room {
+            return Err(rtdb_fold_persisted::catalog::WritePressure::UnpublishedBytes.into_anomaly());
+        }
+        let entry = prepared.entry()?;
+        let cut = prepared.cut();
+        if cut.basis.position() != frame.position.0 {
+            return Err(order_error("The prepared cut does not match the candidate's decision version"));
+        }
+        let meta = Arc::clone(prepared.meta());
+        let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
+        let TransactionRecord::Tx(tx) = prepared.into_record();
+        let pending = InFlight { position: frame.position.0, key: identity, tx, write, meta, cut };
+        Ok(SpeculationDecision::Append(UnpublishedDecision { pending, footprint, entry }))
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -508,35 +476,21 @@ impl SpeculativeHead {
         Ok(())
     }
 
-    /// Stages a decided append (`PreparedAppend` + `StagedWrite`) onto the speculative head.
-    /// Non-terminal outcomes such as `NotYet` cannot reach this function by type.
-    fn stage_decided(
-        &mut self,
-        frame: Frame,
-        identity: TxKey,
-        prepared: PreparedAppend,
-        write: Arc<StagedWrite>,
-    ) -> Result<Decision> {
-        let position = frame.position.0;
-        if write.retained_batch_bytes() > self.staging_room {
-            return Err(rtdb_fold_persisted::catalog::WritePressure::UnpublishedBytes.into_anomaly());
-        }
-        let entry = prepared.entry()?;
-        let cut = prepared.cut();
-        let meta = Arc::clone(prepared.meta());
-        let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
-        let TransactionRecord::Tx(tx) = prepared.into_record();
-        self.push_staged(cut.basis.position(), Arc::clone(&write), Arc::clone(&meta), cut);
+    /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
+    pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> rtdb_history::Entry {
+        let UnpublishedDecision { pending, footprint, entry } = candidate;
+        let InFlight { position, key, write, meta, cut, .. } = &pending;
+        self.push_staged(*position, Arc::clone(write), Arc::clone(meta), *cut);
         let bytes = write.retained_batch_bytes();
         self.written_bytes = self.written_bytes.saturating_add(bytes);
-        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(&write), bytes });
+        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });
         while self.written.len() > KEPT_DECISIONS || self.written_bytes > KEPT_DECISION_BYTES {
             let removed = self.written.pop_front().expect("a retained decision exceeds the bound");
             self.written_bytes -= removed.bytes;
         }
-        self.deciding.insert(identity.clone(), position);
-        self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut });
-        Ok(Decision::Append { position, entry })
+        self.deciding.insert(key.clone(), *position);
+        self.in_flight.push_back(pending);
+        entry
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
@@ -581,24 +535,14 @@ impl SpeculativeHead {
 
     /// Drops every unacknowledged decision and returns their keys.
     pub fn withdraw(&mut self) -> Vec<TxKey> {
-        self.next_generation();
+        let dropped = self.end_generation_and_withdraw_from(0);
         self.deciding.clear();
-        self.staged.clear();
-        self.meta = Arc::clone(&self.durable.head().meta);
-        self.cut = self.durable.cut();
-        self.in_flight.drain(..).map(|entry| entry.key).collect()
+        dropped
     }
 
-    /// Drops the unacknowledged decisions at `position` and above, and keeps those below it: a cross-shard coordinator
-    /// withdraws its own decision, which its `Xact` replaces, and keeps the decisions of the writes that share its append
-    /// (SHARD-v2 §4 X4, R56). Returns the dropped keys.
-    pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
+    /// Ends the current generation, then removes unacknowledged decisions at or above `position`.
+    pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
         self.next_generation();
-        self.discard_unpublished_from(position)
-    }
-
-    /// The caller has neither exposed nor granted effects at this position.
-    pub(crate) fn discard_unpublished_from(&mut self, position: u64) -> Vec<TxKey> {
         let mut dropped = Vec::new();
         while self.in_flight.back().is_some_and(|entry| entry.position >= position) {
             let entry = self.in_flight.pop_back().expect("checked back");
@@ -618,6 +562,7 @@ impl SpeculativeHead {
                 self.cut = self.durable.cut();
             }
         }
+        dropped.reverse();
         dropped
     }
 
@@ -674,7 +619,7 @@ mod tests {
     use rtdb_tx::{
         decide::WriteContext,
         request::PublicationRequest,
-        transact::{CatalogEffect, Declaration, Effects, RowEffect, Window},
+        transact::{CatalogEffect, Decision, Declaration, Effects, RowEffect, Window},
         transaction_api::TIMED_TRANSACT,
     };
     use rtdb_value::id::{EntityId, TableRef};
@@ -709,11 +654,8 @@ mod tests {
         assert!(!new.is_live());
     }
 
-    /// SHARD-v2 §5.1 K10 (R56), §7(d): a read that observed a decided frame the fold-set check at the append then refused
-    /// (`ShardWriter::cascade` withdraws from its version) sees its generation ended and the head's advanced, and cannot be
-    /// brought forward over the withdrawn suffix; the decision below the refused one stays decided.
     #[tokio::test]
-    async fn a_k9_withdrawal_of_an_observed_decided_frame_ends_the_generation_the_read_captured() {
+    async fn withdrawing_an_observed_suffix_ends_its_generation() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let before = head.decision_snapshot().unwrap();
@@ -724,7 +666,7 @@ mod tests {
         assert!(observed.is_live());
         assert!(head.staged_since(observed.mark).is_some(), "the head the read observed is still the head's");
 
-        let dropped = head.withdraw_from(6);
+        let dropped = head.end_generation_and_withdraw_from(6);
 
         assert_eq!(dropped.len(), 1, "only the refused decision and those above it are withdrawn");
         assert!(!observed.is_live(), "the generation the read captured over the withdrawn frame ended");
@@ -783,7 +725,7 @@ mod tests {
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[], &NoClaims, None));
         loop {
-            match head_state.decide_kernel(&kernel, &reads, context)? {
+            match head_state.decide_kernel(&kernel, &reads, context, None, admission.staging_room())? {
                 SpeculationDecision::NeedReads(more) => {
                     reads.merge(
                         rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?,
@@ -791,7 +733,12 @@ mod tests {
                 }
                 SpeculationDecision::Answer(receipt) => return Ok(Decision::Answer(receipt)),
                 SpeculationDecision::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),
-                SpeculationDecision::Append { position, entry } => return Ok(Decision::Append { position, entry }),
+                SpeculationDecision::Append(candidate) => {
+                    let position = candidate.cut().basis.position();
+                    admission.hold_staged(candidate.write().retained_batch_bytes())?;
+                    let entry = head_state.stage_decided(candidate);
+                    return Ok(Decision::Append { position, entry });
+                }
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),
             }
         }
@@ -865,12 +812,17 @@ mod tests {
         let frame = Frame::at(Version(1)).granted(Ok(Timestamp(2_000))).with_census_moment(Timestamp(5_000));
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[TIMED_TRANSACT], &NoClaims, None));
         loop {
-            match head_state.decide_kernel(&kernel, &reads, context).unwrap() {
+            match head_state.decide_kernel(&kernel, &reads, context, None, admission.staging_room()).unwrap() {
                 SpeculationDecision::NeedReads(more) => {
                     reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await.unwrap()).unwrap();
                 }
-                SpeculationDecision::Append { position: 1, .. } => break,
-                other => panic!("expected single-record append at position 1, got {other:?}"),
+                SpeculationDecision::Append(candidate) => {
+                    assert_eq!(candidate.cut().basis.position(), 1);
+                    admission.hold_staged(candidate.write().retained_batch_bytes()).unwrap();
+                    head_state.stage_decided(candidate);
+                    break;
+                }
+                _ => panic!("expected a single-record append at position 1"),
             }
         }
         assert_eq!(head_state.meta().census_fold().moment_time(), Timestamp(5_000));
@@ -920,7 +872,7 @@ mod tests {
         let pub_req = Request::Publication(PublicationRequest::new(record, LedgerMark::empty()));
         let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(2)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
         let pub_decision = head_state
-            .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx)
+            .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, u64::MAX)
             .unwrap();
         assert!(matches!(
             pub_decision,

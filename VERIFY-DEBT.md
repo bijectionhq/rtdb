@@ -7224,6 +7224,12 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
 - Run `ShellTests.test_an_ended_submit_basis_cannot_preempt_original_key_settlement` and the rebound `adapter-erase`, `reservation-order`, `staged-publication` and `suspension` mutation controls in final qualification.
 
+## PC-D34 Wave 4 · private write candidates
+
+- Written and unrun. Run `cargo test --locked -p rtdb-writer --lib an_expired_reservation_leaves_the_published_prefix_and_footprints_intact` for lapse equality, no reserved key or footprint and same-generation reuse of the unallocated position.
+- Updated and unrun. Run `cargo test --locked -p rtdb-writer --lib withdrawing_an_observed_suffix_ends_its_generation`, `cargo test --locked -p rtdb-writer --lib witnessed_write_grant_advances_only_after_position_validation` and `cargo test --locked -p rtdb-writer --lib a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it`.
+- Run the written mutation controls in `group-commit`, `reservation-order`, `scoped-erase`, `window-pending`, `witnessed-assignment`, `funded-clock-range` and `timed-global` in the authorized qualification lane.
+
 ## Erase B Wave 3 · founder declaration at birth
 
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib a_declared_founder_bound_is_signed_at_the_initial_revision`.

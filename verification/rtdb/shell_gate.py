@@ -1568,14 +1568,13 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
 
-    def test_a_k9_withdrawal_of_an_observed_decided_frame_advances_or_ends_the_speculative_generation(self):
-        """SHARD-v2 §5.1 K10 (R56), §7(d): the cascade's withdrawal moves the generation every observed read captured."""
+    def test_withdrawing_an_observed_suffix_ends_its_generation(self):
         shell = "scoped-erase"
         for law, original, mutants in (
-            ("a K9 withdrawal of an observed Decided frame advances or ends the SpeculativeGeneration: withdrawing from the refused version moves the generation (SHARD-v2 §5.1 K10, §7(d))",
-             'pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.next_generation();\n        self.discard_unpublished_from(position)',
-             ('pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.discard_unpublished_from(position)',)),
-            ("a new speculative generation is a greater one of the same incarnation and ends every snapshot taken before it (SHARD-v2 §5.1 K10, §7(d))",
+            ("withdrawing an observed decision suffix ends the Home writer's generation",
+             'pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.next_generation();',
+             ('pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {',)),
+            ("a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots",
              'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
              ('self.generation.generation = self.generation.generation.checked_add(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
               'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");',)),
@@ -6012,7 +6011,7 @@ class ShellTests(unittest.TestCase):
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
              "time: self.pipeline.grant_predecessor_time()", "time: None"),
             ("a decision takes its grant only at the granted position, aligned with the next log position",
-             "if *position != grant.version.0 {", "if false {"),
+             "if position != grant.version {", "if false {"),
             ("every seated write is witnessed by the keepers",
              "writer.keeper_time.witness().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
@@ -6029,8 +6028,8 @@ class ShellTests(unittest.TestCase):
              "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "                writer.took(stream, grant, &decision)?;\n                let planned = plan(decision, writer_epoch, stream,",
-             "                let planned = plan(decision, writer_epoch, stream,"),
+             "let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;",
+             "let planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read.clone())?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6045,7 +6044,6 @@ class ShellTests(unittest.TestCase):
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
-        took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(witnessed_lo < start)", "(witnessed_lo <= start)"),
@@ -6060,8 +6058,9 @@ class ShellTests(unittest.TestCase):
             ("a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging",
              "Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),",
              "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
-            ("only an appended decision takes the next log position",
-             took, took.replace("        Ok(())", "        if let Decision::NotYet { .. } = decision { self.next = next(self.next)?; }\n        Ok(())")),
+            ("only a candidate from the Append arm checks and takes its grant",
+             "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
+             "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::decide::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
             ("every write is witnessed by the keepers",
              "writer.keeper_time.witness().await.map(Some)",
              "Ok(None)"),
@@ -7470,8 +7469,8 @@ class ShellTests(unittest.TestCase):
              "self.sequencer.took(grant.last());",
              "self.sequencer.took(grant.version);"),
             ("an appended decision takes its grant at the next log position and moves past its last",
-             "self.next = next(stream.own_lsn(grant.last())?)?;",
-             "self.next = next(self.next)?;"),
+             "next(stream.own_lsn(grant.last())?)\n    }",
+             "next(self.next)\n    }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7889,7 +7888,11 @@ class ShellTests(unittest.TestCase):
             ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
              "(contiguous && through == head).then_some(written)", "contiguous.then_some(written)"),
             ("every staged decision records what it wrote",
-             "        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(&write), bytes });\n", ""),
+             "        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });\n", ""),
+            ("the installed candidate follows every decided position and fits the available staging room",
+             "self.require_after_decided(context.frame.position.0)?;", ""),
+            ("the installed candidate follows every decided position and fits the available staging room",
+             "if write.retained_batch_bytes() > staging_room {", "if write.retained_batch_bytes() > u64::MAX {"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n        self.next_generation();\n",
              "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n"),
@@ -7920,7 +7923,7 @@ class ShellTests(unittest.TestCase):
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
             ("a decided transaction's frame holds its transaction's entry alone",
-             "                sections: entry,\n", "                sections: rtdb_history::Entry::default(),\n"),
+             "            sections: entry,\n", "            sections: rtdb_history::Entry::default(),\n"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -18426,17 +18429,23 @@ class ShellTests(unittest.TestCase):
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
              "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", ").map(move |(_, turn)| LiveCharge"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
-             "pipeline.discard_unpublished_from(position);", ""),
+             "order_local_candidate(&candidate, check, &reads, &head, buffers).await?;",
+             "let _ = order_local_candidate(&candidate, check, &reads, &head, buffers).await;"),
+            ("the local order compares the candidate before taking the grant and discards a deferred candidate",
+             "admission.hold_staged(candidate.write().retained_batch_bytes())?;", ""),
+            ("the reservation lapse is exclusive at the candidate's ordered time",
+             "candidate.cut().system_time >= lapse", "candidate.cut().system_time > lapse"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
              "checked.as_ref(),", "None,"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
-             "        writer.took(stream, grant, &decision)?;\n        let mut planned", "        let mut planned"),
+             "let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?",
+             "let mut planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read)?"),
             ("the local grant ends in the same frame and bounds its append",
              "write.admit_before = Some(ticket.lapse());", ""),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
              "result = applied.local_changed() => result?,", ""),
             ("withdrawing a published tail ends its speculative generation",
-             "self.next_generation();\n        self.discard_unpublished_from(position)", "self.discard_unpublished_from(position)"),
+             "self.next_generation();\n        let mut dropped = Vec::new();", "let mut dropped = Vec::new();"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "&& ticket.sequence() <= mark.at", "&& false"),
             ("a conflict from a prior incarnation cannot replay its reservation grant",

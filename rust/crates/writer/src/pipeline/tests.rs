@@ -4601,7 +4601,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
 }
 
 #[tokio::test]
-async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_append() {
+async fn witnessed_write_grant_advances_only_after_position_validation() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     cell.at(1_000_000);
@@ -4621,15 +4621,12 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     assert_eq!(grant.version, stream.version(before_next).unwrap());
     assert_eq!(grant.frame().position, grant.version);
 
-    spec.took(stream, grant, &rtdb_tx::transact::Decision::NotYet { retry_after: Duration::from_millis(10) }).unwrap();
+    assert!(spec.after_grant(stream, grant, Version(grant.version.0 + 1)).is_err());
     assert_eq!(spec.next, before_next);
     assert_eq!(spec.sequencer.last(), before_last);
 
-    spec.took(
-        stream,
-        grant,
-        &rtdb_tx::transact::Decision::Append { position: grant.version.0, entry: rtdb_history::Entry::default() },
-    ).unwrap();
+    let next = spec.after_grant(stream, grant, grant.version).unwrap();
+    spec.take_grant(grant, next);
     assert_eq!(spec.sequencer.last(), grant.version);
     assert_eq!(spec.next, Lsn(before_next.0 + 1));
 

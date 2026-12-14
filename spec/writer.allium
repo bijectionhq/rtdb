@@ -369,6 +369,9 @@ rule GroupCommitQueuedWrites {
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- Each grouped write decides at the version and system time of its own witnessed grant, using the prior staged decision as its predecessor when present.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.
+    -- Read rounds prepare a private candidate above the decided prefix without extending that prefix.
+    -- A reservation refusal or failed staging admission releases the private candidate without reserving its key, retaining its footprint, taking its grant or ending the generation.
+    -- After admitting the candidate, the writer checks the grant's version and log coordinates before installing its effects and taking the position in the same writer turn.
     -- The rest of its group is unaffected.
     -- On the single-owner writer a new typed decision may emit Decided { generation, position } only after publication of a speculative head containing the decision.
     -- A serial erase publishes that head only after its append and lineage ledger settlement, before any Decided for the erase.
@@ -425,6 +428,7 @@ rule SpeculativeBasis {
     -- (I-5) A write based on (G, s) is decided only in generation G at a position strictly greater than s.
     -- Applied outcomes form a prefix, so an Applied write's entire basis was applied before it.
     -- (I-6) Withdrawal, recovery, control changes affecting decisions and new lineage erasures end G.
+    -- Removing an already staged suffix ends G before changing its membership.
     -- The writer compares the authenticated key to the retained receipt regardless of the supplied generation.
     -- A retry of a deciding key waits for that decision to settle, even if its generation has ended.
     -- With no retained receipt and no deciding key, an ended basis returns GenerationEnded with effect MAY_HAVE_APPLIED, takes no position and records no receipt.

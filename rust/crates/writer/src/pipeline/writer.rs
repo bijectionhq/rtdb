@@ -5,7 +5,7 @@ mod recovery;
 mod revocations;
 mod submission;
 
-pub use decisions::{resolve_prefetched, resolve_rounds};
+use decisions::resolve_prefetched;
 use submission::burst;
 use revocations::{Observation, RevocationPoll};
 #[cfg(test)]
@@ -30,7 +30,7 @@ use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
@@ -57,7 +57,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
-use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
+use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::{SubmitOptions, SubmitScope, not_seat};
@@ -1620,11 +1620,10 @@ impl Writes<'_> {
         let missing = head.unresident([&scope_table]);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
         let decision = resolve_prefetched(
-            &mut writer.pipeline, resident.clone(), &self.database.buffers, reads, &mut admission,
-            |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
+            &writer.pipeline, resident.clone(), &self.database.buffers, reads, &mut admission,
+            &kernel, context, Some(&resident),
         ).await?;
-        writer.took(stream, grant, &decision)?;
-        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission) {
+        let write = match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
@@ -2047,52 +2046,47 @@ impl WriteView<'_> {
     }
 }
 
-pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
-    match decision {
-        SpeculationDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
-        SpeculationDecision::NotYet { retry_after } => Ok(Decision::NotYet { retry_after }),
-        SpeculationDecision::Append { position, entry } => Ok(Decision::Append { position, entry }),
-        SpeculationDecision::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
-        SpeculationDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
-    }
-}
-
-/// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
-/// where the stream holds that version, which at N = 1 is the next one the writer reserved.
-fn plan(
-    decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
-    staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
+/// Installs an admitted transaction candidate and takes its grant in the same writer turn.
+fn stage_ordered(
+    writer: &mut Speculation, decision: SpeculationDecision, grant: super::sequencer::Grant,
+    writer_epoch: AppendAuthority, stream: FrameCoordinates,
     family_mask_read: rtdb_fold_core::erasure::LedgerMark,
 ) -> Result<Planned> {
-    Ok(match decision {
-        Decision::Answer(receipt) => Planned::Answer(receipt),
-        Decision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
-        Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
-        Decision::Append { position, entry } => Planned::Append(Append {
-            genesis: None,
-            idle_time: None,
-            version: Version(position),
-            at: stream.own_lsn(Version(position))?,
-            admit_before: None,
-            family_mask_read,
-            _admission: None,
-            head_removals: Default::default(),
-            automatic_expiries: staged.filter(|(staged, _)| *staged == position)
-                .ok_or_else(|| order_error("The decided append has no staged write at its version"))?.1
-                .automatic_expiries().clone(),
-            reaction_edits: false,
-            reaction_receipts: None,
-            armed_expiry_micros: None,
-            entry: Entry {
-                epoch: writer_epoch.epoch,
-                record: Record::Beacon,
-                fork: None,
-                sections: entry,
-                witnessed: Vec::new(),
-                coordinates: Default::default(),
-            },
-        }),
-    })
+    let candidate = match decision {
+        SpeculationDecision::Answer(receipt) => return Ok(Planned::Answer(receipt)),
+        SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
+        SpeculationDecision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
+        SpeculationDecision::Publication(_) => return Err(order_error("A transaction request produced a publication decision")),
+        SpeculationDecision::Append(candidate) => candidate,
+    };
+    let version = Version(candidate.cut().basis.position());
+    let next = writer.after_grant(stream, grant, version)?;
+    let at = writer.next;
+    let automatic_expiries = candidate.write().automatic_expiries().clone();
+    let entry = writer.pipeline.stage_decided(candidate);
+    writer.take_grant(grant, next);
+    Ok(Planned::Append(Append {
+        genesis: None,
+        idle_time: None,
+        version,
+        at,
+        admit_before: None,
+        family_mask_read,
+        _admission: None,
+        head_removals: Default::default(),
+        automatic_expiries,
+        reaction_edits: false,
+        reaction_receipts: None,
+        armed_expiry_micros: None,
+        entry: Entry {
+            epoch: writer_epoch.epoch,
+            record: Record::Beacon,
+            fork: None,
+            sections: entry,
+            witnessed: Vec::new(),
+            coordinates: Default::default(),
+        },
+    }))
 }
 
 /// Whether `write`'s append position holds the version its grant gave it on `stream`.
@@ -3437,22 +3431,17 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, None).await.unwrap()
+        let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
-        let pipeline = &writer.write_state.writer.as_ref().unwrap().pipeline;
-        let (_, staged) = pipeline.newest_staged().unwrap();
-        let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
+        assert!(places_version(writer.state().stream, &sample));
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
-            let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()
-            else { panic!("an append decision plans an append") };
-            assert_eq!(write.version, Version(7 + offset));
-            assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");
-            assert!(places_version(stream, &write));
-            let moved = Append { at: Lsn(8), ..write };
-            assert!(!places_version(stream, &moved), "a position that holds another version is refused at append");
+            sample.version = Version(7 + offset);
+            sample.at = Lsn(7);
+            assert!(places_version(stream, &sample));
+            sample.at = Lsn(8);
+            assert!(!places_version(stream, &sample), "a position that holds another version is refused at append");
         }
     }
 
