@@ -1054,6 +1054,9 @@ entity FollowedRead {
     -- The follower checks the caller's authority, the database identity and the live floor and family closure.
     -- A certified read satisfies the original caller's epoch binding when supplied.
     -- The follower rechecks the database's current name binding and provisioned access before certified delivery.
+    -- For each ordinary typed Read page served here, the exact database Read Permit advances after capture and is consumed at protected release.
+    -- The page's custody grant and the capability's strict monotonic and signed wall deadlines bound the transport together.
+    -- An already queued page has no socket effect at the deadline.
     -- A node relays the original request with one read index from the writer, bound to the exact database and cut.
     -- Only a same-pool member can relay a read index.
     -- min_cut is the least cut for at_least and the exact position for exact.

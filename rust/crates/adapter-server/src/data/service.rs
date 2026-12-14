@@ -223,6 +223,18 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
     egress.admit(grant, cutoff).map_err(pre)
 }
 
+async fn read_release_cutoff(
+    admitted: &Admitted, call: &ReadCall, cutoff: Option<DeliveryCutoff>,
+) -> Result<Option<DeliveryCutoff>, Status> {
+    let authority = run(admitted, call.answer_cutoff(), RefusalEffect::NotApplied).await?
+        .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
+            "The current Read authority cannot release the page"))?;
+    Ok(match (cutoff, authority) {
+        (Some(custody), Some(authority)) => Some(custody.earlier(&authority)),
+        (one, other) => one.or(other),
+    })
+}
+
 fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
@@ -803,6 +815,7 @@ impl DataService {
         let published_delivery = Arc::clone(&delivery);
         let scoped = reading.writer_epoch.is_some();
         let reading = Arc::new(reading);
+        let release = Arc::clone(&reading);
         let mut replies = Box::pin(verbs::read(
             bound,
             move |request| async move {
@@ -824,9 +837,13 @@ impl DataService {
         let (cutoff, first_grant) = match &first_view {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
-                let cutoff = admitted.routed_delivery().then(|| routed_answer_cutoff(
-                    grant.transport().transport_deadline(), true, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall),
-                )).flatten();
+                let custody = grant.transport().transport_deadline();
+                let cutoff = if admitted.routed_delivery() {
+                    routed_answer_cutoff(custody, true, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+                } else {
+                    custody
+                };
+                let cutoff = read_release_cutoff(&admitted, &release, cutoff).await?;
                 (cutoff, Some(grant))
             }
             None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => {
@@ -838,7 +855,7 @@ impl DataService {
             None => (None, None),
         };
         let mut metadata = MetadataMap::new();
-        if let Some(cutoff) = &cutoff {
+        if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
             let wire = cutoff.wire_nanos()
                 .ok_or_else(|| unavailable_status("The answer deadline cannot be routed", RefusalEffect::NotApplied))?;
             let wire = wire.to_string().parse().map_err(|_| internal_status("Invalid answer deadline", RefusalEffect::NotApplied))?;
@@ -849,10 +866,13 @@ impl DataService {
             let _held = (held, charged);
             if first_grant.is_some() || !scoped {
                 service.check_certified_delivery(&admitted, &database).await?;
-                service.check_read(&admitted, &database)?;
             }
             if let Some(grant) = first_grant {
-                handoff(&egress, grant.into_transport(), cutoff.clone())?;
+                let cutoff = read_release_cutoff(&admitted, &release, cutoff.clone()).await?;
+                service.check_read(&admitted, &database)?;
+                handoff(&egress, grant.into_transport(), cutoff)?;
+            } else if !scoped {
+                service.check_read(&admitted, &database)?;
             }
             yield first;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
@@ -860,8 +880,9 @@ impl DataService {
                 let view = delivery.lock().unwrap().take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
+                    let cutoff = read_release_cutoff(&admitted, &release, cutoff.clone()).await?;
                     service.check_read(&admitted, &database)?;
-                    handoff(&egress, grant.into_transport(), cutoff.clone())?;
+                    handoff(&egress, grant.into_transport(), cutoff)?;
                 }
                 yield reply;
             }

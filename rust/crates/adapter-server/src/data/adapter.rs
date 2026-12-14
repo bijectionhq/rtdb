@@ -350,6 +350,10 @@ impl<D: Serves> Call<D> {
     }
 
     async fn check_reader_authority(&self) -> Outcome<()> {
+        self.advance_reader_authority().await.map(drop)
+    }
+
+    async fn advance_reader_authority(&self) -> Outcome<Option<Authorized<DatabaseTarget>>> {
         let now = self.wall.now();
         self.principal
             .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
@@ -360,10 +364,11 @@ impl<D: Serves> Call<D> {
             let permit = self.capability_scope.as_ref().ok_or_else(unavailable)?;
             let attachment = self.attachment();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(unavailable)?;
-            permit.advance(capability, pool, attachment.database_id(), birth_key, self.wall.now())
+            let advanced = permit.advance(capability, pool, attachment.database_id(), birth_key, self.wall.now())
                 .map_err(|error| refusal_of(&error))?;
+            return Ok(Some(advanced));
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
@@ -380,6 +385,23 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
+    /// Claims the current exact capability for one protected page handed to transport.
+    pub(crate) async fn answer_cutoff(&self) -> Outcome<Option<rtdb_database::delivery::DeliveryCutoff>> {
+        let Some(permit) = self.advance_reader_authority().await? else { return Ok(None); };
+        let refused = || Reason::Unauthorized(Default::default());
+        let expiry = self.principal.capability().ok_or_else(refused)?.expires_at();
+        let now = self.monotonic.now();
+        let wall = self.wall.now();
+        let until = permit.into_read_release_deadline().map_err(|error| refusal_of(&error))?;
+        let allowance = until.checked_duration_since(now).ok_or_else(refused)?
+            .min(expiry.duration_since(wall).ok_or_else(refused)?);
+        if allowance.is_zero() { return Err(refused()); }
+        let deadline = rtdb_unit_store::delivery::DeliveryDeadline::from_clock_sample(
+            now, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(&self.wall),
+        ).ok_or_else(refused)?;
+        Ok(Some(deadline.into()))
+    }
+
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_typed::read::ReadIndexScope {
@@ -1536,6 +1558,63 @@ mod tests {
                 let call = Call::unbound(monotonic.clone(), wall.clone(), principal.clone(), CancellationToken::new(), None);
                 assert_eq!(call.bind(writer_reading(&target), Right::Read).is_ok(), expected);
             }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn an_exact_read_permit_bounds_queued_transport_bytes() {
+            use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
+            use rtdb_effects::WallTime;
+            use rtdb_trust::{
+                capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},
+                trust_roots::TrustRootFreshness,
+            };
+            use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
+            use rtdb_value::names::{CellName, PoolName};
+            use tokio::io::AsyncWriteExt;
+
+            struct FixedWall;
+            impl WallClock for FixedWall {
+                fn now(&self) -> WallTime { WallTime::from_micros(DUE_TICKET_MICROS) }
+            }
+
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (_, _, seat) = writer(&cell, &registers).await;
+            let signer = PoolSigner::new(1, &[19; 32]);
+            let cell_name = CellName::try_from("cell".to_owned()).unwrap();
+            let pool = PoolName::try_from("pool".to_owned()).unwrap();
+            let monotonic = rtdb_effects::system::monotonic();
+            let wall: Arc<dyn WallClock> = Arc::new(FixedWall);
+            let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+            roots.install(PoolRoots::new(cell_name.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())), monotonic.now());
+            let chain = signer.issue(&cell_name, &pool, TENANT.0, vec![1], [9; 32], Timestamp(1_000)).unwrap();
+            let capability = roots.admit(&chain, [9; 32], wall.now()).unwrap();
+            let principal = Principal::keyed(capability, &cell.memory).unwrap();
+            let target = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+                .with_capability_scope(pool.as_str().to_owned(), vec![1]));
+            let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(&wall), principal, CancellationToken::new(), None)
+                .bind(writer_reading(&target), Right::Read).unwrap();
+
+            let view = PlaintextView::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Some(wall));
+            let custody = view.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
+                Some(Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))));
+            let authority = call.answer_cutoff().await.unwrap().unwrap();
+            let custody = rtdb_database::delivery::DeliveryGrant::from(custody);
+            let custody_end = custody.transport_deadline().unwrap();
+            assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
+
+            let egress = Arc::new(ConnectionEgress::default());
+            egress.admit(custody, Some(authority.clone())).unwrap();
+            let mut bytes = Vec::new();
+            let mut output = EgressIo::new(&mut bytes, egress);
+            output.write_all(b"first").await.unwrap();
+            tokio::time::advance(authority.instant().duration_since(monotonic.now())).await;
+            assert!(!authority.is_live());
+            assert!(call.answer_cutoff().await.is_err());
+            let error = output.write_all(b"queued").await.unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            drop(output);
+            assert_eq!(bytes.as_slice(), b"first");
         }
 
         /// A read call starting at the writer's confirmed cut under `epoch`.

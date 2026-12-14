@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/trust/src/authorization.rs"],
+      "require": {
+        "read release consumes the permit and requires the Read effect": "pub fn into_read_release_deadline\\(self\\) -> Result<Tick> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(self\\.target\\.fresh_until\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "release consumes the advanced exact database permit under both proof deadlines": "let advanced = permit\\.advance\\(capability, pool, attachment\\.database_id\\(\\), birth_key, self\\.wall\\.now\\(\\)\\)[\\s\\S]+?let Some\\(permit\\) = self\\.advance_reader_authority\\(\\)\\.await\\?[\\s\\S]+?let until = permit\\.into_read_release_deadline\\(\\)[\\s\\S]+?until\\.checked_duration_since\\(now\\)\\.ok_or_else\\(refused\\)\\?\\s*\\.min\\(expiry\\.duration_since\\(wall\\)\\.ok_or_else\\(refused\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{ return Err\\(refused\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "the authority cutoff and the custody cutoff both apply": "\\(Some\\(custody\\), Some\\(authority\\)\\) => Some\\(custody\\.earlier\\(&authority\\)\\),",
+        "the first routed header is bounded by the current exact authority": "let cutoff = read_release_cutoff\\(&admitted, &release, cutoff\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)"
+      }
+    }
+  ]
+}

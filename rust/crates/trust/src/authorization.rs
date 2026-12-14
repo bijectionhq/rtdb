@@ -65,6 +65,14 @@ impl Authorized<DatabaseTarget> {
         self.target.visibility.read_scope().clone()
     }
 
+    /// Consumes the exact read permit into its exclusive local release deadline.
+    pub fn into_read_release_deadline(self) -> Result<Tick> {
+        if !self.target.needed.contains(Right::Read) {
+            return Err(invalid_grant());
+        }
+        Ok(self.target.fresh_until)
+    }
+
     /// Projects the admitted grant's row scope into a decision with an admitted write or erasure effect.
     pub fn into_write_visibility(self) -> Result<DecisionVisibility> {
         if !self.target.needed.contains(Right::Write) && !self.target.needed.contains(Right::Erase) {

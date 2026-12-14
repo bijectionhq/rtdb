@@ -17297,13 +17297,13 @@ class ShellTests(unittest.TestCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "handoff(&egress, grant.into_transport(), cutoff.clone())?;\n                }\n                yield reply;",
+             "handoff(&egress, grant.into_transport(), cutoff)?;\n                }\n                yield reply;",
              "}\n                yield reply;"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
              "service.check_read(&admitted, &database)?;\n                    handoff(", "handoff("),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "handoff(&egress, grant.into_transport(), cutoff.clone())?;\n            }\n            yield first;",
-             "}\n            yield first;"),
+             "handoff(&egress, grant.into_transport(), cutoff)?;\n            } else if !scoped {",
+             "} else if !scoped {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -17345,6 +17345,25 @@ class ShellTests(unittest.TestCase):
             "let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;",
             ("let _turn = tenancy.lock_turn().await;",),
         )
+
+    def test_exact_read_release_mutants(self):
+        for law, original, mutant in (
+            ("read release consumes the permit and requires the Read effect",
+             "pub fn into_read_release_deadline(self)", "pub fn into_read_release_deadline(&self)"),
+            ("read release consumes the permit and requires the Read effect",
+             "if !self.target.needed.contains(Right::Read) {", "if false {"),
+            ("release consumes the advanced exact database permit under both proof deadlines",
+             "permit.into_read_release_deadline()", "release_without_a_permit()"),
+            ("release consumes the advanced exact database permit under both proof deadlines",
+             ".min(expiry.duration_since(wall).ok_or_else(refused)?);", ";"),
+            ("release consumes the advanced exact database permit under both proof deadlines",
+             "if allowance.is_zero() { return Err(refused()); }", ""),
+            ("the authority cutoff and the custody cutoff both apply",
+             "Some(custody.earlier(&authority))", "Some(custody)"),
+            ("the first routed header is bounded by the current exact authority",
+             "let cutoff = read_release_cutoff(&admitted, &release, cutoff).await?;", ""),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
@@ -20132,8 +20151,8 @@ class ShellTests(unittest.TestCase):
              ("        routing.count_certified(database, self.0.monotonic.now());\n"
               "        let fanout = routing.count_certified(database, self.0.monotonic.now());",)),
             ("certified delivery checks live database access before handing off pages",
-             "                service.check_certified_delivery(&admitted, &database).await?;\n                service.check_read",
-             ("                service.check_read",)),
+             "                service.check_certified_delivery(&admitted, &database).await?;\n            }\n            if let Some(grant) = first_grant",
+             ("            }\n            if let Some(grant) = first_grant",)),
             ("the certifying call checks the caller and passes managed scope into its one round",
              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {\n"
              "        self.check_reader_authority().await?;",

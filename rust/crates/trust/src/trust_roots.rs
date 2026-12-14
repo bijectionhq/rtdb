@@ -561,6 +561,8 @@ mod tests {
         assert_eq!(scope.bound_authority(), BoundAuthority::Write);
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
+        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        assert!(write.into_read_release_deadline().is_err());
     }
 
     #[test]
