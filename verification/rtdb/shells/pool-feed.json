@@ -40,8 +40,8 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/pool_watch.rs",
-        "rust/crates/adapter-cell/src/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "a byte spill narrows the original live keeper sample": "(?s)async fn read_applied\\b.*?let window = match window \\{\\s*FeedWindow::Live\\(start\\) if start\\.is_none_or\\(FeedPosition::is_empty\\) => \\{\\s*sampled = read\\.feed\\.lookup\\(read\\.ranges\\)\\.await\\.map_err\\(feed_poll_refusal\\)\\?;.*?FeedWindow::Live\\(Some\\(&sampled\\)\\)\\s*\\}.*?let mut limit = PER_SOURCE;\\s*loop \\{\\s*let page = match &window \\{\\s*FeedWindow::Live\\(start\\) => read\\.feed\\.read_page\\(read\\.ranges, \\*start, limit\\)\\.await",
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/decode/cell.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "replay starts at the decoded continuation when it is present": "let resume = match request\\.continuation \\{\\s*Some\\(bytes\\) => Some\\(FeedPosition::decode\\(&bytes\\)\\.map_err\\(\\|_\\| invalid_request_status\\(\\\"invalid head replay continuation\\\"\\)\\)\\?\\),\\s*None => None,\\s*\\};(?s:.*?)resume,\\s*after_position: after_cursor,\\s*through_position,",

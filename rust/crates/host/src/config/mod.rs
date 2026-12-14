@@ -92,9 +92,9 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_cell::lifecycle::PoolLifecycle>>,
+    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_cell::heads::route::NodeHeads>>,
+    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
     #[cfg(feature = "multi")]
     pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
     pub health: Option<HealthSettings>,
@@ -144,14 +144,14 @@ impl NodeConfiguration {
 
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_cell::lifecycle::PoolLifecycle>) -> Self {
+    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_cell::heads::route::NodeHeads>) -> Self {
+    pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
     }

@@ -12,11 +12,11 @@ use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
 use tonic::Status;
 
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use rtdb_adapter_protocol::fields::*;
+use crate::protocol::fields::*;
 
 pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8]) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
@@ -55,7 +55,7 @@ pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
     match &sealed.evidence {
         Some(Evidence::Exact(evidence)) if !fence_context => {
             if matches!(asked.cause, Some(proto::seal_terminal_request::Cause::Split(_))) {
-                let (genesis, _) = rtdb_adapter_protocol::seal_evidence::decode(evidence, None)
+                let (genesis, _) = crate::protocol::seal_evidence::decode(evidence, None)
                     .map_err(|_| internal("adapter split receipt has invalid Exact evidence"))?;
                 if sealed.database_id.as_ref() != genesis.db.db.0.to_be_bytes() {
                     return Err(internal("adapter split receipt carries evidence of another database"));
@@ -63,7 +63,7 @@ pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
             }
             custody_seal(Some(evidence), at)
         }
-        Some(Evidence::FenceBacked(_)) => rtdb_adapter_protocol::seal_evidence::terminal_fence(sealed).map(|_| ())
+        Some(Evidence::FenceBacked(_)) => crate::protocol::seal_evidence::terminal_fence(sealed).map(|_| ())
             .map_err(|_| internal("adapter terminal decision has mismatched fence evidence")),
         None if at == 0 && !fence_context => Ok(()),
         _ => Err(internal("adapter terminal decision has inconsistent cut evidence")),
@@ -84,7 +84,7 @@ pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Resul
 }
 
 pub(crate) fn forked(
-    forked: &rtdb_adapter_cell::lifecycle::ForkedChild,
+    forked: &crate::cell::lifecycle::ForkedChild,
     child: Db,
     parent: Db,
     cut: rtdb_value::coord::TerminalCut,
@@ -272,10 +272,10 @@ fn cold_restore_marker(
 #[cfg(test)]
 mod restore_tests {
     use super::*;
-    use rtdb_adapter_protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
+    use crate::protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
 
     fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
-        use rtdb_adapter_protocol::seal_evidence::tests::{genesis, seal};
+        use crate::protocol::seal_evidence::tests::{genesis, seal};
         use logkeeper_contract::{CellId, Checkpoint, CheckpointEvidence, DbId, FeedKey, Predecessor, chain_base};
 
         let mut source = genesis(signer, 1, Predecessor::Empty);
@@ -351,7 +351,7 @@ mod restore_tests {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
-        use rtdb_adapter_protocol::seal_evidence::tests::sealed_aligned_restore_entry;
+        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
         use logkeeper_contract::Signer;
         use rtdb_history::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
@@ -382,7 +382,7 @@ mod restore_tests {
 
     #[test]
     fn a_single_log_cold_restore_opens_exact_without_an_extension() {
-        use rtdb_adapter_protocol::seal_evidence::tests::sealed_aligned_restore_entry;
+        use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
         use logkeeper_contract::Signer;
         use prost::Message as _;
         use rtdb_history::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
@@ -448,13 +448,13 @@ mod restore_tests {
 mod seal_terminal_tests {
     use rtdb_history::writer_evidence::VerifiedSeal;
     use super::*;
-    use rtdb_adapter_protocol::decode::cell::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
+    use crate::protocol::decode::cell::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
 
     /// A fork order decoded by a composition that installs the placed cut verifier.
     pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
         DecodedFork::decode(request)
     }
-    use rtdb_adapter_cell::lifecycle::ForkedChild;
+    use crate::cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;
 
     fn request() -> proto::SealTerminalRequest {
@@ -555,7 +555,7 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_seal_and_a_fork_carry_an_exact_seal_of_the_batch_holding_their_cut_that_verifies_alone() {
-        use rtdb_adapter_protocol::seal_evidence::{self, tests::{genesis, seal}};
+        use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
         let writer = Signer::generate().unwrap();
@@ -621,7 +621,7 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_receipt_refuses_a_bad_seal_signature() {
-        use rtdb_adapter_protocol::seal_evidence::{self, tests::{genesis, seal}};
+        use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
         let writer = Signer::generate().unwrap();
@@ -645,7 +645,7 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_fence_receipt_verifies_offline_and_cannot_anchor_an_erase() {
-        use rtdb_adapter_protocol::seal_evidence::{self, tests::genesis};
+        use crate::protocol::seal_evidence::{self, tests::genesis};
         use logkeeper_contract::{
             Checkpoint, CheckpointEvidence, ED25519, FenceCertificate, IdentitySignature, IdentityVerifier,
             KeeperId, Predecessor, SignKind, SignedPosition, Signer, Zone, chain_base, verify_signature,
@@ -731,7 +731,7 @@ mod suspension_tests {
     use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
     use super::*;
-    use rtdb_adapter_protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
+    use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
 
     const DATABASE: [u8; 16] = [1; 16];
 
@@ -810,7 +810,7 @@ mod suspension_tests {
 
     #[test]
     fn suspension_decoders_admit_a_scope_and_retry_key_and_bind_resume_to_the_same_database() {
-        use rtdb_adapter_protocol::decode::cell::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+        use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
 
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());

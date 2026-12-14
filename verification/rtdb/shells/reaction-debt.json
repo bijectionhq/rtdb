@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, database, &request\\.place\\)\\.await.*?if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, scope\\)",

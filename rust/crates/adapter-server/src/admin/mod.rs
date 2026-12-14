@@ -21,7 +21,7 @@ use std::{
 
 use rtdb_value::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
-use rtdb_adapter_cell::lifecycle::InstallationLifecycle;
+use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
@@ -32,7 +32,7 @@ use tonic::{
 };
 use tonic_prost::ProstCodec;
 
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     RefusalEffect,
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
@@ -67,7 +67,7 @@ impl AdminService {
         let lifecycle = self.0.lifecycle.clone()
             .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))?;
         let principal = admitted.principal();
-        let deny = || rtdb_adapter_protocol::status::forbidden_status("Installation administration requires proved configured authority");
+        let deny = || crate::protocol::status::forbidden_status("Installation administration requires proved configured authority");
         if principal.capability().is_some() || principal.proved_account().is_none() {
             return Err(deny());
         }

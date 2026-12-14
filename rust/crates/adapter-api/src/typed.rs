@@ -1233,3 +1233,6 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
 
 #[cfg(test)]
 mod round_trip;
+
+mod submit_refusal;
+pub use submit_refusal::{submit_cut_to_wire, submit_refusal_to_wire};

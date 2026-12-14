@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route.rs"
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
         "a filter opening revalidates its authorized pool before delivery": "let\\s+pool\\s+=\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?;\\s+let\\s+reader\\s+=\\s+self\\.heads\\.fork_filter_reader\\.as_ref\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+self\\.heads\\.access\\.open_fork_filter\\(reader,\\s+\\&pool,\\s+id,\\s+self\\.writer_epoch\\)\\.await;\\s+if\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+opening\\s+=\\s+opening\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+let\\s+opening\\s+=\\s+opening\\.ok_or\\(Reason::CutUnsealable\\(proto::refusal::CutUnsealable\\s+\\{\\s+cut:\\s+None\\s+\\}\\)\\)\\?;\\s+Ok\\(proto::ForkFilterOpening\\s+\\{\\s+canonical_filter:\\s+opening\\.filter\\.split_bytes\\(\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?\\.into\\(\\),\\s+salt:\\s+Bytes::copy_from_slice\\(\\&opening\\.salt\\),\\s+\\}\\)",
@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/pool_watch/subscription.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
         "the feed grant must cover the childs birth key and database": "self\\.confirm_database\\(node,\\s*principal,\\s*db,\\s*&LabelCoverage::All\\)\\.await\\s*\\}[\\s\\S]*?fn\\s+confirm_database\\([^)]+\\)\\s*->\\s*Result<FeedInterval>\\s*\\{\\s+let key = node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\?;\\s+self\\.confirm_key\\(node, principal, db, labels, key\\)\\s+\\}[\\s\\S]*?fn confirm_fork_opening\\([^)]*\\) -> Result<\\(\\)> \\{\\s+let key = node\\.access\\.birth_feed_key\\(db\\)\\.await\\?;\\s+self\\.confirm_key\\(node, principal, db, &LabelCoverage::All, key\\)\\.map\\(drop\\)\\s+\\}[\\s\\S]*?let interval = database_interval\\(key\\.ok_or_else\\(forbidden\\)\\?\\);\\s+let target = AccessTarget::Database\\s+\\{\\s+id:\\s+\\*db\\.as_bytes\\(\\),\\s+birth_key:\\s+&interval\\.start,\\s+labels,\\s+\\};\\s+if\\s+!capability\\.rights_on\\(target,\\s+self\\.wall\\.now\\(\\)\\)\\?\\.contains\\(Right::Read\\)\\s+\\{\\s+return\\s+Err\\(forbidden\\(\\)\\);\\s+\\}\\s+Ok\\(interval\\)"
@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/seal_evidence.rs"
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "custody checks the signed birth before opening its filter digest": "let\\s+birth\\s+=\\s+verify_fork_birth\\(evidence\\)\\?;\\s+let\\s+digest\\s+=\\s+birth\\.point\\(\\)\\.and_then\\(\\|point\\|\\s+point\\.filter\\)\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+let\\s+filter\\s+=\\s+ForkFilter::from_split_bytes\\(\\&opening\\.canonical_filter\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+salt\\s+=\\s+opening\\.salt\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+opening\\s+=\\s+ForkFilterOpening\\s+\\{\\s+filter,\\s+salt\\s+\\};\\s+if\\s+!opening\\.verifies\\(digest\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(opening\\.filter\\)"
@@ -96,16 +96,16 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/lifecycle/hosted.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the split receipt copies the ordered child digests and explicit source": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\],\\s+source:\\s+Option<TerminalSource>\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+source:\\s+source\\.map\\(\\|source\\|\\s+proto::Cut\\s+\\{\\s+database_id:\\s+wire\\(source\\.database\\),\\s+position:\\s+source\\.cut\\.position,\\s+time_micros:\\s+source\\.cut\\.time_micros,\\s+\\}\\),\\s+\\}\\s+\\}",
-        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode\\(birth_bytes\\)\\?;\\s*let\\s+birth\\s*=\\s*rtdb_adapter_protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(ForkedChild\\s*\\{\\s*child:\\s*\\*child,\\s*scope:\\s*scope_proto\\(&scope\\),\\s*birth\\s*\\}\\)"
+        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode\\(birth_bytes\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(ForkedChild\\s*\\{\\s*child:\\s*\\*child,\\s*scope:\\s*scope_proto\\(&scope\\),\\s*birth\\s*\\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/decode/cell.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "hosted fork filter decode bounds the entry count before allocating": "fn\\s+decode_fork_filter\\([^\\n]*\\n\\s*if entries\\.is_empty\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*require\\(entries\\.len\\(\\)\\s*<=\\s*rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[^\\n]*\\)\\?;\\s*fork_filter\\(entries\\)\\.map\\(Some\\)"
@@ -129,11 +129,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/pool_watch.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
         "the pool feed roundtrips the ordered split digests": "EndCause::Split\\s+\\{\\s+successors\\s+\\}\\s+=>\\s+Cause::Split\\(Split\\s+\\{\\s+successors:\\s+successors\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+split::Successor\\s+\\{\\s+pool:\\s+db\\.pool\\.name\\.as_str\\(\\)\\.into\\(\\),\\s+child:\\s+Some\\(proto::SplitChild\\s+\\{\\s+database_id:\\s+Bytes::copy_from_slice\\(\\&db\\.db\\.0\\.to_be_bytes\\(\\)\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+\\}\\),[\\s\\S]*?let\\s+digest\\s+=\\s+child\\.filter_digest\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Ok\\(\\(DbRef\\s+\\{\\s+cell:\\s+db\\.cell\\.clone\\(\\),\\s+pool,\\s+db:\\s+id\\s+\\},\\s+digest\\)\\)\\s+\\}\\)\\s*\\.collect::<Reply<Vec<_>>>\\(\\)\\?;",
-        "the forked wire event keeps the childs signed birth": "let\\s+birth\\s+=\\s+rtdb_log::sealed_frame::SealedBirth::decode\\(birth_bytes\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+if\\s+!birth\\.witness\\.genesis\\.db\\.same_database\\(&change\\.db\\)\\s+\\|\\|\\s+birth\\.witness\\.genesis\\.feed_key\\.as_bytes\\(\\)\\s+!=\\s+change\\.feed_key\\.as_ref\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+if\\s+birth\\.is_forked\\(\\)\\s+\\{\\s+let\\s+birth\\s+=\\s+rtdb_adapter_protocol::seal_evidence::fork_birth\\(\\&birth\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Some\\(proto::pool_watch_lifecycle::Detail::Forked\\(birth\\)\\)"
+        "the forked wire event keeps the childs signed birth": "let\\s+birth\\s+=\\s+rtdb_log::sealed_frame::SealedBirth::decode\\(birth_bytes\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+if\\s+!birth\\.witness\\.genesis\\.db\\.same_database\\(&change\\.db\\)\\s+\\|\\|\\s+birth\\.witness\\.genesis\\.feed_key\\.as_bytes\\(\\)\\s+!=\\s+change\\.feed_key\\.as_ref\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+if\\s+birth\\.is_forked\\(\\)\\s+\\{\\s+let\\s+birth\\s+=\\s+crate::protocol::seal_evidence::fork_birth\\(\\&birth\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Some\\(proto::pool_watch_lifecycle::Detail::Forked\\(birth\\)\\)"
       }
     },
     {
@@ -234,7 +234,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/seal_evidence.rs"
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "custody verifies the singleton birth at the genesis position": "(?s)pub fn verify_fork_birth_with_genesis\\(.*?let batch = batch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*if batch\\.last != genesis\\.base \\|\\| batch\\.previous_last != genesis\\.predecessor_end\\(\\).*?let header = verify_frame\\(frame, sealed, genesis\\.base\\)\\?;.*?facts\\.birth\\(&header\\).*?and_then\\(Birth::forked\\).*?birth\\.child\\(\\)\\.0 != genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\)"
@@ -242,7 +242,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/seal_evidence.rs"
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(seal_evidence\\(&birth\\.witness\\.genesis, birth\\.witness\\.seal\\.as_ref\\(\\), proto::SealKind::Exact\\)\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
@@ -258,7 +258,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/decode/cell.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"

@@ -1,16 +1,16 @@
-use rtdb_adapter_cell::heads::collaborators::CellHeadsCollaborators;
+use crate::cell::heads::collaborators::CellHeadsCollaborators;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
 use logkeeper_contract::{Lsn, Next};
 use prost::Message as _;
-use rtdb_adapter_cell::heads::route::{refused, test_fixtures::{
+use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
     query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 }};
-use rtdb_adapter_protocol::{decode::{cell::DecodedRestoreChain, data::CensusQuery}, proto::{self, Empty, refusal::Reason}};
-use rtdb_adapter_protocol::seal_evidence::seal_evidence;
+use crate::protocol::{decode::{cell::DecodedRestoreChain, data::CensusQuery}, proto::{self, Empty, refusal::Reason}};
+use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::registers::Registers;
@@ -148,7 +148,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read), rtdb_value::labels::LabelScope::default(),
     )).await;
-    let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), rtdb_adapter_protocol::RefusalEffect::NotApplied);
+    let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
         let denied = route.bind(denied_principal, None);
         let census = denied.logical_census(vec![lookup(allowed, current)]).await.unwrap();
@@ -196,7 +196,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     }, RightSet::only(Right::Read).with(Right::ReadProtected));
     let refusal = proto::Refusal::new(
         Reason::Unsupported(proto::refusal::Unsupported { feature: "row-visibility".into() }),
-        rtdb_adapter_protocol::RefusalEffect::NotApplied,
+        crate::protocol::RefusalEffect::NotApplied,
     );
     let table = proto::Table { schema: "app".into(), name: "leases".into() };
     let armed = proto::ArmedDeadlinesRequest {
@@ -349,7 +349,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 
     let named_query = proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) };
     let request = proto::HeadsRequest { databases: vec![named_query], writer_epoch: None };
-    let queries = || rtdb_adapter_protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries;
+    let queries = || crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries;
     let generation = |head: &proto::HeadEvidence| {
         u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap())
     };
@@ -540,7 +540,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let heads = route.heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.unwrap();
     crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
-    let (verified_head_restore, _) = rtdb_adapter_protocol::seal_evidence::verify_restored_opening(
+    let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
         &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
         &rtdb_history::frame_facts::AlignedFacts,
     ).unwrap();
@@ -556,14 +556,14 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     crate::verbs::directory::restore_chain_reply(full_req, &page, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
-    let (verified_chain, end) = rtdb_adapter_protocol::seal_evidence::verify_restore_chain_page(
+    let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(
         &id,
-        rtdb_adapter_protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+        crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
         &page,
         &rtdb_history::frame_facts::AlignedFacts,
     ).unwrap();
     assert_eq!(verified_chain, vec![second_fields, first_fields]);
-    assert_eq!(end, rtdb_adapter_protocol::seal_evidence::VerifiedChainEnd::Birth);
+    assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
 
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
     let tail_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None }).unwrap();
@@ -572,48 +572,48 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
     assert_eq!(
-        rtdb_adapter_protocol::seal_evidence::verify_restore_chain_page(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
             &id,
-            rtdb_adapter_protocol::seal_evidence::RestoreChainStart::FromMarker(4),
+            crate::protocol::seal_evidence::RestoreChainStart::FromMarker(4),
             &tail,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
-        Ok((vec![first_fields], rtdb_adapter_protocol::seal_evidence::VerifiedChainEnd::Birth)),
+        Ok((vec![first_fields], crate::protocol::seal_evidence::VerifiedChainEnd::Birth)),
     );
     assert_eq!(
-        rtdb_adapter_protocol::seal_evidence::verify_restore_chain_page(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
             &id,
-            rtdb_adapter_protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+            crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &tail,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
-        Err(rtdb_adapter_protocol::seal_evidence::SealRefused::Discontinuous),
+        Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
 
     let mut after_birth = page.clone();
     after_birth.entries.push(page.entries[1].clone());
     assert_eq!(
-        rtdb_adapter_protocol::seal_evidence::verify_restore_chain_page(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
             &id,
-            rtdb_adapter_protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+            crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
             &after_birth,
             &rtdb_history::frame_facts::AlignedFacts,
         ),
-        Err(rtdb_adapter_protocol::seal_evidence::SealRefused::Discontinuous),
+        Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
     assert!(crate::verbs::directory::restore_chain_reply(full_req, &after_birth, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();
     tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
-    assert!(rtdb_adapter_protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
     assert!(crate::verbs::directory::restore_chain_reply(full_req, &tampered_prev, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     let mut tampered_plaintext = page.clone();
     let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
     extra.push(0);
     tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
-    assert!(rtdb_adapter_protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0], &rtdb_history::frame_facts::AlignedFacts).is_err());
     assert!(crate::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     // A chain skipping a link or omitting `end` fails verification.
@@ -737,7 +737,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
         writer_epoch: None,
     };
-    let heads = route.heads(rtdb_adapter_protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
+    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
     crate::verbs::directory::head_evidence(&request, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let head = &heads[0];
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
@@ -746,7 +746,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(marker.marker.as_ref().unwrap().position, 7);
     assert_eq!(marker.opening.as_ref().unwrap().marker_version, Some(8));
 
-    let chain_request = rtdb_adapter_protocol::decode::cell::DecodedRestoreChain::try_from(
+    let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(
         proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
     ).unwrap();
     let chain = route.restore_chain(chain_request).await.unwrap();
@@ -803,13 +803,13 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };
     let Some(proto::restorable_floor::Evidence::Exact(sealed)) = &floor.evidence else { panic!("expected an Exact floor") };
-    let floor_address = rtdb_adapter_protocol::seal_evidence::exact_floor_frame(
+    let floor_address = crate::protocol::seal_evidence::exact_floor_frame(
         &id, 6, sealed, floor.exact_frame.as_ref().unwrap(), &rtdb_history::frame_facts::AlignedFacts,
     ).unwrap();
     assert_eq!(floor_address, Lsn(5));
     let mut against_wrong_version = floor.clone();
     against_wrong_version.cut.as_mut().unwrap().position = 5;
-    assert!(rtdb_adapter_protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, &rtdb_history::frame_facts::AlignedFacts).is_err());
     assert!(floors.targets.is_empty());
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.

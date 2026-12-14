@@ -14,7 +14,7 @@ use std::{
 use futures::{Future, StreamExt};
 use rtdb_net::NetStream;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
-use rtdb_adapter_protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
 
 use rtdb_adapter_api::admin_paths;
 use rtdb_cell::control::ControlPlane;
@@ -258,12 +258,12 @@ pub async fn connect_operator(
     tonic::transport::Endpoint::from_static("http://control.rtdb")
         .connect_with_connector(connector)
         .await
-        .map_err(|error| rtdb_value::error::Anomaly::from_code(rtdb_adapter_protocol::errors::ROOT_ADMIN, error.to_string()))
+        .map_err(|error| rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string()))
 }
 
 fn refusal(status: Status) -> rtdb_value::error::Anomaly {
     rtdb_wire::grpc::decode_status_anomaly(&status)
-        .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(rtdb_adapter_protocol::errors::ROOT_ADMIN, status.message().to_owned()))
+        .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, status.message().to_owned()))
 }
 
 pub use super::cell_operator::OperatorRecovery;
@@ -288,7 +288,7 @@ pub async fn serve_operator(
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
         .map_err(|error| {
-            rtdb_value::error::Anomaly::from_code(rtdb_adapter_protocol::errors::ROOT_ADMIN, error.to_string())
+            rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string())
         })
 }
 

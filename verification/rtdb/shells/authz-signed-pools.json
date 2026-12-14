@@ -10,13 +10,13 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-cell/src/heads/route/owner_feed.rs"],
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"],
       "require": {
         "owner feeds require the signed Home pool and exact admission in the serving owner pool": "(?s)fn admit_reader\\(.*?if !capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&home\\).*?authorize_database\\(owner_pool, self\\.database\\(\\)\\.0, &birth_key, RightSet::only\\(Right::Read\\), now\\).*?authority\\.admit_reader\\(&opener, &local_pool, wall\\.now\\(\\)\\)\\?;.*?binding\\.admit_reader\\(principal, &self\\.local_pool, self\\.wall\\.now\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-cell/src/heads/route.rs"],
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
       "require": {
         "route and departure lookups require the resolved pool in the signed ceiling": "(?s)pub async fn database_route\\(.*?if !capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\).*?confirm_database_route\\(db, &route\\).*?pub async fn serving_scope\\(.*?if !capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&destination\\).*?return Err\\(super::moved\\(route\\.pool, route\\.generation\\)\\)"
       }

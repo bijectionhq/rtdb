@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-adapter-cell", "dep:rtdb-adapter-protocol", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-pool-feed", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
+hosted = ["multi", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-pool-feed", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
 multi = ["dep:rtdb-reclaim-ledger", "dep:rtdb-lineage", "dep:logkeeper-proto", "dep:rtdb-cell", "dep:rtdb-history", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-maintenance"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
@@ -47,8 +47,6 @@ rtdb-fold-core = { workspace = true, optional = true }
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-adapter-cell = { workspace = true, optional = true }
-rtdb-adapter-protocol = { workspace = true, optional = true }
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-adapter-api = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
@@ -116,8 +114,6 @@ prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true
 rtdb-blob.workspace = true
-rtdb-adapter-cell.workspace = true
-rtdb-adapter-protocol.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-cell.workspace = true
 rtdb-standing.workspace = true

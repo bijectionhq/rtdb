@@ -1,0 +1,74 @@
+//! Typed snapshot reads of a terminally sealed database (`rtdb.data.v1.Data/SealedRead`): a range split's sealed parent
+//! answers the typed queries a live database answers, at an exact cut from its pinned floor through its terminal cut,
+//! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
+//! finishes here; new epochs open on the children.
+
+use rtdb_database::feeds::read_typed;
+use rtdb_value::error::{Kind, NotFoundKind};
+use rtdb_value::labels::ReaderScope;
+
+use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
+
+use super::sealed_changes::sealed_error;
+use super::*;
+
+impl BoundHeads {
+    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
+        let id = uuid::Uuid::from_bytes(request.database.0);
+        let queries = request.queries;
+        let (pool, scope) = self.sealed_read_scope(id).await?;
+        if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
+        let tokens = sealed.read_tokens();
+        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let at = request.at;
+        let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
+        if at > sealed.terminal() {
+            return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named) }));
+        }
+        if at < sealed.pinned_floor().position {
+            return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
+        }
+        sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
+        let page = async {
+            let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope, request.work.clone()).await.map_err(|error| {
+                if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
+                } else {
+                    refusal(&error)
+                }
+            })?;
+            let cut = crate::protocol::pages::read_cut(request.database, &read);
+            let evidence = if cut.position == 0 {
+                cut_evidence(None, None)
+            } else {
+                let digest = sealed.frame_digest(cut.position).await.map_err(|error| refusal(&error))?;
+                let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
+                    if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) {
+                        Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
+                    } else {
+                        refusal(&error)
+                    }
+                })?;
+                cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
+            };
+            typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
+        }.await;
+        // The hold and the authority are confirmed again after the read, so a page never outlives either.
+        let current = async {
+            self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;
+            if self.sealed_read_scope(id).await? != (pool, scope) {
+                return Err(Reason::Unavailable(Empty {}));
+            }
+            sealed.check_family_closure(Some(&request.work)).await.map_err(|error| refusal(&error))
+        }.await;
+        if let Err(refusal) = current {
+            request.work.discard();
+            return Err(refusal);
+        }
+        page
+    }
+}

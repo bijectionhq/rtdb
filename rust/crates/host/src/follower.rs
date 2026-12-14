@@ -14,7 +14,7 @@
 //! its pool class's floor, zero, and ceiling (`rtdb-pool`); a follower counts nothing. Scaled in, a follower drains
 //! ([`drain`]): it takes no new relayed read, advertises itself draining, and finishes the reads in flight.
 
-use rtdb_adapter_cell::heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}};
+use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 

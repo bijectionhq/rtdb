@@ -7,11 +7,11 @@ use logkeeper_contract::Lsn;
 use rtdb_history::frame_facts::FrameFacts;
 use tonic::Status;
 
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use rtdb_adapter_protocol::fields::*;
+use crate::protocol::fields::*;
 
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.
@@ -36,7 +36,7 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
 
 /// A sealed page carries its historical Exact seal or its placed feed certificate.
 pub(crate) fn sealed_change_page(
-    page: &proto::RowChangePage, request: rtdb_adapter_protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
+    page: &proto::RowChangePage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
@@ -88,7 +88,7 @@ pub(super) fn owner_change_evidence(
 }
 
 pub(crate) fn indexed_sealed_change_page<'a>(
-    indexed: &'a proto::IndexedSealedChangesPage, request: rtdb_adapter_protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
+    indexed: &'a proto::IndexedSealedChangesPage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<&'a proto::SealedChangesRegistryPin, Status> {
     let invalid = || internal("invalid indexed changes frontier");
     let page = indexed.page.as_ref().ok_or_else(invalid)?;
@@ -104,7 +104,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
 }
 
 pub(crate) fn sealed_registry_changed(
-    terminal: &proto::SealedChangesRegistryChanged, request: rtdb_adapter_protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
+    terminal: &proto::SealedChangesRegistryChanged, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid sealed registry change");
     let prefix = terminal.prefix.as_ref().ok_or_else(invalid)?;
@@ -124,7 +124,7 @@ pub(crate) fn sealed_registry_changed(
 }
 
 pub(crate) fn restore_chain_reply(
-    request: rtdb_adapter_protocol::decode::cell::DecodedRestoreChain, page: &proto::RestoreChainPage,
+    request: crate::protocol::decode::cell::DecodedRestoreChain, page: &proto::RestoreChainPage,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
@@ -275,7 +275,7 @@ pub(crate) fn head_evidence(
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use proto::head_evidence::Head;
-    use rtdb_adapter_protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
+    use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
 
     let invalid = || internal("invalid adapter head evidence");
     if heads.len() != request.databases.len() { return Err(invalid()); }
@@ -418,7 +418,7 @@ pub(crate) fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
-    use rtdb_adapter_protocol::seal_evidence::decode;
+    use crate::protocol::seal_evidence::decode;
     let invalid = || internal("invalid adapter restorable floor");
     let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;

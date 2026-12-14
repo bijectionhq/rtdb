@@ -1,5 +1,5 @@
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
-use rtdb_adapter_protocol::interests::SealedInterests;
+use crate::protocol::interests::SealedInterests;
 use rtdb_value::labels::ReaderScope;
 use std::sync::{
     Mutex,
@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 
 use super::*;
 use crate::verbs;
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness,
     watch::{watch_memory, watch_subscription_refusal},
 };
@@ -353,7 +353,7 @@ impl SealedSubmits {
     fn new(segments: usize) -> Self {
         let segments = (0..segments).map(|index| {
             let signer = logkeeper_contract::Signer::generate().unwrap();
-            let mut genesis = rtdb_adapter_protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
+            let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
             genesis.db.db = logkeeper_contract::DbId(u128::from_be_bytes(DATABASE));
             genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
             (signer, genesis)
@@ -378,12 +378,12 @@ impl SealedSubmits {
         let last = u64::try_from(time).unwrap();
         let (sealed, frame) = match self.kind.unwrap_or(request.seal_evidence()) {
             proto::SealKind::Exact => {
-                let (sealed, frame) = rtdb_adapter_protocol::seal_evidence::tests::sealed_frame(signer, genesis, last - 1, last, last, 0);
+                let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, last - 1, last, last, 0);
                 (sealed, Some(frame))
             }
             kind => {
-                let seal = rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-                (rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind), None)
+                let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+                (crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind), None)
             }
         };
         Ok(SubmitResult::Applied(proto::Applied {
@@ -464,7 +464,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         cut: Some(cut(3)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
+        sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
         frame: None,
         adds: vec![],
         condition_adds: vec![],
@@ -489,7 +489,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
 
 #[test]
 fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() {
-    use rtdb_adapter_protocol::seal_evidence::tests::{sealed_frame, seal};
+    use crate::protocol::seal_evidence::tests::{sealed_frame, seal};
 
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
@@ -538,7 +538,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     assert!(data::applied(&unproven, &DATABASE).is_err(), "an Exact seal never comes without its frame's proof");
     let mut covering = applied(timed(3, 3), sealed_frame(signer, genesis, 0, 3, 3, 0));
     let chain = logkeeper_contract::chain_base(genesis.id());
-    covering.sealed = Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
+    covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
     assert!(data::applied(&covering, &DATABASE).is_err(), "a covering seal carries no frame proof");
 }
 
@@ -594,7 +594,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(9) }),
         Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
-        rtdb_adapter_protocol::gone(proto::refusal::GoneCause::Dropped),
+        crate::protocol::gone(proto::refusal::GoneCause::Dropped),
         Reason::NotWriter(proto::Empty {}),
         Reason::Redirect(proto::refusal::Redirect {
             node: Some("n2".into()),
@@ -1114,10 +1114,10 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             reservation_guard: None, extension: None,
         };
         let request = submit(52);
-        let decoded = rtdb_adapter_protocol::DecodedSubmit::decode(&request, 128).unwrap();
+        let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = session.submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
-                outcome: rtdb_adapter_protocol::receipt_submit(BOUND, &receipt), work: None,
+                outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
             })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
@@ -1359,7 +1359,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
 
     /// The interests whose chain reads the floors; sealed with the marker `sealed`.
     async fn floors_for(
-        &self, floors: &mut proto::RestorableFloors, interests: &rtdb_adapter_protocol::interests::InterestIndex<Vec<u8>>,
+        &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
     ) -> Vec<u64> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
@@ -1382,7 +1382,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn retained_floor_for(
-        &self, retained: &mut proto::RetainedFloor, interests: &rtdb_adapter_protocol::interests::InterestIndex<Vec<u8>>,
+        &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
         registered: Option<u64>,
     ) -> Vec<u64> {
         let grants = self.grants.lock().unwrap();
@@ -1499,7 +1499,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     };
     let mut interests = InterestIndex::default();
     for id in [1, 2] {
-        let admission = rtdb_adapter_protocol::interests::Admission::request(ReaderScope::Unrestricted);
+        let admission = crate::protocol::interests::Admission::request(ReaderScope::Unrestricted);
         assert!(interests.register_authority(id, admission, None));
         interests.register(id, selection.clone(), id, None).unwrap();
     }
@@ -1715,7 +1715,7 @@ async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
 #[test]
 fn a_bounded_feed_refuses_a_page_past_the_limit_or_certified_below_it() {
     let open = DecodedChangesOpen::try_from(&proto::ChangesOpen { through: Some(5), ..feed_open(3) }).unwrap();
-    let interests = rtdb_adapter_protocol::interests::InterestIndex::<()>::default();
+    let interests = crate::protocol::interests::InterestIndex::<()>::default();
     let mut page = proto::RowChangePage {
         after: 3, through: Some(cut(5)),
         certificate: Some(proto::CutCertificate { version: 4, ..Default::default() }),
@@ -2135,7 +2135,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
             )),
             on_false: vec![],
         });
-        rtdb_adapter_protocol::submit(&request, 0).is_ok()
+        crate::protocol::submit(&request, 0).is_ok()
     };
     assert!(valid(vec![add(b"same"), add(b"else")]));
     assert!(valid(vec![add(b"same"), proto::BoundedAdd {
@@ -2173,7 +2173,7 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
         )),
         on_false: vec![],
     });
-    assert!(matches!(rtdb_adapter_protocol::submit(&request, 0), Err(status) if status.code() == tonic::Code::InvalidArgument));
+    assert!(matches!(crate::protocol::submit(&request, 0), Err(status) if status.code() == tonic::Code::InvalidArgument));
 }
 
 fn append_envelope_guard() -> proto::Guard {
@@ -2197,18 +2197,18 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
         condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
         on_false: vec![append_envelope_put()],
     });
-    assert!(rtdb_adapter_protocol::submit(&request, 0).unwrap().append_bytes.is_some());
+    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_some());
 
     request.guards.push(append_envelope_guard());
-    assert!(rtdb_adapter_protocol::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
     request.guards.pop();
     request.mutations.push(append_envelope_put());
-    assert!(rtdb_adapter_protocol::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
     request.mutations.pop();
     let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
     request.alternative.as_mut().unwrap().condition =
         Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
-    assert!(rtdb_adapter_protocol::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
 }
 
 #[test]
@@ -2230,21 +2230,21 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     let mut request = submit(52);
     request.guards = vec![wide.clone()];
     let writer = TestBackend::new().bind_writer().unwrap();
-    assert!(rtdb_adapter_protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
+    assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
     assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
         on_false: Vec::new(),
     });
-    assert!(rtdb_adapter_protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]
 fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload, TokenSealer};
 
-    rtdb_adapter_protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
-    assert!(rtdb_adapter_protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());
+    crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
+    assert!(crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());
     let sealer = TokenSealer::new([2; 16]);
     let key = [7; 32];
     let sealed = sealer.seal::<AnswerReadToken>(0, &key, &[0; AnswerReadToken::MAX_BYTES]).unwrap().into_bytes();
@@ -2259,7 +2259,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     let wire = request.encoded_len();
     assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer().unwrap();
-    assert!(rtdb_adapter_protocol::lower_data_submit(&writer, &request, wire).is_ok());
+    assert!(crate::protocol::lower_data_submit(&writer, &request, wire).is_ok());
     assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
 
     request.alternative = Some(proto::Alternative {
@@ -2268,15 +2268,15 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
         })),
         on_false: Vec::new(),
     });
-    assert!(rtdb_adapter_protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]
 fn append_envelope_caps_flight_bytes() {
     let request = submit(52);
     let limit = APPEND_ENVELOPE.max_bytes as usize;
-    assert!(rtdb_adapter_protocol::submit(&request, limit).unwrap().append_bytes.is_some());
-    assert!(rtdb_adapter_protocol::submit(&request, limit + 1).unwrap().append_bytes.is_none());
+    assert!(crate::protocol::submit(&request, limit).unwrap().append_bytes.is_some());
+    assert!(crate::protocol::submit(&request, limit + 1).unwrap().append_bytes.is_none());
 }
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
@@ -2320,7 +2320,7 @@ fn app_items_put(row: u32) -> proto::Mutation {
 
 #[test]
 fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
-    use rtdb_adapter_protocol::{DataSubmitError, lower_data_submit};
+    use crate::protocol::{DataSubmitError, lower_data_submit};
 
     let binding = TestBackend::new().bind_writer().unwrap();
     let mut request = submit_with_rows(&[1 << 20]);
@@ -2355,7 +2355,7 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
 
 #[test]
 fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
-    use rtdb_adapter_protocol::{DataSubmitError, lower_publication_part};
+    use crate::protocol::{DataSubmitError, lower_publication_part};
 
     let mut request = submit_with_rows(&[1 << 20]);
     request.mutations = vec![app_items_put(0)];
@@ -2364,7 +2364,7 @@ fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
         on_false: vec![app_items_put(0)],
     });
     let bytes = request.encoded_len();
-    assert!(rtdb_adapter_protocol::submit(&request, bytes).is_err());
+    assert!(crate::protocol::submit(&request, bytes).is_err());
     assert!(lower_publication_part(&request, bytes).is_ok());
 
     request.alternative.as_mut().unwrap().on_false.push(app_items_put(0));
@@ -2376,14 +2376,14 @@ fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
 
 #[test]
 fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() {
-    use rtdb_adapter_protocol::{DataSubmitError, lower_data_submit};
+    use crate::protocol::{DataSubmitError, lower_data_submit};
 
     let binding = TestBackend::new().bind_writer().unwrap();
     let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
     let mut request = submit_with_rows(&[limit]);
     request.mutations = vec![app_items_put(0)];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize);
-    assert!(rtdb_adapter_protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
+    assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len()),
         Err(DataSubmitError::EnvelopeExceeded)
@@ -2482,8 +2482,8 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let segments = SealedSubmits::new(1);
     let (writer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = rtdb_adapter_protocol::seal_evidence::tests::seal(writer, genesis, 7, 8, chain, chain, 8);
-    let sealed = rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
+    let seal = crate::protocol::seal_evidence::tests::seal(writer, genesis, 7, 8, chain, chain, 8);
+    let sealed = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
     let evidence = |byte| proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(byte) };
     let (first, second) = (evidence(7), evidence(8));
     let expected = first.clone();
@@ -2695,9 +2695,9 @@ fn parked(byte: u8) -> proto::HeadEvidence {
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
-    assert!(rtdb_adapter_protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
-    assert!(rtdb_adapter_protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
-    assert!(rtdb_adapter_protocol::decode::cell::DecodedHeadsRequest::try_from(&request((0..=fields::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request((0..=fields::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
     assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], &rtdb_history::frame_facts::AlignedFacts).is_ok());
     assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], &rtdb_history::frame_facts::AlignedFacts).is_err(), "out of order");
@@ -2725,7 +2725,7 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     head.through = 8;
     evidence.restorable_floor = Some(proto::RestorableFloor {
         cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: 7, time_micros: Some(70) }),
-        evidence: Some(Evidence::ForkBirth(rtdb_adapter_protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
+        evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
         exact_frame: None,
     });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_history::frame_facts::AlignedFacts).is_ok());
@@ -2743,14 +2743,14 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     let mut evidence = parked(1);
     evidence.version = 2;
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
-    let created = rtdb_adapter_protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
+    let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_history::frame_facts::AlignedFacts).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
         birth: Some(proto::birth_evidence::Birth::Created(
-            rtdb_adapter_protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
+            crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
     assert!(directory::head_evidence(&request, &[wrong_db], &rtdb_history::frame_facts::AlignedFacts).is_err());
@@ -2758,7 +2758,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
         birth: Some(proto::birth_evidence::Birth::Created(
-            rtdb_adapter_protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
+            crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
     assert!(directory::head_evidence(&request, &[wrong_cell], &rtdb_history::frame_facts::AlignedFacts).is_err());
@@ -3045,8 +3045,8 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
     let sealed = |last: u64, kind: proto::SealKind| {
-        let seal = rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-        Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
+        let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
     };
     let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
     let at = cut(3);
@@ -3054,8 +3054,8 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let exact = evidence(sealed(3, proto::SealKind::Exact));
     assert!(provenance(&exact).is_ok() && fields::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
     assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
-    let spanning = rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
-    let inside = evidence(Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
+    let spanning = crate::protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
+    let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
     assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
     let covering = evidence(sealed(4, proto::SealKind::Covering));
     assert!(provenance(&covering).is_ok());
@@ -3141,7 +3141,7 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
+    let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
     let scope = proto::ScopeRef { database_id: Bytes::from_static(&DATABASE), writer_epoch: 1 };
     let retry_key = [7u8; 16];
     let receipt = |sealed: proto::SealEvidence| proto::SuspensionReceipt {
@@ -3152,11 +3152,11 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
         sealed: Some(sealed),
         fence_head_version: 1,
     };
-    let exact = rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
+    let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
     assert!(lifecycle::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
-    let (inlined, verified) = rtdb_adapter_protocol::seal_evidence::decode(&exact, None).unwrap();
+    let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
     assert!(rtdb_history::writer_evidence::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
-    let covering = rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
+    let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
     assert!(lifecycle::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
     assert!(lifecycle::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
@@ -3605,7 +3605,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
 
 #[test]
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
-    use rtdb_adapter_protocol::SealedChangeResponse;
+    use crate::protocol::SealedChangeResponse;
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
@@ -3633,8 +3633,8 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
     let seal = |last: u64, kind: proto::SealKind| {
-        let batch = rtdb_adapter_protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-        rtdb_adapter_protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
+        let batch = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
     };
     let page = |sealed| proto::RowChangePage {
         edep_evidence: None,
@@ -3758,7 +3758,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     };
     let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
         let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
-        rtdb_adapter_protocol::lower_submit_branches(&request)
+        crate::protocol::lower_submit_branches(&request)
             .is_ok_and(|(ops, alternative)| rtdb_typed::submit::erases_only(&ops, alternative.as_ref()))
     };
     assert!(asks(vec![erase()], None), "an erase-only submit");
@@ -3990,10 +3990,10 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
 #[tokio::test]
 async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     use crate::verbs::SubmitSession;
-    use rtdb_adapter_protocol::{DecodedSubmit, SubmitAnswer, WriterBinding, receipt_submit};
+    use crate::protocol::{DecodedSubmit, SubmitAnswer, WriterBinding, receipt_submit};
     use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
     use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, error::Anomaly, timestamp::Timestamp};
-    use rtdb_adapter_protocol::{
+    use crate::protocol::{
         decode_status_refusal, status_from_anomaly,
         proto::{Empty, refusal::{self, Effect, Reason}},
         status::{indeterminate_submit, reason_for_anomaly},
@@ -4064,7 +4064,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
 #[test]
 fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     use rtdb_tx::transact::FencePremises;
-    use rtdb_adapter_protocol::receipt_submit;
+    use crate::protocol::receipt_submit;
     use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue, FenceWrite};
     use rtdb_value::{coord::{Cut, LogCut, Version}, timestamp::Timestamp};
 

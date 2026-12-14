@@ -9,22 +9,22 @@ use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
-use rtdb_adapter_protocol::database::{admit, rebound, to_wire};
+use crate::protocol::database::{admit, rebound, to_wire};
 use std::{collections::{BTreeMap, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
-use rtdb_adapter_protocol::decode::cell::{
+use crate::protocol::decode::cell::{
     DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, LifecycleDecodeError,
 };
-use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads};
-use rtdb_adapter_cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
-use rtdb_adapter_protocol::decode::data::{
+use crate::cell::heads::route::{BoundHeads, NodeHeads};
+use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
+use crate::protocol::decode::data::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedReactionDebt, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
@@ -33,7 +33,7 @@ use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriterBinding,
@@ -255,7 +255,7 @@ where
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
-            rtdb_adapter_protocol::status::observe_read_edep(&work, &page)?;
+            crate::protocol::status::observe_read_edep(&work, &page)?;
             yield reply(Outcome::Page(page));
             if complete || strict_scan {
                 break;
@@ -718,7 +718,7 @@ async fn register<P: ChangeFeedPort>(
     let target = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {
             let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
-                rtdb_adapter_protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
+                crate::protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
             })?;
             match selection {
                 typed_wire::ChangeSelection::Rows(selection) => {
@@ -1236,9 +1236,9 @@ pub async fn sealed_changes(
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
 /// of the restore the cursor sits in, or a refusal.
 pub(crate) fn sealed_changes_reply(
-    request: SealedChangeRange, answer: Outcome<(rtdb_adapter_protocol::SealedChangeResponse, InterestIndex)>,
+    request: SealedChangeRange, answer: Outcome<(crate::protocol::SealedChangeResponse, InterestIndex)>,
 ) -> Result<proto::SealedChangesReply, Status> {
-    use rtdb_adapter_protocol::SealedChangeResponse;
+    use crate::protocol::SealedChangeResponse;
     use proto::sealed_changes_reply::Outcome;
     let database_id = to_wire(request.database);
     let outcome = match answer {
@@ -1298,9 +1298,9 @@ fn read_refusal_with_work(
     verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
-    refusal.work = work.refused().iter().map(rtdb_adapter_protocol::pages::query_work).collect();
+    refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();
     if let Err(error) = attach_read_evidence(&mut refusal, work.evidence()) {
-        return proto::Refusal::for_verb(verb, rtdb_adapter_protocol::status::reason_for_anomaly(&error), true);
+        return proto::Refusal::for_verb(verb, crate::protocol::status::reason_for_anomaly(&error), true);
     }
     refusal
 }

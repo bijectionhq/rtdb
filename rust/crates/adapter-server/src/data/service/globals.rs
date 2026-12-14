@@ -14,7 +14,7 @@ impl DataService {
     ) -> Result<Response<proto::ReadGlobalGenerationsReply>, Status> {
         let request = self.unary_read_request(request, 2)?;
         let body = &request.body;
-        rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
+        crate::protocol::decode::data::database(&body.database_id)?;
         if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.records.len()) {
             return Err(invalid_request_status("ReadGlobalGenerations names one to 64 records"));
         }
@@ -89,7 +89,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let charge = charge(admitted.memory(), bytes, 20)?;
-        let database = rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.keys.len()) {
             return Err(invalid_request_status("SubscribeGlobalChanges names one to 64 keys"));
         }
@@ -119,7 +119,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global subscription refused",
         );
-        rtdb_adapter_protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
+        crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         let (first, _) = global_page(&call, &admitted, &keys, cursor).await?;
         self.check_read(&admitted, call.database())?;
         let subscription = GlobalSubscription {

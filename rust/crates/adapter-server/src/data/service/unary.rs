@@ -43,7 +43,7 @@ impl DataService {
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {
             Placed::Here(call, _held) => {
-                rtdb_adapter_protocol::database::admit(call.database_id(), expected)
+                crate::protocol::database::admit(call.database_id(), expected)
                     .map_err(|why| refusal(verb, why, explanation))?;
                 let database = call.database().clone();
                 let reply = run(&admitted, local(call, body, admitted.clone()), RefusalEffect::NotApplied).await??;

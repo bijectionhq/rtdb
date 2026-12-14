@@ -24,7 +24,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-protocol`, `rtdb-adapter-cell`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
@@ -308,7 +308,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-protocol`, `rtdb-adapter-cell`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
 **Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and HTTP/2 serving over the network listener.
 The host assembles the router from the services it serves.
@@ -318,8 +318,8 @@ Data, Native and Flight SQL require the fence before dispatch.
 Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
-`rtdb-adapter-cell` owns the cell routes that the verbs drive and the host constructs.
-The adapter bindings share `rtdb-adapter-protocol` for request checks, refusals, evidence, and typed page projection.
+`rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
+The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
 Its client-side row codec writes self-contained Arrow IPC streams directly with `arrow_ipc::writer::StreamWriter`.
@@ -337,9 +337,8 @@ Route SQL and native transactions through session, typed data and native feed an
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
 `rtdb-adapter-api` uses the passive `rtdb-keys` certificate verifier for Cell recovery evidence.
-`rtdb-adapter-protocol` uses adapter messages, auth capability bounds, cell and database contracts, lineage keys, log evidence, and transaction types.
-`rtdb-adapter-cell` uses adapter messages and protocol, auth and trust, cell and database contracts, standing placement, and log evidence.
-Its `test-fixtures` feature supplies the catalog, storage, lifecycle and writer fixtures used by the adapter tests.
+`rtdb-adapter-server` uses adapter messages, auth capability bounds, trust, cell and database contracts, lineage keys, standing placement, log evidence, and transaction types.
+The adapter server uses catalog, storage, lifecycle and writer implementations in tests.
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
@@ -392,8 +391,9 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
-| `rtdb-adapter-protocol` | `rtdb-session` | The adapter uses placed database contracts. |
-| `rtdb-adapter-cell` | `rtdb-session` | The adapter uses placed database contracts. |
+| `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-api` | `rtdb-database` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-api` | `rtdb-session` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
 | `rtdb-flight-sql` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |

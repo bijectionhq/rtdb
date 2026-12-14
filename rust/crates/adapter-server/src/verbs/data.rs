@@ -4,12 +4,12 @@ use logkeeper_contract::Lsn;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
-use rtdb_adapter_protocol::decode::data::{DecodedChangesOpen, DecodedRaiseFloor};
-use rtdb_adapter_protocol::{
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedRaiseFloor};
+use crate::protocol::{
     RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use rtdb_adapter_protocol::fields::*;
+use crate::protocol::fields::*;
 
 /// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion
 /// proof of the submit's own frame, which opens under that seal at the frame's log position and whose header carries the

@@ -8,10 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-index.workspace = true
-rtdb-net.workspace = true
-rtdb-database.workspace = true
-rtdb-typed.workspace = true
 async-stream.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
@@ -19,48 +15,61 @@ futures.workspace = true
 http.workspace = true
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
 logkeeper-contract.workspace = true
+minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
-rtdb-adapter-cell.workspace = true
-rtdb-adapter-protocol.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
+rtdb-database.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
-rtdb-history.workspace = true
-rtdb-log.workspace = true
 rtdb-grpc.workspace = true
+rtdb-history.workspace = true
+rtdb-index.workspace = true
+rtdb-keys.workspace = true
+rtdb-log.workspace = true
+rtdb-net.workspace = true
+rtdb-pool-feed.workspace = true
+rtdb-standing.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
+rtdb-typed.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
 tokio-stream = { version = "=0.1.19", features = ["net"] }
 tokio-util.workspace = true
+tokio.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-reclaim-ledger.workspace = true
-rtdb-lineage.workspace = true
-rtdb-pool-feed.workspace = true
-rtdb-adapter-cell = { workspace = true, features = ["test-fixtures"] }
-rtdb-adapter-protocol = { workspace = true, features = ["test-fixtures"] }
 logkeeper-testkit.workspace = true
+logkeeper.workspace = true
+parking_lot.workspace = true
+rtdb-blob.workspace = true
+rtdb-catalog.workspace = true
 rtdb-crypto.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-erase-ledger.workspace = true
+rtdb-erasure.workspace = true
+rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-row-deadlines.workspace = true
 rtdb-identity.workspace = true
+rtdb-lineage.workspace = true
+rtdb-log = { workspace = true, features = ["test-fixtures"] }
+rtdb-maintenance.workspace = true
+rtdb-observe.workspace = true
+rtdb-reclaim-ledger.workspace = true
+rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

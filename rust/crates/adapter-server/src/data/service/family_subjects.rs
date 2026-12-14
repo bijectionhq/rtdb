@@ -36,7 +36,7 @@ use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_wire::grpc::pool::FAMILY_RELAY_FEATURE;
 use tonic::{Request, Status, metadata::MetadataMap};
 
-use rtdb_adapter_protocol::{
+use crate::protocol::{
     RefusalEffect, database::to_wire, proto::{self, refusal::Reason},
     status::{observe_wire_edep, status_from_refusal, unsupported_status, unavailable_status},
 };
@@ -281,7 +281,7 @@ pub(super) struct MemberPage<R = proto::FamilyMemberPageReply> {
 }
 
 fn member_error(error: Anomaly) -> Status {
-    use rtdb_adapter_protocol::status::reason_for_anomaly;
+    use crate::protocol::status::reason_for_anomaly;
     let reason = match error.kind {
         Kind::NotFound(NotFoundKind::CutRetired) => {
             Reason::BasisRetired(proto::refusal::BasisRetired {
@@ -404,7 +404,7 @@ impl FamilySubjects {
             .await
             .map_err(member_error)?;
         if let Some(id) = &body.database_id {
-            rtdb_adapter_protocol::database::admit(root, id).map_err(read_index_refusal)?;
+            crate::protocol::database::admit(root, id).map_err(read_index_refusal)?;
         }
         routing
             .admit_family_member(root, admitted.principal().tenant_member(), capability.coverage())

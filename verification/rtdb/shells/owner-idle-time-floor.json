@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "R96 a unary owner page uses the passive opening": "pub async fn sealed\\([\\s\\S]*?let \\(port, _\\) = Self::open_archive\\(heads, OwnerFeedOpen \\{"

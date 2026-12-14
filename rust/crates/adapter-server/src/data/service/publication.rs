@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::data::adapter::publish_route_failure;
-use rtdb_adapter_protocol::{Verb, decode_client_admission_tag};
+use crate::protocol::{Verb, decode_client_admission_tag};
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(

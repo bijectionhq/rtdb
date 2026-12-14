@@ -1,5 +1,9 @@
 //! Status details shared by the adapter codec and request admission.
 
+mod anomaly;
+
+pub use anomaly::{anomaly_refusal, busy_refusal, reason_for_anomaly};
+
 use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};

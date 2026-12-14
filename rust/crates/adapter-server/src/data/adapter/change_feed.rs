@@ -3,7 +3,7 @@
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use rtdb_adapter_protocol::{interests::WatchedWitness, change_feed::{changes_read_refusal, require_feed_visibility}};
+use crate::protocol::{interests::WatchedWitness, change_feed::{changes_read_refusal, require_feed_visibility}};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -27,13 +27,13 @@ pub(crate) struct FeedPort {
     pool: Option<String>,
     /// The directory the feed's restorable floors are read through, with the database id they name (wave 46 R6);
     /// absent on a listener serving no directory reads, whose feeds carry no floor advance.
-    floors: Option<(Arc<rtdb_adapter_cell::heads::route::NodeHeads>, bytes::Bytes)>,
+    floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
 }
 
 impl FeedPort {
     pub(crate) fn new(
         opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
-        floors: Option<(Arc<rtdb_adapter_cell::heads::route::NodeHeads>, bytes::Bytes)>,
+        floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
         Self { opened, family_basis: tokio::sync::OnceCell::new(), history_pin: None, chains, origin, pool, floors }
     }
@@ -47,7 +47,7 @@ impl FeedPort {
         self.opened.bound_scope().await?;
         let name = principal_pin_name(&self.opened.principal, id);
         let hold = self.opened.attachment().live_feed_hold(&name, after).await
-            .map_err(|error| rtdb_adapter_protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+            .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
         self.history_pin = Some(hold);
         Ok(())
     }
@@ -55,9 +55,9 @@ impl FeedPort {
     async fn require_history_pin(&self, after: u64) -> Outcome<()> {
         if let Some(expected) = &self.history_pin {
             let held = self.opened.attachment().live_feed_hold(&expected.name, after).await
-                .map_err(|error| rtdb_adapter_protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+                .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
             if held != *expected {
-                return Err(rtdb_adapter_protocol::pages::feed_pin_replaced(self.database_id(), held.from.0));
+                return Err(crate::protocol::pages::feed_pin_replaced(self.database_id(), held.from.0));
             }
         }
         Ok(())
@@ -77,10 +77,10 @@ impl FeedPort {
 
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, rtdb_adapter_cell::heads::route::FloorsSealer)> {
+    ) -> Option<(Vec<InterestId>, crate::cell::heads::route::FloorsSealer)> {
         let (heads, database_id) = self.floors.as_ref()?;
         let mut admitted = Vec::new();
-        let mut sealer = None::<rtdb_adapter_cell::heads::route::FloorsSealer>;
+        let mut sealer = None::<crate::cell::heads::route::FloorsSealer>;
         for (_, call, members) in interests.active_authorities() {
             if registered.is_some_and(|id| !members.contains(&id)) {
                 continue;
@@ -207,7 +207,7 @@ impl FeedPort {
 /// Check each live handle at the pre-read or post-snapshot authorization boundary.
 async fn interests_lapsed(
     interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>,
-) -> Vec<(rtdb_adapter_protocol::interests::AuthorityHandle, Reason)> {
+) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
     interests.authorities_lapsed(|call| async move { match snapshot {
         Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
         None => call.interest_scope().await,
@@ -357,7 +357,7 @@ impl ChangeFeedPort for FeedPort {
             sealed, recipe, &head, &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
-                rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal()
+                crate::protocol::change_feed::change_feed_bytes_refusal()
             } else {
                 refusal_of(&error)
             }
@@ -379,7 +379,7 @@ impl ChangeFeedPort for FeedPort {
             .await.map_err(|error| refusal_of(&error))?;
         let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
         charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
-            .map_err(|_| rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal())?;
+            .map_err(|_| crate::protocol::change_feed::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
@@ -537,7 +537,7 @@ mod tenant_admission_tests {
     async fn scoped_tls_chain_can_open_an_interest_only_for_its_verified_tenant_member() {
         let effects = rtdb_effects::system::effects();
         let now = effects.wall().now();
-        let media = rtdb_adapter_cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let media = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = uuid::Uuid::from_u128(77);
         media.create(db).await;
         let handle = Arc::new(DatabaseHandle::open(Arc::new(media.writer(db, 1).await)));

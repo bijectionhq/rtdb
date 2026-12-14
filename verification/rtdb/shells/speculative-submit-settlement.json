@@ -32,7 +32,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-protocol/src/status.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
       "require": {
         "the Submit wire effect for an ended basis does not depend on handoff": "fn effect_for\\([^)]*\\) -> RefusalEffect \\{\\s*if verb == Verb::Submit && matches!\\(reason, Reason::GenerationEnded\\(_\\)\\) \\{\\s*return RefusalEffect::MayHaveApplied;"
       }

@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
-use rtdb_adapter_cell::{
+use rtdb_adapter_server::cell::{
     heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
     lifecycle::PoolLifecycle,
 };

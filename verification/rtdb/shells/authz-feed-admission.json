@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/pages.rs"
+        "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
         "the feed exposes exact admission only when the selected event remains visible": "(?s)write_admission: admission\\.map\\(\\|held\\| rtdb_wire::admission::decode_write_admission\\(held\\.encoded\\(\\)\\)\\).*?if let Some\\(selected\\) = selected \\{\\s*let admission = touch\\.admission\\.as_ref\\(\\)\\.filter\\(\\|_\\| touch\\.visible && !touch\\.withheld\\);\\s*groups\\.entry\\(touch\\.at\\)\\.or_default\\(\\)\\.push\\(InterestChange \\{\\s*interest, change: selected, writer_receipt: Some\\(writer_receipt\\(touch\\.at, touch\\.event_key, admission\\)\\?\\),",

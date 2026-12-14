@@ -353,9 +353,6 @@ fn cause(reason: Reason) -> Result<Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_adapter_protocol::{SubmitResult, complete_submit};
-    use rtdb_typed::submit::{Head, Recorded};
-
     use crate::{RefusalKind, refusal_catalogue};
 
     use super::*;
@@ -414,29 +411,8 @@ mod tests {
     #[test]
     fn server_carries_the_refusal_catalogue_and_its_structured_payloads() {
         let database = DatabaseId([1; 16]);
-        let head = Head {
-            cut: LogCut {
-                log: LogId::of(database),
-                through: Version(2),
-            },
-            time: Some(Timestamp(10)),
-        };
         for (kind, refusal) in refusal_catalogue() {
-            let SubmitResult::Refused {
-                recorded_at,
-                reason,
-                site,
-            } = complete_submit(
-                database,
-                Recorded::Refused {
-                    head,
-                    cause: refusal.clone(),
-                },
-            )
-            else {
-                panic!("{kind:?} did not produce an adapter refusal");
-            };
-            assert_eq!(recorded_at.unwrap().position, 2);
+            let (reason, site) = typed::submit_refusal_to_wire(database, &refusal);
             match kind {
                 RefusalKind::RowDeadline => assert!(matches!(reason, Reason::InvalidRequest(_))),
                 RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {

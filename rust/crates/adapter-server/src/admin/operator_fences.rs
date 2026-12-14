@@ -7,7 +7,7 @@ use rtdb_cell::control::ControlPlane;
 use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, UnaryService}};
 use tonic_prost::ProstCodec;
 
-use rtdb_adapter_protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
+use crate::protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 

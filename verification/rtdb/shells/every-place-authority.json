@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/sealed_read.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"
       ],
       "require": {
         "a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if scope != ReaderScope::Unrestricted && queries\\.iter\\(\\)\\.flat_map\\(\\|query\\| query\\.query\\.predicates\\(\\)\\)\\.any\\(\\|predicate\\| predicate\\.every_place\\(\\)\\) \\{\\s*return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\);"
@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "a terminal feed checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*rtdb_adapter_protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;"
+        "a terminal feed checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;"
       }
     }
   ]

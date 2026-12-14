@@ -33,11 +33,9 @@ fn contains_word_token(line: &str, token: &str) -> bool {
 fn adapter_server_production_code_constructs_status_and_refusal_only_through_protocol_status() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src_root = manifest.join("src");
-    let protocol_root = manifest.join("../adapter-protocol/src");
-    let status_file = protocol_root.join("status.rs");
+    let status_file = src_root.join("protocol/status.rs");
     let mut files = Vec::new();
     collect_rs_files(&src_root, &mut files);
-    collect_rs_files(&protocol_root, &mut files);
     assert!(!files.is_empty());
 
     let mut status_violations = Vec::new();
@@ -118,17 +116,17 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
 
     assert!(
         status_violations.is_empty(),
-        "raw tonic::Status construction outside rtdb_adapter_protocol::status::status_with_metadata:\n{}",
+        "raw tonic::Status construction outside crate::protocol::status::status_with_metadata:\n{}",
         status_violations.join("\n")
     );
     assert!(
         flight_error_violations.is_empty(),
-        "direct flight::error::* construction outside rtdb_adapter_protocol::status:\n{}",
+        "direct flight::error::* construction outside crate::protocol::status:\n{}",
         flight_error_violations.join("\n")
     );
     assert!(
         refusal_violations.is_empty(),
-        "raw Refusal struct literal outside rtdb_adapter_protocol::status constructors:\n{}",
+        "raw Refusal struct literal outside crate::protocol::status constructors:\n{}",
         refusal_violations.join("\n")
     );
 }

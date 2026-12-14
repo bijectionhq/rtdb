@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async\\s+fn\\s+admit_indexed_selection\\(\\s+\\&self,\\s+admission:\\s+\\&Admission<ReadCall>,\\s+selection:\\s+IndexedSelection,\\s+basis:\\s+u64,\\s+positioned:\\s+bool,\\s+charge:\\s+\\&mut\\s+rtdb_budget::memory::MemoryReservation,\\s+report:\\s+\\&ReadReport,\\s+\\)\\s+\\->\\s+Outcome<WatchedWitness>\\s+\\{\\s+admission\\.authority\\.interest_scope\\(\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection,\\s+basis,\\s+positioned,\\s+now,\\s+\\&admission\\.scope,\\s+\\&self\\.opened\\.cancellation,\\s+report\\)\\s+\\.await\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+let\\s+captured\\s+=\\s+interest\\.captured_bytes\\(\\)\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\)\\s+\\.map_err\\(\\|_\\|\\s+rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal\\(\\)\\)\\?;.*?attachment\\.adapter_live_witness\\(\\&head,\\s+\\&interest\\.evidence,\\s+\\&admission\\.scope,\\s+now,\\s+report\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+admission\\.authority\\.interest_scope_after_snapshot\\(self\\.opened\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s+Ok\\(WatchedWitness::new\\(interest,\\s+head\\.lineage_keys\\(\\)\\)\\)"
+        "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async\\s+fn\\s+admit_indexed_selection\\(\\s+\\&self,\\s+admission:\\s+\\&Admission<ReadCall>,\\s+selection:\\s+IndexedSelection,\\s+basis:\\s+u64,\\s+positioned:\\s+bool,\\s+charge:\\s+\\&mut\\s+rtdb_budget::memory::MemoryReservation,\\s+report:\\s+\\&ReadReport,\\s+\\)\\s+\\->\\s+Outcome<WatchedWitness>\\s+\\{\\s+admission\\.authority\\.interest_scope\\(\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection,\\s+basis,\\s+positioned,\\s+now,\\s+\\&admission\\.scope,\\s+\\&self\\.opened\\.cancellation,\\s+report\\)\\s+\\.await\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+let\\s+captured\\s+=\\s+interest\\.captured_bytes\\(\\)\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\)\\s+\\.map_err\\(\\|_\\|\\s+crate::protocol::change_feed::change_feed_bytes_refusal\\(\\)\\)\\?;.*?attachment\\.adapter_live_witness\\(\\&head,\\s+\\&interest\\.evidence,\\s+\\&admission\\.scope,\\s+now,\\s+report\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?;\\s+admission\\.authority\\.interest_scope_after_snapshot\\(self\\.opened\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s+Ok\\(WatchedWitness::new\\(interest,\\s+head\\.lineage_keys\\(\\)\\)\\)"
       }
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/native.rs"
+        "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
         "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?fn bounded_rows.*?let \\(rows, _\\) = append::decode_rows\\(request, append_bytes\\)\\?;\\s*Ok\\(rows\\)"
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/decode/data.rs"
+        "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
         "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*READ_ENVELOPE_BYTES as u64,",
@@ -201,7 +201,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/pages.rs"
+        "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
         "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
@@ -212,7 +212,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "read refusals carry the same logical work projection as pages": "refusal\\.work = work\\.refused\\(\\)\\.iter\\(\\)\\.map\\(rtdb_adapter_protocol::pages::query_work\\)\\.collect\\(\\);"
+        "read refusals carry the same logical work projection as pages": "refusal\\.work = work\\.refused\\(\\)\\.iter\\(\\)\\.map\\(crate::protocol::pages::query_work\\)\\.collect\\(\\);"
       }
     },
     {

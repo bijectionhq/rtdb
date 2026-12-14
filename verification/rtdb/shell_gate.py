@@ -2549,9 +2549,9 @@ class ShellTests(unittest.TestCase):
             ("change interests check their own scope before opening authority",
              "require_feed_visibility(&principal.reader_scope(opened.database.name()))?;", ""),
             ("owner feeds constrain both configured and capability readers",
-             "        rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
+             "        crate::protocol::change_feed::require_feed_visibility(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
             ("sealed feed refuses before archive open",
-             "rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;", ""),
+             "crate::protocol::change_feed::require_feed_visibility(&scope)?;", ""),
             ("two worlds compare Native and Data feed refusals after one hidden commit",
              "assert_eq!(left_feeds, right_feeds);", "assert_eq!(left_feeds, left_feeds);"),
         ):
@@ -14506,7 +14506,7 @@ class ShellTests(unittest.TestCase):
               "if false {",
               "if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {")),
             ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
-             "rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;",
+             "crate::protocol::change_feed::require_feed_visibility(&scope)?;",
              ("if scope == ReaderScope::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }", "")),
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
@@ -16477,7 +16477,7 @@ class ShellTests(unittest.TestCase):
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
         self.check_rejected_replacements(
             "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-            "let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
+            "let namespace = rtdb_typed::fence::FenceNamespace(crate::protocol::principal::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
             ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);\n        self.heads.access.fence_enrollments",),
         )
 
@@ -17309,7 +17309,7 @@ class ShellTests(unittest.TestCase):
     def test_read_refusals_keep_admitted_work_but_no_returned_rows(self):
         for law, original in (
             ("read refusals carry the same logical work projection as pages",
-             "refusal.work = work.refused().iter().map(rtdb_adapter_protocol::pages::query_work).collect();"),
+             "refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();"),
             ("a refused read carries no returned row count", "report.rows_returned = 0;"),
         ):
             self.check_rejected_replacements("read-consistency", law, original, ("",))
@@ -20233,7 +20233,7 @@ class ShellTests(unittest.TestCase):
              "request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;",
              ("",)),
             ("the certified read is bound to the peer basis before it is opened",
-             "rtdb_adapter_protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;",
+             "crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;",
              ("",)),
             ("certified reads count once after writer and attachment validation",
              "        let fanout = routing.count_certified(database, self.0.monotonic.now());",
@@ -20767,7 +20767,7 @@ class ShellTests(unittest.TestCase):
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
              "self.bound_scope().await?;\n        Ok(cell)", ("Ok(cell)",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",
-             "rtdb_adapter_protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
+             "crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
             ("Home and cell zero are distinct in the Place response (R87 R91)",
              "optional fixed64 cell = 1;", ("fixed64 cell = 1;",)),
         ):
@@ -21619,6 +21619,12 @@ class ShellTests(unittest.TestCase):
             ("adapter status details project every Busy through the typed renderer",
              "Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),",
              (f"Kind::Busy(_) => return {connection_overload},",)),
+            ("adapter local anomaly status uses the shared typed renderer",
+             "let reason = reason_for_anomaly(&error);",
+             (f"let reason = {connection_overload};",)),
+            ("adapter relay anomaly status uses the shared typed renderer",
+             "let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));",
+             ("let reason = reason_for_code(error.code());",)),
             ("a bare resource exhaustion status does not invent an overload dimension",
              "Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),",
              (f"Code::ResourceExhausted => {connection_overload},",)),

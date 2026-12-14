@@ -127,7 +127,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route.rs"
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
         "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?name\\.map_or\\(Ok\\(false\\),\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\.map\\(\\|\\(\\)\\|\\s+true\\)\\)[\\s\\S]*?authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::Write\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/footprint.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
       ],
       "require": {
         "a configured footprint read requires a whole database right": "authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::ReadFootprint\\)"
@@ -143,15 +143,15 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*rtdb_adapter_protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
+        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed reads admit a configured scope and apply it to interests": "self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\.map\\(\\|_\\|\\s+true\\)[\\s\\S]*?Ok\\(\\(binding\\.pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
@@ -298,7 +298,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/lifecycle.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
         "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = rtdb_value::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), principal\\.tenant_member\\(\\)\\?\\)\\?;"

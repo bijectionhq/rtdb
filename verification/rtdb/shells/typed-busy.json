@@ -1,16 +1,18 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-protocol/src/anomaly.rs"],
+      "paths": ["rust/crates/adapter-api/src/status/anomaly.rs"],
       "require": {
         "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
-        "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);"
+        "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);",
+        "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),"
       }
     },
     {
-      "paths": ["rust/crates/adapter-protocol/src/status.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
       "require": {
-        "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),",
+        "adapter local anomaly status uses the shared typed renderer": "(?s)pub use rtdb_adapter_api::status::reason_for_anomaly;.*?pub fn status_from_anomaly\\(error: Anomaly, effect: RefusalEffect\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);",
+        "adapter relay anomaly status uses the shared typed renderer": "let anomaly = rtdb_wire::grpc::decode_status_anomaly\\(&error\\);\\s*let reason = anomaly\\.as_ref\\(\\)\\.map\\(reason_for_anomaly\\)\\.unwrap_or_else\\(\\|\\| reason_for_code\\(error\\.code\\(\\)\\)\\);",
         "a bare resource exhaustion status does not invent an overload dimension": "Code::ResourceExhausted => busy_refusal\\(BusyKind::ResourceExhausted, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
       }
     },

@@ -59,8 +59,7 @@ class Architecture(unittest.TestCase):
         for owner in ('rtdb-cell', 'rtdb-session'):
             self.assertTrue(ideal.points_upward('rtdb-database', owner))
             self.assertTrue(ideal.permits(owner, 'rtdb-database', 'normal'))
-        self.assertEqual(ideal.MAP['rtdb-adapter-protocol'], 'Protocols')
-        self.assertEqual(ideal.MAP['rtdb-adapter-cell'], 'Protocols')
+        self.assertEqual(ideal.MAP['rtdb-adapter-api'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
         self.assertTrue(ideal.permits('rtdb-edge', 'rtdb-net', 'normal'))
@@ -149,8 +148,9 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
-            ('rtdb-adapter-protocol', 'rtdb-session'),
-            ('rtdb-adapter-cell', 'rtdb-session'),
+            ('rtdb-adapter-api', 'rtdb-cell'),
+            ('rtdb-adapter-api', 'rtdb-database'),
+            ('rtdb-adapter-api', 'rtdb-session'),
             ('rtdb-adapter-server', 'rtdb-session'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),

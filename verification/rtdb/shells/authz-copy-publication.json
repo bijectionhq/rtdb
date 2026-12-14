@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/decode/cell.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "the two Attach dispositions are mutually exclusive": "require\\(request\\.tenant_disposition\\.is_none\\(\\) \\|\\| request\\.fresh_tenant_disposition\\.is_none\\(\\),\\s*\"inherited and fresh tenant dispositions are mutually exclusive\""
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/lifecycle.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
         "first attachment requires explicit Export before resolving a fresh source": "(?s)AttachAudience::Fresh\\(_\\)\\)\\).*?self\\.capability\\.rights\\(\\)\\.contains\\(rtdb_auth::Right::Export\\).*?Access::admits_copy_export.*?return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);.*?self\\.api\\.dispatch"

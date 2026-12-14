@@ -1,4 +1,4 @@
-use rtdb_adapter_cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
+use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
 use rtdb_cell::seat::Seat;
 use rtdb_value::labels::DecisionVisibility;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
-use rtdb_adapter_protocol::{
+use rtdb_adapter_server::protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
 use rtdb_adapter_server::cell::service::CellRoutes;
@@ -590,7 +590,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
 }
 
 /// A pool member's heads over no pool log: the calls this file makes never read a directory.
-fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_cell::heads::route::NodeHeads> {
+fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
     #[async_trait::async_trait]
@@ -600,7 +600,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_cell::heads::
         }
     }
 
-    rtdb_adapter_cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
@@ -609,7 +609,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_cell::heads::
 async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use crate::fixtures::cell_logs::CellLogs;
     use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
-    use rtdb_adapter_cell::heads::route::NodeHeads;
+    use rtdb_adapter_server::cell::heads::route::NodeHeads;
     use rtdb_adapter_server::data::service::PoolData;
     use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
     use rtdb_adapter_api::evidence::certificate::ClientState;
@@ -1209,7 +1209,7 @@ mod pool_desk {
     };
     use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell::name::DatabaseName;
-    use rtdb_adapter_cell::lifecycle::PoolLifecycle;
+    use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
     use rtdb_history::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
     use rtdb_value::error::Result;
@@ -1827,7 +1827,7 @@ mod writer_scope {
             }],
             ..Default::default()
         };
-        let submit = rtdb_adapter_protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
@@ -1976,8 +1976,8 @@ mod erase {
 
     use bytes::Bytes;
     use prost::Message;
-    use rtdb_adapter_protocol::decode_status_refusal;
-    use rtdb_adapter_protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_adapter_server::protocol::decode_status_refusal;
+    use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
@@ -3290,13 +3290,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let initial = Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
-            let binding = rtdb_adapter_protocol::WriterBinding {
+            let binding = rtdb_adapter_server::protocol::WriterBinding {
                 database: DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
-            let lowered = rtdb_adapter_protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();

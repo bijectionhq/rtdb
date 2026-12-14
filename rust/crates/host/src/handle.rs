@@ -12,7 +12,7 @@ use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_cell::records::{NameRecord, ServingScope};
 use rtdb_cell::registers::Registers;
-use rtdb_adapter_cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
+use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
@@ -134,7 +134,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     };
     match node.lifecycle.create_installation(request, &operator).await {
         Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
-            .map_err(|_| Anomaly::from_code(rtdb_adapter_protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
+            .map_err(|_| Anomaly::from_code(rtdb_adapter_server::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),
         Err(error) => Err(error),

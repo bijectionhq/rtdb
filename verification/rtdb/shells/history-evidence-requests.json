@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let selection = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);[\\s\\S]*?chain_update\\(capture\\.paging_context\\(\\)\\)[\\s\\S]*?tokens\\.open_pending_dues\\(bytes\\)\\.await[\\s\\S]*?PendingResume::Cursor\\(decode_cursor\\(body, \\&binding\\)"
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/footprint.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
       ],
       "require": {
         "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Empty \\{\\}\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"

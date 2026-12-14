@@ -9,7 +9,7 @@ impl DataService {
     ) -> Result<Response<proto::LookupReactionLayoutReply>, Status> {
         let request = self.unary_read_request(request, 2)?;
         let body = &request.body;
-        rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
+        crate::protocol::decode::data::database(&body.database_id)?;
         let id = rtdb_typed::submit::reaction::reaction_id(&body.id)
             .ok_or_else(|| rtdb_adapter_api::status::invalid_request_status("The layout lookup requires a nonzero reaction UUID"))?;
         self.unary_writer_read(
@@ -39,7 +39,7 @@ impl DataService {
     ) -> Result<Response<proto::LookupReactionLaneReply>, Status> {
         let request = self.unary_read_request(request, 2)?;
         let body = &request.body;
-        rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
+        crate::protocol::decode::data::database(&body.database_id)?;
         let firing = reaction_firing(body)?;
         self.unary_writer_read(
             Verb::LookupReactionLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction lane lookup refused",

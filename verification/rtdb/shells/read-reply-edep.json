@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/pages.rs"
+        "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
         "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-protocol/src/status.rs"
+        "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
         "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\s+report\\.evidence\\(\\)\\).*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\).*?edep::admit\\(refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None\\)\\?.*?local\\.cover\\s+=\\s+local\\.cover\\.max\\(Some\\(dependency\\)\\);"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "R103 owner archives emit the observed maximum even when it is zero": "(?s)let\\s+dependency\\s+=\\s+head\\.owner_read_evidence\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\.map_err\\(archive_refusal\\)\\?;.*?page\\.owner_complete_through\\s+=\\s+Some\\(proto::OwnerCompleteThrough\\s+\\{.*?edep_evidence:\\s+edep::encode\\(dependency,\\s+opening\\)\\.map_err\\(archive_refusal\\)\\?,"
