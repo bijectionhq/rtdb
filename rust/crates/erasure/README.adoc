@@ -1,3 +1,24 @@
 = rtdb-erasure
 
-Executes reachability collection and physical erasure.
+Runs physical purge, reachability-based collection and disposal over hosted storage.
+The writer orders logical erases and publishes their masking marks.
+Physical purge works from the committed prefix exposed by `rtdb-erase-ledger`.
+
+== Purge and settlement
+
+A family pass walks current, retained and registered fork-birth roots and claims its window before rewriting.
+Exact selectors are interpreted on the file's authenticated source line.
+Page patches preserve payload-free slots and their ordering coordinates while removing covered row and derived content.
+A separate content audit checks the result, and the key home settles recorded punctures in the serving and recovery regions.
+
+Progress records preserve each pass's claims, work, audit and regional settlement.
+`receipt::settle` attributes completed claims and disposals to the erase, checks staged payload custody and keyring settlement, and counts each attributed pass once.
+Hosted status assembles the public receipt from durable evidence.
+
+== Collection and retirement
+
+The collector retires objects through storage retirement authority after checking reachability from protected roots.
+Members whose roots have disappeared remain in scope until disposal and regional lease obligations are satisfied.
+Where active retirement is enabled, single-owner collection checks the lineage's signed restorable floor and witnessed time bounds before asking the ledger to advance its retirement head.
+
+link:../../../spec/erasure.allium[Erasure specification]

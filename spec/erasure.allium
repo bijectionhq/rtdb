@@ -1,40 +1,7 @@
 -- allium: 3
--- Dated-unit mint evidence in an application transaction uses the same R127 system time as its committed receipt.
--- Each mint binds the unit digest, founder, ordered origin and the fixed expiry computed from the class window at first admission.
--- Opening a committed transaction reads the original expiry from the batch and verifies its stamp and exact written unit.
--- The dated-work decision judges every unit reachable in the selected effect using affirmative evidence for its first mint or original committed admission.
--- First-mint evidence binds the exact ordered predecessor and uses the immutable class window at that decision.
--- A committed mint on the deciding line must already exist at that predecessor, including when its timestamp precedes the new decision's time.
--- The authenticated request expiry binds the database, receipt namespace, key and canonical fingerprint and may not exceed its immutable issuance lifetime.
--- A fresh use of an admitted unit requires both its original expiry and the separate request expiry to exceed the witnessed lower bound.
--- The minimum admitted expiry bounds keeper submission of the exact selected effect.
--- An authorized original committed retry opens that outcome before fresh-work admission.
--- In the bucketed recovery epoch, the frozen shipment inventory supplies the complete Replica settlement scope.
--- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
--- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
--- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
--- Journal evidence must name each exact bucket and its generations from that inventory.
--- Replica stays pending until both regions report durable bucket tombstones, escrow has irreversibly expired and all issued material has settled.
--- With all regions available, the qualified settlement bound is the recovery window plus bucket width plus deletion latency.
--- After the available regions settle, the typed partial state names each unavailable region and the beginning of its outage.
--- The partial state cannot discharge Replica or change the bucket expiry or signed restore floor.
--- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
--- A cut at the floor is eligible only while the bucket is live.
--- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
--- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.
--- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
--- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
--- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
--- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the digest of the sealed certificate.
--- The evidence read checks the exact committed regional copy using the same image and closure checks as restore.
--- It discards the reconstructed image, reopens the bucket and signed floor, and confirms that the witness still selects the checked family head before returning evidence.
--- The evidence reader also reopens the newest eligible publication for that database and writer epoch after validating the regional copy.
--- A newer selection forces another opening, and an ambiguous selection supplies no coverage.
--- Definitively missing material for the selected committed publication yields an integrity refusal.
--- Restore alone uses the exact family exposure registration.
--- The effect consumer checks the outstanding challenge and consults independent live generation evidence before using certified coverage.
--- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
--- family, how the purge leaves them in place, and the status and receipt an erase answers.
+-- Erasure specifies version selection, family-wide closure and masking, physical settlement, and retirement of erase evidence.
+-- Unit erases select attached versions, while SQL ERASE selects whole rows resolved for the decision.
+-- Read admission and delivery are specified in read.allium.
 -- Client erasure requires the independent Erase right, a proved actor and whole-target label coverage.
 -- Neither aggregate database grants nor the default assignment ceiling include Erase.
 -- An assigned capability must carry both the Erase right and the signed ERASE access bit.
@@ -43,83 +10,13 @@
 -- EraseStatus uses Erase, and RaiseFloor requires a proved configured control grant and a serving writer seat.
 -- Native Transact admits erasure independently in both branches, and a session checks SQL and document erasure before staging and commitment.
 -- Public staging and publication APIs refuse an erase in a part or terminal mutation.
--- Future family-head activation requires a shared FamilyHead model in the Lean `RTDB.Erase` namespace.
--- It specifies the witness-selected preparation, original outcomes, late accepted prefixes, holds and recovery shipping before the active rules below may change.
--- Each regional preparation registers custody before acquiring its digest objects.
--- Only a quorum-confirmed committed entry at the preparation's successor revision resolves its outcome and permits regional settlement to fence that preparation.
--- An exact digest object is reclaimable after its preparation epoch closes if the committed chain and all other protected custody exclude it.
--- The effect fences further writes for that preparation and compares the physical object and its live protection before deletion.
--- The future PC-D10 binding scenario places source-scope closure, source registration and retirement on the same head.
--- Upon the joint E4 cutover, the family head alone authorizes the erase seal and source registration.
--- An ordinary group seals at a quorum-confirmed head read after checking the exact group, current target scope, retirement floor and registered tenure custody.
--- A source-backed group checks the target and each source scope and prepares its registrations from the same committed head.
--- It seals only when the family CAS against that head commits the exact registrations, reach additions and guard invalidations.
--- The seal names the family, target log, exact tenure and position range, effect digest and unit set.
--- It carries the minimum fixed unit and request expiry as the group's exclusive send cutoff.
--- Fresh admission requires that cutoff above both the exact head's retirement floor and the fresh keeper lower bound for the target tenure.
--- A missing keeper witness supplies no seal.
--- A source registration names the source log, position, effect digest and issuance proof and binds the seal to the CAS predecessor and winner.
--- Retrying a prepared source registration consults the original witness revision before any new admission, even after a later closure advances the head.
--- A different winner requires fresh admission, while unavailable quorum leaves the original attempt unresolved.
--- Fresh source use requires both fixed expiries above the fresh keeper lower bound and the committed retired-through floor.
--- Time-only retirement requires the original closure time plus the declared bound and clock allowance to precede a fresh keeper lower bound strictly.
--- The latest proved unit mint plus the declared bound and the latest fixed work expiry must also precede that keeper bound strictly where applicable.
--- A missing declaration, missing keeper witness or invalid time supplies no retirement evidence.
--- The retirement transition advances the floor to the maximum of the original floor and the witnessed lower bound alongside the exact closure removal.
--- A recorded binding opens from its carried issuance proof after loss of the original source suffix.
--- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
--- A candidate's filter supplies no exact version or purge receipt evidence.
--- Once the ledger names exact versions, the storage planner locates them by row and source version.
--- Whole-row erases and derived model erases keep their own reach rules.
--- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
--- Exact version names match only within the common version prefix of the issuer and the file's authenticated source line.
--- The prefix follows every intervening fork or declared-loss birth cut, including those of a disposed predecessor.
--- Page lookup, rewrite and content audit use the same source cut, which also keys cached verdicts.
--- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
--- K11 walks the current registered fork-birth catalog until the child publishes its replacement.
--- K11 walks the root register before open fork edges so moving an admitted root from the register to an edge cannot hide it from the walk.
--- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
--- Ordinary collection follows authenticated staging references from current catalog roots.
--- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
--- Section entries and retractions can reach a version independently of the segment's data.
--- The content audit checks exact versions independently of the planning filter.
--- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.
--- If punctured routing metadata prevents an audit from routing the file, the audit reads its exact data pages using the footer.
--- Following a metadata successor exposes only derived files built for the resolved view.
--- A sealed metadata replacement carries its authenticated successor key into the reader and builder's resolved view.
--- The audit still checks the original view's replaced objects for physical reachability.
--- Other inspection failures propagate and supply no empty or clean result.
--- A claimed rewrite pass that finds no work and loses no pages records a zero-work result under its claim.
--- Successful swaps record landed work before the separate audit and recovery-region settlement can fail.
--- Work counts alone supply no coverage or regional settlement evidence.
--- In a deployment with masking registers, physical purge and its audit take the same committed ledger prefix as read admission.
--- The due remains outstanding when the ledger lists a prepared suffix beyond that mark.
--- R103 records a supplied client stamp in the committed erase entry and carries it into each member's resolution.
--- A read's family mask takes these stamps from the same committed prefix as the version masks and unit closures.
--- The engine reserves the stored column _units for erasure attachments across tables.
--- SQL CREATE TABLE and CREATE OR ALTER TABLE refuse _units with Incorrect(ReservedColumn) in the binder at rust/crates/sql/src/bind.rs and before staging DDL at rust/crates/resolve/src/resolver/transaction_sql.rs.
--- Typed definitions reserve it through their application column identifier grammar at rust/crates/typed/src/model.rs.
--- A captured family closure matches a put by its attached unit digests even without a row-coordinate match in the ledger.
--- The matching version keeps its valid-time slice as a payload-free tombstone, shadowing earlier versions of that slice.
--- A frozen flush removes signed entries for each attached-unit match it found in its rows, including retractions of that version.
--- An erasure rewrite gives a legacy redaction its input-addressed identity as specified in compaction.allium.
--- A rewrite can publish positioned and legacy inputs together under the same mask and deadline standing rules.
--- The database's removal standing follows the keeper-witnessed completion projection for outstanding rewrites.
--- Reads apply the masks this spec defines; the read surface itself is read.allium's.
--- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an
--- entity-id predicate, and no record carries one (owner ruling 2026-12-10: the predicate-erase family is deleted).
-
--- Each key-home change commits through the primary and settles at least the observed revision in the secondary.
--- Retiring a lineage, segment, keyring or custody key installs a terminal tombstone that a late create cannot replace.
--- A primary-only retirement settles before any caller confirms regional destruction.
--- Unsettled leaves retirement pending and Diverged refuses it as corrupt.
 
 use "./history.allium" as history
-use "./transaction.allium" as transaction
 
+---- Core model and entities
 
 value ErasedVersion {
-    -- One stored version an erase by unit reached, named by its system time, transaction version and within-commit ordinal in its row's history.
+    -- One stored version reached by unit, identified by table, row IID, system time, transaction version and within-commit ordinal.
     table: String
     row_key: Bytes
     system_from: Integer
@@ -130,8 +27,7 @@ value ErasedVersion {
 }
 
 enum Slot {
-    -- What stands in place of an erased version once masked or purged.
-    -- An erase of the whole entity leaves a payload-free erase over all valid time.
+    -- A whole-row erase leaves a payload-free erase over all valid time.
     -- An erase by unit leaves a payload-free delete over the version's own valid-time slice.
     erased
     tombstone
@@ -154,12 +50,11 @@ entity UnitErase {
     }
 
     invariant ExactlyTheCarryingVersions {
-        -- It reaches exactly the stored versions that carry an erased unit, in every typed table and all history.
+        -- Selection spans every typed table and all retained history.
         reached == carrying_versions
     }
 
     invariant NeverWholeRowAndPutBack {
-        -- It never erases a row whole, and never puts a surviving version back.
         whole_rows_erased == 0 and survivors_put_back == 0
     }
 }
@@ -174,11 +69,9 @@ entity WrappingGenerationFloor {
     }
 }
 
--- A protection's initial floor is zero.
--- An owner's generation floor register joins raises by the maximum for each wrapping protection.
--- Checkpointing carries every non-initial floor.
+-- Each owner's generation floor starts at zero and takes the maximum of all admitted raises for that protection.
+-- Checkpoints carry every non-initial floor, and restore and compaction preserve the current floor.
 -- A fork inherits the floor at its birth root even when it selects an older row cut.
--- Restore and compaction preserve the current floor of each wrapping protection.
 
 entity WrappingGenerationWrite {
     generation: Integer
@@ -203,28 +96,25 @@ entity WrappingGenerationWrite {
 -- The floor controls admission and does not select versions for masking or purge.
 
 entity ClosedUnitWrite {
-    -- A write decided after an erase by unit, one of whose rows carries a unit.
-    -- An erase by unit closes each of its units at its own decision: no write ordered after it lands a row carrying one.
-    -- The rule binds every write path: a typed submit, a plain or SQL write, and a grouped write.
+    -- Typed submits, plain and SQL writes, and grouped writes all check unit closure.
     carries_closed_unit: Boolean
     landed: Boolean
     refused_erased: Boolean
     batch_mates_affected: Boolean
 
     invariant ErasedUnitsStayClosed {
-        -- A write whose row carries a unit an erase at or before its decision closed lands nothing and is refused
-        -- Erased, naming that unit.
+        -- A write carrying a unit closed at or before its decision lands nothing and receives Erased naming the unit.
         not carries_closed_unit or (not landed and refused_erased)
     }
 
     invariant RefusalIsPerWrite {
-        -- The refusal is the write's own: a grouped write's batch-mates are decided as if it had not been submitted.
+        -- A grouped write's batch-mates are decided as if the refused write had never been submitted.
         not batch_mates_affected
     }
 }
 
 entity MaskedVersion {
-    -- A version as every database of the fork family reads it once the erase's ledger entry is read.
+    -- A version as each family member reads it after the ledger commits its mask.
     version: ErasedVersion
     slot: Slot
     value_readable: Boolean
@@ -254,102 +144,29 @@ entity MaskedVersion {
 }
 
 entity EraseStatusAnswer {
-    -- The state of the erase a typed submit recorded at a batch.
-    -- Hosted EraseStatus admits the decoded database, reads the decoded batch position under its writer scope and uses the original identifier in a purge receipt.
-    -- Receipt lines describe only pages, log, objects, backups, derived files, index sections, index head and index routers.
-    -- Every line is pending, deleted or punctured, and the hosted seal binds every line.
-    -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
-    -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
-    -- In a deployment with masking registers, erase status answers no decision until the live mark covers the requested entry.
-    -- The issuer reports the family mask as committed once its live mark covers the entry.
-    -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
-    -- A purged answer carries a receipt built only from what the erase job recorded.
-    -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
-    -- Reopening the archive recovers each member's exact discharge and the original receipt evidence.
-    -- Erase-record retirement is opt-in and requires authority issued only by EnabledRetirement::authorize.
-    -- Authorization checks retirement readiness and refuses with FormatUnsupported unless the configured producers include typed.family-subject-scan and typed.unit-binding-adoption.
-    -- Both retirement setters and the eligibility check require that authority.
-    -- CU0 makes root erase-by-name scan bindings issued in descendant databases through authorized member reads.
-    -- Each certified owner window uses its own archived head admitted under the current family mask.
-    -- CU1 supplies the dated-unit horizon and both adoption routes, with the witnessed t_birth_hi field in Parent and the durable RetirementWindows on the retirement head.
-    -- In a single-owner domain with retirement policy, the archive write precedes a request for the existing collection due.
-    -- An occupied archive from a retry still requests collection, and the due remains live while an eligibility boundary holds the entry.
-    -- Later observations cannot overwrite it, and an answer with a pending surface supplies no archive evidence.
-    -- Retirement records advance one committed prefix in issuer order, with a digest chained to the preceding record.
-    -- The exact record is create-only and the monotone retirement head admits it before an entry or selector page is removed.
-    -- The retained ledger excludes entries in the retired prefix even during an interrupted sweep.
-    -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
-    -- Single-owner collection computes one minimum over checkpoint-verified published roots of all lineage members, including forks and loss successors.
-    -- R104 E-104 keeps the existing retirement authorization and floor checks while the flagged family's hand-down pass is pending.
-    -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
-    -- A disposal publishes its retention edge before unlinking the live fork, and releases it only after the disposal receipt lands.
-    -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
-    -- It also stops while the keepers' witnessed lower bound has not passed the witness window, the decision lease plus skew, or the admission's recorded in-flight bound.
-    -- The retirement head retains the joined protected-generation floors.
-    -- The same head retains the minimum witness window and maximum skew allowance of all committed retirements on the issuer.
-    -- The publication that advances the frontier persists both extrema before removal, and later retirements can only lower the window floor or raise the skew ceiling.
-    -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
-    -- Its purge rewrites retained snapshots, change images and derived sections while preserving the uncovered history and erased-version tombstones.
-    -- Its receipt settles after each reached member has purged or released its copies and uses the same typed facts and wire codec as the hosted receipt.
-    -- Embedded memory has no durable keyrings, so the receipt reports deletion of its copies and carries no pool signature.
-    -- The receipt names one line per store surface: pages, log, objects, backups, derived files, index sections and the index head (index PurgeIndexSurfaces).
-    -- The index sections line counts the sections the page patch rewrote without an erased version's entries; the index head line settles at the read that found the erase logged, the head masking the versions from the erase cut.
-    -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.
-    -- A line's counts sum the work of every pass of the erase job, so an erase split across passes counts every part of it.
-    -- A settled line carries when it settled: the keeper-witnessed time the job's passing audit recorded, or for the log the read that found every puncture logged.
-    -- The backups line counts the pins live at the read that hold history from before the erase.
-    -- The log line is punctured only once every database the erase reached carries the puncture in its log.
-    -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
-    -- The receipt lists the databases the erase reached, the issuing root first, and for an erase by unit every database
-    -- covered at a position it settled from (rule FamilyEraseCompletesInTwoPhases).
-    -- R106 BK1 and BK2 extend the erasure ledger with an optional bulk closure.
-    -- Its mark covers a content-addressed index of sorted digest pages and the optional set of held digests.
-    -- Publication makes every referenced page available before the mark can name the closure.
-    -- Admitted family masks hide each digest in the live bulk set at every cut and refuse its attachment on later writes.
-    -- A fenced append checking known unit digests opens only candidate bulk pages and confirms filter hits against the stored digests.
-    -- The ledger entry survives a rewind of the member's log.
-    -- The bulk mask itself gives no evidence that a local anchor has been resolved.
-    -- A resolution batch skips held digests, which remain masked.
-    -- The ordinary purge and audit skip bulk entries and continue with the per-unit erases that resolve them.
-    -- A bulk entry by itself yields no ordinary purge receipt or retirement evidence.
-    -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
-    -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
-    -- Hosted durable settlement includes the erase position covered by each member and the completed issuer rewrite or clear claim, the member's settled disposal end, or its audited coverage watermark.
-    -- It also names each issuer position whose punctured keyrings settled in both regions.
-    -- An audited mask digest binds the issuing database, erase cut, exact closed-unit digests and version selectors under the hold-and-generation attachment rule.
-    -- The hosted seal authenticates the mask digest together with the member discharges, surface counts and audit.
-    -- It also carries the owner, table incarnation and projection of each kept total confirmed by a place owner.
-    -- A kept summary may read counts and measures over fields outside the erased units' coverage.
-    -- A declaration retaining group keys or aggregate values covered by erasable units is refused ErasedAggregateField.
-    -- A kept summary never carries erased payload, a row identity, a source version or any unit.
-    -- The held count is zero once the erase's batch is no longer retained.
-    -- Every key-home object holds a copy in the serving region and one in the cell's recovery region, and nothing else crosses regions.
-    -- An erase is purged only once every copy in every region is gone: its job covered the erase's position, and the recovery region's copy of every keyring it punctured holds the punctures.
-    -- Until then the answer is pending against the legal deadline, so a recovery region out of reach shows as an overdue pending erase, never as a receipt.
-    -- The key posture binds the keyring set whose recovery-region copies the job found holding the punctures.
-    -- The pool signer seals the receipt over the digest of every other field, as it attests row-due tickets.
-    -- Retired status carries the archived family purge receipt with the signed lineage floor and the retirement digest.
-    -- The retirement fields participate in the seal when present and the erase cut is strictly below the reported floor.
-    -- An operation that needs retired ledger evidence refuses EraseRetired and can be replanned at a current basis.
-    -- A call not admitted under a capability is answered unsealed, and a capability call whose pool signer is not open is refused Unavailable.
+    -- Hosted status admits the decoded database and batch cut under the issuer's read scope and uses the original erasure identifier in the receipt.
+    -- A pending answer gives the operational target, 24 hours after admission, and the legal deadline recorded at admission.
+    -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
     purged: Boolean
     surface_count: Integer
+    recovery_history: Boolean
+    index_routers_retired: Boolean
     root_first: Boolean
+    legal_bound_covers_target: Boolean
     target_before_deadline: Boolean
     deadline_from_ledger: Boolean
 
     invariant PurgedOnlyOnceEveryRegionCovered {
-        -- Hosted receipts include the Replica surface, which counts copies retired or blinded in recovery history.
-        -- Purged once the database's erase job covered the erase's position and the recovery region holds every puncture; pending, with its target and legal deadline, before.
+        -- Covered includes issuer coverage, applicable family discharges, the mask audit and any required router retirements.
         purged == (covered and recovery_copies_punctured)
     }
 
     invariant EverySurfaceOnce {
-        -- A purged receipt names each of the seven store surfaces exactly once (an index routers line joins them once an index routes vectors).
-        not purged or surface_count == 7
+        -- The seven base surfaces are distinct, with one additional line for recovery history and one for confirmed router retirements when applicable.
+        not purged or surface_count == 7 + (if recovery_history then 1 else 0) + (if index_routers_retired then 1 else 0)
     }
 
     invariant FamilyRootFirst {
@@ -358,8 +175,8 @@ entity EraseStatusAnswer {
     }
 
     invariant TargetBeforeDeadline {
-        -- The purge target never falls after the legal deadline.
-        target_before_deadline
+        -- The default legal bound covers the fixed 24-hour target, and custom regimes can set a shorter legal deadline.
+        legal_bound_covers_target implies target_before_deadline
     }
 
     invariant DeadlineFromLedger {
@@ -368,7 +185,11 @@ entity EraseStatusAnswer {
     }
 }
 
----- Rules
+---- Logical commit, ledger and masking
+
+-- The engine reserves _units for stored erasure attachments.
+-- SQL CREATE TABLE and CREATE OR ALTER TABLE refuse _units with Incorrect(ReservedColumn) before staging DDL.
+-- Typed definitions reserve it through their application column identifier grammar.
 
 rule EraseByUnit {
     -- An erase by unit is issued only by a database with no open fork ancestor.
@@ -376,94 +197,13 @@ rule EraseByUnit {
     -- Ending or disposing the last open ancestor admits the fork to issue erases that reach its own descendants.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
-    -- The unit index names a unit by the digest its marker and its ledger entry name it by, never in plaintext, so a
-    -- database holding only that digest seeks the unit's rows as the issuer does.
-    -- It ends the unit index entries of the erased units and records a change at each reached row's place, so guards
-    -- conflict only there.
-    -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
-    -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
-    -- With a hold, the erase materializes each selected non-held version in sys.held before recording its source mask, and commits both in the same decision.
+    -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
+    -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
-    -- The hold also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
-    -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
-    -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
-    -- The family has one fence slot, keyed by the family lineage: one record changed by CAS, created at the family's first instance and never deleted while the lineage exists.
-    -- The slot holds a set of instances and a hold queue; its version moves on every change, and its gating generation moves only when an instance is added or removed.
-    -- An instance carries its identity (issuer, request digest, freeze attempt and fresh nonce compared in full), gating generation, phase, held units and settle worklist.
-    -- A hold instance moves Arming, Capturing, Captured, then Granted{v}; every mask publication is its own Publishing{mark} instance, which holds every unit.
-    -- A member is gated only by instances its strict ancestors issued, by the union of their held units, or every unit while one of them is Publishing; an issuer is never gated by, nor settled for, its own instances (HG5).
-    -- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant instance stands.
-    -- A gated frame writing a unit that an ancestor closed under a mark above the frame's own read is refused.
-    -- Each gated physical stream holds a lease for its writer tenure, and the append path does no unit-store I/O while the lease is current.
-    -- A lease announces Opening before it reads the slot, then reads each strict ancestor's mark of the member's birth chain, in that order and never in parallel, and admits no gated append until Open.
-    -- Open records the gating generation the writer read and the sent extent every released ticket raised; publishing a lease never waits on the stream.
-    -- A ticket raises the sent extent to its group's last reserved LSN before its guard is released, and a send re-driven after recovery is a new gated send.
-    -- An unknown append recovers the keeper's installed end on its own and republishes the lease's sent extent at it; an idle lease ends only once its sent extent settled and no recovery is due.
-    -- A renewal that cannot read the slot or the marks, or cannot write the lease, refuses gated sends Busy until one succeeds.
-    -- A lease opens over a lower epoch's lease in any state and never over a newer tenure's.
-    -- A renewal drops a removed hold instance's units at once, and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches the published one.
-    -- The eraser adds its instance before it reads any lease, and takes a fresh keeper cut after it reads the lease.
-    -- A stream is settled for an instance iff (a) it has no lease, (b) its lease is Ended and the cut covers its last, (c) its lease read a gating generation at or after the instance's add and the cut covers its sent extent, or (d) a newer tenure, a parked seal's Cold head, an End head, or a fenced pending private rewind fixes its appends, an Opening lease of that tenure included (HG3').
-    -- Once a member's stream is settled, no version of the instance's held units lands above the settled cut. Settlement requires evidence.
-    -- A lease of the head's tenure that outlives HOLD_ARM_WAIT is taken over: the pool's failover wake seats a successor whose seal fences the old tenure.
-    -- Past one takeover the capture cannot complete (TakeoverBlocked) and is retried; a Publishing instance stays, and erasure-behind names its stuck streams.
-    -- A member whose register holds a pending private rewind is settled by fencing its Hot working segment, or by its Cold image, never by the restorer, and the eraser never sends the rewind.
-    -- A rewind is gated after its seal; one refused with its segment fenced empty at the rewind returns the register to its base and answers ErasureFenced, and a landed one is exposed.
-    -- A fork joins the registry before its first slot read and is never refused by an instance.
-    -- The eraser walks the registry once after adding its instance and settles and captures the members it finds; a birth it misses reads the slot after the add, is gated by its ancestry, and its inherited versions lie in its parent's capture.
-    -- Hold erases of one issuer hold a turn one at a time in Home's FIFO, the virtual party HOLD(lineage).
-    -- Across issuers a hold create is admitted only while no hold instance stands and the slot's hold queue is empty or headed by the request.
-    -- A request behind another issuer's hold queues once.
-    -- A demand observing an ordinary head that blocks it records a civil deadline of TURN_CAP plus X8 from that observation on the head.
-    -- A demand at or after the deadline removes the exact expired head in the slot CAS.
-    -- A demand observes or expires at most one head per successful admission CAS, and no deadline is armed for a restore party.
-    -- Admission whose CAS budget is exhausted answers retryably.
-    -- A restore waiting for admission may retry contention within its turn and releases its party on exit.
-    -- Settlement of an existing party or instance retries a CAS conflict.
-    -- A restore or rewind of a database takes HOLD(lineage) too: it heads the slot's hold queue while no hold instance stands and keeps it until it ends, so no restore lands between a hold's snapshot and its decision.
-    -- Only the restoring database's own actor (its Home's due, its N = 1 hold or seat open) removes the place a restorer that died left; it is never dropped by age.
-    -- A new turn of the same run updates the instance's ticket by CAS, or re-opens a new instance and captures again; captures never outlive their instance.
-    -- Every other exit of the turn removes the instance while it is below Granted, so a parked erase holds no fence; a Granted{v} instance stands until v is decided.
-    -- Every mask publication goes through a fresh Publishing instance gating every unit: the writer adds it, settles every strict descendant stream for it, publishes the mask, verifies the mark, and only then removes it (HG6).
-    -- A committed hold's Granted{v} instance becomes Publishing{v} by one CAS before its mask publishes, by its coordinator or by its issuer's due, and a refused or void one is removed by its full identity.
-    -- The copies include every retained version of a held unit still open at the decision, including versions in every member's undone intervals.
-    -- A held copy's key is the digest of the hold, the source table, row and version, and the writer database, so a re-put is idempotent.
-    -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
-    -- For each undone restore interval of every settled member and of the issuer, capture opens the predecessor catalog bound to the restore record's root digest.
-    -- A member under a pending private rewind is captured from its base's registered retained root over its whole retained history, undone intervals included, never waiting on the restorer or on exposure.
-    -- It decodes the undone versions under the definitions of that incarnation and applies the current lineage masks.
-    -- Missing predecessor roots, owner coverage or restore-chain evidence refuse before masking.
-    -- It refuses before masking if any member's cut, owner coverage, registry membership or retained definition cannot be established.
-    -- The issuer's writer holds the family lock from reading the cuts through publishing.
-    -- The writer replaces its Captured instance by the publication of v's mark after the local commit at v, and removes it after a definite refusal.
-    -- The same request can resume at the same writer epoch, and a successor first makes a stopped writer's committed hold its publication, or removes an uncommitted one, then publishes the owed mask.
-    -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
-    -- Capture requires read authority under the version's source table visibility rule.
-    -- The canonical image preserves the original row, including all its units.
-    -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
-    -- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.
-    -- R97 derives each attachment's anchor from that exact stored unit id.
-    -- The held copy's source cell still determines the owner of the attachment marker.
-    -- Typed names and storage references identify the held copy by the same exact sys.held identity.
-    -- A scoped reader of sys.held must have the copy's hold ID in its admitted read labels.
-    -- Built-in hold visibility applies to the exact held table identity and uses its hold column.
-    -- The image is a versioned encoding of the exact typed source row and is validated before admission.
-    -- An explicit typed put to sys.held supplies the destination hold unit and may attach exact generations present in the image.
-    -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
-    -- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
-    -- A subject erase cannot mask, purge or refuse a held copy.
-    -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
-    -- Erasing the hold unit selects and removes every copy under that hold.
-    -- An exact generation purge selects existing copies still attached to that generation.
-    -- The judge, unit postings, captured mask and physical purge use the stored attachments.
-    -- Promotion, fork, handoff and restore preserve the hold identity and original image.
-    -- The purge patches the exact matching versions in each retained file view.
-    -- The catalog admits a legal-hold file only with current evidence over its stored attachments.
-    -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
-    -- deadlines clear.
-    -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of
-    -- the unit a key row wraps reaches every version of that row in all history, and its purge punctures the log every
-    -- keeper replica holds and judges every backup pin, as in any data database.
+    -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.
+    -- A reached row whose visible version carries an erased unit reads as absent and loses its row deadlines at that cut.
+    -- A ledger database is its own family root and erases every carrying version of a key row, including from retained history.
+    -- Its purge accounts for all keeper log replicas and backup pins.
     when: TypedUnitsErased(submit)
     ensures:
         submit.applied = true
@@ -472,190 +212,14 @@ rule EraseByUnit {
 rule ErasedUnitsStayClosed {
     -- The guarantee is per incarnation: an erased incarnation stays closed and a later write of the same subject uses a fresh, unrelated unit.
     -- A deployment retiring closed digests mints each unit once and admits use of an existing unit only through its live incarnation.
-    -- For ordered binding, the writer can reuse an authenticated binding premise and a matching carrier marker in its fold at the predecessor.
-    -- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
-    -- The premise is keyed by the exact cell and a digest of the complete binding key.
-    -- The committed carrier records the point, unit and create or existing verdict alongside the attachment.
-    -- Folding or adopting a closure deletes the unit's premise in the same transition.
-    -- Retiring a closure cannot make a premise live again.
-    -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
-    -- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
-    -- Every binding unit encodes the big-endian R97 cell, the RTDBIND2 tag, an unsigned six-byte Unix millisecond mint time and ten bytes of fresh minter entropy.
-    -- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
-    -- Binding records, receipts, staged parts, snapshots and probe evidence admit only RTDBIND2.
-    -- Every binding creation requires a witnessed lower bound and checks the mandatory mint time against that bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
-    -- A hosted domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
-    -- A committed head keeps that horizon active after configuration is removed.
-    -- Embedded admission uses the same proposal horizon at its deciding timestamp when a proposal window is configured, and requires a witnessed lower bound for creation with or without that window.
-    -- The embedded proposal window follows forks and remains in force across restores.
-    -- Check the write grants for all binding labels in the selected arm before returning any binding expiry, point or closure judgment.
-    -- Before reading binding state, the selected carrier refuses a Propose mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
-    -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
-    -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
-    -- A disposal admission disqualifies the descendant from either adoption route.
-    -- The birth route requires a date strictly later than the descendant's witnessed parent-record birth upper bound plus the format allowance.
-    -- The birth route also requires every deciding lineage ledger's frontier at or below the descendant's birth cut, projected through the shared source prefixes.
-    -- If the witnessed date or projected frontier check fails, the writer probes the member through the same pool's authorized member-read route.
-    -- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
-    -- Each owner re-admits the signed Write delegation, member audience and label before reading the exact binding and its anchor at that ceiling.
-    -- A live probe reports only the exact unit and an issuance version strictly above the member's birth cut and at or below the member ceiling.
-    -- Its ledger marks come from the admitted family mask, with the member's own mark bounded by that ceiling.
-    -- The batch checks the member and every admitted owner's retained history before releasing its results.
-    -- The member reports Freezing for a freezing binding, and a proven missing, closed or inherited binding refuses BindingClosed at the decision.
-    -- A missing receiver, Unsupported, unavailable owner, transport error, incomplete proof, failed re-admission or Freezing produces a typed refusal without recording probe results or retrying.
-    -- Submit and staged Publish re-enter the decision only after every requested point proves Live or NotLive.
-    -- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts.
-    -- The deciding predecessor requires every retirement frontier at or below the probe's marks.
-    -- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
-    -- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
-    -- Lineage attachment (LW) requires a point, a descendant and attach_only, and has the same write-label, linked-descendant, birth-or-probe and parent closure admission as Adopt.
-    -- The selected journal carrier registers the exact unit by K3 and leaves the parent's live binding unchanged.
-    -- It creates the masked sys.unit_lineage_attachments row at (logical place, unit digest), retaining the subject, unit, original parent issuance position and descendant.
-    -- A repeat attachment of the same unit at that point preserves the original record.
-    -- Only the ordered binding judge creates the record, and the Adopt verdict that creates the live binding removes the corresponding record atomically.
-    -- Replay consumes the exact recorded lineage-attachment verdict with its unit, descendant, birth-or-probe route and ledger marks.
-    -- An embedded deciding predecessor uses its held family directory and member state to supply the common adoption evidence under the authorized write label.
-    -- An embedded fork without a witnessed birth upper bound requires the same positive exact-point proof with issuance after birth, including after restore.
-    -- Lost evidence never fabricates a probe outcome or falls back to Propose.
-    -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
-    -- A live binding equal to the proposal attaches idempotently.
-    -- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
-    -- Submit and Publish preserve that reference position so a writer can reseal the conflicting unit among several bindings on the same carrier.
-    -- A binding conflict or settled closure returns the selected arm's original refusal without settling any part or retiring a staged payload.
-    -- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
-    -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness when either the caller's deadline or X8 plus one failover ends the park.
-    -- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.
-    -- A missing local binding read loads the selected carrier's exact binding at the same predecessor.
-    -- A candidate closure affecting a unit in the selected binding verdicts returns to the ordered binding judge before settling any staged part.
-    -- A later append or Publish rejudges the same exact proposal under an advanced closure and never substitutes another unit.
-    -- A settled erase refuses the closed proposal, and a fresh proposal can bind at the vacant point.
-    -- A required match on a vacant point refuses closed, including after retirement of the erase record.
-    -- Closed proposals are checked against the local marker independently of the active binding.
-    -- A binding creation is create-only and commits together with the selected carrier's attachment.
-    -- The binding owner's copy rechecks create-only vacancy against its predecessor and faults before applying a conflicting share.
-    -- The live binding row carries its own unit, so a family erase masks it with its carriers.
-    -- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in either arm.
-    -- Local Stage checks the exact proposed units for an undecided anchor freeze both before allocation and before installing its root.
-    -- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
-    -- The install shares the order point with its anchor checks and the custodian receives the only directory edit.
-    -- A settled proposal closure at either check returns BindingClosed for the first closed reference in part order, primary arm followed by fallback.
-    -- Unary and paged Publish rejudge the selected binding at the ordered cut before settling the staged parts.
-    -- A closure encountered by the selected bound carrier during candidate admission returns to that judge before Publish can disclose a final closed binding.
-    -- The binding records its subject and original issuance position in the same commit that creates it.
-    -- A subject scan fixes its admitted place selection and upper issuance position at intake.
-    -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
-    -- FS1 (CU0) extends subject scans from one database to an entire family.
-    -- For a member cut below a composed merge, the selected owner read checks the floor of Home's physical history.
-    -- Dormant member intake can use a final Mark below catalog-only publications when the retained history has no later batch.
-    -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
-    -- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
-    -- The predicate selects sys.unit_bindings and explicit places or families.
-    -- The hit limit bounds output and WorkBudget independently bounds member visits and binding candidates examined per request.
-    -- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
-    -- Ancestor and child directory pages and the capture of each member ceiling spend member visits before the scan returns hits.
-    -- Each fixed member has its own issuance ceiling at its settled intake cut.
-    -- The sealed continuation carries discovery progress or the fixed member set, captured ceilings, current member and exclusive candidate position.
-    -- An exhausted work limit returns a continuation with complete false even if the request produced no hits.
-    -- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
-    -- The read walks the fixed member IDs in order and applies each member's current family mask.
-    -- Each member scans bindings and lineage attachments at its fixed intake cut under the admitted logical place scope.
-    -- The hosted continuation keeps the table, owner window and exclusive candidate position together.
-    -- It advances to the next owner window only when the current window is exhausted and to lineage attachments only when all binding windows are exhausted.
-    -- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
-    -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
-    -- A serving writer supplies a hot member's linearizable head.
-    -- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
-    -- For a member in the root pool the admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
-    -- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
-    -- Each cross-pool step uses the original client's Read and chain through the cell ingress with the root's authorized pool.
-    -- The ingress refuses a step carrying a pool delegation and requires the target to advertise typed.family-member-relay.
-    -- The target re-admits the client's chain against the routed TLS key under the cell's grant roots and checks Read for the member.
-    -- The target verifies the authoritative root pool and name, root and member audience and tenancy, the member's lineage, and the member's current local head.
-    -- A same-pool writer relay of a client-authenticated step re-admits the same client chain and rechecks the route.
-    -- A client-authenticated point probe requires Write and the exact binding label at the target.
-    -- A pool-signed delegation can be used only in its signing pool.
-    -- The chain must cover the member's database audience and tenant.
-    -- Every selected route must be readable under the member's own catalog and labels.
-    -- Within the pool a node holding a grant chain can act for its authenticated principal.
-    -- Each owner admission checks the verified member grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
-    -- Within a window the scan visits places in key order and resumes after its last examined binding candidate, including candidates filtered out of the hit page.
-    -- A changed pool route is resolved before the next member exchange while the continuation retains that member's original ceiling and candidate position.
-    -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
-    -- No unavailable or refusing member is skipped.
-    -- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.
-    -- The binding table is governed by _place, so the exact label equals the full member place even on a family selector.
-    -- An inherited binding reports the member being read.
-    -- A relay reply must echo the admitted member even on an empty page, and every hit must belong to that member and to the selected routes.
-    -- The embedded caller fixes its member enumeration and admits each member's scope before using the same binding projection on a masked memory read.
-    -- A page includes an opaque continuation.
-    -- FS1 covers live bindings in each member's current history and excludes bindings confined to undone intervals.
-    -- The erase-by-name producer consumes the complete family scan, uses the hits' exact places and labels to resolve closure routes, and submits the units through root erase by digest.
-    -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
-    -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
-    -- A closure at append rejudges a bound unit only if the applied arm named its binding.
-    -- A positive binding verdict supplies the unit's ordered liveness to the candidate.
-    -- Family and same-arm closure checks still precede its use.
-    -- BindingClosed discloses only the mutation ordinal and the exact submitted reference at its zero-based index in the carrier.
-    -- R97 interprets the first eight bytes of a unit's id in big-endian R57 cell order, with HOME_UNIT_PREFIX denoting Home only for unit anchors (HP-1).
-    -- The minter uses PlaceReply.unit_prefix for row-backed units and Capabilities.home_unit_prefix for standalone units (HP-4).
-    -- All suffixes at the same prefix name the same anchor cell.
-    -- The decoded UnitAnchorKey cell is a logical coordinate at the decision cut.
-    -- The key carries both the cell and the full closure digest.
-    -- The writer closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
-    -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, erase selector, or counter creation in either arm or in the condition names fewer than eight bytes.
-    -- An erase by unit closes each unit it erases, in its own decision, by putting the unit's marker: a row of the
-    -- reserved xt.erased_units table keyed by a domain-separated SHA-256 digest of the unit, so no plaintext unit is
-    -- stored.
-    -- No transaction writes the xt schema, so only an erase by unit closes a unit.
-    -- A put may attach up to 64 exact wrapping generations in addition to its 64 ordinary units.
-    -- A row names at most one generation of each wrapping protection.
-    -- Its exact unit is the fixed tag, 32-byte protection identity and big-endian generation concatenated, so two generations of one protection identity have unequal unit bytes.
-    -- Resealing writes a whole replacement row naming every current wrapping generation.
-    -- Erasing any one of the old exact attachments removes that version and leaves the successor live unless another of its units is closed.
-    -- A fork and a restore keep the version's original attachment and inherit the family mask.
-    -- Every decision that lands a row reads, for each unit the row's units cell names, that unit's marker at the head it
-    -- decides at, its own writes included: one point read per unit, never a scan.
-    -- A unit whose marker holds a version there is closed, and the write is refused Erased naming the unit: a typed
-    -- submit answers the Erased refusal with its mutation index and records nothing, and a plain or SQL write
-    -- records the refusal as its outcome.
+    -- The ordered decision writes a marker in xt.erased_units keyed by the unit's domain-separated SHA-256 digest.
+    -- Only an erase by unit may write these markers.
+    -- An erase-only submit's closure markers are erasure-derived effects and can commit during suspension under the admission rules in writer.allium.
+    -- Every row decision checks the exact markers for its units at its deciding head, including its own writes.
+    -- A closed marker refuses Erased naming the unit.
+    -- A typed submit returns the mutation index and records no decision, while a plain or SQL write records the refusal as its outcome.
     -- Within one submit an erase closes its units for every put of the submit, whichever comes first.
-    -- A grouped write whose reads were fetched at a snapshot reads its markers again when a decision staged since the
-    -- snapshot put them, so an erase staged between the snapshot and the decision refuses it.
-    -- An erase by unit is issued at the root of its fork family and closes its units for the whole family: the root,
-    -- every fork whether taken before or after the erase, every fork created later from any cut, and every incarnation
-    -- of a restore chain, including one rewound past the marker.
-    -- This family follows lineage within the storage domain across pools, using the member's database route for delivery.
-    -- The family's one record of the closure is the root's erase ledger entry, which names each closed unit by the same
-    -- digest as its marker, and which an erase that reached no version still owes.
-    -- Every database of the family reads its lineage chain's ledgers, those of its ancestors and of the lost ids it
-    -- succeeds, and a unit any of them names is closed for its decisions as its marker is.
-    -- The order is: the erase commits with its markers, so the root's own later decisions refuse the unit; its writer
-    -- writes the ledger entry; it raises its masking mark past the entry; only then is the erase acknowledged.
-    -- Hosted publication copies the sealed closure entry and its sealed pages to recovery history before advancing the mark.
-    -- The writer also settles the names in both key homes before advancing the mark.
-    -- Retiring a closure waits for the recovery history copy to be replaced by a payload-free tombstone.
-    -- For a shared mask reader, the observed masking mark is the commit boundary of the ledger prefix.
-    -- An entry listed beyond that mark supplies no mask, and a missing marked entry refuses admission.
-    -- An admitted unit closure keeps the recorded in-flight deadline even when the issuer's erase reached no versions.
-    -- The ordered receipt and erase ledger also keep the same legal deadline when the closure reaches no version.
-    -- An issuer boundary carries its own deadline when a captured read missed it, including when a different issuer has the same numeric source coordinate.
-    -- A capture missing the closure is held to that deadline even if its member has no local erase position.
-    -- Concurrent refreshes of one ledger cannot replace its cached prefix with a shorter one.
-    -- Inherited text correction planning reads the exact subject marks strictly after the reflected prefix, through the captured ancestor entry.
-    -- A later refresh cannot change the upper bound held by the planner.
-    -- An erase within the history shared with its issuer is ordered by its issuer's version.
-    -- Beyond the shared prefix, the receiving log orders an admitted erase at its first reflection of the issuer's ledger prefix.
-    -- A later reflection cannot change that version.
-    -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
-    -- A crash anywhere before the acknowledgement leaves the entry owed, and the restarted writer writes it and raises
-    -- the mark before it acknowledges the erase or opens writes.
-    -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark
-    -- afresh, and the ledger itself where the mark moved, so a decision begun after the acknowledgement holds the
-    -- closure.
-    -- An unsharded member applies its ordered local resolution before deciding a write (MemberResolvesFamilyEraseInOrder).
-    -- In a scoped member, the R56 K9 fold-set check protects append and staged-part installation.
-    -- A row decided before the closure may land in a scoped member up to one append round after the issuer acknowledges.
-    -- The committed family mask hides that row and physical removal reaches it.
+    -- A grouped write rechecks any marker put between its fetched snapshot and its decision.
     when: WriteCarryingUnitDecided(write)
     requires: write.carries_closed_unit
     ensures:
@@ -663,94 +227,36 @@ rule ErasedUnitsStayClosed {
         write.landed = false
 }
 
-rule MemberResolvesFamilyEraseInOrder {
-    -- A member uses apply_resolution at its ordered head (R56 K12).
-    -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
-    -- The resolution publishes a payload-free change boundary at the member's own ordered position.
-    -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
-    -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
-    -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
-    -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
-    -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
-    -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
-    -- Nothing wakes a member to resolve. The hosted receipt reads no member's resolution (FamilyEraseCompletesInTwoPhases).
-    -- A member resolves when it next writes or flushes.
-    when: FamilyEraseResolved(member)
-    requires: member.unresolved_family_erase
-    ensures:
-        member.resolution_logged = true
-        member.resolution_entry_written = true
-}
-
-rule FamilyReadAdmitsCommittedErase {
-    -- Shared ReadAdmission and FamilyClosure take the issuer's live marked prefix and apply its unit mask at every cut.
-    -- Every member applies the committed mask, including at parked, pinned, followed and terminal cuts.
-    -- Admission needs neither a writer seat nor a local resolution.
-    -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
-    -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
-    -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
-    -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
-    -- A held answer is refused at delivery if it missed a family closure.
-    -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.
-    -- Each Data, Native and Flight SQL RPC refuses a request without that fence before dispatch.
-    -- The fence guards the same connection that carries the reply.
-    when: FamilyEraseRead(read)
-    requires: read.family_erase_committed
-    ensures:
-        read.committed_family_mask_applied = true
-}
-
-rule FamilyEraseCompletesInTwoPhases {
-    -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
-    -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
-    -- From then on no admitted read returns a version carrying the unit.
-    -- It answers purged with its receipt only when durable records establish that its family window is purged.
-    -- Each purge pass records the window before its first rewrite using the family member roots and previously claimed members.
-    -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
-    -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
-    -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.
-    -- Negative evidence uses the file's Bloom filter and exact unit set, fail-safe.
-    -- A database whose retained roots supply only negative evidence is clear, and one with no live root is retired.
-    -- Each holding or clear database is discharged by a completed rewrite claim attributed to the erase that names it, or by its recorded settled disposal; each retired database by its recorded settled disposal alone.
-    -- Staged payloads count too (R37): a claim discharges a database only where its window found the database's staging free of the erase's units, no staged part carrying one and no protected payload outside the member's staging root whose key custody (`collection/staged-payload/…`) is not yet retired in both regions; until a pass finds every such part discarded or abandoned and its keys retired, the pass fails retryably and pages near the legal deadline (`LEGAL_ERASURE_BOUND`).
-    -- Hosted EraseStatus refuses EraseStagingHeld when an attributed staging claim still holds a member's settlement.
-    -- The caller retries receipt status for the same erase.
-    -- A claim is completed by its pass's work record, and attributed to the erase when it is recorded at the erase's position, or at a later position of the issuer whose erase closes every unit this one closes: one rewrite discharges several erases.
-    -- An authenticated progress body with an unknown fact kind or field refuses the receipt read.
-    -- Every keyring punctured at the erase, and at each later position whose rewrite discharged it, is shredded in both regions.
-    -- An unrewritten or undisposed database leaves the erase pending against its legal deadline, with a distinct refusal while a staging claim holds settlement.
-    -- The signed public receipt names the member discharges and the positions it settled from, and its counts are the work of every pass attributed to the erase, each pass counted once.
-    -- It includes the audit evidence and keyrings of every position it settled from.
-    -- The log line counts each distinct database only after all of its puncture obligations are accounted for.
-    -- A witnessed settlement time for the family is the latest witnessed settlement of all its positions.
-    when: FamilyEraseStatusRead(answer)
-    ensures:
-        answer.purged = (answer.root_purged and answer.family_window_purged)
-}
-
--- R103 binds an optional publication stamp to the ordered decision and to its retry fingerprint.
--- Only shares carrying qualified writes or erasure effects advance the receiving owner's register.
--- A merged change page uses the owner registers of its admitted window at the delivered position.
--- A witness invalidation reports the registers and admitted masks of the owners it judged under the same held cut.
--- The admitted masks include the committed family mask and closures already folded by the selected owners.
-
--- The issuer publishes the exact entry's keys before advancing its one monotone mask mark, and reads the mark back before acknowledgement.
--- A fresh closure check uses the committed prefix and tests each attached digest against the exact ordinary set or the relevant authenticated bulk pages.
--- An authenticated entry or masking register with unknown fields refuses at its owning decoder.
--- The issuer entry supplies kept totals.
--- The issuer's confirmed post-erase router retirements settle the router surface.
--- Its due remains eligible until the issuer's coverage, judged landings, both key regions and exact router retirement permit settlement.
+-- R97 derives the logical anchor cell at the decision cut from the first eight unit bytes in big-endian R57 cell order.
+-- HOME_UNIT_PREFIX denotes Home for unit anchors.
+    -- The minter uses PlaceReply.unit_prefix for row-backed units and Capabilities.home_unit_prefix for standalone units (HP-4).
+    -- All suffixes at the same prefix name the same anchor cell.
+    -- The decoded UnitAnchorKey cell is a logical coordinate at the decision cut.
+    -- The key carries both the cell and the full closure digest.
+    -- The writer closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
+    -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, erase selector, or counter creation in either arm or in the condition names fewer than eight bytes.
+    -- A put may attach up to 64 exact wrapping generations in addition to its 64 ordinary units.
+    -- A row names at most one generation of each wrapping protection.
+    -- Its exact unit is the fixed tag, 32-byte protection identity and big-endian generation concatenated, so two generations of one protection identity have unequal unit bytes.
+    -- Resealing writes a whole replacement row naming every current wrapping generation.
+    -- Erasing any one of the old exact attachments removes that version and leaves the successor live unless another of its units is closed.
+    -- A fork and a restore keep the version's original attachment and inherit the family mask.
 
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
-    -- The erase ledger entry it owes names each erased version by table, iid, system time, transaction version and ordinal, beside the whole
-    -- subjects of other erases, and the digest of each unit it closed, and is written before the erase is acknowledged.
+    -- The ledger entry records exact ErasedVersion coordinates, whole subjects from other erases and each closed unit digest.
     -- An inherited exact mark can name a row source only on the issuer's common version prefix with the receiving history.
     -- Captured row and signed index masks resolve that prefix across every intervening fork.
     -- At an equal system time beyond the common prefix, the receiving reflection bounds a whole-subject mask exclusively.
     -- A pending whole-subject mask covers the equal-time sources the receiving history already holds.
     -- An inherited text mask keeps each subject's issuer alongside its marks, and applies whole-subject coverage at the receiving version for a tie beyond the common prefix.
     -- Text source retirement applies the same coverage for a live fold and a replay of the mask.
+    -- Inherited text correction planning reads the exact subject marks strictly after the reflected prefix, through the captured ancestor entry.
+    -- A later refresh cannot change the upper bound held by the planner.
+    -- An erase within the history shared with its issuer is ordered by its issuer's version.
+    -- Beyond the shared prefix, the receiving log orders an admitted erase at its first reflection of the issuer's ledger prefix.
+    -- A later reflection cannot change that version.
+    -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:
         erase.ledger_written = true
@@ -766,55 +272,285 @@ rule LedgerEntryCreateOnly {
         erase.first_entry_stands = true
 }
 
-rule PunctureReachesEveryRegion {
-    -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
-    -- The serving region takes a keyring swap before the recovery region does, and a retried swap over a serving copy that already holds the puncture writes nothing, so the record is how the erase still names a keyring whose recovery copy may lag.
-    -- A serving-region swap that took effect succeeds even if its recovery follow was refused.
-    -- The content audit still requires serving-region evidence, and recovery settlement alone judges whether both regions hold the punctures.
-    -- Each pass, after its swap and audit read the punctures in the serving copy, settles every recorded keyring through the key home: the key home follows the serving copy's revision into the recovery copy and answers only once the recovery copy holds it or a later one.
-    -- Every revision of a keyring keeps every puncture before it, so a keyring that settles live holds the punctures read before in both regions, and one that settles retired holds its tombstone in both.
-    -- A keyring collection retired counts only once it settles retired: a destruction still in flight leaves the recovery copy readable, and a fallback read may still serve it.
-    -- Once every recorded keyring settles, the pass records the set it confirmed; a keyring a later pass records reopens the erase until a pass confirms the larger set.
-    -- A pass whose settle finds a recovery copy behind, or the serving region out of reach, leaves the erase pending and fails, so its timer runs it again and pages near the deadline.
-    -- A recorded keyring the serving region does not hold is key-home drift, never a purge: a keyring is only ever retired, and the key home follows only what the serving region holds, so nothing confirms the recovery copy gone; the pass fails and the erase stays pending.
-    -- The key home alone writes the recovery region's copies of keyrings; no storage replication copies them, since replication keeps object versions a puncture cannot reach.
-    when: RecoveryCopiesFollowed(answer)
+---- Family masking marks
+
+-- The ordered erase closes units locally at commit, including when it reaches no versions.
+-- It owes an issuer ledger entry and masking mark before acknowledgement.
+-- The closure reaches every current and future fork and restored incarnation, including a rewind past the marker.
+-- The family follows lineage across pools within the storage domain.
+-- Each member consults its own, ancestor and loss-predecessor ledgers.
+-- In deployments without masking registers, the sealed entry supplies the commit boundary.
+-- The issuer publishes its sealed entry and pages to recovery history and settles their names in both key homes before advancing its one monotone mask mark.
+-- It verifies the advanced mark before acknowledgement.
+-- A restarting writer completes owed ledger and mark publication before reopening writes.
+-- The observed mark commits the ledger prefix for shared readers.
+-- An entry beyond the mark is prepared, and a missing marked entry refuses admission.
+-- Authenticated ledger entries and masking registers with unknown fields are refused.
+-- Concurrent refreshes cannot shorten the cached committed prefix.
+-- Before deciding a write a member refreshes other issuers' marks and reads the ledgers whose marks moved.
+-- Fresh closure checks use the committed prefix and the exact ordinary digest set or authenticated bulk pages.
+-- Each issuer's recorded in-flight deadline constrains an earlier capture that missed its boundary, even without a local resolution or when issuer positions share a number.
+-- The receipt and ledger preserve the legal deadline even for a closure that reaches no versions.
+-- An erase by unit needs no placement registration.
+-- The issuer publishes under the ordered fence and a member's resolution carries the cover of the mask it resolved.
+-- A family mask retains that cover when a read selects earlier owner history.
+-- An unsharded member applies its ordered local resolution before deciding a write (MemberResolvesFamilyEraseInOrder).
+-- In a scoped member, the R56 K9 fold-set check protects append and staged-part installation.
+-- A row decided before the closure may land in a scoped member up to one append round after the issuer acknowledges.
+-- The committed family mask hides that row and physical removal reaches it.
+
+rule MemberResolvesFamilyEraseInOrder {
+    -- A member uses apply_resolution at its ordered head (R56 K12).
+    -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
+    -- The resolution publishes a payload-free change boundary at the member's own ordered position.
+    -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
+    -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
+    -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
+    -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
+    -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
+    -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
+    -- A member resolves on its next write or flush without an erase-specific wake.
+    when: FamilyEraseResolved(member)
+    requires: member.unresolved_family_erase
     ensures:
-        answer.recovery_copies_punctured = true
+        member.resolution_logged = true
+        member.resolution_entry_written = true
 }
 
+rule FamilyReadAdmitsCommittedErase {
+    -- ReadAdmission and FamilyClosure apply the issuer's committed mask at every cut, including parked, pinned, followed and terminal cuts.
+    -- Admission needs neither a writer seat nor a local resolution.
+    -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
+    -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
+    -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
+    -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
+    -- A held answer is refused at delivery if it missed a family closure.
+    -- HTTP/2 attaches the accepted connection's answer-egress fence, which guards its reply.
+    -- Data, Native and Flight SQL reject requests missing that fence before dispatch.
+    when: FamilyEraseRead(read)
+    requires: read.family_erase_committed
+    ensures:
+        read.committed_family_mask_applied = true
+}
+
+-- A captured unit closure masks a put by its attachments even when the ledger has no matching row coordinates.
+-- The masked version keeps its valid-time slice as a payload-free tombstone that shadows earlier versions.
+-- A flush removes signed assertions and retractions for each matching attachment it found in its rows.
+-- R103 binds an optional publication stamp to the ordered decision and retry fingerprint.
+-- The issuer records an erase stamp in the committed ledger entry, and each member's resolution carries it.
+-- An admitted mask collects stamps from the same committed prefix as masks and closures, including entries above the selected data cut.
+-- Only shares carrying qualified writes or erasure effects advance the receiving owner's register.
+-- A merged change page uses the owner registers of its admitted window at the delivered position.
+-- A witness invalidation reports the registers and admitted masks of the owners it judged under the same held cut.
+-- The admitted masks include the committed family mask and closures already folded by the selected owners.
+
+---- R106 bulk closures
+
+-- The masking mark covers an optional bulk closure's content-addressed index of sorted digest pages and held digest set, after every referenced page is available.
+-- Admitted family masks hide each digest in the live bulk set at every cut and refuse its attachment on later writes.
+-- A fenced append checking known unit digests opens only candidate bulk pages and confirms filter hits against the stored digests.
+-- The ledger entry survives a rewind of the member's log.
+-- The bulk mask itself gives no evidence that a local anchor has been resolved.
+-- A resolution batch skips held digests, which remain masked.
+-- The ordinary purge and audit skip bulk entries and continue with the per-unit erases that resolve them.
+-- A bulk entry by itself yields no ordinary purge receipt or retirement evidence.
+
+---- Legal holds and HOLD(lineage)
+
+-- A hold commits the selected non-held versions to sys.held in the same decision as their source mask.
+-- It also captures each non-held version newly hidden at an admitted retained cut of the issuer or a descendant.
+-- The judge requires complete family-cut evidence protected through the mask decision.
+-- The embedded decision holds the family lock from reading its cuts through copy publication and closure.
+
+-- The family fence slot is a persistent CAS record keyed by lineage.
+-- It stores instances and the hold queue, with a record version that advances on every change and a gating generation that advances only when instances are added or removed.
+-- An instance carries its full issuer, request digest, freeze attempt and fresh nonce identity, its gating generation, phase, held units and settlement worklist.
+-- A hold advances through Arming, Capturing, Captured and Granted{v}.
+-- Each member is gated by the union of applicable strict-ancestor instances (HG5).
+-- Its own instances neither gate nor require settlement of its streams.
+-- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant instance stands.
+-- A gated frame writing a unit that an ancestor closed under a mark above the frame's own read is refused.
+
+-- Each gated physical stream holds a lease for its writer tenure, and the append path does no unit-store I/O while the lease is current.
+-- A lease announces Opening before it reads the slot, then reads each strict ancestor's mark of the member's birth chain, in that order and never in parallel, and admits no gated append until Open.
+-- Open records the observed generation and released tickets' sent extent without waiting on the stream.
+-- A ticket raises the sent extent to its group's last reserved LSN before its guard is released, and a send re-driven after recovery is a new gated send.
+-- An unknown append recovers the keeper's installed end and republishes that sent extent.
+-- An idle lease ends after its sent extent settles and recovery is complete.
+-- A renewal that cannot read the slot or the marks, or cannot write the lease, refuses gated sends Busy until one succeeds.
+-- A lease opens over a lower epoch's lease in any state and never over a newer tenure's.
+-- A renewal drops a removed hold instance's units at once, and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches the published one.
+-- After adding its instance the eraser reads each lease, then takes a fresh keeper cut.
+-- A lease-free stream is settled, and an Ended lease settles when the cut covers its last send.
+-- An Open lease settles when it read at least the instance's add generation and the cut covers its sent extent.
+-- A newer tenure, parked seal's Cold head, End head, or fenced pending private rewind also settles a stream when it fixes appends, including during Opening (HG3').
+-- Settling a stream proves that held-unit versions cannot land above the settled cut.
+-- When the head's lease outlives HOLD_ARM_WAIT, the pool's failover wake seats a successor whose seal fences the old tenure.
+-- After one unsuccessful takeover, capture retries with TakeoverBlocked, while a Publishing instance stays and erasure-behind names its stuck streams.
+-- A member whose register holds a pending private rewind is settled by fencing its Hot working segment, or by its Cold image, never by the restorer, and the eraser never sends the rewind.
+-- A rewind is gated after its seal.
+-- A refused rewind whose segment is fenced empty restores the base register and answers ErasureFenced, and a landed rewind is exposed.
+-- A fork joins the registry before its first slot read and is never refused by an instance.
+-- One registry walk after instance creation settles and captures the members it finds, while a later-discovered birth reads the new slot and inherits captured parent versions.
+
+-- Hold erases of one issuer hold a turn one at a time in Home's FIFO, the virtual party HOLD(lineage).
+-- Across issuers a hold create is admitted only while no hold instance stands and the slot's hold queue is empty or headed by the request.
+-- A request behind another issuer's hold queues once.
+-- A blocked demand arms the ordinary queue head's civil expiry at TURN_CAP plus X8 after observation and removes the exact head by slot CAS on expiry.
+-- A demand observes or expires at most one head per successful admission CAS, and no deadline is armed for a restore party.
+-- Admission whose CAS budget is exhausted answers retryably.
+-- A restore waiting for admission may retry contention within its turn and releases its party on exit.
+-- Settlement of an existing party or instance retries a CAS conflict.
+-- Restore or rewind holds the head of HOLD(lineage) through completion, excluding an intervening restore between a hold's snapshot and decision.
+-- Only the restoring database's own actor removes a dead restorer's party, without age-based expiry.
+-- A new turn of the same run updates the ticket by CAS or opens a new instance and captures again.
+-- Captures never outlive their instance.
+-- Other exits remove a pre-Granted instance, including when the erase parks.
+-- Granted{v} stands until v is decided.
+-- Every mask publication gates all units in a Publishing instance until the writer settles strict-descendant streams, publishes the mask and verifies the mark (HG6).
+-- A committed hold's Granted{v} instance becomes Publishing{v} by one CAS before its mask publishes, by its coordinator or by its issuer's due, and a refused or void one is removed by its full identity.
+-- The same request can resume at the same writer epoch.
+-- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.
+
+-- Capture scans retained primary history under each version's retained table generation and source visibility rule.
+-- It includes every retained version of a held unit still open at the decision, including undone restore intervals.
+-- For an undone interval it opens the predecessor catalog authenticated by the restore record's root digest.
+-- A pending private rewind supplies its base's registered retained root without waiting for exposure or its restorer.
+-- Undone versions use their incarnation's definitions and the current lineage masks.
+-- Missing cuts, predecessor roots, member registry, owner coverage, retained definitions or restore-chain evidence refuse before masking.
+-- A held copy's key is the digest of the hold, the source table, row and version, and the writer database, so a re-put is idempotent.
+-- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
+-- Capture requires read authority over the source version.
+-- The canonical image preserves the original row, including all its units.
+-- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
+-- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.
+-- R97 derives each attachment's anchor from that exact stored unit id.
+-- The held copy's source cell owns its attachment marker, and typed and storage operations use the same sys.held identity.
+-- Built-in visibility requires the copy's hold ID in the scoped reader's admitted labels.
+-- The image is a versioned encoding of the exact typed source row and is validated before admission.
+-- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
+-- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
+-- A subject erase cannot mask, purge or refuse a held copy.
+-- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
+-- Erasing the hold unit selects and removes every copy under that hold.
+-- An exact generation purge selects existing copies still attached to that generation.
+-- The judge, unit postings, captured mask and physical purge use the stored attachments.
+-- Promotion, fork, handoff and restore preserve the hold identity and original image.
+-- The catalog admits a legal-hold file only with current evidence over its stored attachments.
+
+---- Ordered unit bindings and staged custody
+
+-- The writer can reuse an authenticated binding premise and a matching carrier marker at the ordered predecessor.
+-- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
+-- The premise is keyed by the exact cell and a digest of the complete binding key.
+-- The committed carrier records the point, unit and create or existing verdict alongside the attachment.
+-- Folding or adopting a closure deletes the unit's premise in the same transition.
+-- Retiring a closure cannot make a premise live again.
+-- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
+-- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
+-- Every binding unit encodes the big-endian R97 cell, the RTDBIND2 tag, an unsigned six-byte Unix millisecond mint time and ten bytes of fresh minter entropy.
+-- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
+-- Binding records, receipts, staged parts, snapshots and probe evidence admit only RTDBIND2.
+-- Every binding creation requires a witnessed lower bound and checks the mandatory mint time against that bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
+-- The judge checks the write grants for every selected binding label before returning an expiry, point or closure judgment.
+-- A positive binding verdict supplies ordered liveness, subject to family and same-arm closure checks.
+
+-- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
+-- A live binding equal to the proposal attaches idempotently.
+-- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
+-- A binding conflict or settled closure returns the selected arm's original refusal without settling any part or retiring a staged payload.
+-- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
+-- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness when either the caller's deadline or X8 plus one failover ends the park.
+-- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.
+-- A missing local binding read loads the selected carrier's exact binding at the same predecessor.
+-- A closure encountered by the selected carrier during candidate admission returns to the binding judge only if it names a unit in the selected verdicts.
+-- A later append or Publish rejudges the same exact proposal under an advanced closure and never substitutes another unit.
+-- A settled erase refuses the closed proposal, and a fresh proposal can bind at the vacant point.
+-- A required match on a vacant point refuses closed, including after retirement of the erase record.
+-- Closed proposals are checked against the local marker independently of the active binding.
+-- A binding creation is create-only and commits together with the selected carrier's attachment.
+-- The binding owner's copy rechecks create-only vacancy against its predecessor and faults before applying a conflicting share.
+-- The live binding row carries its own unit, so a family erase masks it with its carriers.
+-- Binding creation records the subject and original issuance position in the same commit, and bound puts retain their wrapping-generation attachments subject to the same floor.
+-- BindingClosed identifies the closed reference by mutation ordinal and exact submitted value at its zero-based index.
+
+-- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in either arm.
+-- Local Stage checks the exact proposed units for an undecided anchor freeze both before allocation and before installing its root.
+-- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
+-- The install shares the order point with its anchor checks and the custodian receives the only directory edit.
+-- A settled proposal closure at either check returns BindingClosed for the first closed reference in part order, primary arm followed by fallback.
+-- Unary and paged Publish rejudge the selected binding at the ordered cut before settling the staged parts.
+-- A local unit closure and its staged-carrier stock release are one ordered record.
+-- The staged directory accounts for each removed part once even when several unit custody entries name it.
+-- StagedErased retains the pre-discard manifest, the closing position and the exact removed stock.
+-- Detached payload key custody settles from the accepted staging root under the existing erasure ledger rules.
+
+---- Physical purge, audit and durable receipts
+
+---- Reachability and exact inspection
+
+-- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
+-- A candidate's filter supplies no exact version or purge receipt evidence.
+-- Once the ledger names exact versions, the storage planner locates them by row and source version.
+-- Whole-row erases and derived model erases keep their own reach rules.
+-- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
+-- Exact version names match only within the common version prefix of the issuer and the file's authenticated source line.
+-- The prefix follows every intervening fork or declared-loss birth cut, including those of a disposed predecessor.
+-- Page lookup, rewrite and content audit use the same source cut, which also keys cached verdicts.
+-- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
+-- K11 walks the current registered fork-birth catalog until the child publishes its replacement.
+-- K11 walks the root register before open fork edges so moving an admitted root from the register to an edge cannot hide it from the walk.
+-- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
+-- Ordinary collection follows authenticated staging references from current catalog roots.
+-- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
+-- Section entries and retractions can reach a version independently of the segment's data.
+-- The content audit checks exact versions independently of the planning filter.
+-- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.
+-- If punctured routing metadata prevents an audit from routing the file, the audit reads its exact data pages using the footer.
+-- Following a metadata successor exposes only derived files built for the resolved view.
+-- A sealed metadata replacement carries its authenticated successor key into the reader and builder's resolved view.
+-- The audit still checks the original view's replaced objects for physical reachability.
+-- Other inspection failures propagate and supply no empty or clean result.
+
+-- Physical purge and its audit use the same committed ledger prefix as read admission and leave the due outstanding while a prepared suffix is visible.
+-- A claimed rewrite with no work or page loss records zero work.
+-- Landed swaps record their work before audit and regional settlement.
+-- Work counts alone establish neither coverage nor regional settlement.
+
 rule PurgeLeavesTombstones {
-    -- Flushing, compaction and the erase job's page patches replace an exactly erased version by a payload-free delete
-    -- over its own valid-time slice, at the same row, keeping the page's addresses; a version its entity's erase covers
-    -- becomes a payload-free erase over all valid time.
-    -- A page holds an erased version until that version is such a slot.
-    -- A total declared with keeps_erased can retain only measures and group inputs outside the coverage of every erased unit.
-    -- Definition admission refuses ErasedAggregateField when a kept measure or key reads a covered field.
-    -- With whole-row units, only an ungrouped count per logical place passes that admission.
-    -- The signed transaction publishes the admitted carry at the erase cut, and a sealed ledger entry attests the published total identities independently of the erased versions.
-    -- A missing witness leaves the due eligible to retry.
-    -- A kept event settles once per projection section, logical place and event identity. The writer authors text-erase corrections at the decision predecessor.
-    -- An admitted grouped summary uses the same event ledger and contains only its ordered group, count and wide measure coefficients.
-    -- Its expiry evidence is judged at the original ending time, which can precede settlement during inherited erasure.
-    -- The settle records compact only below the history floor: a record settled at a cut below the floor can never be presented again, since a cut below the floor is retired and never re-applied, so its entry can never be consulted. Every entry at or above the floor stays. The ledgers are bounded by retained history.
-    -- A router retirement due fires at the writer and wakes a cold database. The pool-level erase job wakes no database.
-    -- A repeated retirement due finds the already-recorded witness and completes without new work.
+    -- Flush, compaction and page patches replace an exactly erased version by a payload-free delete over its original valid-time slice, preserving its row and page addresses.
+    -- A whole-subject erase leaves a payload-free erase over all valid time.
+    -- A page still holds an erased version until the replacement occupies its slot.
+    -- A rewrite gives legacy redactions the input-addressed identity specified in compaction.allium.
+    -- Positioned and legacy inputs may share a publication under the same mask and deadline standing rules.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true
 }
 
--- At and after an embedded erase cut, the family ledger masks carrying versions from both row hydration and section statistics.
--- The embedded purge advances the member's cut and delivers its reached rows as erased, so live readers invalidate at that position.
+---- Kept totals and change boundaries
 
--- A hosted exact erase derives its payload-free change boundary from the local erase ledger's recorded position.
--- A member's change feed publishes its own resolution position for an inherited exact erase.
+-- A total declared with keeps_erased may use only measures and group inputs outside the coverage of every erased unit.
+-- Definition admission refuses ErasedAggregateField if a kept measure or key reads a covered field.
+-- For a whole-row unit, only an ungrouped count per logical place passes this admission.
+-- A kept summary carries no erased payload, row identity, source version or unit.
+-- The signed transaction publishes the admitted carry at the erase cut.
+-- The sealed issuer ledger attests the owner, table incarnation and projection of each kept total confirmed by a place owner.
+-- A kept event settles once per projection section, logical place and event identity.
+-- The writer authors text-erase corrections at the deciding predecessor.
+-- An admitted grouped summary uses the same event ledger and contains only its ordered group, count and wide measure coefficients.
+-- Inherited erasure can settle after the event's original ending time, which remains the time used to judge expiry.
+-- Settlement records compact only below the history floor, where those cuts can no longer be replayed.
+
+-- A hosted change feed derives each exact erase's payload-free boundary from the local ledger position, including a member's own resolution of an inherited erase.
+-- Embedded masks affect hydration and section statistics, and purge advances the member cut and delivers erased rows to invalidate live readers.
 
 rule PurgeDurableAddressesRetainNoErasableMaterial {
     -- The payload-free address kept with each row event survives purging its images and retains the signed writer receipt and table.
-    -- It retains no erasable material: no row key, no label, no cell value. Positions are stable across erasure without retaining erased key material.
-    -- An address-only event is delivered as "event at position p in this table, erased", and never with its cell, which derives from the row's iid and would link the erased events of one row.
-    -- On a table with a visibility declaration the marker goes only to a caller whose visibility covers the whole table; every other reader skips it as it skips an invisible event. On any other table the caller's table read right admits it.
+    -- The address retains no row key, label or cell value.
+    -- The event is delivered as an erased position in its table without its IID-derived cell.
+    -- For a table with a visibility declaration, delivery requires visibility over the whole table.
+    -- Otherwise the table read right admits the marker.
     -- Hosted positioned pages reuse an address's signed writer receipt when its row history no longer supplies the event.
     -- When only a table address survives, an interest must cover the entire table without a row predicate.
     when: AddressSurvivedPurge(address)
@@ -822,32 +558,43 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
         address.holds_erasable_material = false
 }
 
+-- A restore or raised history floor advances the redemption floor for held answer addresses.
+-- Collection retires older held answers through its object retirement authority.
+-- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.
+-- Malformed recognized evidence aborts purge.
+-- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.
+-- Hosted followers refuse retired placed held-answer manifests before opening their bodies.
+
+---- Deadline-driven removal
+
 rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
-    -- X20 (SHARD-v2 §5.1 K11). By `t_e + LEGAL_ERASURE_BOUND`, every version of a closed unit is removed from the database's data files and derived files, independently of whether the erase's reported versions, its registration or its fold-set check were complete.
-    -- X20 covers data files and derived files only: index sections, witness files and held copies. Aggregate state (statistics, partials) holds contributions, not row content, and carries no fingerprint set: kept totals retain their contributions by declaration and R51 subtracts them by version.
-    -- Everything else that can hold an erased unit's bytes (log segments, seal archives, staged storage, `Xact` payloads, backups, uncatalogued copies) is outside X20 and belongs to key puncture or to trimming (SHARD-v2 §7 [PRE] 3).
-    -- `LEGAL_ERASURE_BOUND` is a stated setting of the deployment, configurable per regime, whose default is 30 days (`domainStorage.legalErasureBound`). It is validated with the rewrite bound, the window and T_INFLIGHT, which must fit inside it. An erase's receipt states the deadline of the bound in force at its commit, which its ledger entry holds from then on: a later change of the setting never moves a promised deadline. The window and the throttle's projection are judged on keeper-witnessed time through the effects port, never a wall clock.
-    -- The erasure-behind throttle refuses writes for the database that is behind its own deadlines.
-    -- Fingerprint sets. Every data file a flush or a compaction writes carries, in a sealed sidecar named by its descriptor, the exact, ascending set of the 64-bit fingerprints of its rows' units, and its descriptor carries a Bloom filter over their digests in front of it.
+    -- X20 requires removal of every version carrying a closed unit from data and derived files by t_e + LEGAL_ERASURE_BOUND, even if selectors, registration or the fold-set check were incomplete.
+    -- Data and derived coverage includes index sections, witness files and held copies.
+    -- Aggregate contributions have no unit fingerprint set and follow the kept total declaration and R51 per-version subtraction.
+    -- Log segments, seal archives, staged storage, Xact payloads, backups and uncatalogued copies are handled by puncture or trimming.
+    -- domainStorage.legalErasureBound defaults to 30 days and is validated against the rewrite bound, deadline window and T_INFLIGHT.
+    -- The ledger records the deadline using the bound in force at commit and later configuration changes cannot move it.
+    -- Keeper-witnessed time governs window selection and the completion projection.
+    -- Flush and compaction publish each data file's exact ascending set of 64-bit unit fingerprints in a sealed sidecar and a Bloom filter over unit digests in its descriptor.
     -- A held row contributes its stored attachments and a held unit posting carries that same set by digest.
     -- A derived file is built over the base rows of its trie and takes the units of every entry's base row, which its trie's set holds.
-    -- A fingerprint is the first eight bytes of the unit's digest, so a collision only widens the files a pass rewrites. A file whose set is empty needs no sidecar, the Bloom filter being then exact.
-    -- The erase job. The versions an erase reports are purged first, at the cost they have always had. Once per deadline window W the job then collects the erases whose rewrite deadline (their legal deadline less the rewrite bound) less W falls in the next window, and
-    --   1. reads each live file's Bloom filter against the closed units collected;
-    --   2. reads the file's exact set only on a Bloom hit, and drops a hit the set does not confirm, so a false positive triggers no rewrite;
-    --   3. treats a file that no set can be read for as a candidate for every unit the filter hit (fail-safe);
-    --   4. rewrites each remaining file through the erase mask, which removes every version attached to a closed unit, whether or not an erase reported it, and writes the output's own set from the rows that remain.
-    -- A file's verdict holds for the window it was reached in. Any merge under a mask that closes a unit removes the versions attached to it, so compaction is itself a removal path.
+    -- A fingerprint is the first eight bytes of the unit digest, so collisions can only widen the rewrite set.
+    -- An empty set needs no sidecar.
+    -- The erase job first purges its reported versions.
+    -- Each window also collects erases whose legal deadline minus the rewrite bound and one window is at or before the window's end, including overdue erases.
+    -- For each live file it tests the collected digests against the Bloom filter and checks a positive against the exact set.
+    -- When the exact set cannot be read, every digest that hit the filter remains a candidate.
+    -- The rewrite removes all carrying versions under the mask and builds the output set from the remaining rows.
+    -- The candidate verdict applies to the reached window and compaction under that mask also removes carrying versions.
     -- When an erase reaches a live fork still reading an inherited condemned file, the pass arms a RewriteCondemned follow-up before it records coverage.
     -- The follow-up belongs to the reader's current placement and names the issuer and exact erase position.
     -- It is due at the legal deadline less the rewrite margin.
     -- It remains owed until the reader's registered catalog has no inherited file condemned by that erase.
     -- An overdue condemned file still reached by a reader raises the existing erasure incident.
     -- When the shared mask redacts an assertion reached by its attachment, the replacement retains the original event identity and valid-time slice without its payload.
-    -- Every file carries its set from its creation: a flush or a compaction writes it with the file, and no file predates the sets.
-    -- Enforcement. Removal rewrites run before every other job, earliest deadline first.
-    --   Stage 1. When the projected finish of the rewrites owed, run earliest deadline first from now, is past a file's legal deadline, the job alerts `erasure-behind` and offers only removal jobs.
-    --   Stage 2. Only an evaluation made under stage 1 that still projects a finish past a deadline throttles the database: its new writes are refused ErasureBehind until an evaluation projects every finish inside its deadline.
+    -- Removal rewrites run first in earliest-deadline order.
+    -- If that order projects a late finish, stage 1 raises erasure-behind and offers only removal jobs.
+    -- If a subsequent stage 1 evaluation still projects a late finish, stage 2 refuses new writes as ErasureBehind until another projection fits every deadline.
     -- The caller backs off before retrying an ErasureBehind write.
     -- The throttle belongs to the database's unpublished-bytes admission, so it leaves admissions to sibling databases, pools and cells independent.
     -- Erase, family erase resolution and router maintenance bypass it.
@@ -856,24 +603,287 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
         erase.closed_units_removed_by_legal_deadline = true
 }
 
--- A restore or a raised history floor records a monotone floor for redeeming held answer addresses.
--- The collector physically retires old held answers through its object retirement authority.
--- The family purge physically retires reached held answer range records through that same authority before the covered erase settles.
--- Recognizable answers issued under the obsolete held-image attachment premise are retired before settlement.
--- Malformed recognized answer evidence aborts the purge.
--- The whole held body authenticates the answer's source cut.
--- The purge compares its exact version dependencies only within the prefix shared with the erase issuer.
+---- Regional key settlement
 
--- An erase by unit needs no placement registration.
--- The issuer records the erase and publishes its family masking mark under the ordered fence.
--- The issuer arms Home router retirement for a recorded erase naming a router model.
--- A family resolution carries the cover of the mask it resolved.
--- A read's current family mask keeps its cover when earlier owner history is selected.
--- A hosted follower refuses a retired placed held-answer manifest before opening its body.
+-- Each active key-home change commits through the primary and settles at least the observed revision in the secondary.
+-- Retiring a lineage, segment, keyring or custody key installs a terminal tombstone that a late create cannot replace.
+-- A primary-only retirement stays pending until the secondary settles.
+-- Unsettled leaves retirement pending, and Diverged refuses it as corrupt.
 
--- A local unit closure and its staged-carrier stock release are one ordered record.
--- The staged directory accounts for each removed part once even when several unit custody entries name it.
--- StagedErased retains the pre-discard manifest, the closing position and the exact removed stock.
--- Detached payload key custody settles from the accepted staging root under the existing erasure ledger rules.
 -- The write admission evidence and opaque client tag occupy the same protected event custody as the write.
 -- A physically redacted event keeps its original coordinate and carries no admitting actor, authority or client tag.
+
+rule PunctureReachesEveryRegion {
+    -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
+    -- The serving-region swap can succeed before recovery follows.
+    -- Repeating a swap that already punctured the serving copy performs no write, so the recorded keyring carries the outstanding settlement obligation.
+    -- After checking serving punctures in the audit, each pass follows every recorded keyring's serving revision through the key home.
+    -- Settlement requires the recovery copy to hold that revision or a later one.
+    -- A later live revision retains every earlier puncture.
+    -- A settled retired keyring has a tombstone in both regions.
+    -- In-flight retirement leaves recovery fallback potentially readable.
+    -- The pass records the keyring set it confirmed, and a later recorded keyring reopens that obligation.
+    -- A lagging recovery copy, an unreachable serving copy or a missing serving record leaves the purge pending and the pass retryable.
+    -- Key-home drift cannot establish destruction.
+    -- Only the key home writes recovery keyring copies.
+    when: RecoveryCopiesFollowed(answer)
+    ensures:
+        answer.recovery_copies_punctured = true
+}
+
+---- R53 family settlement and receipt projection
+
+rule FamilyEraseCompletesInTwoPhases {
+    -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
+    -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
+    -- From then on no admitted read returns a version carrying the unit.
+    -- It answers purged with its receipt only when durable records establish that its family window is purged.
+    -- Before rewriting, a family pass claims its window from the current member roots and previously claimed members.
+    -- An issuer-only pass needs no claim unless an earlier pass named other members.
+    -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
+    -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
+    -- A database is holding when any current, retained or inherited root names a file that may carry the erase's units.
+    -- Negative evidence uses the file's Bloom filter and exact unit set, fail-safe.
+    -- A database whose retained roots supply only negative evidence is clear, and one with no live root is retired.
+    -- A holding or clear member needs a completed attributed claim or settled disposal, while a retired member needs settled disposal.
+    -- A claim only discharges staging when there is no staged part carrying an erased unit and no detached payload protected by key custody still live in either region (R37).
+    -- The pass retries and pages near the legal deadline while staging or its key retirement remains owed.
+    -- EraseStatus refuses EraseStagingHeld while an attributed staging claim still blocks settlement.
+    -- The caller retries status for the same erase.
+    -- A pass records its work to complete its claim.
+    -- A later claim can discharge an earlier erase when it belongs to the same issuer and closes a superset of the earlier erase's nonempty unit set.
+    -- Settlement prefers the erase's own passes.
+    -- Progress facts are create-only under their content digest.
+    -- A progress body with an unknown kind or field refuses the receipt read.
+    -- Every recorded keyring at the erase and the later positions used for discharge must settle in both regions.
+    -- Durable evidence names the attributed positions and recorded member discharges, and counts each attributed pass once.
+    -- The family settlement time is the latest witnessed settlement of the attributed positions.
+    when: FamilyEraseStatusRead(answer)
+    ensures:
+        answer.purged = (answer.root_purged and answer.family_window_purged)
+}
+
+-- Hosted status uses durable issuer ledger and progress records without waking members or waiting for their local resolutions.
+-- It requires issuer coverage, matching mask audit evidence and settled recovery copies.
+-- The audited family mask digest binds the issuer, exact erase cut, closed-unit digests and version selectors under the hold-and-generation attachment rule.
+-- The per-surface digests bind the issuer and exact erase cut.
+-- The durable receipt includes each member's rewrite or clear claim, settled disposal end or audited coverage watermark and each issuer position whose keyrings settled in both regions.
+-- The issuer arms Home router retirement for a recorded erase naming router models.
+-- A router due wakes a cold writer, and a repeated due accepts the existing witness.
+-- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.
+
+-- The base surfaces are Pages, Log, Objects, Backups, Derived, IndexSections and IndexHead.
+-- The receipt adds Replica when recovery history is configured and IndexRouters when router retirements were confirmed.
+-- Each line reports pending, deleted or punctured, with its counts and 32-byte evidence digest.
+-- The log counts distinct databases whose puncture obligations are all logged.
+-- Objects and backups settle when all recorded landings are judged, and the backup count describes pins live at observation that cover pre-erase history.
+-- Replica also requires that every log puncture be recorded and binds the recovery evidence through the key posture.
+-- IndexSections counts rewritten sections, while IndexHead records the observed mask boundary.
+-- Settled line times come from keeper-witnessed audit or the observation for log, index head and routers.
+-- The key posture binds landed and judged objects, logged punctures and the settled keyring set.
+-- The receipt records the audit digest and the number of copies written to sys.held, which is zero when the batch is no longer retained.
+-- The pool signer authenticates the canonical receipt, including the mask digest, member discharges, surface lines and audit.
+-- Calls without a capability receive an unsealed receipt, and capability calls without an open pool signer refuse Unavailable.
+
+-- The embedded decision closes the same digests for every family member before acknowledgement.
+-- Embedded purge rewrites retained snapshots, change images and derived sections while preserving uncovered history and erased-version tombstones.
+-- Its receipt settles after every reached member has purged or released its copies and uses the common receipt projection and wire codec.
+-- Volatile copies report deletion without a pool seal.
+
+---- Tombstones and erase-record retirement
+
+---- Active retirement (CU0/CU1)
+
+-- Payload-free version slots preserve retained visibility and page addressing under PurgeLeavesTombstones.
+-- The active retirement journal removes erase ledger entries and selector pages after checked family and time eligibility.
+-- Retirement is opt-in through domainStorage.eraseRetirement, which sets witnessWindow, decisionLease and skew.
+-- EnabledRetirement::authorize checks producer readiness and refuses FormatUnsupported unless typed.family-subject-scan and typed.unit-binding-adoption are configured.
+-- The hosted and collection setters and the eligibility check require that authority.
+-- A deployment retiring closed digests mints every incarnation once and admits reused units only with positive liveness.
+-- Its policy bounds must cover all outstanding witnesses and leases, including those admitted under earlier settings.
+
+---- CU0 family subject discovery
+
+-- A subject scan fixes its admitted place selection and upper issuance position at intake.
+-- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
+-- For a member cut below a composed merge, the selected owner read checks the floor of Home's physical history.
+-- Dormant member intake can use a final Mark below catalog-only publications when the retained history has no later batch.
+-- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
+-- The public caller requires typed.family-subject-hits so a unit-only client cannot treat unrecognized hits as an empty page.
+-- The predicate selects sys.unit_bindings and explicit places or families.
+-- The hit limit bounds output and WorkBudget independently bounds member visits and binding candidates examined per request.
+-- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
+-- Ancestor and child directory pages and the capture of each member ceiling spend member visits before the scan returns hits.
+-- Each fixed member has its own issuance ceiling at its settled intake cut.
+-- The sealed continuation carries discovery progress or the fixed member set, captured ceilings, current member and exclusive candidate position.
+-- An exhausted work limit returns a continuation with complete false even if the request produced no hits.
+-- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
+
+-- The read walks the fixed member IDs in order and applies each member's current family mask.
+-- Each member scans bindings and lineage attachments at its fixed intake cut under the admitted logical place scope.
+-- The hosted continuation keeps the table, owner window and exclusive candidate position together.
+-- It advances to the next owner window only when the current window is exhausted and to lineage attachments only when all binding windows are exhausted.
+-- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
+-- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
+
+-- A serving writer supplies a hot member's linearizable head.
+-- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
+-- For a member in the root pool the admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
+-- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
+-- Each cross-pool step uses the original client's Read and chain through the cell ingress with the root's authorized pool.
+-- The ingress refuses a step carrying a pool delegation and requires the target to advertise typed.family-member-relay.
+-- The target re-admits the client's chain against the routed TLS key under the cell's grant roots and checks Read for the member.
+-- The target verifies the authoritative root pool and name, root and member audience and tenancy, the member's lineage, and the member's current local head.
+-- A same-pool writer relay of a client-authenticated step re-admits the same client chain and rechecks the route.
+-- The chain must cover the member's database audience and tenant.
+-- Every selected route must be readable under the member's own catalog and labels.
+-- Each owner admission checks the verified member grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
+-- Within a window the scan visits places in key order and resumes after its last examined binding candidate, including candidates filtered out of the hit page.
+-- A changed pool route is resolved before the next member exchange while the continuation retains that member's original ceiling and candidate position.
+-- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
+-- No unavailable or refusing member is skipped.
+-- Each remote page carries the target's answer cutoff, which bounds delivery.
+
+-- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.
+-- The binding table is governed by _place, so the exact label equals the full member place even on a family selector.
+-- An inherited binding reports the member being read.
+-- A relay reply must echo the admitted member even on an empty page, and every hit must belong to that member and to the selected routes.
+-- The embedded caller fixes its member enumeration and admits each member's scope before using the same binding projection on a masked memory read.
+-- FS1 covers live bindings in each member's current history and excludes bindings confined to undone intervals.
+-- The erase-by-name producer consumes the complete family scan, uses the hits' exact places and labels to resolve closure routes, and submits the units through root erase by digest.
+
+---- CU1 proposal horizon and adoption
+
+-- Hosted policy or a committed retirement head on any issuer in the lineage activates the proposal horizon.
+-- A committed head keeps the horizon active after policy removal.
+-- Embedded admission judges the same horizon at its deciding timestamp when a proposal window is configured.
+-- The configured embedded window follows forks and remains in force across restores.
+-- Submit and Publish refuse Propose before reading binding state when mint time is below the commit time minus the minimum witness window plus five seconds and maximum skew.
+-- BindingProposalExpired identifies the mutation and binding reference, requiring a newly minted unit and resealed carrier before retry.
+
+-- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
+-- A disposal admission disqualifies the descendant from either adoption route.
+-- The birth route requires a mint time strictly later than the witnessed t_birth_hi in the descendant's Parent record plus the format allowance.
+-- The birth route also requires every deciding lineage ledger's frontier at or below the descendant's birth cut, projected through the shared source prefixes.
+-- If the witnessed date or projected frontier check fails, the writer probes the member through its authorized member-read route.
+-- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
+-- Each owner re-admits the signed Write delegation, member audience and label before reading the exact binding and its anchor at that ceiling.
+-- A client-authenticated point probe requires Write and the exact binding label at the target.
+-- A live probe reports only the exact unit and an issuance version strictly above the member's birth cut and at or below the member ceiling.
+-- Its ledger marks come from the admitted family mask, with the member's own mark bounded by that ceiling.
+-- The batch checks the member and every admitted owner's retained history before releasing its results.
+-- The member reports Freezing for a freezing binding, and a proven missing, closed or inherited binding refuses BindingClosed at the decision.
+-- A missing receiver, Unsupported, unavailable owner, transport error, incomplete proof, failed re-admission or Freezing produces a typed refusal without recording probe results or retrying.
+-- Submit and staged Publish re-enter the decision only after every requested point proves Live or NotLive.
+-- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts.
+-- The deciding predecessor requires every retirement frontier at or below the probe's marks.
+-- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
+-- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
+
+-- Lineage attachment (LW) requires a point, a descendant and attach_only, and has the same write-label, linked-descendant, birth-or-probe and parent closure admission as Adopt.
+-- The selected journal carrier registers the exact unit by K3 and creates a masked sys.unit_lineage_attachments row without changing the parent's live binding.
+-- The row is keyed by logical place and unit digest and stores the subject, unit, original parent issuance position and descendant.
+-- A repeat attachment of the same unit at that point preserves the original record.
+-- Only the ordered binding judge creates the record, and the Adopt verdict that creates the live binding removes the corresponding record atomically.
+-- Replay consumes the exact recorded lineage-attachment verdict with its unit, descendant, birth-or-probe route and ledger marks.
+-- An embedded deciding predecessor uses its held family directory and member state to supply the common adoption evidence under the authorized write label.
+-- An embedded fork without a witnessed birth upper bound requires the same positive exact-point proof with issuance after birth, including after restore.
+-- Lost evidence never fabricates a probe outcome or falls back to Propose.
+
+---- Archive, eligibility and retirement journal
+
+-- A hosted purge archive is create-only at the issuer and exact erase cut.
+-- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
+-- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
+-- With single-owner retirement configured, hosted status arms ordinary collection after archiving, including a retry that finds an occupied archive.
+-- The due remains live while an eligibility boundary holds the first candidate.
+
+-- The collector computes one minimum restorable floor over checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors.
+-- An unavailable member floor prevents advancement, as does a placed member.
+-- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
+-- Former members in the erase scope or archived receipt require settled disposal when outside the current lineage roster.
+-- The collector checks the family roster again before publishing a retirement.
+-- It processes the committed prefix in issuer order, stopping at an erase at or above the family minimum, a bulk closure, a missing or mismatched archive, or a resolution whose source erase has yet to retire.
+-- The archive must match the issuer, position, admission time, legal deadline and exact family mask.
+-- The keeper-witnessed lower bound must reach both the witness window and the decision lease plus skew and strictly pass the recorded in-flight deadline.
+-- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.
+-- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
+-- The head preserves joined protection-generation floors and persists the minimum witness window and maximum skew as RetirementWindows before removal.
+-- Exact reads check retirement on both sides of the object read and refuse EraseRetired for retired entries.
+-- The committed ledger view excludes the retired prefix even during an interrupted sweep.
+-- Closure removal settles the recovery-history tombstone before claiming deletion.
+-- Retired EraseStatus returns the archived receipt plus the signed lineage floor and retirement digest.
+-- The erase cut is strictly below that floor, and both retirement fields participate in the seal while receipts without them retain their encoding.
+-- An operation requiring retired evidence receives the retryable EraseRetired conflict and can re-plan at a current basis.
+
+---- Target retirement (E1/E2/E4 FamilyHead, gated)
+
+-- E1 requires an authenticated dated admission for every fresh use of erasable work covered by the retirement rule.
+-- First mint evidence binds the exact written unit digest, founder, ordered origin and fixed class expiry to the committed transaction's R127 system time.
+-- Opening a committed transaction verifies the recorded origin and unit and preserves the original expiry.
+-- The dated-work decision judges every unit reachable in the selected effect using affirmative evidence for its first mint or original committed admission.
+-- First-mint evidence binds the exact ordered predecessor and uses the immutable class window at that decision.
+-- A committed mint on the deciding line must already exist at that predecessor, including when its timestamp precedes the new decision's time.
+-- The authenticated request expiry binds the database, receipt namespace, key and canonical fingerprint and may not exceed its immutable issuance lifetime.
+-- The minimum admitted expiry bounds keeper submission of the exact selected effect.
+-- An authorized original committed retry opens that outcome before fresh-work admission.
+-- A class or founder bound raise does not extend an existing admission's expiry.
+-- In PC-D10 the source registration and closure frontier share the founder head.
+-- Upon the joint E4 cutover, the family head alone authorizes the erase seal and source registration.
+-- An ordinary group seals at a quorum-confirmed head read after checking the exact group, current target scope, retirement floor and registered tenure custody.
+-- A source-backed group checks the target and each source scope and prepares its registrations from the same committed head.
+-- It seals only when the family CAS against that head commits the exact registrations, reach additions and guard invalidations.
+-- The seal names the family, target log, exact tenure and position range, effect digest and unit set.
+-- It carries the minimum fixed unit and request expiry as the group's exclusive send cutoff.
+-- Fresh admission requires that cutoff above both the exact head's retirement floor and the fresh keeper lower bound for the target tenure.
+-- A missing keeper witness supplies no seal.
+-- A source registration names the source log, position, effect digest and issuance proof and binds the seal to the CAS predecessor and winner.
+-- Retrying a prepared source registration consults the original witness revision before any new admission, even after a later closure advances the head.
+-- A different winner requires fresh admission, while unavailable quorum leaves the original attempt unresolved.
+-- Fresh registration and use check the original admission and request expiries against both the fresh keeper lower bound and the committed retired-through time.
+-- Fresh registration proves its source within the admitted cut and checks closure at both source and target.
+-- Historical binding opens from its carried issuance proof after loss of the source suffix.
+
+-- E2 orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
+-- A regional preparation registers custody before acquiring exact digest objects.
+-- Only a quorum-confirmed committed entry at the preparation's successor revision resolves its outcome.
+-- Retry returns that original outcome and can settle regional preparations independently.
+-- Settlement fences further writes for the preparation and reclaims an exact digest only after its epoch closes and the committed chain and all other protected custody exclude it.
+-- Deletion compares the physical object's identity and live protection.
+
+-- In the bucketed recovery epoch, the frozen shipment inventory supplies the complete Replica scope.
+-- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
+-- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
+-- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
+-- Journal evidence must name each exact bucket and its generations from that inventory.
+-- Replica stays pending until both regions report durable bucket tombstones, escrow has expired irreversibly and all issued material has settled.
+-- With both regions available, the qualified settlement bound is the recovery window plus bucket width and deletion latency.
+-- A partial result identifies each unavailable region and the start of its outage after available regions settle.
+-- Partial settlement cannot discharge Replica or change bucket expiry or the signed restore floor.
+-- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
+-- A cut at the floor is eligible only while the bucket is live.
+-- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
+-- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.
+-- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
+-- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
+-- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
+-- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the digest of the sealed certificate.
+-- The evidence read checks the exact committed regional copy using the same image and closure checks as restore.
+-- It discards the reconstructed image, reopens the bucket and signed floor, and confirms that the witness still selects the checked family head before returning evidence.
+-- The evidence reader also reopens the newest eligible publication for that database and writer epoch after validating the regional copy.
+-- A newer selection forces another opening, and an ambiguous selection supplies no coverage.
+-- Definitively missing material for the selected committed publication yields an integrity refusal.
+-- Restore alone uses the exact family exposure registration.
+-- The effect consumer checks the outstanding challenge and consults independent live generation evidence before using certified coverage.
+
+-- In the time-only target, closure retirement requires certified settlement and fresh witnessed time strictly past the applicable fixed admission expiry.
+-- Time-only retirement requires the original closure time plus the declared bound and clock allowance to precede a fresh keeper lower bound strictly.
+-- The latest proved unit mint plus the declared bound and the latest fixed work expiry must also precede that keeper bound strictly where applicable.
+-- A missing declaration, missing keeper witness or invalid time supplies no retirement evidence.
+-- The retirement transition advances the floor to the maximum of the original floor and the witnessed lower bound alongside the exact closure removal.
+-- The founder head advances the retired-through time with retirement, so fresh admission cannot reopen expired work.
+-- E4 enables time-only retirement after E1 and E2 admission, consensus and recovery prerequisites are qualified.
+-- Future family-head activation requires a shared FamilyHead model in the Lean `RTDB.Erase` namespace.
+-- E2 requires verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex without leader leases and a newly committed voter identity after disk loss.
+-- Witness and recovery activation require the final owner-phase TLC results and concrete faults for a partitioned former leader and disk-loss rejoin.
+-- VERIFY-DEBT.md records the E2 and E4 activation criteria and the implementation evidence still owed.
