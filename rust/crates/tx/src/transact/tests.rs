@@ -1525,6 +1525,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
 
 async fn prepare_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
+    authority: Option<WriteAuthority<'_>>,
 ) -> Result<(PreparedAppend, Arc<rtdb_fold_persisted::live::StagedWrite>)> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
@@ -1533,7 +1534,12 @@ async fn prepare_typed(
     let mut budget = read_admission(4 << 20)?;
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     loop {
-        match state.resolve(request, &reads, position, Timestamp(20 * position as i64), &[], &claims)? {
+        let now = Timestamp(20 * position as i64);
+        let resolved = match authority {
+            Some(authority) => state.resolve_scoped(request, &reads, position, now, &[], &claims, authority),
+            None => state.resolve(request, &reads, position, now, &[], &claims),
+        }?;
+        match resolved {
             Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), buffers, &keys, predecessor, &mut budget).await?)?,
             Resolved::Decided(append, staged) => return Ok((append, staged)),
             Resolved::Answered(receipt) => panic!("expected an append, got {receipt:?}"),
@@ -1579,7 +1585,7 @@ impl BoundedSeats {
             }],
             valid_time: false, expires: false, place_by: None,
         });
-        let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1).await?;
+        let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
         assert_eq!(author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?.outcome, Outcome::Then);
         let follower = TransactState::new(author.head().clone(), memory);
@@ -1616,7 +1622,7 @@ impl BoundedSeats {
 
     /// Decides `request` at `position` and has the author adopt it and the follower replay its record.
     async fn adopt_and_replay(&mut self, request: &GuardedWrite, position: u64) -> Result<Receipt> {
-        let (append, staged) = prepare_typed(&self.author, &self.buffers, request, position).await?;
+        let (append, staged) = prepare_typed(&self.author, &self.buffers, request, position, None).await?;
         let TransactionRecord::Tx(tx) = append.record();
         let adopted = self.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
         let replayed = self.follower.apply_prefetched(&self.buffers, position, append.into_record()).await?.unwrap();
@@ -1629,14 +1635,30 @@ impl BoundedSeats {
 #[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_budget::escrow::bound::Mode;
+    use rtdb_format::event::EventAdmission;
     use rtdb_typed::{bound, submit::Write};
+    use rtdb_value::{
+        admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission},
+        names::CellName, schema::Schema, tenant::TenantSelector,
+    };
 
     let mut seats = BoundedSeats::new().await?;
     let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionVisibility::unrestricted());
     assert_eq!(seats.adopt_and_replay(&initial, 2).await?.outcome, Outcome::Then);
 
-    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionVisibility::unrestricted());
-    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &denied, 3).await?;
+    let tag = ClientAdmissionTag::from_versioned(1, &[7])?;
+    let realm = CellName::try_from("cell".to_owned())?;
+    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] },
+    )?;
+    let admission = EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
+        provenance, client_tag: Some(tag.clone()),
+    }))?;
+    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None, admission: Some(&admission) };
+    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionVisibility::unrestricted())
+        .with_client_admission_tag(Some(tag));
+    let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &denied, 3, Some(authority)).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
     let exact = frame.reclaimed_bounds().iter().find_map(|write| match write {
@@ -1654,7 +1676,14 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     widened.effects.extend(tx.effects.iter().cloned());
     assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(widened)).unwrap_err().code, invalid_record().code);
 
-    assert!(matches!(seats.adopt_and_replay(&denied, 3).await?.outcome, Outcome::Refused { .. }));
+    let entry = append.entry()?;
+    assert!(entry.section(EventAdmission::NAME).is_none());
+    let adopted = seats.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)?
+        else { panic!("a capacity refusal is an application receipt") };
+    let replayed = seats.follower.apply_prefetched(&seats.buffers, 3, TransactionRecord::Tx(record)).await?.unwrap();
+    assert_eq!(replayed, adopted);
+    assert_eq!(seats.follower.cut(), seats.author.cut());
     Ok(())
 }
 
@@ -1675,7 +1704,7 @@ async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_i
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
     let changed = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 2)], DecisionVisibility::unrestricted());
     assert_eq!(request.key, changed.key);
-    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2).await?;
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let mut tampered = tx.clone();
     tampered.request = Some(changed.canonical_request()?);

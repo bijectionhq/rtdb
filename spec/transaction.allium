@@ -323,6 +323,7 @@ rule CommitTransaction {
 -- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
 -- That transition keeps committed spend, returns leased headroom and sets the parent to Exact.
 -- Adoption and follower replay hold a refusal to ARefusalCarriesOnlyItsFramesExactTransitions.
+-- Receipt-time Exact transitions on a refusal carry no application write admission, even when the refused request carried a client tag.
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.

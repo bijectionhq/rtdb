@@ -796,6 +796,7 @@ pub(super) fn resolve(
     prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), facts, |view| {
         let mut decision = super::decide::decide_request(view, input, adapter_receipt_retention)?;
         if let super::decide::Decision::Append { tx, .. } = &mut decision
+            && !matches!(tx.receipt.outcome, Outcome::Refused { .. })
             && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())
         {
             tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();
