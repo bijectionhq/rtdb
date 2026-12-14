@@ -899,8 +899,8 @@ fn ints(batches: &[RecordBatch]) -> Vec<i64> {
 
 #[tokio::test]
 async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let mut request = input("SELECT _id FROM pagettl ORDER BY _id");
     request.page = Some(v1::Page { limit: 1, after: vec![] });
@@ -911,8 +911,8 @@ async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     assert_eq!(ints(&query(&mut client, continuation).await.0), [2]);
     running.stop().await;
 
-    let running = Running::start(None, FlightTransport { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let (_, first) = query(&mut client, request.clone()).await;
     let mut continuation = request.clone();
@@ -934,8 +934,8 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
         rtdb_format::ipc::write_stream(batch.schema_ref(), &vec![batch.clone(); count]).unwrap()
     }
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO wire_params (_id) VALUES (1), (2), (3)", None).await;
 
     let mut request = input("SELECT _id FROM wire_params WHERE _id >= $1 ORDER BY _id");
@@ -984,8 +984,8 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
     }
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let single_nan = f32::from_bits(0x7fc0_0042);
     let double_nan = f64::from_bits(0x7ff8_0000_0000_0042);
     for (values, data_type, expected) in [
@@ -1426,8 +1426,8 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
 
 #[tokio::test]
 async fn rtdb_v1_capabilities_paging_and_stable_errors() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let caps = client.capabilities().await.unwrap();
     assert!(caps.features.contains(&(Feature::ChangesProgressOnly as i32)));
     assert!(caps.features.contains(&(Feature::ChangesAppliedPositions as i32)));
@@ -1456,7 +1456,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         .update("UPDATE wire_rows SET n = 300 WHERE _id = 3", None)
         .await;
     request.page.as_mut().unwrap().after = first.next.unwrap();
-    let mut other_session = V1::connect(&running.server, None).await;
+    let mut other_session = V1::connect(&running.server, Some("rtdb:secret")).await;
     let (rows, second) = query(&mut other_session, request.clone()).await;
     assert_eq!(ints(&rows), [30]);
     assert_eq!(first.basis, second.basis);
@@ -1511,8 +1511,8 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     request.track = true;
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
     let (rows, first) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [10]);
@@ -1532,7 +1532,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 
     request.page.as_mut().unwrap().after = first.next.clone().unwrap();
     let rerouted = running.restart().await;
-    let mut client = V1::connect(&rerouted.server, None).await;
+    let mut client = V1::connect(&rerouted.server, Some("rtdb:secret")).await;
     let (rows, second) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [20]);
     assert_eq!(first.basis, second.basis);
@@ -1547,8 +1547,8 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     );
     rerouted.stop().await;
 
-    let foreign = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&foreign.server, None).await;
+    let foreign = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&foreign.server, Some("rtdb:secret")).await;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
     error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
     foreign.stop().await;
@@ -1614,9 +1614,9 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
 #[tokio::test]
 async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     use arrow_array::BinaryArray;
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut reader = V1::connect(&running.server, None).await;
-    let mut writer = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut reader = V1::connect(&running.server, Some("rtdb:secret")).await;
+    let mut writer = V1::connect(&running.server, Some("rtdb:secret")).await;
     writer
         .update("INSERT INTO wire_changes (_id, n) VALUES (1, 10)", None)
         .await;
@@ -1691,8 +1691,8 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
 async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_groups() {
     use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let put = |table: &str, ids: &[i64]| v1::Op {
         op: Some(v1::op::Op::Put(v1::Put {
                         table: table.into(),
@@ -1797,8 +1797,8 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
 
 #[tokio::test]
 async fn rtdb_v1_native_consumer() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     assert!(client.capabilities().await.unwrap().limits.is_some());
     let frames: Vec<v1::QueryFrame> = client.query_stream(input("SELECT 42::BIGINT AS value"))
         .await.unwrap().into_inner().try_collect().await.unwrap();
@@ -1844,8 +1844,8 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let declarations = [
         ("ranked_text", v1::IndexKind::Search, "body", Some(v1::index::Options::Search(
             v1::SearchIndexOptions { analyzer: "simple".into(), history: false },
@@ -2141,8 +2141,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     use v1::{receipt::Outcome, version::Expect};
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
 
     let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
         table: "public.wire_owner".into(), if_absent: false,
@@ -2192,7 +2192,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     drop(client);
 
     let running = running.restart().await;
-    let mut client = V1::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let status_request = v1::TxStatusRequest { key: stale.key.clone(), ..Default::default() };
     let tx_status = client.tx_status(status_request.clone()).await.unwrap();
     assert_eq!(tx_status, replayed);

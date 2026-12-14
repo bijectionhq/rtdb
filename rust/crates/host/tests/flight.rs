@@ -217,8 +217,8 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
 
 #[tokio::test]
 async fn prepared_update_info_buffers_the_bound_operation_once() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10), (2,20)", None).await;
     let transaction = client.begin().await;
     let prepared = client.prepare("UPDATE docs SET n = n + ? WHERE _id = ?", Some(transaction.clone())).await;
@@ -241,7 +241,7 @@ async fn prepared_update_info_buffers_the_bound_operation_once() {
 
 #[tokio::test]
 async fn query_info_pins_read_only_and_published_schema_matches_redeemed_rows() {
-    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await; let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10)", None).await;
     let transaction = client.begin().await; let info = client.info("SELECT * FROM docs", Some(transaction.clone())).await;
     let root_published = info.clone().try_decode_schema().unwrap(); let rows = client.redeem(&info).await;
@@ -528,8 +528,8 @@ async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
 async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads() {
     use rtdb_value::value::Value;
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO docs (_id,v) VALUES (1,0),(2,0),(3,0)", None).await;
     let transaction = client.begin().await;
     let prepared = client.prepare("UPDATE docs SET v = ? WHERE _id = ?", Some(transaction.clone())).await;
@@ -1090,9 +1090,9 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
 
 #[tokio::test]
 async fn write_transaction_reads_its_writes_and_sql_transaction_control_names_the_api() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let mut other = Client::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
+    let mut other = Client::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO docs (_id, n) VALUES (0, 0)", None).await;
     let tx = client.begin().await;
     client.update("INSERT INTO docs (_id, n) VALUES (1, 42)", Some(tx.clone())).await;
@@ -1136,9 +1136,9 @@ async fn malformed_end_transaction_leaves_the_handle_available_to_commit() {
 async fn end_transaction_returns_a_typed_error_for_a_refused_commit() {
     use rtdb_value::error::{ConflictKind, Kind};
 
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let mut other = Client::connect(&running.server, None).await;
+    let running = Running::start(Some("secret"), FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
+    let mut other = Client::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO docs (_id, n) VALUES (1, 10)", None).await;
     let tx = client.begin().await;
     client.update("INSERT INTO docs (_id, n) VALUES (3, 30)", Some(tx.clone())).await;

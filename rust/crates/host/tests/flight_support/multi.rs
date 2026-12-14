@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_auth::{AuthConfig, Authenticator, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
@@ -164,7 +164,14 @@ impl Running {
     async fn open(setup: Setup, cell: Arc<HostedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth_config = setup.grpc.as_ref().and_then(|grpc| grpc.auth.clone()).unwrap_or_else(|| match setup.password.as_deref() {
-            Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
+            Some(password) => {
+                let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+                AuthConfig::UserList {
+                    users: [(rtdb_auth::ROOT_USERNAME.into(), PasswordHash::bcrypt(password).unwrap())].into(),
+                    rules: vec![MethodRule::any(Method::Password)],
+                    grants: [(rtdb_auth::ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights).with_control().unwrap())].into())].into(),
+                }
+            },
             None => AuthConfig::InsecureLocalRoot,
         });
         let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
