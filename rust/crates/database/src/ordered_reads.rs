@@ -217,7 +217,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
             (Some(_), rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::BasisAhead)) =>
                 Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"),
             (Some(_), _) if error.code.name == rtdb_value::error::HISTORY_WINDOW =>
-                Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is below the published history floor"),
+                Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is below the published history floor"),
             _ => error,
         }
     })

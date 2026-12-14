@@ -260,6 +260,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 **Owns.** `rtdb-database` owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
+Its serving surface speaks lower-band types: typed adapter submit options are `rtdb-tx::adapter` types, a certified pool read index is its cut, and a retired cut refuses with the `rtdb-fold-persisted` code.
 `rtdb-typed-memory` owns the passive in-process typed database, including its retained history, forks, family erase ledger and restores.
 
 The cell, session and protocols use `rtdb-database` for its serving and placement contracts.

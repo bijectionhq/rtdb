@@ -10,6 +10,24 @@ use crate::system_time::TimeRefusal;
 mod frame;
 pub use frame::SubmitFrame;
 
+/// A serving scope that fresh adapter work must still hold.
+#[derive(Clone)]
+pub struct SubmitScope {
+    pub epoch: u64,
+    pub pool: Option<String>,
+}
+
+/// Fresh admission, basis and progress of one typed adapter submit.
+#[derive(Default)]
+pub struct AdapterSubmitOptions {
+    pub serving_scope: Option<SubmitScope>,
+    pub require_dedicated_turn: bool,
+    pub span: bool,
+    pub basis_generation: Option<rtdb_value::coord::SpeculativeGeneration>,
+    pub generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
+    pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
+}
+
 const _: () = assert!(
     (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
         == logkeeper_contract::MAX_APPEND_RECORDS

@@ -30,7 +30,8 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::{Parked, Restored, WriterHandle, adapter_submit::SubmitOptions, turns::TurnAuthority};
+use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
+use rtdb_tx::adapter::AdapterSubmitOptions;
 
 
 mod followed;
@@ -165,7 +166,7 @@ pub struct AdmittedAdapterWrite {
     pub visibility: DecisionVisibility,
     pub turn: Turn,
     pub work: Option<SubmitWork>,
-    pub options: SubmitOptions,
+    pub options: AdapterSubmitOptions,
     pub fences: FencePremises,
     pub custody_edep: Option<u64>,
     pub descendant_reader: Option<Arc<dyn DescendantBindingReader>>,

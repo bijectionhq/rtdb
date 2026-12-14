@@ -211,7 +211,7 @@ impl HostedDatabase {
                                         .unwrap_or(Timestamp::MIN);
                                     if time < head.history_floor() {
                                         return Err(Anomaly::from_code(
-                                            rtdb_writer::errors::CUT_RETIRED,
+                                            rtdb_fold_persisted::errors::CUT_RETIRED,
                                             "The member cut is below its retained history",
                                         )
                                         .with_context("position", ceiling.into()));

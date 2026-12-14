@@ -87,7 +87,7 @@ impl ReadAdmission {
 
 fn require_floor(floor: Option<u64>, position: u64) -> Result<()> {
     if let Some(floor) = floor.filter(|floor| position < *floor) {
-        return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The read cut is below the floor in force")
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The read cut is below the floor in force")
             .with_context("position", position.into()).with_context("floor", floor.into()));
     }
     Ok(())
@@ -127,8 +127,8 @@ impl ReplicaRead {
 
 impl DatabaseHandle {
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_writer::ReadIndex> {
-        self.writes.certify_read_index(scope).await
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
+        self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
     /// The shared admission for historical and followed reads. It takes the floor from the live head register
@@ -289,7 +289,7 @@ mod tests {
     fn a_shard_followers_cut_below_the_raised_floor_is_refused_cut_retired() {
         let raised = admission(Some(9));
         let refused = raised.require_cut(8).unwrap_err();
-        assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name);
+        assert_eq!(refused.code.name, rtdb_fold_persisted::errors::CUT_RETIRED.name);
         raised.require_cut(9).unwrap();
         admission(None).require_cut(0).unwrap();
     }

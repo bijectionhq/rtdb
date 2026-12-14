@@ -1659,7 +1659,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
 
 #[tokio::test]
 async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided() {
-    use crate::adapter_submit::SubmitOptions;
+    use rtdb_tx::adapter::AdapterSubmitOptions;
     use rtdb_value::error::{ConflictKind, Kind};
 
     let cell = Cell::new();
@@ -1676,11 +1676,11 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refusal, receipt) = tokio::join!(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SubmitOptions {
+            DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(old), decided: Some(rejected_progress), ..Default::default()
             }),
         writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SubmitOptions {
+            DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(generation), decided: Some(accepted_progress), ..Default::default()
             }),
     );
@@ -1696,7 +1696,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 
 #[tokio::test]
 async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
-    use crate::adapter_submit::SubmitOptions;
+    use rtdb_tx::adapter::AdapterSubmitOptions;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1710,7 +1710,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     let submit = |write: adapter::Submit, basis_generation| {
         writer.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None,
             DecisionVisibility::unrestricted(), Default::default(), None,
-            SubmitOptions { basis_generation, ..Default::default() })
+            AdapterSubmitOptions { basis_generation, ..Default::default() })
     };
 
     let (applied, _) = submit(write.clone(), Some(generation)).await.unwrap();
@@ -2076,7 +2076,7 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
 
 #[tokio::test]
 async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_comparison() {
-    use crate::adapter_submit::SubmitOptions;
+    use rtdb_tx::adapter::AdapterSubmitOptions;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2087,7 +2087,7 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
         None, DecisionVisibility::unrestricted()).await.unwrap();
     let with_dedicated_turn = |write| handle.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly,
         None, DecisionVisibility::unrestricted(), Default::default(), None,
-        SubmitOptions { require_dedicated_turn: true, ..Default::default() });
+        AdapterSubmitOptions { require_dedicated_turn: true, ..Default::default() });
     let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
     let refused = with_dedicated_turn(adapter::Submit { retry_key: vec![2; 16], ..write }).await.unwrap_err();

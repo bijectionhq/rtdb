@@ -12,7 +12,6 @@ pub const CHANGE_BASIS_AHEAD: Code =
 pub const CUT_NOT_APPLIED: Code =
     Code::new("rtdb.writer/cut-not-applied", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_IN_PROGRESS: Code = Code::new("rtdb/cut-in-progress", Kind::Busy(BusyKind::Busy));
-pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));
 pub const CUT_UNSEALABLE: Code = Code::new(rtdb_value::error::CUT_UNSEALABLE, Kind::NotFound(NotFoundKind::CutUnsealable));
 pub const DERIVED_WAITING_FULL: Code = Code::new("rtdb/derived-waiting-full", Kind::Busy(BusyKind::Busy));
 pub const ERASURE_DEADLINE_UNKNOWN: Code =

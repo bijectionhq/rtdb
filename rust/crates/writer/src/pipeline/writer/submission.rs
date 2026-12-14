@@ -483,7 +483,7 @@ mod tests {
             epoch,
             grant: None,
             seal: rtdb_typed::submit::SubmitSeal::ReceiptOnly,
-            options: SubmitOptions { basis_generation: Some(basis), ..Default::default() },
+            options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
         (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None }, result)

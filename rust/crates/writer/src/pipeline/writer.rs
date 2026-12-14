@@ -63,7 +63,8 @@ use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommi
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
-use super::adapter_submit::{SubmitOptions, SubmitScope, not_seat};
+use super::adapter_submit::not_seat;
+use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::flush::UploadedCut;
 use super::{
@@ -137,7 +138,7 @@ pub enum Origin {
         epoch: u64,
         grant: Option<rtdb_typed::submit::SubmitGrant>,
         seal: rtdb_typed::submit::SubmitSeal,
-        options: SubmitOptions,
+        options: AdapterSubmitOptions,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
 }
@@ -449,7 +450,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SubmitOptions::default()).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, AdapterSubmitOptions::default()).await
     }
 
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
@@ -457,7 +458,7 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options,
             Default::default(), None, None, None).await
@@ -466,7 +467,7 @@ impl WriterHandle {
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
@@ -491,7 +492,7 @@ impl WriterHandle {
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
-            let attempt = SubmitOptions {
+            let attempt = AdapterSubmitOptions {
                 serving_scope: options.serving_scope.clone(),
                 require_dedicated_turn: options.require_dedicated_turn,
                 basis_generation: options.basis_generation,
@@ -1900,7 +1901,7 @@ impl Writes<'_> {
                 .filter(|held| held.at == Some(enrollment.0)
                     && held.cursor_started == pin.cursor_started.map(Timestamp)
                     && held.expires == Timestamp(pin.expires))
-                .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
             if pin.after.zip(held.after).is_some_and(|(requested, current)| requested.0 <= current) {
                 return Ok(enrollment);
             }

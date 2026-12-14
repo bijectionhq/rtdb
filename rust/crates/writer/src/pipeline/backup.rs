@@ -47,7 +47,7 @@ impl Forks<'_> {
                 let pin = head.meta.pin(&name)
                     .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
                         && pin.holds(Some(witnessed.lower())))
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
                 (after, Some(enrollment), Some(pin))
             }
         };
@@ -63,7 +63,7 @@ impl Forks<'_> {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
             let pending = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(Timestamp);
             if !pin.holds(pending) {
-                return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
             return Ok(CursorPinGrant {
                 enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),

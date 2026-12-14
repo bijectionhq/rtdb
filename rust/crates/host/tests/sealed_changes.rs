@@ -569,11 +569,11 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     assert!(raised.floor.position > below);
     assert_eq!(follower.follower_head().unwrap().cut(), stale);
     for (at, min_cut) in [(Some(below), None), (None, Some(below))] {
-        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
+        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     }
     assert_eq!(
         attachment.follower().unwrap().placed().check_delivery(older.basis, Timestamp(200), &cancellation).await.unwrap_err().code,
-        rtdb_writer::errors::CUT_RETIRED,
+        rtdb_fold_persisted::errors::CUT_RETIRED,
     );
 }
 
@@ -807,7 +807,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
         position: floor, time_micros: Some(newer.system_time.0),
     }, logkeeper_contract::Lsn(floor)).await.unwrap();
 
-    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     let (_, current, live, position) = capture().await.unwrap();
     assert_eq!((live, position), (generation, floor));
     assert!(current.grant(&cancellation).await.is_ok());

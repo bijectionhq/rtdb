@@ -740,7 +740,7 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
     assert_eq!(view.cut().basis, second.basis);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
     let exact = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.err().unwrap();
-    assert_eq!(exact.code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(exact.code, rtdb_fold_persisted::errors::CUT_RETIRED);
     assert_eq!(exact.context["position"], first.basis.position());
     let version_floor = exact.context["floor"].as_u64().unwrap();
     assert!(first.basis.position() < version_floor && version_floor <= second.basis.position());
@@ -785,7 +785,7 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     assert!(seat.maintenance().history_floor().await.unwrap() > first.system_time);
 
     let refused = writer.query().admit(ReadSelector::exact(page.basis), now(), &cancellation).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::CUT_RETIRED);
     assert_eq!(refused.context["position"], page.basis.position());
     assert!(refused.context["floor"].as_u64().unwrap() > page.basis.position());
 }

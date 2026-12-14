@@ -706,7 +706,7 @@ impl Forks<'_> {
     ) -> Result<Option<Version>> {
         let after = self.database.reaction_history_at(log, observed, Some(cap)).await?;
         if after.is_some_and(|after| after.0 < floor) {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
         }
         Ok(after)
     }

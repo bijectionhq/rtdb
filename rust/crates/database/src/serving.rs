@@ -825,7 +825,7 @@ impl HostedDatabase {
     pub async fn adapter_read_index(
         &self, scope: Option<rtdb_typed::read::ReadIndexScope>, _principal: Option<[u8; 32]>,
     ) -> Result<rtdb_value::coord::Cut> {
-        self.serve(self.handle.certify_read_index(scope)).await.map(rtdb_writer::ReadIndex::basis)
+        self.serve(self.handle.certify_read_index(scope)).await
     }
 
 
@@ -1111,7 +1111,7 @@ impl HostedDatabase {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: crate::SubmitOptions,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,

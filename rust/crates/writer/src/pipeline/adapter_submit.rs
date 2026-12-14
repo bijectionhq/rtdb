@@ -17,24 +17,6 @@ use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
-/// A serving scope that fresh work must still hold.
-#[derive(Clone)]
-pub struct SubmitScope {
-    pub epoch: u64,
-    pub pool: Option<String>,
-}
-
-/// Fresh admission, basis and progress of one typed submit.
-#[derive(Default)]
-pub struct SubmitOptions {
-    pub serving_scope: Option<SubmitScope>,
-    pub require_dedicated_turn: bool,
-    pub span: bool,
-    pub basis_generation: Option<SpeculativeGeneration>,
-    pub generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-    pub decided: Option<tokio::sync::oneshot::Sender<adapter::Decided>>,
-}
-
 pub fn not_seat() -> Anomaly {
     Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
 }

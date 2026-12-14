@@ -467,7 +467,7 @@ impl Seats {
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
         if cut < Version(floor.position) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
         }
         Ok(true)
     }

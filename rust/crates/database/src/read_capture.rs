@@ -45,7 +45,7 @@ fn resolve_feed_hold(
     name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
     witnessed: rtdb_value::timestamp::Timestamp, floor: u64,
 ) -> Result<rtdb_index::witness::PlaceCensusHold> {
-    let expired = |floor: u64| Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The feed needs its live named history hold")
+    let expired = |floor: u64| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The feed needs its live named history hold")
         .with_context("position", floor.into());
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
     let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, rtdb_value::coord::Version(floor))
@@ -68,7 +68,7 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20).unwrap(), hold);
     assert_ne!(resolve(Some(HistoryPinState { at: Some(7), ..pin }), 4, 19).unwrap(), hold);
     for failure in [resolve(None, 3, 19), resolve(Some(pin), 2, 19), resolve(Some(pin), 3, 20)] {
-        assert_eq!(failure.unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert_eq!(failure.unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     }
 }
 

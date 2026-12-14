@@ -5,7 +5,7 @@ use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{hash::Digest, labels::DecisionVisibility};
-use rtdb_writer::adapter_submit::SubmitOptions;
+use rtdb_tx::adapter::AdapterSubmitOptions;
 use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 
 use {
@@ -34,13 +34,13 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SubmitOptions::default(), Default::default(), None, None, None).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,

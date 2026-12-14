@@ -60,7 +60,7 @@ pub(crate) async fn page(
             "A complete place census needs authority over every row of the table"));
     }
     if head.fold().catalog().retirement(&name).is_some() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The selected table's retained inventory is retired"));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The selected table's retained inventory is retired"));
     }
     let files = storage.engine_files();
     let floor = head.history_floor().0.to_be_bytes();

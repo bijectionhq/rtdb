@@ -973,8 +973,8 @@ impl WriteCall {
         let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
-        let options = rtdb_database::SubmitOptions {
-            serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_database::SubmitScope {
+        let options = rtdb_tx::adapter::AdapterSubmitOptions {
+            serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_tx::adapter::SubmitScope {
                 epoch: writer.epoch.0,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
             }),
@@ -1413,7 +1413,7 @@ mod tests {
     #[test]
     fn a_retired_min_cut_is_named_in_the_read_refusal() {
         let database = DatabaseId([2; 16]);
-        let refused = Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is retired")
+        let refused = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is retired")
             .with_context("position", 7u64.into());
         assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: None }),
@@ -2573,7 +2573,7 @@ mod tests {
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
             let scope = rtdb_typed::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
-            let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap().basis();
+            let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![4; 16],
                 guards: Vec::new(), alternative: None, within: None,
