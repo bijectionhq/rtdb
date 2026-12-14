@@ -120,10 +120,14 @@ impl CellLogs {
     }
 
     pub(crate) fn scoped_log(&self, node: u8, db: Uuid) -> DatabaseLog {
-        let (log, registers) = self.keepers.scoped_handle(
-            node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
-        );
+        let (log, registers) = self.scoped_handle(node);
         self.database_log(log, db).pool().with_scoped_heads(registers).database(db)
+    }
+
+    pub(crate) fn scoped_handle(&self, node: u8) -> (Arc<logkeeper::Log>, Arc<rtdb_log::scoped_head::ScopedHeadRegisters>) {
+        self.keepers.scoped_handle(
+            node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
+        )
     }
 
     pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {

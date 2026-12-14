@@ -2925,13 +2925,22 @@ async fn a_burst_batch_refused_again_after_its_one_resend_fails_its_writes_and_t
 #[tokio::test]
 async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recovers_before_writing_on() {
     let cell = Cell::new();
-    let (faults, writer) = faulted(&cell).await;
+    cell.create(DATABASE).await;
+    let (inner, registers) = cell.logs.scoped_handle(1);
+    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+    let log = cell.logs.database_log(Arc::clone(&faults), DATABASE).pool().with_scoped_heads(registers).database(DATABASE);
+    let cold = log.head().await.unwrap();
+    let writer = wake(&cell, &log, cold).await;
+    let before = log.observe_head().await.unwrap();
     let handle = crate::WriterHandle::new(writer);
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
     let unknown = handle.transact(put(1, 1, "unknown")).await.unwrap_err();
     assert!(unknown.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown)));
     handle.transact(put(2, 2, "after")).await.unwrap();
+    let after = log.observe_head().await.unwrap();
+    assert_eq!(before.writer_epoch, after.writer_epoch);
+    assert_ne!(before.head.value.segment().unwrap().id, after.head.value.segment().unwrap().id);
 }
 
 /// The node's shard peer front as a test sees it: what the writer opened and closed, in order.
