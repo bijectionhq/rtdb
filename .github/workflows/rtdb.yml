@@ -1,6 +1,6 @@
 # The one RTDB workflow (pass O §3.5): the build-free landing gate, the whole Cargo workspace, the deterministic
-# simulations at fixed seeds, the driver acceptance contracts, the release binary, the Lean proof build, every Verus
-# area with its mutation controls, every Verus-to-Lean link, and the authorization MIR exporter.
+# simulations at fixed seeds, every rtdb-acceptance tier, the release binary, the Lean proof build, every Verus area
+# with its mutation controls, every Verus-to-Lean link, and the authorization MIR exporter.
 # A tagged release publishes only once every one of those checks has passed on its commit (job `release`).
 # There is no package list and no secret-conditional skip; a missing toolchain fails its job.
 name: RTDB
@@ -230,6 +230,38 @@ jobs:
           fi
           target/debug/rtdb-acceptance --run --case "$ACCEPTANCE_CASE"
 
+  # The rtdb-acceptance tiers beyond the driver contracts: the SQL corpus and the bitemporal history cases, each case
+  # against a fresh pgwire fixture, and the recovery lifecycle cases, which SIGKILL and restart `rtdb run`.
+  acceptance-tiers:
+    name: Acceptance (${{ matrix.tier }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tier: sql, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire }
+          - { tier: bitemporal-history, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire }
+          - { tier: recovery-lifecycle, packages: -p rtdb-acceptance -p rtdb-cli, launch: --rtdb target/debug/rtdb }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Build the acceptance runner and what the tier launches
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          rustup toolchain install 1.94.1 --profile minimal
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          # shellcheck disable=SC2086 # PACKAGES is a word list of -p flags.
+          cargo +1.94.1 build --locked $PACKAGES
+          cargo +1.94.1 build --locked -p rtdb-host --example acceptance_pgwire
+      - name: Run the tier
+        env:
+          TIER: ${{ matrix.tier }}
+          LAUNCH: ${{ matrix.launch }}
+        run: |
+          # shellcheck disable=SC2086 # LAUNCH is a flag and its path.
+          target/debug/rtdb-acceptance --run --tier "$TIER" $LAUNCH
+
   binary:
     name: Release binary
     runs-on: ubuntu-latest
@@ -291,6 +323,7 @@ jobs:
       - typed-wasi
       - simulation
       - acceptance
+      - acceptance-tiers
       - binary
       - issuer
       - proofs
