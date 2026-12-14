@@ -642,6 +642,9 @@ impl Cell {
         let mut applied = of(&cases.applied);
         // Two nodes' puts may push out of the order the store applied them in; a register's versions are that order.
         applied.sort_by_key(|record| record.version);
+        // Publishing a newer recorded cut can rewrite the register envelope
+        // while leaving its logical HeadRecord unchanged.
+        applied.dedup();
         HeadCases { applied, lost: of(&cases.lost) }
     }
 
