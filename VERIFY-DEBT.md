@@ -7312,6 +7312,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 exact adapter handoff successor.
   Run `cargo test --locked -p rtdb-cell --lib handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor`.
   Qualify the wrong-node, wrong-writer and refresh-equality controls for the outbound `SealHandoff` frame.
+- pc-d37 exact follower relay admission.
+  Run `cargo test --locked -p rtdb-cell --lib follower_relay_keeps_the_rank_prefix_and_refuses_expired_or_different_peers` and `cargo test --locked -p rtdb-host --features hosted --test flight a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_not_applied`.
+  Run `cargo test --locked -p rtdb-host --features hosted --test flight a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_that_exact_cut`.
+  Qualify the post-TLS expiry and wrong follower role, node, cell and pool controls before adapter release.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

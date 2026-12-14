@@ -87,6 +87,29 @@ impl WriterPeer {
     }
 }
 
+pub(crate) struct FollowerPeer {
+    scope: rtdb_identity::PoolAddress,
+    node: NodeId,
+    addr: String,
+    valid_before: Millis,
+}
+
+impl FollowerPeer {
+    pub(crate) fn node(&self) -> &NodeId { &self.node }
+
+    pub(crate) fn addr(&self) -> &str { &self.addr }
+
+    pub(crate) fn live_at(&self, now: Millis) -> bool { now < self.valid_before }
+
+    pub(crate) fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+        self.live_at(now)
+            && peer.scope.is_data()
+            && peer.scope.same_pool(&self.scope)
+            && peer.role == rtdb_identity::PoolRole::Follower
+            && peer.node.to_string() == self.node.as_str()
+    }
+}
+
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);
 const DISCOVER_EVERY: Duration = Duration::from_secs(10);
 const REFRESHERS: usize = 3;
@@ -613,6 +636,25 @@ impl Membership {
         WriterPeer::observed(cell, pool, &target.record, valid_before)
     }
 
+    pub(crate) fn resolve_followers(
+        &self, scope: &rtdb_identity::PoolAddress, key: &str, now: Millis, width: usize, ticket: u64,
+    ) -> Vec<FollowerPeer> {
+        let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
+        let mut placed: Vec<_> = view.followers(key, now, None).into_iter().take(width)
+            .map(|candidate| FollowerPeer {
+                scope: scope.clone(),
+                addr: candidate.record.addr().to_owned(),
+                node: candidate.key.node,
+                valid_before: view.refresh_by().min(candidate.record.expires_at_millis),
+            })
+            .collect();
+        if !placed.is_empty() {
+            let first = (ticket % placed.len() as u64) as usize;
+            placed.rotate_left(first);
+        }
+        placed
+    }
+
     /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
     pub async fn admits_data_peer(
         records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
@@ -1123,6 +1165,49 @@ mod tests {
             utilization,
             writer_append_capacity: None,
             placement_load: None,
+        }
+    }
+
+    #[test]
+    fn follower_relay_keeps_the_rank_prefix_and_refuses_expired_or_different_peers() {
+        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+
+        let scope = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let pool = Pool::new(scope.pool());
+        let early = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let late = names::NodeId::new(uuid::Uuid::from_u128(2)).unwrap();
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view(50, vec![
+            follower(&early.to_string(), false, 40, 0.0),
+            follower(&late.to_string(), false, 100, 0.0),
+        ])));
+
+        let full = membership.resolve_followers(&scope, "orders", 10, 2, 0);
+        assert_eq!(full.len(), 2);
+        let single = membership.resolve_followers(&scope, "orders", 10, 1, 1);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].node(), full[0].node());
+        let rotated = membership.resolve_followers(&scope, "orders", 10, 2, 1);
+        assert!(rotated.iter().map(FollowerPeer::node).eq(full.iter().rev().map(FollowerPeer::node)));
+        assert!(membership.resolve_followers(&scope, "orders", 50, 2, 0).is_empty());
+
+        for (node, cutoff) in [(early, 40), (late, 50)] {
+            let node_name = node.to_string();
+            let selected = full.iter().find(|peer| peer.node.as_str() == node_name).unwrap();
+            let peer = Certified {
+                scope: scope.clone(), role: PoolRole::Follower, node, key: [0; 32],
+                not_after: std::time::SystemTime::UNIX_EPOCH,
+            };
+            assert!(selected.authenticates(&peer, cutoff - 1));
+            assert!(!selected.authenticates(&peer, cutoff));
+            for different in [
+                Certified { node: names::NodeId::new(uuid::Uuid::from_u128(3)).unwrap(), ..peer.clone() },
+                Certified { role: PoolRole::Member, ..peer.clone() },
+                Certified { scope: PoolAddress::new("cell-b", "pool-a").unwrap(), ..peer.clone() },
+                Certified { scope: PoolAddress::new("cell-a", "pool-b").unwrap(), ..peer.clone() },
+            ] {
+                assert!(!selected.authenticates(&different, cutoff - 1));
+            }
         }
     }
 

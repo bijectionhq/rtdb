@@ -180,6 +180,30 @@
       "require": {
         "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*self\\.exchange\\(stream, addr, request\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
+      "require": {
+        "both follower relay paths use membership evidence for the actual read key": "async fn dial_read_follower\\([\\s\\S]*?let scope = self\\.followers\\.identity\\(\\)\\.scope\\(\\);\\s*let key = Db\\(db_id\\.uuid\\(\\)\\)\\.to_string\\(\\);[\\s\\S]*?for follower in self\\.presence\\.membership\\(\\)\\.resolve_followers\\(&scope, &key, now, width, ticket\\) \\{\\s*match self\\.followers\\.open_follower_adapter\\(&follower, proof, remote\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "follower evidence authenticates the exact live cell pool role and node": "impl FollowerPeer \\{[\\s\\S]*?fn live_at\\(&self, now: Millis\\) -> bool \\{ now < self\\.valid_before \\}\\s*pub\\(crate\\) fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*self\\.live_at\\(now\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.scope\\.same_pool\\(&self\\.scope\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Follower\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(stream, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
+      }
     }
   ]
 }

@@ -351,16 +351,32 @@ impl Dialer {
         }).await.ok_or_else(|| unreachable(addr))?
     }
 
-    pub async fn open_adapter(
+    pub(crate) async fn open_writer_adapter(
         &self,
         addr: &str,
         node: &str,
-        role: PoolRole,
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
     ) -> Result<NetStream> {
         let (stream, peer) = self.dial_alpn(addr, ADAPTER_ALPN).await?;
-        if !peer.scope.same_pool(&self.identity.scope()) || peer.role != role || peer.node.to_string() != node {
+        if !peer.scope.same_pool(&self.identity.scope()) || peer.role != PoolRole::Member || peer.node.to_string() != node {
+            return Err(unauthenticated());
+        }
+        self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
+    }
+
+    pub(crate) async fn open_follower_adapter(
+        &self,
+        follower: &crate::membership::FollowerPeer,
+        proof: rtdb_crypto::ConnectionProof,
+        client_addr: Option<SocketAddr>,
+    ) -> Result<NetStream> {
+        if !follower.live_at(crate::wall_millis(self.wall.as_ref())) {
+            return Err(unauthenticated());
+        }
+        let addr = follower.addr();
+        let (stream, peer) = self.dial_alpn(addr, ADAPTER_ALPN).await?;
+        if !follower.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
             return Err(unauthenticated());
         }
         self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await

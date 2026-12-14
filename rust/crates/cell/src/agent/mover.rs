@@ -79,7 +79,7 @@ impl Mover {
                 hold: hold.ok_or_else(unavailable)?,
             }),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
-                let stream = self.dialer.open_adapter(&addr, &node, rtdb_identity::PoolRole::Member, proof, remote).await?;
+                let stream = self.dialer.open_writer_adapter(&addr, &node, proof, remote).await?;
                 Ok(AdapterWriter::Peer(stream))
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
@@ -110,19 +110,13 @@ impl Mover {
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
         width: usize, ticket: u64,
     ) -> Option<rtdb_net::NetStream> {
-        let view = self.presence.membership().pool(self.residency.seats().pool())?;
+        let scope = self.followers.identity().scope();
+        let key = Db(db_id.uuid()).to_string();
         let now = crate::wall_millis(self.wall.as_ref());
-        let mut placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
-        placed.truncate(width);
-        if !placed.is_empty() {
-            let first = (ticket % placed.len() as u64) as usize;
-            placed.rotate_left(first);
-        }
-        for candidate in placed {
-            let follower = candidate.key.node.as_str();
-            match self.followers.open_adapter(candidate.record.addr(), follower, rtdb_identity::PoolRole::Follower, proof, remote).await {
+        for follower in self.presence.membership().resolve_followers(&scope, &key, now, width, ticket) {
+            match self.followers.open_follower_adapter(&follower, proof, remote).await {
                 Ok(stream) => return Some(stream),
-                Err(error) => tracing::warn!(%db_id, follower, code = %error.code.name, "A follower did not accept a relayed read"),
+                Err(error) => tracing::warn!(%db_id, follower = %follower.node(), code = %error.code.name, "A follower did not accept a relayed read"),
             }
         }
         None

@@ -376,6 +376,21 @@ rule AdapterHandoffPeerDispatched {
         frame.predecessor = predecessor
 }
 
+rule FollowerRelayPeerDispatched {
+    -- The relay uses the requested prefix of the eligible follower rank and rotates within that prefix.
+    -- The selected follower's certificate and freshness are checked after TLS and before sending the adapter opening.
+    when: FollowerRelayPeerWrite(candidate, peer, frame, now)
+    requires: peer.cell == candidate.cell
+        and peer.pool == candidate.pool
+        and peer.role == Follower
+        and peer.node == candidate.node
+        and now < candidate.expires_at
+        and now < candidate.refresh_by
+
+    ensures:
+        frame.destination = peer
+}
+
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
     -- A lookup by writer key or node in the view answers Live, Absent or Unknown.
