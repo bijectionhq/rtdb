@@ -234,8 +234,8 @@ impl Successors for LineageSuccessors {
         let mut followed: Option<publication::File> = None;
         let mut metadata = sealed_object(file.metadata.as_ref())?;
         let mut links = 0;
-        while let Some((key, seal, _)) = metadata {
-            let Some(successor) = self.successor(&key, seal, 0).await? else { break };
+        while let Some((key, seal, _)) = metadata.as_ref() {
+            let Some(successor) = self.successor(key, *seal, 0).await? else { break };
             links += 1;
             if links > SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
