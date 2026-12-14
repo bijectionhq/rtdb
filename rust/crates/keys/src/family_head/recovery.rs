@@ -656,18 +656,79 @@ impl VerifiedCertificateRead {
     pub fn witnessed_now(&self) -> Timestamp { self.witnessed_now }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommittedCertificatePublication {
+    pub revision: NonZeroU64,
+    pub cut: cell::DatabaseCut,
+}
+
+#[derive(Debug)]
+pub enum CertificateReadRefusal {
+    Unavailable(Anomaly),
+    Integrity(Anomaly),
+}
+
+/// A read of the existing publication journal at a quorum-confirmed ReadIndex.
+#[async_trait]
+pub trait CertificatePublications: Send + Sync {
+    /// Select the newest eligible publication for this exact scope and writer.
+    /// Return `None` only if authoritative evidence rules out every candidate.
+    /// An unresolved newer publication or unavailable eligibility evidence yields Unavailable.
+    async fn newest_eligible(
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
+    ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal>;
+}
+
+pub struct CertificateReadPorts<'a, B> {
+    pub publications: &'a dyn CertificatePublications,
+    /// Exact reads within this family's admitted regional custody and publication prefix.
+    pub reader: &'a dyn RecoveryRead,
+    pub authority: &'a dyn RecoveryAuthority,
+    pub builder: &'a B,
+}
+
+impl RegionalFamilyRead {
+    pub async fn read_certificate<B: RecoveryImageBuilder>(
+        &self, active: &RecoveryActivation, database: Uuid, expected_writer: NonZeroU64, ports: CertificateReadPorts<'_, B>,
+    ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
+        let Some(mut selected) = ports.publications.newest_eligible(&self.family, database, expected_writer).await? else {
+            return Ok(None);
+        };
+        for _ in 0..16 {
+            let cut = &selected.cut;
+            if cut.bucket.database != database || cut.writer_epoch != expected_writer {
+                return Err(CertificateReadRefusal::Integrity(fault("Recovery publication names a different database or writer")));
+            }
+            let checked = verify_certificate_read(active, self, cut, ports.reader, ports.authority, ports.builder).await;
+            let Some(current) = ports.publications.newest_eligible(&self.family, database, expected_writer).await? else {
+                return Ok(None);
+            };
+            if current == selected {
+                return checked.map(Some).map_err(classify_certificate_read);
+            }
+            if current.revision == selected.revision {
+                return Err(CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")));
+            }
+            selected = current;
+        }
+        Err(CertificateReadRefusal::Unavailable(Anomaly::from_code(KEY_HOME, "Recovery publication selection is unsettled")))
+    }
+}
+
+fn classify_certificate_read(error: Anomaly) -> CertificateReadRefusal {
+    match &error.kind {
+        Kind::Fault(_) | Kind::Incorrect(_) | Kind::NotFound(NotFoundKind::MissingObject) => CertificateReadRefusal::Integrity(error),
+        _ => CertificateReadRefusal::Unavailable(error),
+    }
+}
+
 /// Check the exact selected committed publication in the regional custody that serves the read.
-/// The caller selects the latest eligible publication from the witness and revalidates that selection before reply.
-pub async fn verify_certificate_read<B: RecoveryImageBuilder>(
-    active: &RecoveryActivation, family: &RegionalFamilyRead, publication: &cell::VerifiedCellCut<'_>,
-    database: Uuid, expected_writer: NonZeroU64, reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
+async fn verify_certificate_read<B: RecoveryImageBuilder>(
+    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut,
+    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<VerifiedCertificateRead> {
-    let cut = publication.database(database)?;
     let bucket = &cut.bucket;
     require_bucket_family(&family.family, bucket)?;
-    if cut.writer_epoch != expected_writer {
-        return Err(fault("Recovery publication belongs to a different writer epoch"));
-    }
     let regional = bucket.regional_keys.iter().find(|key| key.region == family.material.region()).ok_or_else(invalid_bucket)?;
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;

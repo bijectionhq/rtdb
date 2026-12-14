@@ -27,6 +27,9 @@
 -- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the digest of the sealed certificate.
 -- The evidence read checks the exact committed regional copy using the same image and closure checks as restore.
 -- It discards the reconstructed image, reopens the bucket and signed floor, and confirms that the witness still selects the checked family head before returning evidence.
+-- The evidence reader also reopens the newest eligible publication for that database and writer epoch after validating the regional copy.
+-- A newer selection forces another opening, and an ambiguous selection supplies no coverage.
+-- Definitively missing material for the selected committed publication yields an integrity refusal.
 -- Restore alone uses the exact family exposure registration.
 -- The effect consumer checks the outstanding challenge and consults independent live generation evidence before using certified coverage.
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork

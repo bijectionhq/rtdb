@@ -7667,7 +7667,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Before live dispatch, exercise the same canonical bytes and the negative cases with Bijection's verifier and independently live bucket generations.
 - Updated and unrun: `cargo test --locked -p rtdb-keys --lib certificate_retry_uses_the_first_regions_exact_envelope` now checks a signed read with a distinct physical and logical coordinate, missing committed regional bytes, and quorum loss at the final family check.
   The read reuses signed regional opening and checked restore material without exposing the image or registering recovery.
-  Mount publication selection over the current witness and recheck its exact outcome before signing.
+  The published-read protocol reopens the selection after checking the regional copy and starts over on a different commit.
+  The test also covers a changed selection, a newer indeterminate outcome and affirmative absence.
+  Mount publication selection over the current witness before connecting the successful outcome to the authenticated Data route.
   A definitive missing committed object maps to certificate integrity, and ambiguous lookup holds dispatch with typed unavailability.
 - E2 stays disabled until the final owner phase passes FamilyHead.tla through TLC with the declared mutants and reachability controls, qualifies the durable two-of-three witness in three independent regions with quorum-confirmed ReadIndex and no leader leases, and passes concrete runtime fault tests for a partitioned former leader and disk-loss rejoin under a newly committed voter identity.
 - E2 runtime wiring still needs that witness provider, create-only regional family-material and bucket adapters, durable shipping registrations and destruction and issuance journals, keeper-derived tenure and time, and the PC-D1 checked image installer with exact registration CAS and original outcome lookup. Qualify per-class independent current-image restart, the recovery window, restore through later closures, and worst-case physical key and issuance destruction in both regions. An unavailable region has no finite Replica settlement bound.
