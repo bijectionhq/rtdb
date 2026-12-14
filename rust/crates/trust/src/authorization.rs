@@ -20,16 +20,16 @@ pub struct DatabaseTarget {
     id: [u8; 16],
     birth_key: Vec<u8>,
     needed: RightSet,
-}
-
-/// A checked grant for one target and one observation.
-pub struct Authorized<Target> {
-    target: Target,
     chain_digest: [u8; 32],
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
     fresh_until: Tick,
     reader_scope: ReaderScope,
+}
+
+/// A checked grant for one target and one observation.
+pub struct Authorized<Target> {
+    target: Target,
 }
 
 impl Authorized<DatabaseTarget> {
@@ -40,10 +40,10 @@ impl Authorized<DatabaseTarget> {
         let current = capability.observed_roots(now)?;
         let same_target = self.target.cell == *capability.cell() && self.target.pool.as_str() == pool
             && self.target.id == id && self.target.birth_key.as_slice() == birth_key;
-        let same_source = Arc::ptr_eq(&self.roots, capability.root_source());
+        let same_source = Arc::ptr_eq(&self.target.roots, capability.root_source());
         if !decision::advance(
-            same_target && same_source && self.chain_digest == capability.chain_digest(),
-            (self.positions.cell, self.positions.signer),
+            same_target && same_source && self.target.chain_digest == capability.chain_digest(),
+            (self.target.positions.cell, self.target.positions.signer),
             (current.versions().cell, current.versions().signer),
         ) {
             return Err(invalid_grant());
@@ -52,15 +52,15 @@ impl Authorized<DatabaseTarget> {
     }
 
     pub fn reader_scope(&self) -> &ReaderScope {
-        &self.reader_scope
+        &self.target.reader_scope
     }
 
     pub fn into_reader_scope(self) -> ReaderScope {
-        self.reader_scope
+        self.target.reader_scope
     }
 
     pub fn fresh_until(&self) -> Tick {
-        self.fresh_until
+        self.target.fresh_until
     }
 }
 
@@ -81,11 +81,11 @@ pub(crate) fn authorize(
     Ok(Authorized {
         target: DatabaseTarget {
             cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(), needed,
+            chain_digest: capability.chain_digest(),
+            roots: Arc::clone(capability.root_source()),
+            positions: observation.versions(),
+            fresh_until: observation.fresh_until(),
+            reader_scope: labels.reader_scope(rights),
         },
-        chain_digest: capability.chain_digest(),
-        roots: Arc::clone(capability.root_source()),
-        positions: observation.versions(),
-        fresh_until: observation.fresh_until(),
-        reader_scope: labels.reader_scope(rights),
     })
 }

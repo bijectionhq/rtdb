@@ -2488,8 +2488,8 @@ class ShellTests(unittest.TestCase):
     def test_bound_capability_use_mutants(self):
         for law, original, mutant in (
             ("root positions compare only for the same target chain and observation source",
-             "same_target && same_source && self.chain_digest == capability.chain_digest(),",
-             "same_target && self.chain_digest == capability.chain_digest(),"),
+             "same_target && same_source && self.target.chain_digest == capability.chain_digest(),",
+             "same_target && self.target.chain_digest == capability.chain_digest(),"),
             ("root positions compare only for the same target chain and observation source",
              "&& self.target.id == id && self.target.birth_key.as_slice() == birth_key;",
              "&& self.target.id == id;"),
