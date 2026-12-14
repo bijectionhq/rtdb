@@ -13,6 +13,7 @@ use rtdb_outbound::{HttpClient, Infrastructure, TrustAnchors};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{AzureCredentials, AzureObjects};
+use crate::secret::Environment;
 
 pub(super) fn bind_storage(
     declaration: &AzureObjects,
@@ -22,7 +23,7 @@ pub(super) fn bind_storage(
     let credentials = declaration.credentials.as_ref()
         .ok_or_else(|| invalid("Azure Blob Storage requires a configured credential source"))?;
     let credential_endpoint = match credentials {
-        AzureCredentials::ManagedIdentity { ca_certificate, .. } => Some(managed_endpoint(ca_certificate.as_deref())?),
+        AzureCredentials::ManagedIdentity { ca_certificate, .. } => Some(managed_endpoint(ca_certificate.as_deref(), &declaration.environment)?),
         AzureCredentials::WorkloadIdentity { authority, tenant_id, ca_certificate, .. } => {
             Some(AzureCredentialEndpoint::Workload {
                 authority: authority.clone(),
@@ -59,17 +60,17 @@ pub(super) fn bind_storage(
     Ok((objects, source))
 }
 
-fn managed_endpoint(pem: Option<&str>) -> Result<AzureCredentialEndpoint> {
+fn managed_endpoint(pem: Option<&str>, environment: &Environment) -> Result<AzureCredentialEndpoint> {
     if ["IDENTITY_SERVER_THUMBPRINT", "IMDS_ENDPOINT", "MSI_ENDPOINT", "MSI_SECRET"].into_iter()
-        .any(|name| std::env::var_os(name).is_some())
+        .any(|name| environment.get(name).is_some())
     {
         return Err(invalid("The platform Azure managed identity source is unsupported"));
     }
-    let has_header = std::env::var_os("IDENTITY_HEADER").is_some_and(|value| !value.is_empty());
-    match (std::env::var_os("IDENTITY_ENDPOINT"), has_header, pem) {
+    let has_header = environment.get("IDENTITY_HEADER").is_some_and(|value| !value.is_empty());
+    match (environment.get("IDENTITY_ENDPOINT"), has_header, pem) {
         (None, false, None) => Ok(AzureCredentialEndpoint::VirtualMachine),
         (Some(endpoint), true, pem) => {
-            let url = endpoint.into_string().map_err(|_| invalid("Invalid Azure App Service identity endpoint"))?;
+            let url = endpoint.to_owned();
             let anchors = pem.map(|pem| TrustAnchors::from_pem(pem.as_bytes())).transpose()?;
             Ok(AzureCredentialEndpoint::AppService { url, anchors })
         }

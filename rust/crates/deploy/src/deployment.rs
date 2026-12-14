@@ -26,7 +26,7 @@ pub struct Cloud {
     pub trust: PathBuf,
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub identity: IdentitySource,
-    pub registers: S3Location,
+    pub registers: RegistersBucket,
     pub keepers: Keepers,
     pub domain: String,
     #[serde(with = "serde_yaml::with::singleton_map")]
@@ -105,6 +105,13 @@ pub struct CertificateFiles {
     pub private_key: PathBuf,
 }
 
+/// The cell's register bucket. RTDB and Logkeeper mount their namespaces at its root.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistersBucket {
+    pub bucket: String,
+}
+
 /// An S3 bucket and an optional key prefix within it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -136,6 +143,8 @@ pub enum CloudObjects {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AzureObjects {
     pub storage_account: String,
+    #[serde(skip)]
+    pub(crate) environment: crate::secret::Environment,
     pub container: String,
     #[serde(default)]
     pub prefix: Option<String>,

@@ -16,7 +16,7 @@ use rtdb_store::register::{Register, RegisterStore};
 use rtdb_value::names::NodeId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::{S3Location, aws_register_spaces};
+use super::{RegistersBucket, aws_register_spaces};
 
 const BUCKET: &str = "cell.registers";
 const REGION: &str = "eu-north-1";
@@ -52,42 +52,59 @@ impl SignedRequest {
 
 #[tokio::test]
 async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces() {
-    for (root, register_path) in [(None, "registers"), (Some("tenant-a"), "tenant-a/registers")] {
-        let db = DbRef {
-            cell: CellId::new("c1").unwrap(),
-            pool: PoolId::new(DomainId::new("d1").unwrap(), PoolName::new("p1").unwrap()),
-            db: DbId(1),
-        };
-        let head = head_key(&db);
-        let annex = control_record_key(&db, [0; 32]);
-        let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
-        let enrollments = ControlFamily::FenceEnrollment.declaration();
-        let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
-        let requests = capture(root, &db, &annex, &hint, enrollment.as_str()).await;
-        let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census, hint_write, advance_read] =
-            <[SignedRequest; 10]>::try_from(requests).ok().unwrap();
-        register_read.assert_object("GET", &format!("{register_path}/{}", enrollment.as_str()));
-        list_family.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
-        list_namespace.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
-        head_create.assert_object("PUT", &head);
-        assert_eq!(head_create.headers["if-none-match"], "*");
-        assert!(!head_create.headers.contains_key("if-match"));
-        stale_swap.assert_object("PUT", &head);
-        assert_eq!(stale_swap.headers["if-match"], "\"stale\"");
-        assert!(!stale_swap.headers.contains_key("if-none-match"));
-        annex_read.assert_object("GET", &annex);
-        hint_read.assert_object("GET", &hint);
-        census.assert_list("head/");
-        hint_write.assert_object("PUT", &hint);
-        assert_eq!(hint_write.headers["if-none-match"], "*");
-        advance_read.assert_object("GET", "dir/c1/d1/p1/head");
-        assert!(head.starts_with("head/d1/"));
-        assert!(annex.starts_with("head-annex/d1/"));
-        assert!(hint.starts_with("hint/c1/"));
+    let db = DbRef {
+        cell: CellId::new("c1").unwrap(),
+        pool: PoolId::new(DomainId::new("d1").unwrap(), PoolName::new("p1").unwrap()),
+        db: DbId(1),
+    };
+    let head = head_key(&db);
+    let annex = control_record_key(&db, [0; 32]);
+    let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
+    let enrollments = ControlFamily::FenceEnrollment.declaration();
+    let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
+    let requests = capture(&db, &annex, &hint, enrollment.as_str()).await;
+    let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census, hint_write, advance_read] =
+        <[SignedRequest; 10]>::try_from(requests).ok().unwrap();
+    let register_key = format!("registers/{}", enrollment.as_str());
+    register_read.assert_object("GET", &register_key);
+    let facts = crate::iam::Facts {
+        registers: format!("arn:aws:s3:::{BUCKET}"),
+        cell: "c1".to_owned().try_into().unwrap(),
+        pool: None,
+        domain: "d1".to_owned().try_into().unwrap(),
+        node_roles: "arn:aws:iam::123456789012:role/rtdb.c1.*.node".into(),
+        control_role: "arn:aws:iam::123456789012:role/rtdb.c1.control".into(),
+    };
+    let policy = crate::iam::concrete(crate::iam::Root::Cell, &facts).unwrap();
+    let control = policy["control"].as_array().unwrap();
+    for (sid, key) in [
+        ("ControlCellCreateRead", format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers)),
+        ("ControlFenceRecoveryHeads", format!("{}/head/*", facts.registers)),
+        ("ControlTerminalHeadAnnex", format!("{}/head-annex/*", facts.registers)),
+    ] {
+        let statement = control.iter().find(|statement| statement["Sid"] == sid).unwrap();
+        assert_eq!(statement["Resource"], serde_json::json!([key]));
     }
+    list_family.assert_list(&format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
+    list_namespace.assert_list(&format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
+    head_create.assert_object("PUT", &head);
+    assert_eq!(head_create.headers["if-none-match"], "*");
+    assert!(!head_create.headers.contains_key("if-match"));
+    stale_swap.assert_object("PUT", &head);
+    assert_eq!(stale_swap.headers["if-match"], "\"stale\"");
+    assert!(!stale_swap.headers.contains_key("if-none-match"));
+    annex_read.assert_object("GET", &annex);
+    hint_read.assert_object("GET", &hint);
+    census.assert_list("head/");
+    hint_write.assert_object("PUT", &hint);
+    assert_eq!(hint_write.headers["if-none-match"], "*");
+    advance_read.assert_object("GET", "dir/c1/d1/p1/head");
+    assert!(head.starts_with("head/d1/"));
+    assert!(annex.starts_with("head-annex/d1/"));
+    assert!(hint.starts_with("hint/c1/"));
 }
 
-async fn capture(root: Option<&str>, db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
+async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
@@ -117,7 +134,7 @@ async fn capture(root: Option<&str>, db: &DbRef, annex: &str, hint: &str, enroll
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
         .build();
-    let location = S3Location { bucket: BUCKET.into(), prefix: root.map(str::to_owned) };
+    let location = RegistersBucket { bucket: BUCKET.into() };
 
     let serve = async {
         let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();

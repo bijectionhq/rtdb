@@ -259,10 +259,12 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
             let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
             let capped = now.saturating_add(Duration::from_secs(60)).min(next);
             let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
-            monotonic.sleep_until(deadline).await;
+            tokio::select! {
+                () = sender.closed() => return,
+                () = monotonic.sleep_until(deadline) => {}
+            }
             let current = standing(wall.now());
             sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
-            if sender.is_closed() { return; }
         }
     });
     receiver

@@ -237,6 +237,11 @@ impl Config {
     /// against `environment` and refusing environment references everywhere else (Pass O §3.3, N18).
     pub fn decode_with_environment(text: &str, environment: &Environment) -> Result<Self> {
         let mut config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
+        if let Deployment::Cloud(cloud) = &mut config.deployment
+            && let crate::deployment::CloudObjects::Azure(azure) = &mut cloud.objects
+        {
+            azure.environment = environment.azure_managed_identity();
+        }
         config.deployment.validate()?;
         config.process.validate_network(matches!(config.deployment, Deployment::Local(_)))?;
         match &mut config.process {
@@ -255,7 +260,7 @@ impl Config {
     pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
         match &self.process {
             Process::Node(node) => node.spec(&self.deployment, wall),
-            Process::Worker(worker) => worker.spec(wall),
+            Process::Worker(worker) => worker.spec(&self.deployment, wall),
             Process::Follower(follower) => follower.spec(&self.deployment, wall),
             Process::Ingress(ingress) => Ok(ingress.spec()),
             Process::Control(control) => control.spec(),
@@ -326,11 +331,7 @@ impl NodeProcess {
             }
             Pgwire::Off => configuration.server = None,
         }
-        if let Deployment::Cloud(cloud) = deployment {
-            configuration.modules.push(ModuleSettings::CloudWatch {
-                namespace: cloud.metrics.namespace.as_str().to_owned(),
-            });
-        }
+        configure_metrics(&mut configuration, deployment);
         let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();
@@ -368,6 +369,14 @@ impl NodeProcess {
     }
 }
 
+fn configure_metrics(configuration: &mut NodeConfiguration, deployment: &Deployment) {
+    if let Deployment::Cloud(cloud) = deployment {
+        configuration.modules.push(ModuleSettings::CloudWatch {
+            namespace: cloud.metrics.namespace.as_str().to_owned(),
+        });
+    }
+}
+
 impl FollowerProcess {
     /// The keepers' sizing this follower reads hints at.
     pub fn scale(&self) -> Result<Scale> {
@@ -386,7 +395,8 @@ impl FollowerProcess {
     /// The follower's process spec, under `deployment`'s keepers. It writes nothing, so its log limits bound no quota
     /// of its own.
     pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
-        let configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        configure_metrics(&mut configuration, deployment);
         let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();
@@ -423,8 +433,9 @@ impl WorkerProcess {
     }
 
     /// The worker's process spec.
-    pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
-        let configuration = self.configuration(wall)?;
+    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+        let mut configuration = self.configuration(wall)?;
+        configure_metrics(&mut configuration, deployment);
         let memory = configuration.execution_memory(self.memory_limit_bytes.unwrap_or(usize::MAX))?;
         let zone = self.zone.clone().unwrap_or_else(|| "local".to_owned());
         Ok(ProcessSpec {

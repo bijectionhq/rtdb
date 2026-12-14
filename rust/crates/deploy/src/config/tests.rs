@@ -112,6 +112,7 @@ fn a_cloud_node_keeps_its_cloudwatch_destination_with_an_azure_monitor_module() 
 #[test]
 fn a_document_with_a_field_no_section_names_is_refused() {
     for document in [
+        CLOUD.replace("registers: {bucket: registers}", "registers: {bucket: registers, prefix: cells/one}"),
         CLOUD.replace("    domain: pool\n", "    domain: pool\n    region: eu-north-1\n"),
         CLOUD.replace("    cache: /var/lib/rtdb/cache\n", "    cache: /var/lib/rtdb/cache\n    qCellMs: 10\n"),
         format!("{CLOUD}extra: true\n"),

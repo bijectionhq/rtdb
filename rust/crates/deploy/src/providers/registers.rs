@@ -9,7 +9,7 @@ use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
 use rtdb_store::register::Domain;
 use rtdb_value::{error::{Anomaly, Result}, names::{DomainName, PoolName}};
 
-use crate::deployment::{Deployment, S3Location};
+use crate::deployment::{Deployment, RegistersBucket};
 
 /// Binds a pool before its AWS task roles or service can use the cell's domain.
 pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Effects) -> Result<()> {
@@ -69,7 +69,7 @@ pub(super) async fn with_log_objects(
 }
 
 async fn aws_register_spaces(
-    location: &S3Location, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
+    location: &RegistersBucket, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
 ) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
     let controls = open_s3(location, effects, http, aws).await?;
     // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
@@ -111,24 +111,20 @@ impl logkeeper::Objects for LocalHints {
 }
 
 /// The RTDB control registers under the deployment's storage root.
-pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
+pub(super) async fn s3(location: &RegistersBucket, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
     let http = super::aws_http(effects)?;
     let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
     open_s3(location, effects, http, &aws).await
 }
 
 async fn open_s3(
-    location: &S3Location, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
+    location: &RegistersBucket, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
 ) -> Result<rtdb_blob::RegisterSpace> {
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
     cfg.endpoint = aws.endpoint_url().map(str::to_owned);
     let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(aws, Arc::clone(effects.wall()))?);
-    let storage_root = match location.prefix.as_deref() {
-        None | Some("") => StorageRoot::root(),
-        Some(prefix) => StorageRoot::parse(prefix)?,
-    };
-    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
+    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &StorageRoot::root()).await?;
     Ok(opened.registers)
 }
 
