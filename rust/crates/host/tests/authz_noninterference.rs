@@ -177,6 +177,8 @@ impl World {
         let mut writer = self.pg_client(OWNER, MAIN).await;
         apply(&mut writer, "CREATE TABLE visible_rows (_id BIGINT, body TEXT, divisor BIGINT)").await;
         apply(&mut writer, "INSERT INTO visible_rows (_id, body, divisor) VALUES (1, 'visible report', 2)").await;
+        // Both worlds seed the same search projection before any governed rows arrive.
+        apply(&mut writer, "CREATE SEARCH INDEX by_body ON governed_rows (body)").await;
 
         // Native declares the required label and keeps the schema identical in both worlds.
         use arrow_schema::{DataType, Field, Schema};
@@ -229,7 +231,6 @@ impl World {
             .unwrap()
             .into_inner();
         assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
-        apply(&mut writer, "CREATE SEARCH INDEX by_body ON governed_rows (body)").await;
 
         self.seed_data(MAIN, OWNER, TYPED_PUBLIC, TypedVisibility::Public, false).await;
         self.seed_data(MAIN, OWNER, TYPED_GOVERNED, TypedVisibility::Label, hidden).await;
