@@ -141,6 +141,31 @@
       "require": {
         "a configured session write records its configured provenance": "DatabaseAdmission::Configured\\(_\\) => principal\\.configured_provenance\\(database\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "the grant-root set carries accepted terminal revocations without removing or replacing a row": "(?s)pub fn record_revocations\\(.*?for row in &self\\.revocations \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;\\s*\\}\\s*if carried\\.delta\\(accepted\\)\\?\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_transition\\(\\)\\);\\s*\\}\\s*for row in accepted\\.rows\\(\\) \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;",
+        "a data host reads terminal revocations from its grant-root observation": "(?s)pub fn revocations\\(&self\\) -> Result<rtdb_domain::principal_revocation::PrincipalRevocations> \\{.*?for row in self\\.roots\\.revocations\\(\\) \\{\\s*observed\\.observe\\(row\\.clone\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Control carries each recorded terminal revocation into the grant-root stream": "let row = self\\.desk\\.records\\(\\)\\.revoke_principal\\(self\\.desk\\.cell\\(\\), principal\\)\\.await\\?;\\s*self\\.carry_terminal_revocations\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/control.rs"
+      ],
+      "require": {
+        "Control start carries its accepted terminal revocations": "plane\\.record_configured_policy\\([^;]*\\)\\.await\\?;\\s*plane\\.carry_terminal_revocations\\(\\)\\.await\\?;"
+      }
     }
   ]
 }

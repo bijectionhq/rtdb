@@ -196,6 +196,12 @@ impl GrantRoots {
         TrustRootAdmin::new(CellRegister { grants: self }).record_policy(digest).await
     }
 
+    /// Carries Control's accepted terminal revocation snapshot in the root set at the next stream version, unless the
+    /// latest version already carries every row.
+    pub async fn record_revocations(&self, accepted: &rtdb_domain::principal_revocation::PrincipalRevocations) -> Result<()> {
+        TrustRootAdmin::new(CellRegister { grants: self }).record_revocations(accepted).await
+    }
+
     /// An in-band rotation of one cell root, signed under its current rule.
     pub async fn rotate(&self, rotation: Rotation) -> Result<u64> {
         let cell = CellName::try_from(self.cell.as_str().to_owned())?;
@@ -534,6 +540,35 @@ mod tests {
         assert_eq!(second.configured_position(&[2; 32]).unwrap(), stream.position(2).unwrap());
         assert!(second.configured_position(&[1; 32]).is_err(), "a superseded revision admits nothing");
         assert!(grants.record_policy([0; 32]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn data_hosts_observe_every_accepted_terminal_revocation_in_the_grant_root_snapshot() {
+        use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
+
+        let grants = GrantRoots::in_memory().await;
+        let cell = grants.cell.as_str().to_owned();
+        let row = |principal: u8| TerminalPrincipalRevocation::new(cell.clone(), [principal; 32], Uuid::from_u128(principal.into())).unwrap();
+        let mut accepted = PrincipalRevocations::empty(cell.clone());
+        accepted.observe(row(1)).unwrap();
+        assert!(source(&grants, "pool").current().await.unwrap().revocations().unwrap().is_empty());
+
+        grants.record_revocations(&accepted).await.unwrap();
+        grants.record_revocations(&accepted).await.unwrap();
+        let first = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(first.versions().cell, 1, "carrying the same snapshot again records nothing");
+        assert_eq!(first.revocations().unwrap(), accepted);
+
+        accepted.observe(row(2)).unwrap();
+        grants.record_revocations(&accepted).await.unwrap();
+        let second = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(second.versions().cell, 2);
+        assert_eq!(second.revocations().unwrap(), accepted);
+        assert!(second.revocations().unwrap().covers(&first.revocations().unwrap()), "a carried row is never removed");
+
+        let mut conflicting = PrincipalRevocations::empty(cell.clone());
+        conflicting.observe(TerminalPrincipalRevocation::new(cell, [1; 32], Uuid::from_u128(9)).unwrap()).unwrap();
+        assert!(grants.record_revocations(&conflicting).await.is_err(), "a carried row is never replaced");
     }
 
     #[tokio::test]

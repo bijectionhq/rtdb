@@ -6086,3 +6086,12 @@ Every rebound law keeps its strength.
 | `drop-deadline` · the control process's desk takes the deployment's stated legal erasure bound (K11) | **REBOUND** | The destructured sections now also carry `configured_access`. The default-bound substitution remains the mutation. |
 | `funded-clock-range` · each session attempt guards its resolved operations with its claim | **REBOUND** | Each attempt's request now also carries the submit Permit's provenance; the law binds that call too. The existing mutations remain applicable. |
 | `submit-reader-scope` · typed Submit consumes the exact capability projection for the effects that can be selected | **REBOUND** | A configured grant now records its provenance; the capability projection, tag refusal without provenance and exact rights remain bound. The existing mutations remain applicable. |
+
+## Terminal revocations in the grant-root snapshot (authz root item 6)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-authority-cut` · the grant-root set carries accepted terminal revocations without removing or replacing a row | **ADDED** | The successor folds the carried rows before the accepted snapshot. Dropping the carried rows fails. |
+| `authz-authority-cut` · a data host reads terminal revocations from its grant-root observation | **ADDED** | Reading none of the carried rows fails. |
+| `authz-authority-cut` · Control carries each recorded terminal revocation into the grant-root stream | **ADDED** | Removing the carry after the create-only row fails. |
+| `authz-authority-cut` · Control start carries its accepted terminal revocations | **ADDED** | Removing the start-time catch-up fails. |

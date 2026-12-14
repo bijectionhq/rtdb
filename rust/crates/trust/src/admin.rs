@@ -122,6 +122,27 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         }
     }
 
+    /// Carries Control's accepted terminal revocation snapshot `accepted` in the root set unless the latest set
+    /// already carries every row. A concurrent recorder of a covering snapshot settles the call.
+    pub async fn record_revocations(&self, accepted: &rtdb_domain::principal_revocation::PrincipalRevocations) -> Result<()> {
+        let carries = |set: &crate::capability::RootSet| -> Result<bool> {
+            let mut carried = rtdb_domain::principal_revocation::PrincipalRevocations::empty(accepted.cell().to_owned());
+            for row in set.revocations() {
+                carried.observe(row.clone())?;
+            }
+            Ok(carried.covers(accepted))
+        };
+        let held = self.register.current().await?;
+        if carries(&held.value)? {
+            return Ok(());
+        }
+        let next = held.value.record_revocations(accepted)?;
+        match self.register.publish(held.successor(next)?).await {
+            Ok(()) => Ok(()),
+            Err(error) => if carries(&self.register.current().await?.value)? { Ok(()) } else { Err(error) },
+        }
+    }
+
     /// Applies an in-band rotation of one cell root, signed under its current rule.
     pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<u64> {
         let held = self.register.current().await?;

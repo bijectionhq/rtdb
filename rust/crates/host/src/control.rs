@@ -88,6 +88,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     if active {
         let realm = rtdb_domain::names::CellName::try_from(identity.scope().cell.to_string())?;
         plane.record_configured_policy(configured_access.policy_digest(&realm)?).await?;
+        plane.carry_terminal_revocations().await?;
     }
     let membership = Arc::clone(plane.membership());
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);

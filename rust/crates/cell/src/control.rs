@@ -746,7 +746,22 @@ impl ControlPlane {
     /// Records a terminal revocation at Control and returns its stable register identity.
     pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
         let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
+        self.carry_terminal_revocations().await?;
         Ok(row.revocation_id())
+    }
+
+    /// Carries Control's accepted terminal revocation snapshot in the cell's grant-root stream, so that data hosts
+    /// observe every accepted revocation in the snapshot they already read, and wakes the data pools' nodes when a
+    /// revision was recorded. Control start repeats it, so a crash after the row was created only delays the carry.
+    pub async fn carry_terminal_revocations(&self) -> Result<()> {
+        let accepted = self.desk.records().terminal_principal_revocations(self.desk.cell()).await?;
+        let before = self.grant_root_set().await?.version();
+        self.grant_roots.record_revocations(&accepted).await?;
+        let after = self.grant_root_set().await?.version();
+        if after != before {
+            self.push_grant_roots(after).await;
+        }
+        Ok(())
     }
 
     /// Records the cell's effective configured access policy as the latest grant-root revision when it differs, and

@@ -559,14 +559,16 @@ pub enum RootTransition {
 }
 
 /// The cell's grant root set: every root a chain of any pool of the cell may name, registered once for the cell and
-/// rotated in-band, and the latest ordered revision of the cell's configured access policy. A pool's own signer is
-/// not in it.
+/// rotated in-band, the latest ordered revision of the cell's configured access policy, and every terminal principal
+/// revocation Control has accepted, so that data hosts observe them in the snapshot they already read. A pool's own
+/// signer is not in it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RootSetWire", into = "RootSetWire")]
 pub struct RootSet {
     version: u64,
     roots: BTreeMap<RootId, Root>,
     configured_policy: Option<PolicyRevision>,
+    revocations: Vec<rtdb_domain::principal_revocation::TerminalPrincipalRevocation>,
 }
 
 /// The digest of the cell's effective configured access policy and the root-set version that recorded it.
@@ -589,13 +591,14 @@ struct RootSetWire {
     version: u64,
     roots: BTreeMap<RootId, Root>,
     configured_policy: Option<PolicyRevision>,
+    revocations: Vec<rtdb_domain::principal_revocation::TerminalPrincipalRevocation>,
 }
 
 impl TryFrom<RootSetWire> for RootSet {
     type Error = Anomaly;
 
     fn try_from(wire: RootSetWire) -> Result<Self> {
-        let set = Self { version: wire.version, roots: wire.roots, configured_policy: wire.configured_policy };
+        let set = Self { version: wire.version, roots: wire.roots, configured_policy: wire.configured_policy, revocations: wire.revocations };
         if !set.valid() {
             return Err(invalid_transition());
         }
@@ -605,7 +608,7 @@ impl TryFrom<RootSetWire> for RootSet {
 
 impl From<RootSet> for RootSetWire {
     fn from(set: RootSet) -> Self {
-        Self { version: set.version, roots: set.roots, configured_policy: set.configured_policy }
+        Self { version: set.version, roots: set.roots, configured_policy: set.configured_policy, revocations: set.revocations }
     }
 }
 
@@ -638,7 +641,34 @@ impl RootSet {
             return Err(invalid_transition());
         }
         let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
-        let next = Self { version, roots: self.roots.clone(), configured_policy: Some(PolicyRevision { digest, version }) };
+        let next = Self { version, configured_policy: Some(PolicyRevision { digest, version }), ..self.clone() };
+        if !next.valid() {
+            return Err(invalid_transition());
+        }
+        Ok(next)
+    }
+
+    /// Every terminal principal revocation Control accepted, in canonical principal order.
+    pub fn revocations(&self) -> &[rtdb_domain::principal_revocation::TerminalPrincipalRevocation] {
+        &self.revocations
+    }
+
+    /// The successor that carries every row of Control's accepted terminal revocation snapshot `accepted` at the next
+    /// version. Rows are never removed or replaced, and a snapshot that adds nothing is refused, so each carried row
+    /// is recorded once.
+    pub fn record_revocations(&self, accepted: &rtdb_domain::principal_revocation::PrincipalRevocations) -> Result<Self> {
+        let mut carried = rtdb_domain::principal_revocation::PrincipalRevocations::empty(accepted.cell().to_owned());
+        for row in &self.revocations {
+            carried.observe(row.clone())?;
+        }
+        if carried.delta(accepted)?.is_empty() {
+            return Err(invalid_transition());
+        }
+        for row in accepted.rows() {
+            carried.observe(row.clone())?;
+        }
+        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let next = Self { version, revocations: carried.rows().cloned().collect(), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());
         }
@@ -646,7 +676,9 @@ impl RootSet {
     }
 
     pub fn valid(&self) -> bool {
-        self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
+        self.revocations.windows(2).all(|pair| pair[0].principal() < pair[1].principal() && pair[0].cell() == pair[1].cell())
+            && self.revocations.iter().all(|row| !row.revocation_id().is_nil())
+            && self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
             && self.roots.len() <= MAX_ROOTS
             && self.roots.iter().all(|(id, root)| {
                 root.version > 0
@@ -814,6 +846,16 @@ impl PoolRoots {
     /// The observed root set's position in the active epoch's grant-root stream.
     pub fn position(&self) -> Option<Result<AuthorityPosition>> {
         self.stream.map(|stream| stream.position(self.roots.version))
+    }
+
+    /// The terminal principal revocations Control accepted, as this observation carries them: a data host decides an
+    /// operator Permit against them exactly as Control does.
+    pub fn revocations(&self) -> Result<rtdb_domain::principal_revocation::PrincipalRevocations> {
+        let mut observed = rtdb_domain::principal_revocation::PrincipalRevocations::empty(self.cell.as_str().to_owned());
+        for row in self.roots.revocations() {
+            observed.observe(row.clone())?;
+        }
+        Ok(observed)
     }
 
     /// The position of the configured access policy `digest` in this observation's grant-root stream: the root-set
