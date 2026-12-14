@@ -175,9 +175,10 @@ impl AttachmentAccess {
 
     /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
     pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
+        static NONE: rtdb_domain::tenant::ExplicitCeilings = rtdb_domain::tenant::ExplicitCeilings::NONE;
         match self {
             Self::Restricted { ceilings, .. } => ceilings,
-            Self::Open | Self::Closed => &rtdb_domain::tenant::ExplicitCeilings::NONE,
+            Self::Open | Self::Closed => &NONE,
         }
     }
 
