@@ -10,6 +10,8 @@ mod observations;
 mod admin;
 #[path = "noninterference/health.rs"]
 mod health;
+#[path = "noninterference/cell.rs"]
+mod cell_visibility;
 #[allow(dead_code)]
 #[path = "wire_support/mod.rs"]
 mod wire;

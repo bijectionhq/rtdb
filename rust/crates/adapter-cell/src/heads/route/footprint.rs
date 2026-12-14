@@ -110,7 +110,8 @@ impl BoundHeads {
                     return Err(crate::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
-                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|_| Reason::Unavailable(Empty {}))? else {
+                    let Some((key, route)) = node.access.moved_from(grant.pool, database, self.principal.tenant_member())
+                        .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
                         return Err(unauthorized());
                     };
                     admit(&key)?;

@@ -576,9 +576,11 @@ impl HeadAccess {
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
-    pub async fn published_birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
+    pub async fn admitted_birth_feed_key(
+        &self, database: Uuid, member: Option<rtdb_value::tenant::TenantMember<'_>>,
+    ) -> Result<Option<Vec<u8>>> {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
-        Ok(binding.filter(|binding| !binding.access.is_hidden())
+        Ok(binding.filter(|binding| binding.access.admits(member))
             .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
     }
 
@@ -599,15 +601,17 @@ impl HeadAccess {
     }
 
     /// Reopens the source departure and current verified destination for a covered read.
-    pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
+    pub async fn moved_from(
+        &self, source_pool: &str, database: Uuid, member: Option<rtdb_value::tenant::TenantMember<'_>>,
+    ) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let source = Pool::new(source_pool);
+        let Some(named) = records.binding(&self.cell, db).await? else { return Ok(None); };
+        if !named.access.admits(member) { return Ok(None); }
         if !records.has_move_from(&self.cell, &source, db).await? {
             return Ok(None);
         }
-        let Some(named) = records.binding(&self.cell, db).await? else { return Ok(None); };
-        if named.access.is_hidden() { return Ok(None); }
         let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
         let log = self.logs.of(&route.value.pool).await?.database(database);
         let head = match log.head().await {

@@ -1,0 +1,227 @@
+use rtdb_adapter_api::cell::v1 as cell;
+use rtdb_adapter_server::{cell::heads::route::NodeHeads, protocol::verbs};
+use rtdb_cell::{
+    head_access::{HeadAccess, SealedChangesReader},
+    records::{NameRecord, NamedRecord},
+    registers::Registers,
+};
+use rtdb_crypto::{ConnectionProof, signed::Signed};
+use rtdb_effects::{WallClock, WallTime};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_trust::{
+    capability::{
+        Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootTransition,
+    },
+    trust_roots::TrustRootFreshness,
+};
+use rtdb_value::{
+    names::{CellName, PoolName, RootId},
+    tenant::{TenantSelector, TenantSelectors},
+    timestamp::Timestamp,
+};
+
+use super::*;
+use fixtures::sealed::{CellLogs, seal_with_hold};
+
+#[tokio::test]
+async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
+    let before = World::start(Difference::TenantExists, false).await;
+    let after = World::start(Difference::TenantExists, true).await;
+    let db = Db(uuid::Uuid::from_bytes(database_id(TENANT)));
+    let cell = Cell::new("cell");
+    let pool = Pool::new("pool");
+    let realm = CellName::try_from("cell".to_owned()).unwrap();
+    let owner_key = [21; 32];
+    let visitor_key = [22; 32];
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let issuer = PoolSigner::new(1, &[19; 32]);
+    let root = RootId::try_from("tenant-fixture".to_owned()).unwrap();
+    let roots = RootSet::genesis()
+        .apply(RootTransition::Register {
+            id: root.clone(),
+            ceiling: RootCeiling {
+                coverage: Coverage::Cell,
+                rights,
+            },
+            rule: issuer.slot().rule(),
+        })
+        .unwrap();
+    let monotonic = rtdb_effects::system::monotonic();
+    let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    current.install(
+        PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, None),
+        monotonic.now(),
+    );
+    let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(500_000_000.into()));
+    let now = wall.now();
+    let auth = Authenticator::open(
+        AuthConfig::Disabled,
+        before.running.node.memory().clone(),
+        Arc::clone(&monotonic),
+        None,
+    )
+    .await
+    .unwrap();
+    let principal = |subject_key| {
+        let leaf = Leaf {
+            cell: realm.clone(),
+            root: RootRef::Operator(root.clone()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key,
+            coverage: Coverage::Cell,
+            rights,
+            expires_at: Timestamp(now.as_micros() + 10_000_000),
+            access: None,
+        };
+        let chain = Chain::single_leaf(
+            leaf.cell.clone(),
+            leaf.root.clone(),
+            leaf.root_version,
+            Signed::sign(&leaf, &issuer).unwrap(),
+        )
+        .unwrap();
+        auth.admit_capability_chain(
+            &chain.encode_cbor(),
+            ConnectionProof::Keyed(subject_key),
+            rtdb_auth::ChainBearer::KeyOnly,
+            &current,
+            WallTime::from_micros(now.as_micros()),
+        )
+        .unwrap()
+    };
+    let visitor = principal(visitor_key);
+    let owner = principal(owner_key);
+
+    let absent_records = Registers::in_memory();
+    let private_records = Registers::in_memory();
+    let allowed = TenantSelectors::provision(
+        TenantSelector::CapabilityKey {
+            cell: realm,
+            key_digest: owner_key,
+        },
+        None,
+    )
+    .unwrap();
+    let records = private_records.control_records();
+    records
+        .create_named(
+            &cell,
+            db,
+            &NamedRecord {
+                birth_access: Some(TenantAccess::restricted(allowed)),
+                ..NamedRecord::new(TENANT)
+            },
+        )
+        .await
+        .unwrap();
+    records
+        .claim_route(&cell, TENANT, &pool, db, true)
+        .await
+        .unwrap();
+    records
+        .put_name(&pool, TENANT, None, &NameRecord::bound(db))
+        .await
+        .unwrap();
+
+    let before_logs = Arc::new(CellLogs(before.running.cell.logs().clone()));
+    let after_logs = Arc::new(CellLogs(after.running.cell.logs().clone()));
+    let heads = |registers, logs: Arc<CellLogs>| {
+        let heads = NodeHeads::new(
+            HeadAccess::new(registers, logs, None, cell.clone()),
+            &rtdb_history::frame_facts::AlignedFacts,
+        );
+        heads.attach_pool_watch(
+            pool.to_string(),
+            Arc::clone(&monotonic),
+            Arc::clone(&wall),
+            Arc::clone(&current),
+        );
+        heads
+    };
+    let absent = heads(absent_records, before_logs);
+    let private = heads(private_records.clone(), Arc::clone(&after_logs));
+    let request = cell::RouteRequest {
+        database_id: db.0.as_bytes().to_vec().into(),
+    };
+    let left = verbs::database_route(&absent.bind(visitor.clone(), None), request.clone())
+        .await
+        .unwrap();
+    let right = verbs::database_route(&private.bind(visitor.clone(), None), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(left, right);
+    assert!(matches!(
+        right.outcome,
+        Some(cell::route_reply::Outcome::Refusal(data::Refusal {
+            reason: Some(data::refusal::Reason::Unauthorized(_)),
+            ..
+        }))
+    ));
+    let visible = verbs::database_route(&private.bind(owner.clone(), None), request)
+        .await
+        .unwrap();
+    assert!(
+        matches!(visible.outcome, Some(cell::route_reply::Outcome::Route(route)) if route.pool == "pool")
+    );
+
+    after
+        .tenant
+        .as_ref()
+        .unwrap()
+        .maintenance()
+        .park_cold()
+        .await
+        .unwrap();
+    after.running.cell.logs().set_time(500_000_000);
+    let terminal = seal_with_hold(
+        &after_logs,
+        &private_records,
+        TENANT,
+        db,
+        Db(uuid::Uuid::from_u128(123)),
+        None,
+        Some(Timestamp(1_000_000_000)),
+    )
+    .await;
+    private.attach_sealed_changes_reader(SealedChangesReader::new(
+        pool,
+        after.running.cell.storage().clone(),
+    ));
+    let request = data::SealedChangesRequest {
+        database_id: db.0.as_bytes().to_vec().into(),
+        through: Some(terminal),
+        interests: vec![data::Interest {
+            id: 1,
+            target: Some(data::interest::Target::Selection(data::Selection {
+                table: Some(table(TYPED_PUBLIC)),
+                places: vec![bytes::Bytes::from_static(b"one")],
+                ..Default::default()
+            })),
+        }],
+        ..Default::default()
+    };
+    let left = verbs::sealed_changes(&absent.bind(visitor.clone(), None), request.clone())
+        .await
+        .unwrap();
+    let right = verbs::sealed_changes(&private.bind(visitor, None), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(left, right);
+    assert!(
+        matches!(right.outcome, Some(data::sealed_changes_reply::Outcome::Refusal(refusal))
+        if refusal.work.is_empty() && refusal.edep_evidence.is_none() && refusal.registry_owners.is_empty())
+    );
+    let visible = verbs::sealed_changes(&private.bind(owner, None), request)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            visible.outcome,
+            Some(data::sealed_changes_reply::Outcome::Page(_))
+        ),
+        "{visible:?}"
+    );
+    before.stop().await;
+    after.stop().await;
+}

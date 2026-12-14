@@ -234,7 +234,8 @@ impl BoundHeads {
         for armed in page.deadlines {
             let database = armed.db.0;
             if !birth_keys.contains_key(&database) {
-                let key = self.heads.access.published_birth_feed_key(database).await.map_err(|error| refusal(&error))?;
+                let key = self.heads.access.admitted_birth_feed_key(database, self.principal.tenant_member())
+                    .await.map_err(|error| refusal(&error))?;
                 birth_keys.insert(database, key);
             }
             let Some(birth_key) = birth_keys[&database].as_deref() else { continue };
@@ -274,6 +275,7 @@ impl BoundHeads {
         struct CapabilityGate<'a> {
             access: &'a HeadAccess,
             capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
+            member: Option<rtdb_value::tenant::TenantMember<'a>>,
             now: rtdb_effects::WallTime,
             readable: std::collections::BTreeMap<Db, bool>,
         }
@@ -283,7 +285,7 @@ impl BoundHeads {
                 // Read authority for the due's table is the same feed right as for an exact selection.
                 let db = due.db;
                 if let Some(&known) = self.readable.get(&db) { return Ok(known); }
-                let birth_key = self.access.published_birth_feed_key(db.0).await?;
+                let birth_key = self.access.admitted_birth_feed_key(db.0, self.member).await?;
                 let reads = match birth_key.as_deref() {
                     Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
                     None => false,
@@ -292,7 +294,10 @@ impl BoundHeads {
                 Ok(reads)
             }
         }
-        let admits = CapabilityGate { access: &self.heads.access, capability, now, readable: std::collections::BTreeMap::new() };
+        let admits = CapabilityGate {
+            access: &self.heads.access, capability, member: self.principal.tenant_member(), now,
+            readable: std::collections::BTreeMap::new(),
+        };
         let page = self.heads.access.fired_row_deadlines(request.pool.as_str(), &selection, resume.as_ref(), request.limit, admits)
             .await.map_err(|error| refusal(&error))?;
         let mut dues = Vec::with_capacity(page.dues.len());

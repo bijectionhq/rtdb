@@ -80,6 +80,8 @@ The hosted Data catalog and the Cell pool resolver return the same missing-bindi
 Native compares the enrollment with the read attachment's database id, birth key and logical pool before opening a read.
 Session checks the publication audience for every exact replica reader, and a chain requires the enrolled cell as well as the shared exact database check.
 Cell-heads reads and pool attachments use the same policy for a database birth.
+Capability Route and sealed-feed admission check the proved member against the published audience before reading protected route or archive evidence.
+An authenticated member check also precedes a departure lookup that may disclose a destination.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.
 The public health probes are served after listener bind, and readiness ends when the listener starts draining.

@@ -2215,6 +2215,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-root-observation-cell", law, original, (mutant,))
 
+    def test_cell_published_audience_mutants(self):
+        for law, original, mutant in (
+            ("a capability route proves published membership before matching its coverage",
+             "self.heads.access.route(db, |access| access.admits(member), |_| Ok(true))",
+             "self.heads.access.route(db, |_| true, |_| Ok(true))"),
+            ("a capability feed obtains the birth key only for its proved member",
+             "node.access.admitted_birth_feed_key(db, principal.tenant_member()).await?",
+             "node.access.birth_feed_key(db).await?"),
+            ("a move disclosure checks tenant membership before reading departure evidence",
+             "if !named.access.admits(member) { return Ok(None); }",
+             "if named.access.is_hidden() { return Ok(None); }"),
+        ):
+            self.check_rejected_replacements("cell-published-audience", law, original, (mutant,))
+
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
             ("an exact receipt namespace frames the original birth key",
@@ -4382,7 +4396,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "fork-filter-opening", "the feed grant must cover the childs birth key and database",
-            "let key = node.access.published_birth_feed_key(db).await?;",
+            "let key = node.access.admitted_birth_feed_key(db, principal.tenant_member()).await?;",
             ("let key = node.access.birth_feed_key(db).await?;",),
         )
 
@@ -4635,7 +4649,7 @@ class ShellTests(unittest.TestCase):
             ("attach publishes one route with or without a name",
              "self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;", ("let _ = db;",)),
             ("unpublished forks do not yield an admission birth key",
-             "binding.filter(|binding| !binding.access.is_hidden())",
+             "binding.filter(|binding| binding.access.admits(member))",
              ("binding",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)

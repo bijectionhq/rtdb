@@ -344,8 +344,9 @@ impl BoundHeads {
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            // A capability's rights on the database decide below, not the tenant's principal list.
-            let found = self.heads.access.route(db, |_| true, |_| Ok(true)).await.map_err(|error| refusal(&error))?;
+            let member = self.principal.tenant_member();
+            let found = self.heads.access.route(db, |access| access.admits(member), |_| Ok(true))
+                .await.map_err(|error| refusal(&error))?;
             let (birth_key, route) = match found {
                 Ok(found) => found,
                 // An unknown database answers as one the capability does not cover: no existence leaks.
@@ -383,7 +384,9 @@ impl BoundHeads {
             capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
             if watch.confirm_interval(&self.heads, &self.principal, db).await.is_ok() {
                 (db, watch.serving_pool().to_owned())
-            } else if let Some((birth_key, route)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
+            } else if let Some((birth_key, route)) = self.heads.access.moved_from(
+                capability.pool().as_str(), db, self.principal.tenant_member(),
+            ).await.map_err(|error| refusal(&error))? {
                 let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
                 if capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
                     self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {

@@ -11,6 +11,7 @@ use rtdb_value::id::{EntityId, TableRef};
 use rtdb_value::value::Value;
 
 use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 #[tokio::test]
 async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() {
@@ -30,6 +31,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     assert!(running.node.catalog().database(MAIN).is_err());
     let absent = probe(&client, &base).await;
     assert_eq!(healthy, absent);
+    let operator_absent = operator_observations(&client, &base).await;
 
     let database = uuid::Uuid::from_u128(481);
     let logs = running.cell.logs();
@@ -73,6 +75,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     assert!(matches!(serving.placed().health().status(), AttachmentHealth::Failed(_)));
     let failed = probe(&client, &base).await;
     assert_eq!(failed, absent);
+    assert_eq!(operator_observations(&client, &base).await, operator_absent);
     assert_eq!(failed.iter().map(|(status, _, body)| (status.as_u16(), body.as_str())).collect::<Vec<_>>(),
         [(200, "Started."), (200, "Alive."), (200, "Ready.")]);
 
@@ -81,6 +84,22 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     running.node.detach_local(MAIN.into()).await.unwrap();
     seat.shutdown().await.unwrap();
     running.stop().await;
+}
+
+async fn operator_observations(client: &HttpClient<Infrastructure>, base: &str) -> Vec<(http::StatusCode, String)> {
+    let credential = STANDARD.encode(format!("{READER}:{PASSWORD}"));
+    let mut replies = Vec::new();
+    for (method, path, expected) in [(http::Method::GET, "metrics", http::StatusCode::OK),
+        (http::Method::POST, "system/finish-block?db=rtdb", http::StatusCode::NOT_FOUND)] {
+        let request = http::Request::builder().method(method).uri(format!("{base}/{path}"))
+            .header(http::header::AUTHORIZATION, format!("Basic {credential}"))
+            .body(bytes::Bytes::new()).unwrap();
+        let reply = client.stream(request, NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(4096).unwrap()).await.unwrap();
+        let status = reply.status();
+        assert_eq!(status, expected, "{path}");
+        replies.push((status, reply.text().await.unwrap()));
+    }
+    replies
 }
 
 async fn probe(client: &HttpClient<Infrastructure>, base: &str) -> Vec<(http::StatusCode, http::HeaderMap, String)> {

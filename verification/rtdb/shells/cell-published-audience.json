@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
+      "require": {
+        "a capability route proves published membership before matching its coverage": "let member = self\\.principal\\.tenant_member\\(\\);\\s*let found = self\\.heads\\.access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\)\\)[\\s\\S]+?capability\\.rights_on"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"],
+      "require": {
+        "a capability feed obtains the birth key only for its proved member": "let key = node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\?;\\s*self\\.confirm_key\\(node, principal, db, labels, key\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/head_access.rs"],
+      "require": {
+        "a move disclosure checks tenant membership before reading departure evidence": "pub async fn moved_from\\([\\s\\S]+?let Some\\(named\\) = records\\.binding\\(&self\\.cell, db\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*if !named\\.access\\.admits\\(member\\) \\{ return Ok\\(None\\); \\}\\s*if !records\\.has_move_from"
+      }
+    }
+  ]
+}

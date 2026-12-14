@@ -56,7 +56,7 @@ impl PoolWatch {
     pub(in crate::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
     ) -> Result<FeedInterval> {
-        let key = node.access.published_birth_feed_key(db).await?;
+        let key = node.access.admitted_birth_feed_key(db, principal.tenant_member()).await?;
         self.confirm_key(node, principal, db, labels, key)
     }
 
@@ -158,7 +158,7 @@ impl Subscriber {
 
             let feed_advanced = self.catch_up
                 || self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
-            match node.access.moved_from(watch.serving_pool(), self.database).await {
+            match node.access.moved_from(watch.serving_pool(), self.database, self.principal.tenant_member()).await {
                 Ok(Some((key, route))) if key == self.interval.start => {
                     self.ended = true;
                     self.emit(Event::Rescoped(proto::SubscriptionRescoped {
