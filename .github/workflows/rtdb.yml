@@ -446,16 +446,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/verus-x86-linux
           key: verus-${{ env.VERUS_COMMIT }}-x86-linux
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      # Outside the RTDB checkout, so that Cargo does not take vstd for a member of RTDB's workspace.
+      - name: Fetch Verus
         if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          repository: verus-lang/verus
-          ref: ${{ env.VERUS_COMMIT }}
-          path: verus
-          persist-credentials: false
+        run: |
+          git init -q "$RUNNER_TEMP/verus"
+          git -C "$RUNNER_TEMP/verus" fetch -q --depth 1 https://github.com/verus-lang/verus.git "$VERUS_COMMIT"
+          git -C "$RUNNER_TEMP/verus" checkout -q FETCH_HEAD
       - name: Build and stage Verus
         if: steps.cache.outputs.cache-hit != 'true'
-        working-directory: verus/source
+        working-directory: ${{ runner.temp }}/verus/source
         run: |
           ./tools/get-z3.sh
           rustup toolchain install
