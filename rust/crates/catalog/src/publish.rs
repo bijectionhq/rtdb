@@ -191,6 +191,10 @@ impl TableLeaves {
                 return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
                     "A live file requires a lifetime in the partition named by its descriptor"));
             }
+            if leaf.masks.keys().any(|name| !leaf.live.contains_key(name)) {
+                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
+                    "A file mask requires a live file in the same partition"));
+            }
         }
         Ok(Self { by_prefix, by_name })
     }
@@ -205,7 +209,11 @@ impl TableLeaves {
         let name = file.meta().object.name;
         let prefix = file.meta().part.clone();
         if self.by_name.get(&name).is_some_and(|previous| *previous != prefix) {
-            self.edit(&name, |leaf| { leaf.life.remove(&name); });
+            self.edit(&name, |leaf| {
+                leaf.life.remove(&name);
+                leaf.live.remove(&name);
+                leaf.masks.remove(&name);
+            });
         }
         self.by_name.insert(name, prefix.clone());
         let leaf = Arc::make_mut(self.by_prefix.entry(prefix).or_default());
