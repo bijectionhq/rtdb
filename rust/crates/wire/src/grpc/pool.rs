@@ -7,10 +7,6 @@ use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 use crate::gateway::v1::PoolTarget;
 
 pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
-pub const OWNER_RELAY_FEATURE: &str = "changes.owner-relay";
-pub const FAMILY_RELAY_FEATURE: &str = "typed.family-member-relay";
-pub const FAMILY_RELAY_CAPABILITIES_PATH: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
-pub const FAMILY_SCAN_PATH: &str = "/rtdb.data.v1.Data/FamilyScan";
 
 /// Selects the pool for this RPC on a shared ingress channel.
 pub fn target<T>(request: &mut Request<T>, pool: &PoolName) {
@@ -39,23 +35,6 @@ fn set_target<T>(request: &mut Request<T>, pool: &PoolName, authorized_pool: Opt
 pub struct PoolRoute {
     pub pool: PoolName,
     pub authorized_pool: Option<PoolName>,
-}
-
-/// The feed RPC paths that can address a different pool through a certified home pool.
-pub fn owner_feed_path(path: &str) -> bool {
-    matches!(path, "/rtdb.data.v1.Data/Changes" | "/rtdb.data.v1.Data/SealedChanges")
-}
-
-/// The finite set of RPCs with target-side cross-pool admission.
-pub fn authorized_pool_feature(path: &str) -> Option<&'static str> {
-    if owner_feed_path(path) {
-        return Some(OWNER_RELAY_FEATURE);
-    }
-    match path {
-        FAMILY_RELAY_CAPABILITIES_PATH
-        | "/rtdb.data.v1.Data/FamilyMemberPage" | "/rtdb.data.v1.Data/DescendantBindingProbe" => Some(FAMILY_RELAY_FEATURE),
-        _ => None,
-    }
 }
 
 /// Decodes and consumes the sole request selector before any pool is contacted.

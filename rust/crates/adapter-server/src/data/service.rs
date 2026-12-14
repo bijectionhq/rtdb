@@ -60,7 +60,7 @@ use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
-use rtdb_wire::grpc::pool::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
+use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -1745,7 +1745,7 @@ mod tests {
             (data_paths::CHANGES, Route::OwnerChanges),
             (data_paths::SEALED_CHANGES, Route::OwnerSealedChanges),
         ] {
-            assert!(rtdb_wire::grpc::pool::owner_feed_path(path));
+            assert!(rtdb_adapter_api::pool_relay::owner_feed_path(path));
             assert_eq!(DataService::route(path), Some(route));
         }
 
@@ -1768,11 +1768,9 @@ mod tests {
     fn family_relay_requires_the_target_member_listener() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_FEATURES, FAMILY_RELAY_FEATURE.parse().unwrap());
-        assert_eq!(data_paths::FAMILY_SCAN, rtdb_wire::grpc::pool::FAMILY_SCAN_PATH);
-        assert_eq!(data_paths::FAMILY_RELAY_CAPABILITIES, rtdb_wire::grpc::pool::FAMILY_RELAY_CAPABILITIES_PATH);
         for path in [data_paths::FAMILY_MEMBER_PAGE, data_paths::DESCENDANT_BINDING_PROBE] {
             assert_eq!(DataService::route(path), Some(Route::FamilyMember));
-            assert_eq!(rtdb_wire::grpc::pool::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
+            assert_eq!(rtdb_adapter_api::pool_relay::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
         }
         require_features(&metadata, false, true, false).unwrap();
         assert!(advertised_capabilities(false, true, false).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));

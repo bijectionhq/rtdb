@@ -54,15 +54,16 @@
         "rust/crates/grpc/src/router.rs"
       ],
       "require": {
-        "FX6 only a cell ingress connection can drive a scan or its capability probe": "if matches!\\(request\\.uri\\(\\)\\.path\\(\\), FAMILY_SCAN_PATH \\| FAMILY_RELAY_CAPABILITIES_PATH\\) && ingress\\.is_none\\(\\) \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
+        "FX6 only a cell ingress connection can drive a scan or its capability probe": "if ingress_only_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) && ingress\\.is_none\\(\\) \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/wire/src/grpc/pool.rs"
+        "rust/crates/adapter-api/src/pool_relay.rs"
       ],
       "require": {
-        "FX6 the path table permits exactly the family member exchanges and private capability probe": "pub fn authorized_pool_feature\\(path: &str\\) -> Option<&'static str> \\{\\s*if owner_feed_path\\(path\\) \\{\\s*return Some\\(OWNER_RELAY_FEATURE\\);\\s*\\}\\s*match path \\{\\s*FAMILY_RELAY_CAPABILITIES_PATH\\s*\\| \\\"/rtdb\\.data\\.v1\\.Data/FamilyMemberPage\\\" \\| \\\"/rtdb\\.data\\.v1\\.Data/DescendantBindingProbe\\\" => Some\\(FAMILY_RELAY_FEATURE\\),\\s*_ => None,\\s*\\}\\s*\\}"
+        "FX6 the path table permits exactly the family member exchanges and private capability probe": "pub fn authorized_pool_feature\\(path: &str\\) -> Option<&'static str> \\{\\s*if owner_feed_path\\(path\\) \\{\\s*return Some\\(OWNER_RELAY_FEATURE\\);\\s*\\}\\s*match path \\{\\s*data_paths::FAMILY_RELAY_CAPABILITIES\\s*\\| data_paths::FAMILY_MEMBER_PAGE \\| data_paths::DESCENDANT_BINDING_PROBE => Some\\(FAMILY_RELAY_FEATURE\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "FX6 only the family scan and its capability probe are private to cell ingress": "pub fn ingress_only_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, data_paths::FAMILY_SCAN \\| data_paths::FAMILY_RELAY_CAPABILITIES\\)\\s*\\}"
       }
     },
     {

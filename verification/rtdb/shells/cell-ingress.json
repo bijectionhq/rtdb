@@ -55,10 +55,10 @@
     },
     {
       "paths": [
-        "rust/crates/wire/src/grpc/pool.rs"
+        "rust/crates/adapter-api/src/pool_relay.rs"
       ],
       "require": {
-        "the owner relay allowlist names exactly Changes and SealedChanges": "pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, \"/rtdb\\.data\\.v1\\.Data/Changes\" \\| \"/rtdb\\.data\\.v1\\.Data/SealedChanges\"\\)\\s*\\}",
+        "the owner relay allowlist names exactly Changes and SealedChanges": "pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, data_paths::CHANGES \\| data_paths::SEALED_CHANGES\\)\\s*\\}",
         "the required owner relay capability is changes.owner-relay": "pub const OWNER_RELAY_FEATURE: &str = \"changes\\.owner-relay\";"
       }
     },

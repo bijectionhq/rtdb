@@ -97,6 +97,7 @@ pub mod cell {
 
 pub mod client;
 pub mod evidence;
+pub mod pool_relay;
 pub mod status;
 pub mod typed;
 

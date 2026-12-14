@@ -20,6 +20,7 @@ futures.workspace = true
 tokio-stream = "=0.1.19"
 http.workspace = true
 prost.workspace = true
+rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true

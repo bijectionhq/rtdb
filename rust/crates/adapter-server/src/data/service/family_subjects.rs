@@ -33,7 +33,7 @@ use rtdb_database::serving::ServingCatalog;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
-use rtdb_wire::grpc::pool::FAMILY_RELAY_FEATURE;
+use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
 use tonic::{Request, Status, metadata::MetadataMap};
 
 use crate::protocol::{

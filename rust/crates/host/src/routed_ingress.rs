@@ -13,7 +13,8 @@ use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}, names::PoolName};
-use rtdb_wire::grpc::{anomaly, pool::{FAMILY_RELAY_CAPABILITIES_PATH, FAMILY_RELAY_FEATURE, FAMILY_SCAN_PATH, authorized_pool_feature, take_target}};
+use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
+use rtdb_wire::grpc::{anomaly, pool::take_target};
 use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
@@ -201,7 +202,7 @@ fn admit_route<B>(
 ) -> std::result::Result<PoolName, Status> {
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let target = take_target(&mut metadata)?;
-    if matches!(request.uri().path(), FAMILY_SCAN_PATH | FAMILY_RELAY_CAPABILITIES_PATH) {
+    if ingress_only_path(request.uri().path()) {
         return Err(Status::permission_denied("The family scan exchange is private to cell ingress"));
     }
     let feature = authorized_pool_feature(request.uri().path());
@@ -225,7 +226,8 @@ mod tests {
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_value::names::CellName;
-    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{OWNER_RELAY_FEATURE, POOL_TARGET_HEADER, target, target_owner_feed}};
+    use rtdb_adapter_api::pool_relay::OWNER_RELAY_FEATURE;
+    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{POOL_TARGET_HEADER, target, target_owner_feed}};
     use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
@@ -288,7 +290,7 @@ mod tests {
                 tonic::Code::PermissionDenied,
             );
         }
-        for private in [FAMILY_SCAN_PATH, FAMILY_RELAY_CAPABILITIES_PATH] {
+        for private in [rtdb_adapter_api::data_paths::FAMILY_SCAN, rtdb_adapter_api::data_paths::FAMILY_RELAY_CAPABILITIES] {
             let mut attempted = request(private, &home, None);
             assert_eq!(admit_route(&mut attempted, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
         }
