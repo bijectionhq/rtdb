@@ -32,7 +32,7 @@ impl DataService {
         {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_read_reply(
                     run(
                         &admitted,

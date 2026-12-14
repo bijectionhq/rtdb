@@ -11,7 +11,7 @@ use rtdb_database::{
     feeds::AdapterReadGrant,
     serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, HostedDatabase},
 };
-use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
+use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, GATEWAY_ANSWER_DEADLINE_HEADER}};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::{
     erase::binding::{BoundUnit, SubjectScan},
@@ -27,14 +27,27 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use super::*;
-use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
+use rtdb_auth::{Right, chain::ChainAdmission};
+use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::serving::ServingCatalog;
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_typed::read::ReadReport;
+use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_wire::grpc::pool::FAMILY_RELAY_FEATURE;
+use tonic::{Request, Status, metadata::MetadataMap};
+
+use rtdb_adapter_protocol::{
+    RefusalEffect, database::to_wire, proto::{self, refusal::Reason},
+    status::{observe_wire_edep, status_from_refusal, unsupported_status, unavailable_status},
+};
+use rtdb_adapter_api::status::invalid_request_status;
+use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
+use super::{REQUIRE_FEATURES, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
 
 mod cursor;
 mod descendant;
-mod ingress;
-pub(super) use ingress::FamilyRelay;
 use cursor::{Cursor, MAX_MEMBERS, Progress};
+use super::FamilyRelay;
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
@@ -44,8 +57,8 @@ fn invalid_cursor() -> Status {
     invalid_request_status("Invalid family subject cursor")
 }
 
-fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
-    let supports_hits = metadata.get_all(super::REQUIRE_FEATURES).iter()
+pub(super) fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
+    let supports_hits = metadata.get_all(REQUIRE_FEATURES).iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|names| names.split(',').map(str::trim))
         .any(|feature| feature == FEATURE);
@@ -55,7 +68,7 @@ fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
     Ok(())
 }
 
-struct Selection {
+pub(super) struct Selection {
     routes: Predicate,
     subject: [u8; 32],
     limit: u32,
@@ -63,7 +76,7 @@ struct Selection {
 }
 
 impl Selection {
-    fn open(request: &proto::ReadRequest) -> Result<(Self, &[u8]), Status> {
+    pub(super) fn open(request: &proto::ReadRequest) -> Result<(Self, &[u8]), Status> {
         let [query] = request.queries.as_slice() else {
             return Err(invalid_request_status(
                 "A family subject scan is the only query in its Read",
@@ -229,26 +242,26 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
     }
 }
 
-enum Delivery {
+pub(super) enum Delivery {
     Local(AdapterReadGrant),
     Relayed(DeliveryCutoff),
 }
 
 impl Delivery {
-    fn cutoff(&self) -> Option<DeliveryCutoff> {
+    pub(super) fn cutoff(&self) -> Option<DeliveryCutoff> {
         match self {
             Self::Local(grant) => grant.transport().transport_deadline(),
             Self::Relayed(cutoff) => Some(cutoff.clone()),
         }
     }
 
-    fn handoff(
+    pub(super) fn handoff(
         self,
         egress: &ConnectionEgress,
         cutoff: Option<DeliveryCutoff>,
     ) -> Result<(), Status> {
         match self {
-            Self::Local(grant) => super::handoff(egress, grant.into_transport(), cutoff),
+            Self::Local(grant) => handoff(egress, grant.into_transport(), cutoff),
             Self::Relayed(relay) => {
                 let cutoff = cutoff.map_or_else(|| relay.clone(), |cutoff| cutoff.earlier(&relay));
                 egress.restrict(cutoff).map_err(|_| relay_read_deadline())
@@ -257,9 +270,9 @@ impl Delivery {
     }
 }
 
-struct MemberPage<R = proto::FamilyMemberPageReply> {
-    reply: R,
-    delivery: Delivery,
+pub(super) struct MemberPage<R = proto::FamilyMemberPageReply> {
+    pub(super) reply: R,
+    pub(super) delivery: Delivery,
 }
 
 fn member_error(error: Anomaly) -> Status {
@@ -286,15 +299,15 @@ fn member_error(error: Anomaly) -> Status {
     )
 }
 
-fn protected() -> Status {
+pub(super) fn protected() -> Status {
     member_error(ProtectedRowUnreadable.into())
 }
 
-fn incomplete() -> Status {
+pub(super) fn incomplete() -> Status {
     member_error(rtdb_database::errors::incomplete_family_member("A family member is incomplete"))
 }
 
-fn timeout(metadata: &MetadataMap) -> Duration {
+pub(super) fn timeout(metadata: &MetadataMap) -> Duration {
     let Some(value) = metadata
         .get("grpc-timeout")
         .and_then(|value| value.to_str().ok())
@@ -322,30 +335,54 @@ fn timeout(metadata: &MetadataMap) -> Duration {
     duration.min(MAX_TIME)
 }
 
-impl DataService {
-    pub(super) fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> {
-        self.ingress()
-            .and_then(|ingress| ingress.family_member_routing())
-            .filter(|_| self.0.chains.is_some())
+/// Coordinates family discovery and member reads on the calling task.
+#[derive(Clone)]
+pub(super) struct FamilySubjects {
+    pub(super) ingress: Arc<dyn AdapterIngress>,
+    pub(super) chains: ChainAdmission,
+    pub(super) catalog: Arc<dyn ServingCatalog>,
+    pub(super) monotonic: Arc<dyn Monotonic>,
+    pub(super) wall: Arc<dyn WallClock>,
+}
+
+pub(super) struct FamilyRead {
+    pub(super) reply: proto::ReadReply,
+    pub(super) delivery: Option<Delivery>,
+    pub(super) cutoff: Option<DeliveryCutoff>,
+}
+
+impl FamilySubjects {
+    pub(super) fn routing(&self) -> Option<&dyn FamilyMemberRouting> {
+        self.ingress.family_member_routing()
     }
 
-    pub(super) async fn family_subject_read(
-        &self,
-        admitted: Admitted,
+    pub(super) async fn read(
+        family: Option<&Self>,
+        admitted: &Admitted,
         metadata: MetadataMap,
         body: proto::ReadRequest,
-        egress: Arc<ConnectionEgress>,
-        charged: Arc<MemoryReservation>,
+        report: &ReadReport,
+        relay: Option<FamilyRelay>,
+    ) -> Result<FamilyRead, Status> {
+        require_hit_support(&metadata)?;
+        let family = family.ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
+        family.read_page(admitted, metadata, body, report, relay).await
+    }
+
+    async fn read_page(
+        &self,
+        admitted: &Admitted,
+        metadata: MetadataMap,
+        body: proto::ReadRequest,
         report: &ReadReport,
         mut relay: Option<FamilyRelay>,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        require_hit_support(&metadata)?;
+    ) -> Result<FamilyRead, Status> {
         let routing = self
-            .family_member_routing()
+            .routing()
             .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
         let (selection, after) = Selection::open(&body)?;
         let capability = admitted.principal().capability().ok_or_else(protected)?;
-        self.admit(&admitted, &body.database, Right::Read)?;
+        authorize(admitted, &body.database, Right::Read, Some(self.ingress.pool()))?;
         let grant = metadata
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
@@ -355,9 +392,7 @@ impl DataService {
         if let Some(account) = account {
             principal.extend_from_slice(account.as_bytes());
         }
-        let not_after = self
-            .0
-            .wall
+        let not_after = self.wall
             .now()
             .saturating_add(timeout(&metadata))
             .as_micros();
@@ -433,7 +468,7 @@ impl DataService {
                 position,
                 routed: None,
             };
-            self.read_family_member(routing, request, &selection, admitted.origin(), None, admitted.cancellation())
+            self.read_family_member(request, &selection, admitted.origin(), None, admitted.cancellation())
                 .await
         };
 
@@ -459,7 +494,7 @@ impl DataService {
                     visits -= 1;
                     let page = run_member(*member, None, 0, None).await?;
                     *ceiling = page.reply.ceiling;
-                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
+                    observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
                     cursor.intaken += 1;
                 }
                 while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
@@ -467,7 +502,7 @@ impl DataService {
                     let position = cursor.position.take();
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
-                    super::observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
+                    observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
                     rows -= page.reply.rows_scanned;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
@@ -478,7 +513,7 @@ impl DataService {
                 cursor.current == cursor.members.len() && visits > 0 && rows > 0
             }
         };
-        capability.check(self.0.wall.now()).map_err(member_error)?;
+        capability.check(self.wall.now()).map_err(member_error)?;
         let next = if !complete {
             tokens
                 .seal_family_subject_cursor(&progress.encode(&context)?)
@@ -495,8 +530,8 @@ impl DataService {
         let cutoff = routed_answer_cutoff(
             delivery.as_ref().and_then(Delivery::cutoff),
             true,
-            Arc::clone(&self.0.monotonic),
-            Arc::clone(&self.0.wall),
+            Arc::clone(&self.monotonic),
+            Arc::clone(&self.wall),
         );
         let reply = proto::ReadReply {
             database_id: to_wire(root),
@@ -505,7 +540,7 @@ impl DataService {
                 edep_evidence: {
                     let observed = report.evidence();
                     edep::encode(observed.cover, edep::Opening::from_placed(observed.placed))
-                        .map_err(super::member_edep_status)?
+                        .map_err(pre)?
                 },
                 answers: vec![proto::Answer {
                     answer: Some(proto::answer::Answer::FamilySubjects(
@@ -516,18 +551,7 @@ impl DataService {
                 ..Default::default()
             })),
         };
-        let wire_cutoff = admitted.routed_delivery().then(|| cutoff.clone()).flatten();
-        let mut response = Response::new(Box::pin(async_stream::try_stream! {
-            let _charged = charged;
-            if let Some(delivery) = delivery {
-                delivery.handoff(&egress, cutoff)?;
-            }
-            yield reply;
-        }) as Replies<proto::ReadReply>);
-        if let Some(cutoff) = wire_cutoff {
-            set_cutoff(response.metadata_mut(), &cutoff)?;
-        }
-        Ok(response)
+        Ok(FamilyRead { reply, delivery, cutoff })
     }
 
     async fn member_authority<'a>(
@@ -546,13 +570,13 @@ impl DataService {
         } else {
             Some(std::str::from_utf8(account).map_err(|_| protected())?)
         };
-        let chains = self.0.chains.as_ref().ok_or_else(protected)?;
+        let chains = &self.chains;
         let (chain, roots) = chains
             .member_grant_roots(&delegation.grant_chain)
             .await
             .map_err(member_error)?;
-        let pool = self.ingress().ok_or_else(protected)?.pool();
-        let now = self.0.wall.now();
+        let pool = self.ingress.pool();
+        let now = self.wall.now();
         let slot = roots
             .pool_signer_slot()
             .map_err(member_error)?
@@ -587,7 +611,7 @@ impl DataService {
         let origin = admitted.origin();
         let principal = admitted.principal();
         let capability = principal.capability().ok_or_else(protected)?;
-        let local = self.ingress().ok_or_else(protected)?.pool();
+        let local = self.ingress.pool();
         if !matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_))
             || capability.pool().as_str() != local
             || !capability.rights().contains(needed)
@@ -601,15 +625,15 @@ impl DataService {
         Ok((member, MemberAuthority::Client { capability, member: principal.tenant_member(), root, root_name, home }))
     }
 
-    async fn read_family_member(
+    pub(super) async fn read_family_member(
         &self,
-        routing: &dyn FamilyMemberRouting,
         request: proto::FamilyMemberPageRequest,
         selection: &Selection,
         origin: RequestOrigin,
         client: Option<(&Admitted, MetadataMap)>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage, Status> {
+        let routing = self.routing().ok_or_else(incomplete)?;
         let query = request.query.as_ref().ok_or_else(protected)?;
         let (member, authority) = match (&request.delegation, &request.routed, client.as_ref()) {
             (Some(delegation), None, None) => {
@@ -636,7 +660,7 @@ impl DataService {
         };
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut peer = self.relay(peer).await.map_err(|_| incomplete())?;
+                let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let ceiling = request.ceiling;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
@@ -661,7 +685,7 @@ impl DataService {
                 catalog,
                 hold: _hold,
             }) => {
-                let attachment = self.0.catalog.serving(&catalog).map_err(|_| incomplete())?;
+                let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
                 if attachment.placed().database_id() != member.0 {
                     return Err(protected());
                 }
@@ -679,8 +703,7 @@ impl DataService {
                     .placed()
                     .authorize_provisioned(authority.authority.tenant_member())
                     .map_err(member_error)?;
-                self.0
-                    .catalog
+                self.catalog
                     .require_current(&attachment)
                     .map_err(|_| incomplete())?;
                 authority.check().await.map_err(member_error)?;
@@ -721,14 +744,14 @@ impl DataService {
         } else {
             0
         };
-        let authority = OwnerGrant { authority, routing, wall: self.0.wall.as_ref(), member, skew_ceil_micros };
+        let authority = OwnerGrant { authority, routing, wall: self.wall.as_ref(), member, skew_ceil_micros };
         authority.check().await.map_err(member_error)?;
         let target = routing.family_member_target(member, origin).await.map_err(member_error)?;
         Ok((target, authority))
     }
 
     fn member_cutoff(&self, deadline: u64) -> Result<DeliveryCutoff, Status> {
-        DeliveryCutoff::from_wire_nanos(deadline, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+        DeliveryCutoff::from_wire_nanos(deadline, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
             .ok_or_else(relay_read_deadline)
     }
 
@@ -772,7 +795,7 @@ impl DataService {
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
                 edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog)
-                    .map_err(super::member_edep_status)?,
+                    .map_err(pre)?,
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),
                     unit: Bytes::from(hit.unit.bytes()),
@@ -785,44 +808,10 @@ impl DataService {
         })
     }
 
-    pub(super) async fn family_member_page(
-        &self,
-        request: Request<proto::FamilyMemberPageRequest>,
-    ) -> Result<Response<proto::FamilyMemberPageReply>, Status> {
-        let routing = self.family_member_routing().ok_or_else(incomplete)?;
-        let egress =
-            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
-        let query = request.get_ref().query.as_ref().ok_or_else(protected)?;
-        query.check_bytes(query.encoded_len())?;
-        let (selection, _) = Selection::open(query)?;
-        let body_bytes = request.get_ref().encoded_len();
-        let resumed = query.resume_bytes();
-        let charged_bytes = 32 * (body_bytes - resumed) + 4 * resumed;
-        let page = if request.get_ref().routed.is_some() {
-            self.require_features(request.metadata())?;
-            let admitted = Admitted::of(&request)?;
-            let (metadata, _, body) = request.into_parts();
-            let _charged = charge(admitted.memory(), charged_bytes, 1)?;
-            run(&admitted, self.read_family_member(
-                routing, body, &selection, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
-            ), RefusalEffect::NotApplied).await??
-        } else {
-            let peer = PublicCall::of(&request)?;
-            let _charged = charge(peer.memory(), charged_bytes, 1)?;
-            let origin = RequestOrigin { relayed: true, ..Default::default() };
-            peer.cancellation().run_until_cancelled(self.read_family_member(
-                routing, request.into_inner(), &selection, origin, None, peer.cancellation(),
-            )).await.ok_or_else(incomplete)??
-        };
-        let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
-        let mut response = Response::new(page.reply);
-        set_cutoff(response.metadata_mut(), &cutoff)?;
-        page.delivery.handoff(&egress, Some(cutoff))?;
-        Ok(response)
-    }
+
 }
 
-fn set_cutoff(metadata: &mut MetadataMap, cutoff: &DeliveryCutoff) -> Result<(), Status> {
+pub(super) fn set_cutoff(metadata: &mut MetadataMap, cutoff: &DeliveryCutoff) -> Result<(), Status> {
     let value = cutoff
         .wire_nanos()
         .ok_or_else(relay_read_deadline)?
@@ -841,9 +830,9 @@ mod tests {
     fn family_subject_read_refuses_a_unit_only_client() {
         let mut metadata = MetadataMap::new();
         assert!(require_hit_support(&metadata).is_err());
-        metadata.append(super::super::REQUIRE_FEATURES, "typed.family-subject-scan".parse().unwrap());
+        metadata.append(REQUIRE_FEATURES, "typed.family-subject-scan".parse().unwrap());
         assert!(require_hit_support(&metadata).is_err());
-        metadata.append(super::super::REQUIRE_FEATURES, "typed.describe, typed.family-subject-hits".parse().unwrap());
+        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.family-subject-hits".parse().unwrap());
         assert!(require_hit_support(&metadata).is_ok());
     }
 

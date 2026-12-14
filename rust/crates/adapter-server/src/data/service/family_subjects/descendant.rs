@@ -12,7 +12,7 @@ use super::*;
 use proto::binding_probe_result::{Live, State};
 
 struct MemberProbe {
-    service: DataService,
+    service: FamilySubjects,
     admitted: Admitted,
     grant_chain: Bytes,
     request_digest: [u8; 32],
@@ -21,7 +21,7 @@ struct MemberProbe {
 
 struct PointGrant<'a> {
     authority: &'a OwnerGrant<'a>,
-    delegated: Option<(&'a DataService, &'a proto::MemberReadDelegation, [u8; 32])>,
+    delegated: Option<(&'a FamilySubjects, &'a proto::MemberReadDelegation, [u8; 32])>,
     bindings: &'a [BindingRef],
 }
 
@@ -54,11 +54,11 @@ impl FamilyPointGrant for PointGrant<'_> {
     }
 }
 
-impl DataService {
+impl FamilySubjects {
     pub(in crate::data::service) fn descendant_reader(
         &self, admitted: &Admitted, metadata: &MetadataMap, request_digest: [u8; 32],
     ) -> Option<Arc<dyn DescendantBindingReader>> {
-        self.family_member_routing()?;
+        self.routing()?;
         admitted.principal().capability()?;
         let grant = metadata.get(rtdb_auth::CAPABILITY_CHAIN_HEADER)?;
         Some(Arc::new(MemberProbe {
@@ -66,16 +66,16 @@ impl DataService {
             admitted: admitted.clone(),
             grant_chain: Bytes::copy_from_slice(grant.as_encoded_bytes()),
             request_digest,
-            not_after: self.0.wall.now().saturating_add(timeout(metadata)).as_micros(),
+            not_after: self.wall.now().saturating_add(timeout(metadata)).as_micros(),
         }))
     }
 
-    async fn read_descendant_probe(
+    pub(in crate::data::service) async fn read_descendant_probe(
         &self, request: proto::DescendantBindingProbeRequest, origin: RequestOrigin,
         client: Option<(&Admitted, MetadataMap)>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage<proto::DescendantBindingProbeReply>, Status> {
-        let routing = self.family_member_routing().ok_or_else(incomplete)?;
+        let routing = self.routing().ok_or_else(incomplete)?;
         if request.parent_request_digest.len() != 32 || request.bindings.is_empty() {
             return Err(protected());
         }
@@ -101,7 +101,7 @@ impl DataService {
         }
         let (database, attached, source, _hold) = match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut peer = self.relay(peer).await.map_err(|_| incomplete())?;
+                let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
                 let response = peer.descendant_binding_probe(request).await?;
@@ -109,7 +109,7 @@ impl DataService {
                 return Ok(MemberPage { reply: response.into_inner(), delivery: Delivery::Relayed(cutoff) });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
-                let attachment = self.0.catalog.serving(&catalog).map_err(|_| incomplete())?;
+                let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;
                 if attachment.placed().database_id() != member.0 { return Err(protected()); }
                 attachment.placed().authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
@@ -130,40 +130,14 @@ impl DataService {
         authority.check().await.map_err(member_error)?;
         if let Some(attachment) = &attached {
             database.authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
-            self.0.catalog.require_current(attachment).map_err(|_| incomplete())?;
+            self.catalog.require_current(attachment).map_err(|_| incomplete())?;
         }
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
         if !grant.is_bounded() { return Err(relay_read_deadline()); }
         Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local(grant) })
     }
 
-    pub(in crate::data::service) async fn descendant_binding_probe(
-        &self, request: Request<proto::DescendantBindingProbeRequest>,
-    ) -> Result<Response<proto::DescendantBindingProbeReply>, Status> {
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
-        let body_bytes = request.get_ref().encoded_len();
-        let page = if request.get_ref().routed.is_some() {
-            self.require_features(request.metadata())?;
-            let admitted = Admitted::of(&request)?;
-            let (metadata, _, body) = request.into_parts();
-            let _charged = charge(admitted.memory(), body_bytes, 32)?;
-            run(&admitted, self.read_descendant_probe(
-                body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
-            ), RefusalEffect::NotApplied).await??
-        } else {
-            let peer = PublicCall::of(&request)?;
-            let _charged = charge(peer.memory(), body_bytes, 32)?;
-            let origin = RequestOrigin { relayed: true, ..Default::default() };
-            peer.cancellation().run_until_cancelled(
-                self.read_descendant_probe(request.into_inner(), origin, None, peer.cancellation()),
-            ).await.ok_or_else(incomplete)??
-        };
-        let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
-        let mut response = Response::new(page.reply);
-        set_cutoff(response.metadata_mut(), &cutoff)?;
-        page.delivery.handoff(&egress, Some(cutoff))?;
-        Ok(response)
-    }
+
 }
 
 #[async_trait::async_trait]
@@ -171,7 +145,7 @@ impl DescendantBindingReader for MemberProbe {
     async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> rtdb_value::error::Result<Vec<DescendantBindingProbe>> {
         let principal = self.admitted.principal();
         let capability = principal.capability().ok_or(ProtectedRowUnreadable)?;
-        capability.check(self.service.0.wall.now())?;
+        capability.check(self.service.wall.now())?;
         let signer = capability.pool_signer().ok_or_else(|| anomaly(incomplete()))?;
         let mut identity = capability.subject_key().to_vec();
         if let Some(account) = principal.user_id() { identity.extend_from_slice(account.as_bytes()); }

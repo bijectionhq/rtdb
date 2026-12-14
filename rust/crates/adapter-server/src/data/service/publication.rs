@@ -27,14 +27,14 @@ impl DataService {
         match self.writer(&admitted, &target.name, epoch, Right::Write, WriterPurpose::Serving).await.map_err(route_failure)? {
             Placed::Here(mut call, _held) => {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
-                call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
+                call.descendant_reader = self.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                 let database = Arc::clone(call.database());
                 let reply = run(&admitted, local(call, target, body, wire_bytes), effect).await??;
                 self.check(&admitted, &database, effect)?;
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => {
-                let client = self.relay(stream).await.map_err(|error| if publishing { unsettled_write_status(error) } else { error })?;
+                let client = relay_to_peer(stream).await.map_err(|error| if publishing { unsettled_write_status(error) } else { error })?;
                 relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
             }
         }
@@ -65,7 +65,7 @@ impl DataService {
             match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
-                    call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
+                    call.descendant_reader = self.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                     let database = Arc::clone(call.database());
                     let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
                     let service = self.clone();
@@ -78,7 +78,7 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let mut client = self.relay(stream).await.map_err(unsettled_write_status)?;
+                    let mut client = relay_to_peer(stream).await.map_err(unsettled_write_status)?;
                     let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
                     let mut pages = response.into_inner();
                     Box::pin(async_stream::try_stream! {

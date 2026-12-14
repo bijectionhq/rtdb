@@ -15,7 +15,10 @@ mod globals;
 mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
+mod family;
 mod family_subjects;
+use family::FamilyRelay;
+use family_subjects::FamilySubjects;
 
 use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_protocol::status::observe_wire_edep;
@@ -105,6 +108,7 @@ struct Inner {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     routes: DataRoutes,
+    family_subjects: Option<FamilySubjects>,
     /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
     /// listener admits no capability chain.
     chains: Option<ChainAdmission>,
@@ -124,7 +128,17 @@ impl DataService {
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
     ) -> Self {
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains }))
+        let family_subjects = match (&routes, &chains) {
+            (DataRoutes::Pool(pool), Some(chains)) => Some(FamilySubjects {
+                ingress: Arc::clone(&pool.ingress),
+                chains: chains.clone(),
+                catalog: Arc::clone(&catalog),
+                monotonic: Arc::clone(&monotonic),
+                wall: Arc::clone(&wall),
+            }),
+            _ => None,
+        };
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects }))
     }
 }
 
@@ -252,6 +266,54 @@ fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: 
     Ok(())
 }
 
+/// Opens a data client over the peer relay to the writer's node.
+async fn relay_to_peer(peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
+    use hyper_util::rt::TokioIo;
+    use tonic::transport::Endpoint;
+
+    let connector = std::sync::Mutex::new(Some(peer));
+    let channel = Endpoint::from_static("http://data-relay")
+        .connect_with_connector(tower::service_fn(move |_| {
+            let peer = connector.lock().expect("relay connector lock").take();
+            std::future::ready(peer.map(TokioIo::new).ok_or_else(|| std::io::Error::other("The relay closed")))
+        }))
+        .await
+        .map_err(|_| unavailable_status("The writer relay did not connect", RefusalEffect::NotApplied))?;
+    Ok(DataClient::new(channel)
+        .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))
+}
+
+fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>) -> Result<(), Status> {
+    let principal = admitted.principal();
+    match principal.capability() {
+        Some(capability) => {
+            if !capability.rights().contains(needed) {
+                return Err(forbidden_status(match needed {
+                    Right::Read => "The capability does not grant read access",
+                    Right::ReadFootprint => "The capability does not grant footprint access",
+                    Right::HandoffWriter => "The capability does not grant writer handoff",
+                    _ => "The capability does not grant write access",
+                }));
+            }
+        }
+        None => {
+            principal.authorize_scoped(name, needed).map_err(pre)?;
+            if pool.is_none() && needed != Right::Read {
+                principal.authorize_scoped(name, Right::Read).map_err(pre)?;
+            }
+        }
+    }
+    if let Some(pool) = pool {
+        if name.is_empty() {
+            return Err(invalid_request_status("A pool data request requires its database field"));
+        }
+        if principal.capability().is_some_and(|capability| capability.pool().as_str() != pool) {
+            return Err(forbidden_status("The capability names another pool"));
+        }
+    }
+    Ok(())
+}
+
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
@@ -357,6 +419,10 @@ impl DataService {
         matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_counters())
     }
 
+    fn family_member_routing(&self) -> Option<&dyn crate::data::adapter::FamilyMemberRouting> {
+        self.0.family_subjects.as_ref().and_then(FamilySubjects::routing)
+    }
+
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
         require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
     }
@@ -426,7 +492,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_read_reply(run(&admitted, client.place(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
@@ -464,7 +530,7 @@ impl DataService {
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 let mut request = relayed(&metadata, body);
                 request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                 let mut reply = relayed_read_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
@@ -523,7 +589,7 @@ impl DataService {
         let certificate = match self.at_writer(admitted, &request.name, request.writer_epoch).await? {
             Placed::Here(reading, _held) => self.certify_here(admitted, &reading, &request, routing).await?,
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 run(admitted, client.read_index(relayed(metadata, request.to_wire())), RefusalEffect::NotApplied).await?
                     .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?.into_inner()
             }
@@ -565,55 +631,11 @@ impl DataService {
     }
 
 
-    /// Opens a data client over the peer relay to the writer's node.
-    async fn relay(&self, peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
-        use hyper_util::rt::TokioIo;
-        use tonic::transport::Endpoint;
-
-        let connector = std::sync::Mutex::new(Some(peer));
-        let channel = Endpoint::from_static("http://data-relay")
-            .connect_with_connector(tower::service_fn(move |_| {
-                let peer = connector.lock().expect("relay connector lock").take();
-                std::future::ready(peer.map(TokioIo::new).ok_or_else(|| std::io::Error::other("The relay closed")))
-            }))
-            .await
-            .map_err(|_| unavailable_status("The writer relay did not connect", RefusalEffect::NotApplied))?;
-        Ok(DataClient::new(channel)
-            .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))
-    }
-
     /// Admits a database-routed call needing `needed` on the database named `name`: a capability must grant the right,
     /// and configured access must authorize it on the name (and, served from this node's catalog, read it). Through
     /// pool ingress the request must name its database and a capability must be of this pool.
     fn admit(&self, admitted: &Admitted, name: &str, needed: Right) -> Result<(), Status> {
-        let principal = admitted.principal();
-        match principal.capability() {
-            Some(capability) => {
-                if !capability.rights().contains(needed) {
-                    return Err(forbidden_status(match needed {
-                        Right::Read => "The capability does not grant read access",
-                        Right::ReadFootprint => "The capability does not grant footprint access",
-                        Right::HandoffWriter => "The capability does not grant writer handoff",
-                        _ => "The capability does not grant write access",
-                    }));
-                }
-            }
-            None => {
-                principal.authorize_scoped(name, needed).map_err(pre)?;
-                if self.ingress().is_none() && needed != Right::Read {
-                    principal.authorize_scoped(name, Right::Read).map_err(pre)?;
-                }
-            }
-        }
-        if let Some(ingress) = self.ingress() {
-            if name.is_empty() {
-                return Err(invalid_request_status("A pool data request requires its database field"));
-            }
-            if principal.capability().is_some_and(|capability| capability.pool().as_str() != ingress.pool()) {
-                return Err(forbidden_status("The capability names another pool"));
-            }
-        }
-        Ok(())
+        authorize(admitted, name, needed, self.ingress().map(|ingress| ingress.pool()))
     }
 
     fn admit_whole(&self, admitted: &Admitted, name: &str, needed: Right) -> Result<(), Status> {
@@ -968,7 +990,7 @@ impl DataService {
         &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: proto::ChangesCommand,
         mut commands: Streaming<proto::ChangesCommand>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
-        let mut client = self.relay(peer).await?;
+        let mut client = relay_to_peer(peer).await?;
         let rest = async_stream::stream! {
             while let Ok(Some(command)) = commands.message().await {
                 yield command;
@@ -988,7 +1010,7 @@ impl DataService {
         &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
         body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        let mut client = self.relay(peer).await?;
+        let mut client = relay_to_peer(peer).await?;
         let mut request = relayed(&metadata, body);
         if let Some(CertifiedCut { basis, covering_seal }) = index {
             request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
@@ -1048,7 +1070,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_reply(run(&admitted, client.pin_feed(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
@@ -1069,7 +1091,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_reply(run(&admitted, client.release_feed_pin(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
@@ -1089,7 +1111,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &body.database, None, Right::HandoffWriter, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_reply(run(&admitted, client.handoff(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
@@ -1117,7 +1139,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_read_reply(run(&admitted, client.erase_status(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
@@ -1141,7 +1163,7 @@ impl DataService {
         let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = self.relay(peer).await?;
+                let mut client = relay_to_peer(peer).await?;
                 return relayed_reply(run(&admitted, client.raise_floor(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
@@ -1225,7 +1247,7 @@ impl DataService {
                     }
                 };
                 let request = request?;
-                call.descendant_reader = service.descendant_reader(&admitted, &metadata, digest);
+                call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
@@ -1266,7 +1288,7 @@ impl DataService {
         &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let mut client = self.relay(peer).await.map_err(unsettled_write_status)?;
+        let mut client = relay_to_peer(peer).await.map_err(unsettled_write_status)?;
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;
