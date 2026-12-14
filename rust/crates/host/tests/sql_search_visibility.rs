@@ -21,6 +21,12 @@ fn docs() -> TableRef {
     TableRef::new("public", "docs")
 }
 
+fn search_scalar_host() -> Result<QueryHost> {
+    let functions = rtdb_host::node_assembly::default_function_catalog()?;
+    let side_indexes = rtdb_query::SideIndexes::empty().with_functions(functions);
+    Ok(QueryHost { side_indexes: Arc::new(side_indexes), ..QueryHost::detached() })
+}
+
 fn history(include_hidden: bool) -> Result<Snapshot> {
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
     let mut rows = vec![(1, 1, "audit report", 1)];
@@ -118,7 +124,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
     let cancellation = CancellationToken::new();
     let settings = ReadSettings::at(SYSTEM, "UTC", ReaderScope::scoped(scope));
-    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
+    let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let footprint = cursor.text_statistics_footprint();
@@ -209,7 +215,9 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
-            let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+            let cancellation = CancellationToken::new();
+            let settings = ReadSettings::at(SYSTEM, "UTC", ReaderScope::Unrestricted);
+            let context = QueryContext::hosted(catalog, search_scalar_host()?, Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await? {
