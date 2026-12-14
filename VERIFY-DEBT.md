@@ -7310,3 +7310,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-cell --test terminal`, `cargo test --locked -p rtdb-deploy --lib only_control_can_write_route_state_and_name_bindings_remain_cell_create_only` and the hosted Admin Create, declared Create and genesis controls above.
 - Qualify the exact refusal round trips for `rtdb-wire` and `rtdb-adapter-protocol`, the concurrent rotation and old-founder replay faults, and the pre-rule open without backfill. Run the founder source mutations in the final phase.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_names_the_predecessor_and_the_exact_anchors`, `cargo test --locked -p rtdb-adapter-protocol --lib founder_opening_status_round_trips_keep_the_definite_refusal` and `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database` cover the operator rotation codec, definite refusal wire and certified receipt isolation.
+
+## Erase B Wave 3 · selected binding label precedence
+
+- Unrun ordered binding regressions for a stale proposal paired with a protected label in one carrier or two carriers, and for a protected label in the unused arm.
+  `cargo test --locked -p rtdb-tx --lib ordered_binding_`
+- Unrun source mutations for bypassing the selected arm's binding write grants in `test_unit_binding_retirement_mutants` and `test_selected_binding_is_atomic_at_its_owner`.

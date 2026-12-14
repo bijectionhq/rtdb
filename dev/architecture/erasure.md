@@ -98,6 +98,7 @@ The logical member remains the hit's identity for inherited rows and rows read f
 The direct embedded member-page API uses the same projection after the caller selects and admits a member of its fixed enumeration.
 The producer gathers every page, resolves closure routes using the exact hit labels and places, and issues the existing root erase with the returned units.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
+The ordered judge checks every binding label in that arm before returning an expiry, point or closure judgment for any of its bindings.
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
 Stage checks and indexes the sealed proposal with the carrier's explicit attachments so a closure can refuse or retire those staged bytes.

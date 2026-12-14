@@ -426,6 +426,7 @@ rule ErasedUnitsStayClosed {
     -- A committed head keeps that horizon active after configuration is removed.
     -- Embedded admission uses the same proposal horizon at its deciding timestamp when a proposal window is configured, and requires a witnessed lower bound for creation with or without that window.
     -- The embedded proposal window follows forks and remains in force across restores.
+    -- Check the write grants for all binding labels in the selected arm before returning any binding expiry, point or closure judgment.
     -- Before reading binding state, the selected carrier refuses a Propose mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
     -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
     -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.

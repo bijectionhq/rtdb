@@ -891,9 +891,6 @@ fn bind_carrier(
         if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
             return Err(invalid());
         }
-        if !overlay.view.visibility.admits_write_label(&binding.place) {
-            return Err(Refusal::ProtectedRowUnreadable);
-        }
         if let BindingIntent::Propose(unit) = binding.intent
             && !binding_time.admits_proposal(unit)
         {
@@ -1003,6 +1000,11 @@ fn materialize<'v, V: Predecessor>(
 ) -> Result<BatchOutcome, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
+    if !defer_bindings && ops.iter().flat_map(Mutation::binding_refs)
+        .any(|binding| !judged.visibility.admits_write_label(&binding.place))
+    {
+        return Err(Refusal::ProtectedRowUnreadable);
+    }
     let mut overlay = Overlay::new(judged);
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),

@@ -5721,3 +5721,10 @@ No shared descriptor source changed in S3E.
 | `founder-authority` · exact authenticated Create opening | ADDED BINDING | A Create opens its database's founder under the commissioning pool before the birth writer runs. A matching keeper head cannot backfill a missing declaration. |
 | `founder-authority` · recorded anchor history | STRENGTHENED | A committed entry selects its recorded signing revision. A new anchor set extends the prior set's digest under Control's authority and commits by CAS. Old entries and exact decisions remain readable through the recorded history. |
 | `founder-authority` · original decision predecessor | STRENGTHENED | Control records the actual predecessor revision on every keyed decision under the same CAS that commits the outcome. An accepted decision reopens only the signed bound and permitted revision. |
+
+## Erase B E1 · selected binding label precedence
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `unit-binding-retirement` · ordered binding disclosure requires every selected write label | STRENGTHENED | The shared judge checks every binding label in the selected effect before entering carrier judgment. The existing proposal horizon and point admission remain bound. The source control bypasses the selected write grants. |
+| `erased-units` · binding write authority is checked before observing the point | STRENGTHENED | The selected arm's label check precedes the call that can observe a binding point. The source control skips the label check while keeping the point read. |

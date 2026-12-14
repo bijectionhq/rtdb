@@ -5987,6 +5987,8 @@ class ShellTests(unittest.TestCase):
              "BoundUnit::from_bytes(&live.unit)", "Some(binding.intent.unit())"),
             ("AD1 a stale proposal refuses before the carrier reads binding state",
              "&& !binding_time.admits_proposal(unit)", "&& false"),
+            ("AD1 ordered binding disclosure requires every selected write label",
+             ".any(|binding| !judged.visibility.admits_write_label(&binding.place))", ".any(|_| false)"),
             ("AD1 every ordered creation runs the mint admission check",
              "if !binding_time.admits_create(unit)", "if false"),
             ("AD1 existing retirement heads activate the horizon when configuration is absent",
@@ -7600,7 +7602,7 @@ class ShellTests(unittest.TestCase):
     def test_selected_binding_is_atomic_at_its_owner(self):
         for law, original, mutant in (
             ("binding write authority is checked before observing the point",
-             "if !overlay.view.visibility.admits_write_label(&binding.place) {", "if false {"),
+             ".any(|binding| !judged.visibility.admits_write_label(&binding.place))", ".any(|_| false)"),
             ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
              "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
              "if let Mutation::PutBound { bindings, .. } = op {"),

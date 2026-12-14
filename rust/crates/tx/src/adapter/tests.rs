@@ -1195,6 +1195,7 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
 #[test]
 fn ordered_binding_does_not_read_an_unused_arm() {
     use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+    use rtdb_value::labels::WriteLabels;
     let view = binding_view();
     let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
     let mut request = submit(vec![put(b"b", "selected")]);
@@ -1204,7 +1205,9 @@ fn ordered_binding_does_not_read_an_unused_arm() {
             place: b"unread".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()),
         }] }],
     });
-    let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected selected put") };
+    let visibility = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only([b"home".to_vec()].into()));
+    let Resolution::Append(batch) = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &request,
+        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120))).unwrap() else { panic!("expected selected put") };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
 }
 
@@ -1239,6 +1242,41 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
         Refusal::InvalidMutation { mutation: 0 });
     assert_eq!(decide_with(&view, &submit(vec![put_in(b"a", &[&fresh.bytes()])])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn ordered_binding_checks_all_selected_write_labels_before_disclosing_expiry() {
+    use std::time::Duration;
+    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BindingTime, BoundUnit};
+    use rtdb_value::labels::WriteLabels;
+
+    let mut view = binding_view();
+    view.binding_time = BindingTime::new(Some(Timestamp(39_000_000)),
+        Some((Timestamp(40_000_000), Duration::from_secs(12), Duration::from_secs(2))));
+    let binding = |place: &[u8], mint, subject| BindingRef {
+        place: place.to_vec(), subject: [subject; 32],
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, mint, [subject; 10]).unwrap()),
+    };
+    let stale = binding(b"allowed", 34_999, 1);
+    let restricted = binding(b"restricted", 35_000, 2);
+    let bound_put = |id: &[u8], bindings| {
+        let Mutation::Put { table, row } = put(id, "writer") else { unreachable!() };
+        Mutation::PutBound { table, row, bindings }
+    };
+    let visibility = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only(
+        [b"home".to_vec(), b"allowed".to_vec()].into(),
+    ));
+    let judge = |request| SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, request,
+        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
+
+    let one_carrier = submit(vec![bound_put(b"a", vec![stale.clone(), restricted.clone()])]);
+    let two_carriers = submit(vec![bound_put(b"a", vec![stale.clone()]), bound_put(b"b", vec![restricted])]);
+    for request in [&one_carrier, &two_carriers] {
+        assert_eq!(judge(request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+
+    let authorized = submit(vec![bound_put(b"a", vec![stale])]);
+    assert_eq!(judge(&authorized).unwrap_err(), Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
 }
 
 #[test]
