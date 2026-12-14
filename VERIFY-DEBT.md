@@ -7651,7 +7651,11 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D30 Wave 4 · pinned keeper fleet fixture
 
 - Run `terraform -chdir=aws/terraform/rtdb-cell/keeper-fleet test` after init and re-run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces` for the added hint write and advance-directory head read capture.
-- Qualify full keeper publication and directory advancement, including immutable delta puts and tagged directory-head swaps, under the fleet's actual principal and pinned image. Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
+- The signed capture now exercises the pinned directory's first two proposals, including each immutable delta put, the directory head's create and tagged swap, and the preceding conditional read.
+  Qualify those operations and hint publication under the fleet's actual principal and pinned image.
+  Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
+- Written and unrun. Run `cargo test --locked -p rtdb-log --lib both_annex_objects_share_the_head_identity_and_stay_outside_its_census`.
+  The fixture exercises the annex owner for control records and seal preparations, including same-domain lookup from another pool and separation from a sibling domain.
 
 ## RG-833 whole-Cell recovery contract
 

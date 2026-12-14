@@ -256,6 +256,43 @@ mod tests {
     use crate::deadline::RowDeadlineAppend;
 
     #[tokio::test]
+    async fn both_annex_objects_share_the_head_identity_and_stay_outside_its_census() {
+        let store = Arc::new(logkeeper::MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let db = DbRef {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("d1").unwrap(), "p1"),
+            db: logkeeper_contract::DbId(1),
+        };
+        let mut moved = db.clone();
+        moved.pool.name = logkeeper_contract::PoolName::new("p2").unwrap();
+        let mut sibling = db.clone();
+        sibling.pool.domain = logkeeper_contract::DomainId::new("d12").unwrap();
+        let body = Bytes::from_static(b"control");
+        let control = registers.prepare_control(&db, ControlKind::Standing, body.clone()).await.unwrap();
+        let predecessor = HeadVersion(7);
+        registers.prepare_seal_record(&db, predecessor, [1; 32], b"prepared").await.unwrap();
+
+        assert_eq!(registers.open_control(&moved, control).await.unwrap(), body);
+        assert_eq!(registers.open_control(&sibling, control).await, Err(RegisterError::Busy));
+        let (drafts, _) = registers.read_preparations(&preparations_key(&moved)).await.unwrap();
+        assert_eq!(drafts.get(predecessor, [1; 32]), Some(b"prepared".as_slice()));
+        let (sibling_drafts, _) = registers.read_preparations(&preparations_key(&sibling)).await.unwrap();
+        assert!(sibling_drafts.get(predecessor, [1; 32]).is_none());
+
+        let head = head_key(&db);
+        let suffix = head.strip_prefix("head/d1/").unwrap();
+        let mut expected = [
+            format!("head-annex/d1/{suffix}/{}", rtdb_value::ordered_hex::hex_bytes(&control.digest)),
+            format!("head-annex/d1/{suffix}/seal-preparations"),
+        ];
+        expected.sort();
+        let keys = store.keys();
+        assert_eq!(keys, expected);
+        assert!(!keys.iter().any(|key| key.starts_with(HeadCensus::PREFIX)));
+    }
+
+    #[tokio::test]
     async fn prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex() {
         let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
         let db = DbRef {

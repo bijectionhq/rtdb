@@ -3,17 +3,17 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, 
 use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
 use bytes::Bytes;
 use logkeeper::{Condition, Objects, RegisterError, Tag, head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName, Scope};
-use logkeeper_proto::{ViewFollower, ViewUpdate};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName, Scope, SourceIncarnation};
+use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::ControlFamily;
-use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+use rtdb_identity::{ClientDomain, NodeIdentity, NodeKey, NodeSubject, PoolAddress, PoolRole, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
 use rtdb_log::scoped_head::{HeadCensus, control_record_key};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
 use rtdb_store::register::{Register, RegisterStore};
-use rtdb_value::names::NodeId;
+use rtdb_value::names::{AvailabilityZoneId, NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{RegistersBucket, aws_register_spaces};
@@ -63,8 +63,11 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let enrollments = ControlFamily::FenceEnrollment.declaration();
     let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
     let requests = capture(&db, &annex, &hint, enrollment.as_str()).await;
-    let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census, hint_write, advance_read] =
-        <[SignedRequest; 10]>::try_from(requests).ok().unwrap();
+    let [
+        register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census,
+        hint_write, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
+        delta_append, advance_swap,
+    ] = <[SignedRequest; 16]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", enrollment.as_str());
     register_read.assert_object("GET", &register_key);
     let facts = crate::iam::Facts {
@@ -99,6 +102,19 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     hint_write.assert_object("PUT", &hint);
     assert_eq!(hint_write.headers["if-none-match"], "*");
     advance_read.assert_object("GET", "dir/c1/d1/p1/head");
+    advance_create_check.assert_object("GET", "dir/c1/d1/p1/head");
+    delta_create.assert_object("PUT", "dir/c1/d1/p1/v/1");
+    advance_create.assert_object("PUT", "dir/c1/d1/p1/head");
+    advance_swap_check.assert_object("GET", "dir/c1/d1/p1/head");
+    assert_eq!(advance_swap_check.headers["if-none-match"], "\"view-1\"");
+    delta_append.assert_object("PUT", "dir/c1/d1/p1/v/2");
+    advance_swap.assert_object("PUT", "dir/c1/d1/p1/head");
+    for create in [&delta_create, &advance_create, &delta_append] {
+        assert_eq!(create.headers["if-none-match"], "*");
+        assert!(!create.headers.contains_key("if-match"));
+    }
+    assert_eq!(advance_swap.headers["if-match"], "\"view-1\"");
+    assert!(!advance_swap.headers.contains_key("if-none-match"));
     assert!(head.starts_with("head/d1/"));
     assert!(annex.starts_with("head-annex/d1/"));
     assert!(hint.starts_with("hint/c1/"));
@@ -153,6 +169,12 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
             ("200 OK", "", LIST),
             ("200 OK", "etag: \"fixture\"\r\n", ""),
             ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
+            ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
+            ("200 OK", "etag: \"delta-1\"\r\n", ""),
+            ("200 OK", "etag: \"view-1\"\r\n", ""),
+            ("304 Not Modified", "etag: \"view-1\"\r\n", ""),
+            ("200 OK", "etag: \"delta-2\"\r\n", ""),
+            ("200 OK", "etag: \"view-2\"\r\n", ""),
         ];
         let mut requests = Vec::new();
         for (status, response_headers, body) in replies {
@@ -202,6 +224,28 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
         let verifier = logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store());
         let mut directory = ViewFollower::new(Scope { cell: db.cell.clone(), pool: db.pool.clone() });
         assert_eq!(directory.refresh(media.as_ref(), &verifier).await.unwrap(), ViewUpdate::Unchanged);
+        for epoch in [1u64, 2] {
+            let key = NodeKey::generate().unwrap();
+            let node = NodeId::new(uuid::Uuid::from_u128(u128::from(epoch))).unwrap();
+            let zone = AvailabilityZoneId::parse("eun1-az1").unwrap();
+            let subject = IssuableSubject::keeper(node, db.cell.as_str(), zone).unwrap();
+            let certificate = authority.issue(
+                &key.csr().unwrap(), &subject, SystemTime::now() + timeout * 60,
+            ).await.unwrap();
+            let signer = logkeeper_net::NodeIdentity::new(
+                certificate.chain().to_vec(), key.private_key_der(), authority.trust().root_store(),
+            ).unwrap();
+            let member = SourceIncarnation { keeper: KeeperId(signer.node().0), incarnation: u128::from(epoch) << 64 };
+            let mut changes = ViewChanges { join: vec![member], ..ViewChanges::default() };
+            if epoch == 1 {
+                changes.open.push(RangeId { bounds: Default::default(), birth: epoch });
+            }
+            let base = directory.position();
+            let signed_ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis().try_into().unwrap();
+            assert!(directory.propose(media.as_ref(), &signer, &verifier, base, signed_ms, changes).await.unwrap());
+            assert_eq!(directory.position().epoch, epoch);
+            assert!(directory.current().members.contains(&member));
+        }
     };
     let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();
     requests
