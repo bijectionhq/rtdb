@@ -1041,7 +1041,9 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     clock.store(105, Ordering::SeqCst);
     cell.logs().set_time(105);
-    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (definition, _) = writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let floor_pos = definition.basis.position();
 
     clock.store(110, Ordering::SeqCst);
     cell.logs().set_time(110);
@@ -1080,8 +1082,12 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert_eq!(sealed_changes(&authorized, sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
     assert_eq!(sealed_changes(&authorized, sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
 
-    // Reading up to cap_pos stays readable.
-    let at_cap = sealed_changes(&authorized, sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap();
+    let below_floor = sealed_changes(&authorized, sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap_err();
+    let Reason::CursorExpired(expired) = below_floor else { panic!("expected a retired cursor: {below_floor:?}") };
+    assert_eq!(expired.floor, Some(proto::Cut {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: floor_pos, time_micros: Some(definition.system_time.0),
+    }));
+    let at_cap = sealed_changes(&authorized, sealed_request(db, floor_pos, Some(cap_pos), 10)).await.unwrap();
     assert_exact_seal(&at_cap, cap_pos);
     assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
 }
