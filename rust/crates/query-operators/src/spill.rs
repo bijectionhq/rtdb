@@ -149,17 +149,13 @@ impl SpillWriter {
 
     pub fn write_single_join_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         if let Some(spans) = RecordSpans::exact(batch, IPC_ALIGNMENT, memory)? {
-            return self.write_spanned_frame(Some(3), &spans);
+            return self.write_spanned_join_record(&spans);
         }
-        self.write_record_frame(Some(3), batch, memory)
+        self.write_encoded_join_record(batch, memory)
     }
 
     /// Writes a batch whose fixed schema the caller retains through spill and replay.
-    pub fn write_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
-        self.write_record_frame(None, batch, memory)
-    }
-
-    fn write_record_frame(&mut self, marker: Option<u8>, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub(crate) fn write_encoded_join_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let overflow = || invalid(crate::errors::JOIN_SPILL, "Arrow spill encoding exceeds addressable memory");
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
@@ -172,19 +168,15 @@ impl SpillWriter {
         ).map_err(ipc_error)?;
         if !dictionaries.is_empty() { return Err(invalid(crate::errors::JOIN_SPILL, "Spilled records require a dictionary-free schema")); }
         let header = (data.ipc_message.len() as u64).to_le_bytes();
-        self.write_framed_parts(marker, &[&header, &data.ipc_message, &data.arrow_data])
+        self.write_framed_parts(Some(3), &[&header, &data.ipc_message, &data.arrow_data])
     }
 
-    pub fn write_spanned_record(&mut self, record: &RecordSpans) -> Result<()> {
-        self.write_spanned_frame(None, record)
-    }
-
-    fn write_spanned_frame(&mut self, marker: Option<u8>, record: &RecordSpans) -> Result<()> {
+    pub(crate) fn write_spanned_join_record(&mut self, record: &RecordSpans) -> Result<()> {
         let (metadata, body) = record.metadata().map_err(ipc_error)?;
         let header = (metadata.len() as u64).to_le_bytes();
         let length = 8u64.checked_add(metadata.len() as u64).and_then(|len| len.checked_add(body as u64))
             .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
-        self.write_frame_with(marker, length, |file| {
+        self.write_frame_with(Some(3), length, |file| {
             file.write_all(&header).map_err(io_error)?;
             file.write_all(&metadata).map_err(io_error)?;
             record.write_body(file).map_err(io_error)
@@ -684,6 +676,27 @@ fn spill_positions_name_their_run_and_certified_end() {
     assert_eq!(reader.read_frame(1).err().unwrap().code, crate::errors::SPILL_IO);
     drop((reader, first, second));
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn compacted_join_spill_does_not_leave_a_marker_after_quota_refusal() {
+    let memory = MemoryBudget::new(1 << 20);
+    let region = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
+    let batch = RecordBatch::try_from_iter([("id", Arc::new(arrow_array::Int64Array::from(vec![1])) as ArrayRef)]).unwrap();
+    let spans = RecordSpans::concat(&[&batch, &batch], IPC_ALIGNMENT, &memory).unwrap().unwrap();
+    for using_spans in [false, true] {
+        let mut writer = region.create(&memory).unwrap();
+        let refused = if using_spans {
+            writer.write_spanned_join_record(&spans).unwrap_err()
+        } else {
+            writer.write_encoded_join_record(&batch, &memory).unwrap_err()
+        };
+        assert_eq!(refused.code, crate::errors::SPILL_LIMIT);
+        assert_eq!(writer.plaintext_bytes(), 0);
+        let file = writer.finish().unwrap();
+        assert!(file.test_reader(&memory).unwrap().read_frame(1).unwrap().is_none());
+        assert_eq!(region.retained_bytes(), 0);
+    }
 }
 
 #[test]

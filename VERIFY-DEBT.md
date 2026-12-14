@@ -20,6 +20,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - pc-d12 checked query spill frame manifests.
   Run `cargo test --locked -p rtdb-query-operators --lib spill::`, `cargo test --locked -p rtdb-query --lib spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota`, and `cargo test --locked -p rtdb-query --lib incomplete_framed_spill_is_rejected_without_retaining_output_rows`.
   Qualify exact final extent, wrong-run seeks, post-prefix body checks and failed composite append.
+  Run `cargo test --locked -p rtdb-query-operators --lib compacted_join_spill_does_not_leave_a_marker_after_quota_refusal` for both compacted encoders.
 
 - pc-d12 C cursor publication and abandonment.
   Run `cargo test --locked -p rtdb-ffi --lib c_cursor_` and `cargo test --locked -p rtdb-ffi --lib adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers`.
