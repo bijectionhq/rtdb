@@ -277,8 +277,7 @@ impl WriterControl {
             }
             Self::ReplayedHead(reply) => {
                 let result = async {
-                    let applied = db.head().cut();
-                    db.head_at(applied).await?;
+                    db.refresh().await?;
                     let state = db.state();
                     let version = state.stream.version(state.head)?;
                     Ok((version, state.capture_basis(db.head())?))
