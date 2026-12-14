@@ -1,4 +1,4 @@
-"""Check the unrestricted public declarations of process and harness roots."""
+"""Require an allowance for every unrestricted root declaration and vice versa."""
 
 import argparse
 import collections
@@ -168,7 +168,11 @@ pub mod endpoint {
     assert list(violations([(key, 1, True)], {key: "Starts the server."}))
     assert list(violations([(key, 1, False), (key, 2, False)], {key: "Starts the server."}))
     assert list(publication("pub use crate::internal::*;")) == [("use crate::internal::*", 1, True)]
-    assert list(violations([], {key: "Starts the server."}))
+    obsolete = ("rtdb-host", "rust/crates/host/src/lib.rs", "fn retired")
+    assert list(violations([(key, 1, False)], {
+        key: "Starts the server.",
+        obsolete: "Started the retired server.",
+    })) == ["rust/crates/host/src/lib.rs: remove obsolete rtdb-host entry-point allowance for fn retired"]
 
 
 def main():
