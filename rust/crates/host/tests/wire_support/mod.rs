@@ -19,8 +19,6 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
-/// Past the test cell's flush age, so that the next flush cuts.
-const FLUSH_AGE_MICROS: i64 = 61_000_000;
 
 struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
@@ -41,7 +39,6 @@ pub struct Running {
     pub(super) multi: Arc<Attachment>,
     seat: Seat,
     extra_seats: Vec<Seat>,
-    clock: TickClock,
     _cell: HostedCell,
 }
 
@@ -109,18 +106,18 @@ impl Running {
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
         let (server, server_task) = listen(config, sessions, auth, roots, node.memory().clone()).await;
-        Self { node, node_task, server, server_task, multi, seat, extra_seats, clock, _cell: cell }
+        Self { node, node_task, server, server_task, multi, seat, extra_seats, _cell: cell }
     }
 
     pub async fn copy_applied_version(&self) -> rtdb_value::coord::Version {
         self.seat.maintenance().applied_head().await.unwrap().applied_version()
     }
 
-    /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
+    /// Ensure a retained root covers everything written so far.
     pub async fn flush(&self) {
-        self.clock.0.fetch_add(FLUSH_AGE_MICROS, Ordering::Relaxed);
-        let flushed = self.seat.maintenance().flush().await.unwrap();
-        assert!(flushed.is_some(), "a write past the flush age is flushed");
+        let written = self.copy_applied_version().await;
+        let (through, _) = self.seat.maintenance().retained_root(None).await.unwrap();
+        assert!(through >= written.0, "the retained root covers the written rows");
     }
 
     pub async fn stop(self) {

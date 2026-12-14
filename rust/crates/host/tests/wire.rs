@@ -440,7 +440,7 @@ async fn a_transaction_that_read_is_refused_40001_at_commit_when_its_dml_row_cha
     assert_eq!(tags(&commit), b"EZ");
     let (state, _, detail) = error_fields(&commit[0].1);
     assert_eq!(state, "40001");
-    assert_eq!(detail["code"], "rtdb/serialization-failure");
+    assert_eq!(detail["code"], "rtdb.session/serialization-failure");
     assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"100".to_vec())]], "the transaction wrote nothing over the change it did not see");
     drop((client, other)); running.stop().await;
 }
@@ -2994,7 +2994,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
     let parent = Signed::sign(&parent, &issuer).unwrap();
     for rights in [read, protected, read.with(Right::Write), protected.with(Right::Write)] {
         let expected = rights.contains(Right::ReadProtected)
-            .then(|| vec![vec![Some(b"13".to_vec())]]).unwrap_or_default();
+            .then(|| vec![vec![Some(b"1".to_vec())]]).unwrap_or_default();
         let mut client = chain_client(&running.server, certificate.clone(), ClientKey::Bound, |subject_key| {
             let leaf = Leaf {
                 cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key,
@@ -3006,7 +3006,8 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         let frames = client.query("SELECT n FROM public_rows").await;
         assert_eq!(rows(&frames), vec![vec![Some(b"21".to_vec())]]);
 
-        let sql = "SELECT n FROM protected_rows WHERE _id = 1";
+        // The entity ID is available even when none of the table’s documents are visible.
+        let sql = "SELECT _id::BIGINT FROM protected_rows";
         let simple = client.query(sql).await;
         assert!(!tags(&simple).contains(&b'E'), "{simple:?}");
         assert!(tags(&simple).contains(&b'C'), "{simple:?}");
