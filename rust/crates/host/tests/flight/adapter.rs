@@ -255,7 +255,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
         receipt.basis.position()
     };
-    let table = TableName::new("public", "private_rows").unwrap();
+    let table = TableName::new("app", "private_rows").unwrap();
     let after = submit(1, vec![Mutation::DefineGoverned {
         def: TableDef {
             table: table.clone(), columns: vec![], indexes: vec![],
@@ -267,7 +267,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: capability_chain.into_bytes().into(), writer_epoch: None };
     let register = |id, handle| Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id, target: Some(proto::interest::Target::Selection(proto::Selection {
-            table: Some(proto::Table { schema: "public".into(), name: "private_rows".into() }),
+            table: Some(proto::Table { schema: "app".into(), name: "private_rows".into() }),
             places: vec![Bytes::from_static(b"private")], ids_only: true, ..Default::default()
         })) }),
         authority_handle: Some(handle),
@@ -641,7 +641,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let seat = writer.seat("tenant");
     let handle = seat.handle().as_ref();
     let epoch = handle.adapter_writer().await.unwrap().epoch;
-    let table = TableName::new("public", "owner_rows").unwrap();
+    let table = TableName::new("app", "owner_rows").unwrap();
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { database_id: LogId::of(database).bytes(),
             retry_key: vec![retry; 16], ops: vec![op], guards: vec![], alternative: None, within: None },
@@ -687,7 +687,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
             heads, successor: None,
         }), &[]).await;
     let mut client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
-    let table = proto::Table { schema: "public".into(), name: "owner_rows".into() };
+    let table = proto::Table { schema: "app".into(), name: "owner_rows".into() };
     use proto::{changes_command::Command, changes_reply::Outcome};
     let commands = [
         Command::Open(proto::ChangesOpen {
@@ -1725,10 +1725,10 @@ mod writer_scope {
     }
 
     fn table() -> proto::Table {
-        proto::Table { schema: "public".into(), name: "rows".into() }
+        proto::Table { schema: "app".into(), name: "rows".into() }
     }
 
-    /// Defines the typed table `public.rows` through the writer's own typed submit.
+    /// Defines the typed table `app.rows` through the writer's own typed submit.
     async fn define(writer: &Attachment) {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let bound = writer.placed().adapter_writer(&cancellation).await.unwrap();
@@ -1759,7 +1759,7 @@ mod writer_scope {
     }
 
     /// The first answer past its registrations of a typed change feed of `tenant`, opened by `open` under no writer
-    /// epoch, with one interest in every place of `public.rows` under the stream's own (configured) credentials and
+    /// epoch, with one interest in every place of `app.rows` under the stream's own (configured) credentials and
     /// its own writer epoch `epoch`.
     async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_reply::Outcome {
         use proto::changes_command::Command;
@@ -1788,7 +1788,7 @@ mod writer_scope {
         proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), ..Default::default() }
     }
 
-    /// A typed read: one count query over `public.rows`.
+    /// A typed read: one count query over `app.rows`.
     fn typed_read() -> proto::ReadRequest {
         let count = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(b"public")], ..Default::default() }),
@@ -1914,7 +1914,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     fn definition() -> TableDef {
         TableDef {
-            table: TableName { schema: "public".into(), name: "notes".into() },
+            table: TableName { schema: "app".into(), name: "notes".into() },
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: Vec::new(),
             valid_time: false,
@@ -1924,7 +1924,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     fn table() -> proto::Table {
-        proto::Table { schema: "public".into(), name: "notes".into() }
+        proto::Table { schema: "app".into(), name: "notes".into() }
     }
 
     fn row(id: &[u8], unit: &[u8]) -> Row {
@@ -1956,7 +1956,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc }])
     }
 
-    /// Defines `public.notes` and puts `rows` at one place.
+    /// Defines `app.notes` and puts `rows` at one place.
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
         let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
@@ -1994,7 +1994,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         client.client.erase_status(request).await.unwrap().into_inner().outcome.unwrap()
     }
 
-    /// How many rows of `public.notes` read at `at`, the head when `None`.
+    /// How many rows of `app.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
         count_with_edep(client, at).await.0
     }
@@ -2882,7 +2882,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let query = proto::Query {
             predicate: Some(proto::Predicate {
-                table: Some(proto::Table { schema: "public".into(), name: "missing".into() }),
+                table: Some(proto::Table { schema: "app".into(), name: "missing".into() }),
                 places: vec![Bytes::from_static(PLACE)],
                 ..Default::default()
             }),
@@ -2903,7 +2903,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let page = client.client.place_census(request).await.unwrap().into_inner();
         assert_eq!(page.edep_evidence, Some(observed(90)));
         let bad = client.request(proto::PlaceCensusRequest {
-            table: Some(proto::Table { schema: "public".into(), name: "missing".into() }), ..census
+            table: Some(proto::Table { schema: "app".into(), name: "missing".into() }), ..census
         });
         let status = client.client.place_census(bad).await.unwrap_err();
         let refused = super::decode_status_refusal(&status).unwrap();
