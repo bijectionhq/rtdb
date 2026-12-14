@@ -498,6 +498,11 @@ impl Effect {
         matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. })
     }
 
+    /// Whether this effect records a legal erase deadline, including closure of a unit with no matching row.
+    pub(crate) fn records_erasure(&self) -> bool {
+        self.is_erase() || matches!(self, Self::Put { table, .. } if *table == crate::erased_units::marker_table())
+    }
+
     /// The table a row or placement class this effect writes lives in.
     pub(crate) fn written_table(&self) -> Option<&TableRef> {
         match self {

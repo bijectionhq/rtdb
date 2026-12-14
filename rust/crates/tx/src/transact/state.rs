@@ -588,13 +588,14 @@ impl TransactState {
         tx.check_custody_edep()?;
         let receipt = &tx.receipt;
         let head = self.cut();
+        let has_erase = tx.effects.iter().any(Effect::is_erase);
         // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
         // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
         // the commit.
-        let has_erase = tx.effects.iter().any(Effect::is_erase);
+        let records_erasure = tx.effects.iter().any(Effect::records_erasure);
         let erasure_stated = match receipt.erasure {
-            Some(deadline) => has_erase && deadline >= receipt.system_time,
-            None => !has_erase,
+            Some(deadline) => records_erasure && deadline >= receipt.system_time,
+            None => !records_erasure,
         };
         if let Some(updates) = tx.text_writes() {
             use rtdb_fold_persisted::sections::TextWriteUpdates;

@@ -270,7 +270,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: effects.iter().any(Effect::is_erase)
+        erasure: effects.iter().any(Effect::records_erasure)
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };

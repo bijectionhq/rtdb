@@ -111,7 +111,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let Decided { metadata, effects } = decided;
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: effects.iter().any(Effect::is_erase)
+        erasure: effects.iter().any(Effect::records_erasure)
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: request.window.not_after,
     };

@@ -3848,9 +3848,14 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(b"unit/unwritten")]);
-    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let receipt = submit(&mut root, root_epoch, erase).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(receipt.system_time, root.options.legal_erasure_bound);
+    assert_eq!(receipt.erasure, Some(deadline));
     let entry = rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
     let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
+    assert!(entry.tables.is_empty());
+    assert_eq!(entry.erase_by, deadline);
     assert_eq!(entry.units, vec![rtdb_value::unit_digest::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }

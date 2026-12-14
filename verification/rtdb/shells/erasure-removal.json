@@ -250,7 +250,15 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ has_erase\\ \\&\\&\\ deadline\\ >=\\ receipt\\.system_time,"
+        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ records_erasure\\ \\&\\&\\ deadline\\ >=\\ receipt\\.system_time,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a marker-only unit closure also records an erase deadline (K11)": "self\\.is_erase\\(\\) \\|\\| matches!\\(self, Self::Put \\{ table, \\.\\. \\} if \\*table == crate::erased_units::marker_table\\(\\)\\)"
       }
     },
     {
