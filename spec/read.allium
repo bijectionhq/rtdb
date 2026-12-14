@@ -26,6 +26,7 @@
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
+-- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
 -- The bound decimal cast carries the dialect rule for rounding ties: SQL uses half up and XTQL uses half even.
 -- Decimal ROUND at a fixed scale preserves the decimal representation and rounds ties half up.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.

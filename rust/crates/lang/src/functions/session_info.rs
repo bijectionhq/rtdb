@@ -89,28 +89,10 @@ fn eval_snapshot_token(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
 fn eval_format_type(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Ok(Value::Null); };
     if is_null(first) { return Ok(Value::Null); }
-    let oid = integer(first).unwrap_or(0) as i32;
-    let name = match oid {
-        16 => "boolean",
-        17 => "bytea",
-        20 => "bigint",
-        21 => "smallint",
-        23 => "integer",
-        25 => "text",
-        26 => "oid",
-        700 => "real",
-        701 => "double precision",
-        1043 => "character varying",
-        1082 => "date",
-        1083 => "time without time zone",
-        1114 => "timestamp without time zone",
-        1184 => "timestamp with time zone",
-        1186 => "interval",
-        1700 => "numeric",
-        2950 => "uuid",
-        _ => "unknown",
-    };
-    Ok(Value::Utf8(name.to_owned()))
+    let oid = integer(first).and_then(|oid| i32::try_from(oid).ok());
+    let modifier = args.get(1).and_then(integer).and_then(|modifier| i32::try_from(modifier).ok()).unwrap_or(-1);
+    let pg_type = oid.and_then(rtdb_pg_codec::PgType::from_oid).filter(|ty| *ty != rtdb_pg_codec::PgType::Default);
+    Ok(Value::Utf8(pg_type.map_or_else(|| "unknown".to_owned(), |ty| ty.format_type(modifier))))
 }
 
 fn eval_null_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
