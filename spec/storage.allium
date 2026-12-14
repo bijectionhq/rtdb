@@ -132,6 +132,13 @@ entity PublicationReceipt {
 -- A copy of a sealed unit retains the original AEAD header, ciphertext and key reference.
 -- A deletion leaves a byte-empty recovery tombstone so a delayed copy cannot recreate the object.
 
+-- Process-local scratch seals each block to a unique file identity and block position under its region key.
+-- Opening a finished scratch file checks its physical length against the charged sealed extent.
+-- The region atomically admits the physical extension before writing and reports a typed quota refusal when acquisition loses.
+-- A write that fails while sealing or writing a physical block cannot publish a finished scratch file.
+-- The region returns the file's charge only after the backing has been unlinked or confirmed absent.
+-- A failed retirement leaves the backing charged.
+
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
 -- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.

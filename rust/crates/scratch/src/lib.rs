@@ -241,12 +241,12 @@ impl ScratchRegion {
 
     /// Starts a new always-sealed scratch file inside this region.
     pub fn create(self: &Arc<Self>) -> io::Result<ScratchWriter> {
+        let file_id = self.next_file_id.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| io::Error::other("Scratch file identities exhausted"))?;
         let dir = self.directory.path()?;
-        let (writer, path) = tempfile::NamedTempFile::new_in(dir)?.into_parts();
-        let file_id = self.next_file_id.fetch_add(1, Ordering::Relaxed);
+        let file = tempfile::NamedTempFile::new_in(dir)?.into_parts();
         Ok(ScratchWriter {
-            writer,
-            path: Some(path),
+            file: Some(file),
             region: Arc::clone(self),
             file_id,
             block_index: 0,
@@ -265,8 +265,24 @@ impl ScratchRegion {
     }
 }
 
+#[derive(Debug)]
+struct QuotaExceeded;
+
+impl std::fmt::Display for QuotaExceeded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Scratch byte limit exceeded")
+    }
+}
+
+impl std::error::Error for QuotaExceeded {}
+
 fn quota_exceeded() -> io::Error {
-    io::Error::new(io::ErrorKind::StorageFull, "Scratch byte limit exceeded")
+    io::Error::new(io::ErrorKind::StorageFull, QuotaExceeded)
+}
+
+/// Distinguishes the region's quota from a filesystem failure with the same I/O kind.
+pub fn is_quota_exceeded(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|cause| cause.is::<QuotaExceeded>())
 }
 
 fn block_binding(file_id: u64, block_index: u64) -> Binding {
@@ -276,8 +292,7 @@ fn block_binding(file_id: u64, block_index: u64) -> Binding {
 }
 
 struct ScratchEntry {
-    // Drop the temp file before returning its charged bytes to the region.
-    path: tempfile::TempPath,
+    path: Option<tempfile::TempPath>,
     region: Arc<ScratchRegion>,
     file_id: u64,
     plaintext_len: u64,
@@ -286,14 +301,21 @@ struct ScratchEntry {
 
 impl Drop for ScratchEntry {
     fn drop(&mut self) {
-        self.region.release_sealed(self.charged_bytes);
+        retire(self.path.take().expect("Scratch entry owns its path"), &self.region, self.charged_bytes);
+    }
+}
+
+fn retire(path: tempfile::TempPath, region: &ScratchRegion, charge: u64) {
+    match path.close() {
+        Ok(()) => region.release_sealed(charge),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => region.release_sealed(charge),
+        Err(_) => {}
     }
 }
 
 /// Streaming writer that seals every 64 KiB block with `rtdb-seal::Frames` before touching disk.
 pub struct ScratchWriter {
-    writer: File,
-    path: Option<tempfile::TempPath>,
+    file: Option<(File, tempfile::TempPath)>,
     region: Arc<ScratchRegion>,
     file_id: u64,
     block_index: u64,
@@ -329,7 +351,7 @@ impl ScratchWriter {
         )
         .map_err(|error| io::Error::other(error.to_string()))?
         .map_err(|_| io::Error::other("Scratch key stopped"))?;
-        self.writer.write_all(sealed.as_bytes())?;
+        self.file.as_mut().expect("Scratch writer owns its file").0.write_all(sealed.as_bytes())?;
         self.block_index += 1;
         self.buffer.clear();
         Ok(())
@@ -337,23 +359,40 @@ impl ScratchWriter {
 
     /// Seals any remaining buffered plaintext and returns an immutable seekable [`ScratchFile`].
     pub fn finish(mut self) -> io::Result<ScratchFile> {
+        self.check_live()?;
         self.flush_block()?;
-        self.writer.flush()?;
-        let path = self.path.take().expect("ScratchWriter holds its temp path");
+        self.flush()?;
+        let (file, path) = self.file.take().expect("Scratch writer owns its file");
+        drop(file);
         let charged_bytes = self.charged_bytes;
         self.charged_bytes = 0;
         Ok(ScratchFile(Arc::new(ScratchEntry {
-            path,
+            path: Some(path),
             region: Arc::clone(&self.region),
             file_id: self.file_id,
             plaintext_len: self.plaintext_len,
             charged_bytes,
         })))
     }
+
+    fn check_live(&self) -> io::Result<()> {
+        if self.file.is_none() {
+            return Err(io::Error::other("Scratch writer has failed"));
+        }
+        Ok(())
+    }
+
+    fn retire_file(&mut self) {
+        if let Some((file, path)) = self.file.take() {
+            drop(file);
+            retire(path, &self.region, self.charged_bytes);
+        }
+    }
 }
 
 impl Write for ScratchWriter {
     fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
+        self.check_live()?;
         let total = bytes.len();
         if total == 0 {
             return Ok(0);
@@ -377,24 +416,28 @@ impl Write for ScratchWriter {
             self.plaintext_len += take as u64;
             bytes = &bytes[take..];
             if self.buffer.len() == SCRATCH_BLOCK_BYTES {
-                self.flush_block()?;
+                if let Err(error) = self.flush_block() {
+                    self.retire_file();
+                    return Err(error);
+                }
             }
         }
         Ok(total)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush()
+        self.check_live()?;
+        let result = self.file.as_mut().expect("Scratch writer owns its file").0.flush();
+        if result.is_err() {
+            self.retire_file();
+        }
+        result
     }
 }
 
 impl Drop for ScratchWriter {
     fn drop(&mut self) {
-        // Drop temp file before refunding charged quota on abandoned writes.
-        let _ = self.path.take();
-        if self.charged_bytes > 0 {
-            self.region.release_sealed(self.charged_bytes);
-        }
+        self.retire_file();
     }
 }
 
@@ -420,12 +463,15 @@ impl ScratchFile {
 
     /// Path to the sealed file on disk (ciphertext only).
     pub fn path(&self) -> &Path {
-        self.0.path.as_ref()
+        self.0.path.as_deref().expect("Scratch entry owns its path")
     }
 
     /// Opens an authenticating, seekable plaintext reader over this scratch file.
     pub fn open(&self) -> io::Result<ScratchReader> {
-        let file = File::open(&self.0.path)?;
+        let file = File::open(self.path())?;
+        if file.metadata()?.len() != self.0.charged_bytes {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Scratch file extent mismatch"));
+        }
         Ok(ScratchReader {
             file,
             entry: Arc::clone(&self.0),
@@ -577,6 +623,47 @@ mod tests {
         std::fs::write(file.path(), &raw).unwrap();
         let err = file.read_all().unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn scratch_rejects_truncated_and_extended_physical_extents() {
+        let region = ScratchRegion::new(1 << 20).unwrap();
+        let file = region.seal_bytes(b"complete extent").unwrap();
+        let physical = File::options().write(true).open(file.path()).unwrap();
+        for bytes in [file.sealed_bytes() - 1, file.sealed_bytes() + 1] {
+            physical.set_len(bytes).unwrap();
+            assert_eq!(file.open().err().unwrap().kind(), io::ErrorKind::InvalidData);
+        }
+    }
+
+    #[test]
+    fn scratch_losing_writer_observes_typed_quota_at_acquisition() {
+        let region = ScratchRegion::new(ScratchRegion::sealed_size_for(1).unwrap()).unwrap();
+        let mut first = region.create().unwrap();
+        let mut second = region.create().unwrap();
+        region.check_capacity(1).unwrap();
+        region.check_capacity(1).unwrap();
+        first.write_all(&[1]).unwrap();
+        let error = second.write_all(&[2]).unwrap_err();
+        assert!(is_quota_exceeded(&error));
+        assert!(!is_quota_exceeded(&io::Error::new(io::ErrorKind::StorageFull, "device full")));
+        let first = first.finish().unwrap();
+        assert_eq!(region.retained_bytes(), first.sealed_bytes());
+        drop(first);
+        second.write_all(&[2]).unwrap();
+        assert_eq!(second.finish().unwrap().read_all().unwrap(), [2]);
+    }
+
+    #[test]
+    fn scratch_keeps_quota_when_retirement_fails() {
+        let region = ScratchRegion::new(1 << 20).unwrap();
+        let file = region.seal_bytes(b"charged").unwrap();
+        let charge = file.sealed_bytes();
+        let path = file.path().to_path_buf();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        drop(file);
+        assert_eq!(region.retained_bytes(), charge);
     }
 
     #[test]
