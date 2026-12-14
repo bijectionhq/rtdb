@@ -1,7 +1,0 @@
-= RTDB continuous integration
-
-The link:../.github/workflows/rtdb.yml[RTDB workflow] owns the workspace, simulation, proof and acceptance jobs and their prerequisites.
-It runs on pushes to main and pull requests.
-The link:../.github/workflows/typed-conformance.yml[typed conformance workflow] is dispatched against an Atlas fixture as described in the link:../rust/release/README.adoc#_release_evidence[release guide].
-
-The inherited XTDB nightly setup is preserved at https://github.com/bijectionhq/rtdb/blob/96296767365ab708ee9aabcc1997f8b472591853/dev/NIGHTLY_CI_SETUP.adoc[RTDB revision 96296767365].

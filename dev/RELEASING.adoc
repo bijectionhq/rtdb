@@ -1,7 +1,0 @@
-= Releasing RTDB
-
-The link:../rust/release/README.adoc[RTDB release guide] owns the Rust image, identity issuer and release manifest.
-The link:../.github/workflows/rtdb.yml[RTDB workflow] builds the release artifacts for a version tag.
-The release manifest binds the cell and pool modules, native image, issuer and locked Logkeeper revision to the same RTDB source revision.
-
-The inherited XTDB release checklist and script are preserved at https://github.com/bijectionhq/rtdb/blob/96296767365ab708ee9aabcc1997f8b472591853/dev/RELEASING.adoc[RTDB revision 96296767365].
