@@ -179,7 +179,7 @@ mod tests {
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
         let cell = Cell::new(scope.cell.as_str());
-        let pool = Pool::new(scope.pool.to_string());
+        let pool = Pool::new(scope.pool.name.as_str());
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let unprovisioned = Db(Uuid::from_u128(21));
