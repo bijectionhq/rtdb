@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{AdmittedQuery, ServingScope, connection::Writer};
+use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::MaterializedDelivery};
 
 /// A placed database with the SQL admission and write-resolution ports.
 pub struct Attachment {
@@ -129,10 +129,13 @@ impl FeedPort<'_> {
 
     pub async fn changes_with_delivery(
         &self, request: Changes, context: crate::StatementRead, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(ChangePage, crate::StatementRead)> {
+    ) -> Result<(ChangePage, MaterializedDelivery)> {
         let storage = self.0.placed.files().with_read_context_source(&context.0.read_context_source());
-        let page = context.0.reading(self.0.placed.changes_with_storage(request, &storage, scope, cancellation)).await?;
-        Ok((page, context))
+        let (page, delivery) = context.materialize(async move {
+            self.0.placed.changes_with_storage(request, &storage, scope, cancellation).await
+        }).await?;
+        delivery.grant().await?;
+        Ok((page, delivery))
     }
 }
 

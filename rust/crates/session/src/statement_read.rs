@@ -37,6 +37,22 @@ impl StatementRead {
     pub(crate) fn new(context: Arc<QueryContext>) -> Self {
         Self(context)
     }
+
+    pub(crate) async fn materialize<T>(
+        self, work: impl Future<Output = Result<T>>,
+    ) -> Result<(T, MaterializedDelivery)> {
+        let (answer, delivery) = self.0.materialize(work).await?;
+        Ok((answer, MaterializedDelivery(delivery)))
+    }
+}
+
+/// Checked egress for a fully materialized result.
+pub struct MaterializedDelivery(rtdb_query::MaterializedDelivery);
+
+impl MaterializedDelivery {
+    pub async fn grant(&self) -> Result<DeliveryGrant> {
+        self.0.grant().await.map(DeliveryGrant::from)
+    }
 }
 
 /// One admitted protocol execution, retaining the catalog pins and transaction claim collector through binding.

@@ -585,6 +585,24 @@ entity SealedSnapshotRead {
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- Sealed reads use the request's authority.
 
+entity NativeChangesPage {
+    -- Native Changes finishes source work and releases its catalog hold before handing off any frame.
+    -- Each frame uses the materialized page's checked delivery state and remains bounded by its original cutoff when present.
+    -- Lazy SQL reads can retain the catalog while source fetches remain.
+    source_complete: Boolean
+    catalog_held_for_delivery: Boolean
+    frames_handed_off: Integer
+    checked_frame_handoffs: Integer
+
+    invariant MaterializedSourceReleased {
+        source_complete implies not catalog_held_for_delivery
+    }
+
+    invariant HandoffUsesCompletedSourceAndCurrentAuthority {
+        frames_handed_off > 0 implies (source_complete and frames_handed_off == checked_frame_handoffs)
+    }
+}
+
 entity EmbeddedTypedFeedPage {
     -- R61. The cursor is an exclusive commit boundary or an exclusive event ordinal inside a commit.
     -- Ordinals are assigned in commit order before selection and never change when row values are erased.

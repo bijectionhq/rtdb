@@ -1,5 +1,14 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Native Changes source completion
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Native Changes takes one page and its delivery context from Session. | MOVED to the materialized delivery state. | `change-feed.json` requires the same admitted result in `grpc/changes.rs` and the consumed source context in `serving/multi.rs`. The context substitution mutant remains. |
+| Attachment and delivery checks precede frame emission. | MOVED and extended to every frame, including restore metadata. | `change-feed.json` checks the post-read attachment check and the grant, current delivery and attachment checks at schema, restore, row and trailer handoff. The missing check and bypassed handoff mutants bind each exit. |
+| Session revalidates the reader and attachment after collecting the page. | Preserved. | `change-feed.json` now follows `MaterializedDelivery` through both admission paths and retains the existing four authority and attachment mutants. |
+| Source custody ends before materialized Changes egress, and the original cutoff continues to bound release. | Added for pc-d16 P3. | `change-feed.json` binds the consumed `QueryContext` and requires its original cutoff in `MaterializedDelivery`. The retained-source and cleared-cutoff mutants and the written floor and cutoff regressions cover this boundary. |
+
 ## Granted writer erasure
 
 | Prior law | Disposition | Binding and mutation controls |

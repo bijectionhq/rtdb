@@ -804,8 +804,7 @@ pub struct QueryContext {
     pub(crate) text_bindings: Option<Arc<crate::text_scores::TextBindings>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
-    plaintext: Arc<PlaintextView>,
-    delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
+    delivery: QueryDelivery,
     visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
 }
@@ -850,6 +849,54 @@ pub trait QueryDeliveryGuard: Send + Sync {
     }
 }
 
+#[derive(Clone)]
+struct QueryDelivery {
+    plaintext: Arc<PlaintextView>,
+    guard: Option<Arc<dyn QueryDeliveryGuard>>,
+}
+
+impl QueryDelivery {
+    async fn grant(
+        &self, cancellation: &CancellationToken, owner: &CancellationToken,
+        lease: Option<&rtdb_unit_store::ReadLease>,
+    ) -> Result<PlaintextDelivery> {
+        check_cancellation(cancellation, owner)?;
+        let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
+            .await.flatten().ok_or_else(cancelled)??;
+        if let Some(guard) = &self.guard
+            && let Some(permit) = owner.run_until_cancelled(guard.release_permit(cancellation))
+                .await.ok_or_else(cancelled)??
+        {
+            grant = grant.with_release_permit(permit);
+        }
+        if let Some(lease) = lease { lease.check()?; }
+        check_cancellation(cancellation, owner)?;
+        grant.check()?;
+        Ok(grant)
+    }
+}
+
+/// Delivery state for a result whose source work finished before publication.
+pub struct MaterializedDelivery {
+    delivery: QueryDelivery,
+    cancellation: CancellationToken,
+    owner_cancellation: CancellationToken,
+    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,
+}
+
+impl MaterializedDelivery {
+    pub async fn grant(&self) -> Result<PlaintextDelivery> {
+        if let Some(cutoff) = &self.cutoff { cutoff.check()?; }
+        let grant = self.delivery.grant(&self.cancellation, &self.owner_cancellation, self.cutoff.as_deref()).await?;
+        let grant = match &self.cutoff {
+            Some(cutoff) => grant.with_read_cutoff(Arc::clone(cutoff)),
+            None => grant,
+        };
+        grant.check()?;
+        Ok(grant)
+    }
+}
+
 impl QueryContext {
     /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
     pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
@@ -880,6 +927,7 @@ impl QueryContext {
         let statement_instant = statement_instant(current_time, pinned);
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
         let plaintext = PlaintextView::new(Arc::clone(&memory), monotonic, host.wall.clone());
+        let delivery = QueryDelivery { plaintext, guard: delivery_guard };
         let Observation { observer, tracer, parent, application_name, cpu } = observation;
         let mut tracing = QueryTracing { observer, tracer, parent, application_name: None };
         if tracing.query_tracer().is_some() {
@@ -888,7 +936,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility, read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, delivery, visibility, read_ctx }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -946,8 +994,32 @@ impl QueryContext {
 
     /// Holds the selected catalogs from before the first read through answer production.
     pub async fn reading<T>(self: &Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-        // Boxing `work` keeps the future move pointer-sized across the cancellation wrappers.
+        // Keep the work future pointer-sized across source admission and cancellation.
         let work = Box::pin(work);
+        let _source = self.enter_reading().await?;
+        let answer = self.read_before_cutoff(work).await?;
+        self.grant_delivery().await?;
+        Ok(answer)
+    }
+
+    /// Runs all source work and consumes this capture before returning its egress state.
+    pub async fn materialize<T>(self: Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<(T, MaterializedDelivery)> {
+        let work = Box::pin(work);
+        let answer = {
+            let _source = self.enter_reading().await?;
+            self.read_before_cutoff(work).await?
+        };
+        let delivery = MaterializedDelivery {
+            delivery: self.delivery.clone(),
+            cancellation: self.cancellation.clone(),
+            owner_cancellation: self.owner_cancellation.clone(),
+            cutoff: self.catalog.read_lease(),
+        };
+        drop(self);
+        Ok((answer, delivery))
+    }
+
+    async fn enter_reading(self: &Arc<Self>) -> Result<rtdb_unit_store::ReadContextGuard<'_>> {
         self.check_cancelled()?;
         let view = self.owner_cancellation.run_until_cancelled(
             self.cancellation.run_until_cancelled(self.catalog.held_view()),
@@ -955,22 +1027,24 @@ impl QueryContext {
         let lease = self.catalog.read_lease();
         let active_ctx = rtdb_unit_store::ReadContext::foreground()
             .with_held_view(view)
-            .with_lease(lease.clone())
+            .with_lease(lease)
             .with_retained_owner(self.clone());
-        let _read_guard = self.read_ctx.enter(active_ctx);
+        let source = self.read_ctx.enter(active_ctx);
         for partition in self.catalog.database_snapshots().flat_map(|(_, database)| database.snapshots()) {
             if let Some(read) = partition.certified_read() {
-                self.plaintext.track_certified_read(read)?;
+                self.delivery.plaintext.track_certified_read(read)?;
             }
         }
+        Ok(source)
+    }
+
+    async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
-        let answer = if let Some(lease) = lease {
+        if let Some(lease) = self.catalog.read_lease() {
             lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
         } else {
             work.await
-        }.flatten().ok_or_else(cancelled)??;
-        self.grant_delivery().await?;
-        Ok(answer)
+        }.flatten().ok_or_else(cancelled)?
     }
 
     /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
@@ -1020,20 +1094,7 @@ impl QueryContext {
     }
 
     async fn grant_delivery(&self) -> Result<PlaintextDelivery> {
-        self.check_cancelled()?;
-        let mut grant = self.owner_cancellation.run_until_cancelled(
-            self.cancellation.run_until_cancelled(self.plaintext.grant()),
-        ).await.flatten().ok_or_else(cancelled)??;
-        if let Some(guard) = &self.delivery_guard
-            && let Some(permit) = self.owner_cancellation.run_until_cancelled(guard.release_permit(&self.cancellation))
-                .await.ok_or_else(cancelled)??
-        {
-            grant = grant.with_release_permit(permit);
-        }
-        self.catalog.check_view_lease()?;
-        self.check_cancelled()?;
-        grant.check()?;
-        Ok(grant)
+        self.delivery.grant(&self.cancellation, &self.owner_cancellation, self.catalog.read_lease().as_deref()).await
     }
 
     /// An idle transport must release buffered results and their ordered catalog hold by this cutoff.
@@ -1518,6 +1579,42 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
     assert_eq!(Arc::strong_count(&catalog_permit), 1);
     assert_eq!(Arc::strong_count(&certified), 1);
     assert_eq!(Arc::strong_count(&storage), 1);
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog() -> Result<()> {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_fold_persisted::{catalog::{TableCatalog, TrieCatalog}, live::LiveIndex};
+
+    let permit = Arc::new(());
+    let source = Arc::downgrade(&permit);
+    let snapshot = Snapshot::new(
+        Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
+        Arc::new(LiveIndex::new(None, Default::default())), rtdb_keys::memory::lineage_keys(),
+    ).with_catalog_read(permit);
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let mut catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), DatabaseSnapshot::from_read(
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source,
+    ))]))?;
+    let time = Arc::new(AtomicI64::new(0));
+    let clock = Arc::clone(&time);
+    let cutoff = 10_000_000;
+    catalog.read_lease = Some(Arc::new(rtdb_unit_store::ReadLease::new(cutoff, Arc::new(move || clock.load(Ordering::Relaxed)))));
+    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+
+    let lazy = context.delivery_grant().await?;
+    let (_, delivery) = context.materialize(async { Ok(()) }).await?;
+    assert!(source.upgrade().is_some());
+    drop(lazy);
+    assert!(source.upgrade().is_none());
+
+    let materialized = delivery.grant().await?;
+    assert!(materialized.is_bounded());
+    time.store(cutoff, Ordering::Relaxed);
+    assert!(materialized.check().is_err());
+    assert!(delivery.grant().await.is_err());
     Ok(())
 }
 

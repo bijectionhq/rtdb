@@ -281,6 +281,11 @@ History projects the time floor onto the surviving line, so a floor in an undone
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
 A positioned range erase rebuilds its images using the erasing version and its visibility declaration.
 Scoped SQL Changes selects image visibility from each batch's own version.
+Native `rtdb.v1.Changes` finishes collecting the page before it opens its response stream.
+It consumes the source query context at that boundary, releasing the captured catalog and storage context.
+The schema, restore marker, row frames and trailer each obtain a fresh delivery grant from the materialized page's egress state and check the current attachment before handoff.
+That state carries the original read cutoff, plaintext dependencies and delivery authority through the connection's write fence.
+Lazy SQL execution keeps its source capture while it can still fetch data.
 Typed row origins use the recorded write position when the row has no written-basis stamp.
 `_origin` exposes the originating commit version on that database's version line, with `_origin_database` identifying an ancestor when applicable.
 `rtdb.data.v1.ChangeWriterReceipt.commit.position` exposes the version of the change event, including when its images have been erased.

@@ -13970,10 +13970,23 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
-        used = "let page = context.0.reading(self.0.placed.changes_with_storage(request, &storage, scope, cancellation)).await?;"
+        used = "let (page, delivery) = context.materialize(async move {"
         self.check_rejected_replacements(
             "change-feed", "feed reading and delivery share the same plaintext context",
-            used, (used.replace("context.0.reading", "other_context.0.reading"),),
+            used, (used.replace("context.materialize", "other_context.materialize"),),
+        )
+
+    def test_materialized_change_delivery_cannot_hold_the_source_or_renew_its_cutoff(self):
+        law = "materialized delivery releases the source capture and preserves its original cutoff"
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,\n}",
+            ("    cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,\n    source: Arc<QueryContext>,\n}",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "cutoff: self.catalog.read_lease(),",
+            ("cutoff: None,",),
         )
 
     def test_change_feed_cannot_drop_post_read_authority_and_attachment_check(self):
@@ -14003,14 +14016,21 @@ class ShellTests(unittest.TestCase):
         law = "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames"
         self.check_rejected_replacements(
             "change-feed", law,
-            "let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;\n            self.check_attachment(&call, &database)?;",
-            ("let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;",),
+            "let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;\n            self.check_attachment(&call, &database)?;",
+            ("let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;\n            yield schema_frame;",
-            ("call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;\n            yield schema_frame;",),
+            "service.check_query_delivery(&call, &database, through, generation).await?;\n                service.check_attachment(&call, &database)?;",
+            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database, through, generation).await?;"),
         )
+        for indent, frame in (
+            (12, "schema_frame"), (16, "restored_frame(through.database_id(), mark)"),
+            (24, "frame"), (12, "proto::ChangesFrame {"),
+        ):
+            self.check_rejected_replacements(
+                "change-feed", law, f"handoff().await?;\n{' ' * indent}yield {frame}", (f"yield {frame}",),
+            )
 
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
         self.check_rejected_replacements(

@@ -16,6 +16,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - pc-d24 COPY stream output framing and shared IPC record encoding.
   Run `cargo test --locked -p rtdb-pgwire --lib copy_to_`, `cargo test --locked -p rtdb-format --lib ipc::`, and `cargo test --locked -p rtdb-grpc --lib arrow::`.
   Qualify the separate Flight and COPY dictionary profiles, independent Arrow IPC bytes, encoding refusal mapping, and memory retention through the live COPY output.
+- pc-d16 native Changes source completion.
+  Run `cargo test --locked -p rtdb-host --test session_serving a_materialized_changes_page_releases_its_source_pin_before_egress_drains` and `cargo test --locked -p rtdb-query --lib materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog`.
+  Run the `change-feed` shell mutation cases in final qualification, including catalog retention after source completion and missing handoff checks.
 
 - pc-d12 checked parameter view custody.
   Run `cargo test --locked -p rtdb-columnar --test funded_currency checked_views_require_the_original_validity_and_dictionary_backing`, `cargo test --locked -p rtdb-session --lib unsigned_views_keep_the_ipc_values_and_validity`, and `cargo test --locked -p rtdb-query --lib parameter_projection`.

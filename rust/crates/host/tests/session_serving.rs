@@ -582,6 +582,86 @@ async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
 }
 
 #[tokio::test]
+async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drains() {
+    use rtdb_database::delivery::{ReleasePermit, egress::ConnectionEgress};
+    use rtdb_query::{Observation, QueryDeliveryGuard, QueryHost, ReadSettings};
+    use rtdb_tx::floor::FloorHolder;
+
+    struct WriterRelease(Arc<HostedDatabase>);
+
+    #[async_trait::async_trait]
+    impl QueryDeliveryGuard for WriterRelease {
+        async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
+            self.0.check_read_delivery(None, cancellation).await
+        }
+
+        async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<ReleasePermit>> {
+            self.0.release_read(None, cancellation).await
+        }
+    }
+
+    let (cell, clock) = HostedClock::new(1_000_000);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let gate = Arc::new(WriterWorkGate::default());
+    let database = Arc::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory))
+        .with_writer_gate(Arc::clone(&gate)));
+    let first = database.transact(write(1, "before", None).into()).await.unwrap();
+    let (pin, held) = writer.pin_read(first.basis.version()).await.unwrap();
+    let snapshot = held.snapshot().clone().with_catalog_read(Arc::new(pin));
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([
+        ("rtdb".into(), DatabaseSnapshot::from_read(
+            rtdb_fold_persisted::read::over_bare_snapshot(snapshot), Arc::clone(&cell.buffers), rtdb_query::open_source,
+        )),
+    ])).unwrap();
+    let cancellation = CancellationToken::new();
+    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings {
+        delivery_guard: Some(Arc::new(WriterRelease(Arc::clone(&database)))),
+        ..ReadSettings::at(first.system_time, "UTC")
+    }, Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
+    clock.advance_to(2_000_000);
+    let second = database.transact(write(2, "after", None).into()).await.unwrap();
+    let request = Changes {
+        tables: BTreeSet::from([TableRef::new("public", "notes")]),
+        after: Some(first.basis), until: Some(second.basis), order: ChangeOrder::Ascending,
+        images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
+    };
+    let storage = database.files().with_read_context_source(&context.read_context_source());
+    let (resume, pending) = tokio::sync::oneshot::channel();
+    let page = context.materialize(async move {
+        pending.await.unwrap();
+        database.changes_with_storage(request, &storage, &ReaderScope::Unrestricted, &cancellation).await
+    });
+    tokio::pin!(page);
+    assert!(futures::poll!(page.as_mut()).is_pending());
+    clock.advance_to(3_000_000);
+    let clamped = writer.raise_floor(second.basis.position()).await.unwrap();
+    assert_eq!(clamped.raised_to, first.basis.position());
+    assert_eq!(clamped.clamp.unwrap().holder, FloorHolder::PinnedCut);
+
+    resume.send(()).unwrap();
+    let (page, delivery) = page.await.unwrap();
+    assert_eq!(page.through, second.basis);
+    assert_eq!(page.groups.len(), 1);
+    let egress = ConnectionEgress::default();
+    egress.admit(delivery.grant().await.unwrap().into(), None).unwrap();
+    clock.advance_to(4_000_000);
+    let raised = writer.raise_floor(second.basis.position()).await.unwrap();
+    assert_eq!(raised.raised_to, second.basis.position());
+    assert!(raised.clamp.is_none());
+
+    gate.close();
+    let drained = gate.wait_drained();
+    tokio::pin!(drained);
+    assert!(futures::poll!(drained.as_mut()).is_pending());
+    assert!(matches!(delivery.grant().await,
+        Err(error) if error.is(&Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
+    drop(egress);
+    drained.await;
+}
+
+#[tokio::test]
 async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below_it() {
     let (cell, clock, writer, seat) = clocked_writer().await;
     let now = || clock.now();

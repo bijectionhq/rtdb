@@ -52,7 +52,7 @@ impl NativeService {
     ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
-        let (page, images, context, initial, headers, cutoff) = async {
+        let (page, images, delivery, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
             if observe_positions && admitted.scope().is_some() {
                 return Err(status::unsupported(APPLIED_POSITIONS));
@@ -104,13 +104,13 @@ impl NativeService {
                 limit: request.limit as usize,
                 wait,
             };
-            let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
+            let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
             self.check_attachment(&call, &database)?;
-            let initial = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+            let initial = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)
                 .map_err(status::map_status)?;
-            Ok((page, images, context, initial, headers, cutoff))
+            Ok((page, images, delivery, headers, cutoff))
         }
         .await?;
         let mut fields = schema().fields().to_vec();
@@ -122,16 +122,21 @@ impl NativeService {
         let service = self.clone();
         let memory = Arc::clone(call.memory());
         let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
+            let through = page.through;
+            let generation = page.key_generation;
+            let handoff = || async {
+                let grant = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+                service.check_query_delivery(&call, &database, through, generation).await?;
+                service.check_attachment(&call, &database)?;
+                call.handoff(grant, cutoff.clone()).map_err(status::map_status)
+            };
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
-            service.check_attachment(&call, &database)?;
-            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;
+            handoff().await?;
             yield schema_frame;
-            let database_id = page.through.database_id();
             if let Some(mark) = page.restored {
-                service.check_attachment(&call, &database)?;
-                yield restored_frame(database_id, mark);
+                handoff().await?;
+                yield restored_frame(through.database_id(), mark);
             }
             for group in page.groups {
                 for row in group.rows.into_iter().filter(|_| !progress_only) {
@@ -170,21 +175,16 @@ impl NativeService {
                     let batch = RecordBatch::try_new(Arc::clone(&schema), columns)
                         .map_err(|error| status::map_status(Status::internal(error.to_string())))?;
                     for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
-                        let grant = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                        service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
-                        service.check_attachment(&call, &database)?;
-                        call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
-                        yield changes_ipc(frame, &memory)?;
+                        let frame = changes_ipc(frame, &memory)?;
+                        handoff().await?;
+                        yield frame;
                     }
                 }
             }
-            let grant = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
-            service.check_attachment(&call, &database)?;
-            call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
+            handoff().await?;
             yield proto::ChangesFrame {
                 frame: Some(proto::changes_frame::Frame::Trailer(proto::ChangesTrailer {
-                    through: Some(page.through.into()),
+                    through: Some(through.into()),
                     complete: page.complete,
                 })),
             };

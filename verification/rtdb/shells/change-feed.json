@@ -178,8 +178,8 @@
         "rust/crates/native-api/src/grpc/changes.rs"
       ],
       "require": {
-        "rtdb.v1 asks the admitted route for one page and its delivery context": "let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;",
-        "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames": "(?s)let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*self\\.check_attachment\\(&call, &database\\)\\?;.*?service\\.check_query_delivery\\(&call, &database, page\\.through, page\\.key_generation\\)\\.await\\?;\\s*service\\.check_attachment\\(&call, &database\\)\\?;\\s*call\\.handoff\\(initial, cutoff\\.clone\\(\\)\\)\\.map_err\\(status::map_status\\)\\?;\\s*yield schema_frame;"
+        "rtdb.v1 asks the admitted route for one page and its delivery context": "let \\(page, delivery\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;",
+        "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames": "(?s)let \\(page, delivery\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*self\\.check_attachment\\(&call, &database\\)\\?;.*?let through = page\\.through;\\s*let generation = page\\.key_generation;\\s*let handoff = \\|\\| async \\{\\s*let grant = delivery\\.grant\\(\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*service\\.check_query_delivery\\(&call, &database, through, generation\\)\\.await\\?;\\s*service\\.check_attachment\\(&call, &database\\)\\?;\\s*call\\.handoff\\(grant, cutoff\\.clone\\(\\)\\)\\.map_err\\(status::map_status\\)\\s*\\};.*?handoff\\(\\)\\.await\\?;\\s*yield schema_frame;\\s*if let Some\\(mark\\) = page\\.restored \\{\\s*handoff\\(\\)\\.await\\?;\\s*yield restored_frame\\(through\\.database_id\\(\\), mark\\);\\s*\\}.*?handoff\\(\\)\\.await\\?;\\s*yield frame;\\s*\\}\\s*\\}\\s*\\}\\s*handoff\\(\\)\\.await\\?;\\s*yield proto::ChangesFrame"
       }
     },
     {
@@ -187,7 +187,15 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.placed\\.files\\(\\)\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.0\\.placed\\.changes_with_storage\\(request, &storage, scope, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
+        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.placed\\.files\\(\\)\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let \\(page, delivery\\) = context\\.materialize\\(async move \\{\\s*self\\.0\\.placed\\.changes_with_storage\\(request, &storage, scope, cancellation\\)\\.await\\s*\\}\\)\\.await\\?;\\s*delivery\\.grant\\(\\)\\.await\\?;\\s*Ok\\(\\(page, delivery\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/context.rs"
+      ],
+      "require": {
+        "materialized delivery releases the source capture and preserves its original cutoff": "(?s)pub struct MaterializedDelivery \\{\\s*delivery: QueryDelivery,\\s*cancellation: CancellationToken,\\s*owner_cancellation: CancellationToken,\\s*cutoff: Option<Arc<rtdb_unit_store::ReadLease>>,\\s*\\}.*?self\\.delivery\\.grant\\(&self\\.cancellation, &self\\.owner_cancellation, self\\.cutoff\\.as_deref\\(\\)\\)\\.await\\?;.*?Some\\(cutoff\\) => grant\\.with_read_cutoff\\(Arc::clone\\(cutoff\\)\\),.*?pub async fn materialize<T>\\(self: Arc<Self>,.*?let answer = \\{\\s*let _source = self\\.enter_reading\\(\\)\\.await\\?;\\s*self\\.read_before_cutoff\\(work\\)\\.await\\?\\s*\\};\\s*let delivery = MaterializedDelivery \\{\\s*delivery: self\\.delivery\\.clone\\(\\),\\s*cancellation: self\\.cancellation\\.clone\\(\\),\\s*owner_cancellation: self\\.owner_cancellation\\.clone\\(\\),\\s*cutoff: self\\.catalog\\.read_lease\\(\\),\\s*\\};\\s*drop\\(self\\);\\s*Ok\\(\\(answer, delivery\\)\\)"
       }
     },
     {
@@ -196,7 +204,7 @@
       ],
       "require": {
         "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)ReadCoordinates::Main \\{ \\.\\. \\} => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await",
-        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?rtdb_database::serving::check_attachment\\(\\s*database\\.as_ref\\(\\), principal\\.tenant_member\\(\\), \\|\\| \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match &self\\.coordinates \\{.*?feed\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = &self\\.ports;\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
+        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?rtdb_database::serving::check_attachment\\(\\s*database\\.as_ref\\(\\), principal\\.tenant_member\\(\\), \\|\\| \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, delivery\\) = match &self\\.coordinates \\{.*?feed\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, delivery\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = &self\\.ports;\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
       }
     },
     {

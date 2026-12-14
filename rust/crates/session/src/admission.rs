@@ -17,6 +17,7 @@ use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
     node_runtime::{Database, Node},
+    statement_read::MaterializedDelivery,
 };
 
 pub struct Admitted<'a> {
@@ -253,13 +254,13 @@ impl Admitted<'_> {
         self.check_still_attached()
     }
 
-    pub async fn changes(&self, change: Changes, memory: &Arc<MemoryBudget>) -> Result<(ChangePage, StatementRead)> {
+    pub async fn changes(&self, change: Changes, memory: &Arc<MemoryBudget>) -> Result<(ChangePage, MaterializedDelivery)> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let database = ports.database;
         let feed = database.serving().feed();
         let cancellation = ports.cancellation;
-        let (page, read) = match &self.coordinates {
+        let (page, delivery) = match &self.coordinates {
             ReadCoordinates::Main { .. } => {
                 let context = cancellation
                     .run_until_cancelled(ports.node.wire_query_context(
@@ -289,12 +290,12 @@ impl Admitted<'_> {
                     ports.node.wire_observation(None),
                     cancellation,
                 )?;
-                (page, read)
+                read.materialize(async { Ok(page) }).await?
             }
         };
         let snapshot = ports.node.monotonic().now();
         self.check_delivery_after_read(snapshot).await?;
-        Ok((page, read))
+        Ok((page, delivery))
     }
 
     async fn check_delivery_after_read(&self, snapshot: rtdb_effects::Tick) -> Result<()> {

@@ -504,6 +504,12 @@ impl PlaintextDelivery {
         self
     }
 
+    /// Bounds delivery by the source read's original cutoff after its view has drained.
+    pub fn with_read_cutoff(mut self, cutoff: Arc<ReadLease>) -> Self {
+        self.limit(cutoff);
+        self
+    }
+
     pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
         let (deadline, hold, monotonic) = permit.into_parts();
         self.limit(Arc::new(ReadLease::until(deadline, monotonic)));
