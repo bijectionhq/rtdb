@@ -97,7 +97,7 @@ impl AdmittedRoutes for CellService {
             | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP | cell_paths::RETIRE_POOL
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
-            | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
+            | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
             _ => None,
         }
     }
@@ -664,17 +664,17 @@ impl Service<http::Request<Body>> for CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 15] = [
+    const DIRECTORY: [&str; 16] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
-        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
+        cell_paths::ARMED_DEADLINES, cell_paths::PENDING_OWNER_COUNTER_WAKES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
-    const LIFECYCLE: [&str; 9] = [
+    const LIFECYCLE: [&str; 11] = [
         cell_paths::RETIRE_POOL,
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
-        cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+        cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
     ];
 
     #[test]

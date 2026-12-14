@@ -571,6 +571,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
+-- Cell.Suspend and Cell.SealTerminal enter through ordinary call admission before lifecycle dispatch.
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
