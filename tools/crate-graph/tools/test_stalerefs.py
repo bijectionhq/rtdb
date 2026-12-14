@@ -77,12 +77,23 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
         '    return "verification/fake_fixture.lean"\n'
         'path = "verification/missing_input.lean"\n')
     (root / 'verification/note.md').write_text('See verification/model.olean.\n')
+    (root / 'verification/rtdb/shells').mkdir()
+    (root / 'verification/rtdb/shells/fixture.json').write_text(json.dumps({
+        'checks': [{
+            'paths': ['rust/crates/alpha/src/t[!e]*.rs'],
+            'require': {'local lookup': r'\./pattern-without-a-file'},
+            'note': 'See rust/crates/alpha/src/missing.rs for the original lookup.',
+        }],
+    }))
     subprocess.run(['git', 'add', 'verification'], cwd=root, check=True)
     _, out = run('--print')
     checks.append(('generated Lean outputs are scoped to the declaring case',
                    '  verification/model.lean\n' in out and out.count('  verification/model.olean\n') == 1, out))
     checks.append(('synthetic fixtures do not hide missing files in runner code',
                    'fake_fixture.lean' not in out and 'missing_input.lean' in out, out))
+    checks.append(('shell patterns are left to the shell gate while shell notes are checked',
+                   'pattern-without-a-file' not in out and '  rust/crates/alpha/src/t\n' not in out
+                   and 'rust/crates/alpha/src/missing.rs' in out, out))
 
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')

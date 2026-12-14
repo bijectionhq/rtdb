@@ -117,7 +117,7 @@ def item_end(code, i):
     return len(code) - 1
 
 
-CFG_ATTR = re.compile(r'#\s*\[\s*cfg\s*\(')
+REGION_ATTR = re.compile(r'#\s*\[\s*(?:(?P<cfg>cfg\s*\()|test\s*\])')
 INNER_CFG = re.compile(r'#!\s*\[\s*cfg\s*\(')
 MOD_DECL = re.compile(rf'((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+({IDENT})\s*;')
 HAS_MOD_DECL = re.compile(rf'\bmod\s+{IDENT}\s*;')
@@ -138,11 +138,16 @@ class SourceFile:
             r, f = classify_cfg(self.attrs[m.end():match_close(self.attrs, m.end() - 1, '(', ')')])
             if r != PROD: self.region, self.features = r, f
         self.ranges = []  # (start, end, region, features)
-        for m in CFG_ATTR.finditer(self.code):
-            close = match_close(self.code, m.end() - 1, '(', ')')
-            r, f = classify_cfg(self.attrs[m.end():close])
-            if r == PROD: continue
-            j = self.code.find(']', close) + 1
+        for m in REGION_ATTR.finditer(self.code):
+            if m['cfg']:
+                close = match_close(self.code, m.end() - 1, '(', ')')
+                r, f = classify_cfg(self.attrs[m.end():close])
+                if r == PROD:
+                    continue
+                j = self.code.find(']', close) + 1
+            else:
+                r, f = TEST, ()
+                j = m.end()
             while True:  # skip further attributes on the same item
                 k = re.match(r'\s*#\s*\[', self.code[j:j + 200])
                 if not k: break

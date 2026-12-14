@@ -2,8 +2,8 @@
 
 usage: stalerefs.py [--meta META] [--repo REPO] (--print | --count | --check)
 
-Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS (the same roots
-verification/rtdb/check_retired_names.py treats as history) and deregistered Verus harnesses, which cite the tree as it stood when they were written.
+Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS and deregistered
+Verus harnesses, which cite the tree as it stood when they were written.
 A reference is stale when it does not resolve:
   path     a token whose first segment is a top-level entry of the repository (`rust/crates/log/src/head.rs`,
            `dev/doc/gc.allium`), or `crates/...` (read as `rust/crates/...`), or a `./` or `../` link resolved from
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 BASELINE = 'tools/crate-graph/stale-refs.baseline'
 SCOPES = ['verification', 'spec', 'dev/architecture', 'docs']
-ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
+ARCHIVE_ROOTS = ('dev/architecture/archive/', 'verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
 PATH = re.compile(r'(?<![\w./@$:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
 SKIP = re.compile(r'[*{}<>$%|\\]|\.\.\.|^\d')
@@ -125,6 +125,20 @@ def lean_outputs(rel, text):
     return outputs
 
 
+def without_shell_patterns(rel, text):
+    if not rel.startswith('verification/rtdb/shells/') or not rel.endswith('.json'):
+        return text
+    try:
+        manifest = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    for check in manifest.get('checks', ()):
+        # The shell gate resolves its glob patterns and matches its regexes against source.
+        for key in ('paths', 'exclude', 'require', 'forbid'):
+            check.pop(key, None)
+    return json.dumps(manifest)
+
+
 def scan(repo, crates):
     idx = crate_index(crates)
     known_modules = {m[-1] for mods, _ in idx.values() for m in mods if m and m[-1].startswith('rtdb_')}
@@ -150,6 +164,7 @@ def scan(repo, crates):
             base = os.path.join(repo, RELATIVE_BASES[rel])
         outputs = lean_outputs(rel, text)
         text = without_fixture_code(rel, text)
+        text = without_shell_patterns(rel, text)
         for m in PATH.finditer(text):
             tok = m.group(1).rstrip('.,:;)')
             tok = re.split(r'[#:]', tok)[0]

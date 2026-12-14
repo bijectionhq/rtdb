@@ -6,7 +6,7 @@ network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
 Clock and pacing distinctions are enforced by types (`Witnessed`, `SystemTime`,
-`WallClock`, `Monotonic`) and are not checked here. Test code (`#[cfg(test)]`,
+`WallClock`, `Monotonic`) and are not checked here. Test code (`#[test]`, `#[cfg(test)]`,
 `tests/`/`benches/`/`examples/`, `build.rs`) and test-only features are exempt.
 
 usage:
@@ -179,6 +179,14 @@ def selftest():
     ]
 
     positives = [
+        (
+            'pure crate #[test] function',
+            'rtdb-value',
+            'rust/crates/value/src/lib.rs',
+            '#[test]\nfn t() { let _ = std::fs::File::open("x"); }\n',
+            cg.PROD,
+            (),
+        ),
         (
             'pure crate #[cfg(test)] block',
             'rtdb-value',

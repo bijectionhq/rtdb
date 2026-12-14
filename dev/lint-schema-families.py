@@ -7,7 +7,7 @@ Replaces `dev/lint-format-rows.py` (Pass B §3.3, owner ruling of 2026-12-07):
    name is globally unique across the workspace.
 2. Every production `impl Schema for <Type>` uses a build-derived `NAME` and `ID` (never a
    hand-numbered `SchemaId([...])` literal), claims a unique family name, has no duplicate or
-   self-referential `ANCESTORS` entry, and is registered in `host_inventory()` so writers admit it
+   self-referential `ANCESTORS` entry, and is registered in `base_inventory()` so writers admit it
    and election/fold enforce readability.
 3. No global `FORMAT_VERSION` / `MIN_READ_FORMAT_VERSION` / `FormatFloor` is reintroduced in
    `format`, `cow-tree`, `fold-persisted`, `writer`, or `cell`.
@@ -121,11 +121,11 @@ def collect_build_families(crates_dir):
 def collect_inventory_types(root):
     roots_rs = root / "rust/crates/fold-persisted/src/catalog/roots.rs"
     if not roots_rs.is_file():
-        return set(), [f"missing host inventory file {roots_rs}"]
+        return set(), [f"missing base inventory file {roots_rs}"]
     text = strip_cfg_test(roots_rs.read_text(encoding="utf-8"))
-    m = re.search(r'\bpub\s+fn\s+host_inventory\s*\(\s*\)[^{]*\{', text)
+    m = re.search(r'\bpub\s+fn\s+base_inventory\s*\(\s*\)[^{]*\{', text)
     if not m:
-        return set(), [f"{roots_rs}: missing `pub fn host_inventory()`"]
+        return set(), [f"{roots_rs}: missing `pub fn base_inventory()`"]
     body = extract_block(text, m.end() - 1)
     registered = set()
     for ty in INVENTORY_ADD_RE.findall(body):
@@ -210,7 +210,7 @@ def check_repo(root):
                         seen.add(anc_id)
 
                 if ty not in registered:
-                    errors.append(f"{rs}: production Schema {ty} is not registered in host_inventory()")
+                    errors.append(f"{rs}: production Schema {ty} is not registered in base_inventory()")
 
     return errors
 
@@ -236,7 +236,7 @@ def selftest():
             '}\n'
         )
         good_inv = (
-            'pub fn host_inventory() -> SchemaInventory {\n'
+            'pub fn base_inventory() -> SchemaInventory {\n'
             '    let mut inv = SchemaInventory::default();\n'
             '    inv.add::<demo::Rec>().unwrap();\n'
             '    inv\n'
@@ -268,12 +268,12 @@ def selftest():
         )
         assert any("lists its own write ID" in e for e in check_repo(root)), "missed self ancestor"
 
-        # Mutant 4: unregistered production Schema missing from host_inventory()
+        # Mutant 4: unregistered production Schema missing from base_inventory()
         (root / "rust/crates/demo/src/lib.rs").write_text(good_impl, encoding="utf-8")
         (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(
-            'pub fn host_inventory() -> SchemaInventory { SchemaInventory::default() }\n', encoding="utf-8"
+            'pub fn base_inventory() -> SchemaInventory { SchemaInventory::default() }\n', encoding="utf-8"
         )
-        assert any("not registered in host_inventory" in e for e in check_repo(root)), "missed unregistered schema"
+        assert any("not registered in base_inventory" in e for e in check_repo(root)), "missed unregistered schema"
 
         # Mutant 5: reintroduced global FORMAT_VERSION
         (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
