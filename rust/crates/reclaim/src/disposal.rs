@@ -212,7 +212,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         }
         kernel_step::Disposal::Sweep => match observed.admission {
             DisposalAdmission::Retired(_) => {
-                if !facts.coverage_known && !kernel_step::skips_coverage_step(facts.ending) {
+                if !facts.coverage_known && !kernel_step::skips_coverage_step(&facts.ending) {
                     DisposalVerdict::Await(AwaitReason::UncertifiedCoverage)
                 } else {
                     DisposalVerdict::Retire(FinalRetirementPlan {
