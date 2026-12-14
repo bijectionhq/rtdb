@@ -25,6 +25,7 @@ use crate::deployment::{CertificateFiles, CloudObjects, Deployment, GcsCredentia
 mod key_home;
 mod keepers;
 mod registers;
+mod azure;
 
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use registers::{bind_pool_domain, pool_domains};
@@ -385,11 +386,8 @@ async fn cloud_objects(
         CloudObjects::Azure(azure) => {
             let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
             config.prefix = azure.prefix.clone();
-            config.user_managed_identity_client_id = azure.user_managed_identity_client_id.clone();
             config.storage_account_endpoint = azure.storage_account_endpoint.clone();
-            let http = cloud_object_http(config.endpoint()?.as_str(), azure.ca_certificate.as_deref(), effects)?;
-            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
-                Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
+            let (http, creds) = azure::bind_storage(azure, &config, effects)?;
             let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
@@ -435,18 +433,6 @@ fn aws_http(effects: &Effects) -> Result<AwsHttpClient> {
     AwsHttpClient::from_environment(
         Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic()))), rtdb_budget::memory::MemoryBudget::new(1 << 30),
     )
-}
-
-fn cloud_object_http(
-    endpoint: &str,
-    pem: Option<&str>,
-    effects: &Effects,
-) -> Result<rtdb_outbound::HttpClient<rtdb_outbound::Infrastructure>> {
-    let anchors = pem.map(|pem| rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())).transpose()?;
-    let origin = rtdb_outbound::InfrastructureEndpoint::new(endpoint, anchors)?;
-    let network = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
-    let grant = rtdb_outbound::Infrastructure::new(network, vec![origin], None)?;
-    Ok(rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 30)))
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.

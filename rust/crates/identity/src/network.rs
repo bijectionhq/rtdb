@@ -13,6 +13,9 @@ use rtdb_outbound::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+mod azure;
+pub use azure::{AzureCredentialEndpoint, AzureCredentialTransport, AzureStorage, AzureStoragePorts};
+
 pub const MAX_EXPORT_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 
 /// Deployment settings for one exact exporter endpoint.

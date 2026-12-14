@@ -7364,3 +7364,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Run `cargo test --locked -p rtdb-deploy --lib gcs_credential_sources` and `cargo test --locked -p rtdb-gcs --lib`.
   Qualify the managed account's initial exchange and renewal, failed metadata with no fallback, object TLS trust, and configured token-file replacement.
   Verify dependency resolution with both lockfiles after removal of the implicit Google credential SDK.
+
+## PC-D29 Azure storage credential cut
+
+- Run `cargo test --locked -p rtdb-cloud-identity --lib azure_sdk_transport_keeps_the_exact_managed_token_endpoint`, `cargo test --locked -p rtdb-cloud-identity --lib developer_token_file_sources_load_and_refuse_empty_files`, and `cargo test --locked -p rtdb-azure --lib`.
+  Qualify the SDK constructors, VM and App Service managed refresh, trusted workload exchange, wrong tenant or endpoint, plaintext App Service literal address and file-backed rotation.
+  Verify dependency resolution with both lockfiles after disabling the SDK's default transport.

@@ -140,11 +140,30 @@ pub struct AzureObjects {
     #[serde(default)]
     pub prefix: Option<String>,
     #[serde(default)]
-    pub user_managed_identity_client_id: Option<String>,
+    pub credentials: Option<AzureCredentials>,
     #[serde(default)]
     pub storage_account_endpoint: Option<String>,
     #[serde(default)]
     pub ca_certificate: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "source", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum AzureCredentials {
+    ManagedIdentity {
+        #[serde(default)]
+        user_managed_identity_client_id: Option<String>,
+        #[serde(default)]
+        ca_certificate: Option<String>,
+    },
+    WorkloadIdentity {
+        tenant_id: String,
+        client_id: String,
+        token_file: PathBuf,
+        authority: String,
+        ca_certificate: String,
+    },
+    TokenFile { path: PathBuf },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

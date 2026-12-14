@@ -13,6 +13,9 @@ Their HTTPS trust comes from explicitly configured PEM anchors under exact Infra
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.
 Instance metadata uses a typed Infrastructure target outside URL admission.
+The Azure SDK's credential clients inject a sealed token exchange bound separately from the Azure object service.
+App Service's plaintext token route accepts only the configured literal local platform socket.
+The workload exchange uses the configured authority's exact tenant token path and the authority's own pinned anchors.
 OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scoped to the issuer host and configured endpoint hosts.
 The configured issuer supplies the anchors for every exchange.
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.

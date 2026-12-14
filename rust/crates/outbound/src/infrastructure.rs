@@ -42,7 +42,26 @@ pub enum MetadataService {
     Ec2Ipv6,
     Ecs,
     Azure,
+    AzureAppService(AzureAppAddress),
     Google,
+}
+
+/// Exact local address supplied by the Azure App Service platform.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AzureAppAddress(SocketAddr);
+
+impl AzureAppAddress {
+    pub fn new(address: SocketAddr) -> Result<Self> {
+        let ip = address.ip().to_canonical();
+        let local = ip.is_loopback() || match ip {
+            IpAddr::V4(ip) => ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        };
+        if !local || address.port() == 0 {
+            return Err(egress_denied("Azure App Service metadata requires a local IP address and nonzero port"));
+        }
+        Ok(Self(address))
+    }
 }
 
 impl MetadataService {
@@ -51,6 +70,7 @@ impl MetadataService {
             Self::Ec2Ipv4 | Self::Azure | Self::Google => IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
             Self::Ec2Ipv6 => IpAddr::V6(Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)),
             Self::Ecs => IpAddr::V4(Ipv4Addr::new(169, 254, 170, 2)),
+            Self::AzureAppService(address) => return address.0,
         };
         SocketAddr::new(ip, 80)
     }
@@ -147,7 +167,7 @@ impl Infrastructure {
             MetadataService::Google => "metadata.google.internal".into(),
             _ => service.address().ip().to_string(),
         };
-        let http = Destination { scheme: DestinationScheme::Http, host, port: 80, path_and_query: Some(path.to_string()) };
+        let http = Destination { scheme: DestinationScheme::Http, host, port: service.address().port(), path_and_query: Some(path.to_string()) };
         Ok(MetadataDestination { service, http })
     }
 

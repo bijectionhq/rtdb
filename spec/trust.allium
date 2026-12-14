@@ -118,6 +118,9 @@ rule RetireTokenKeyGeneration {
 -- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- Only the explicitly selected Google managed-account credential port admits the platform token path.
 -- The Google object client admits no metadata, and the managed-account port admits no object origins.
+-- The Azure SDK credential pipeline uses the injected token transport for every acquisition and retry.
+-- The Azure token transport compares the method, scheme, origin and path before sending, independently of the object origin.
+-- Azure App Service plaintext token transport dials only the configured literal local platform socket.
 -- Every HTTPS exchange verifies the server under explicitly configured trust anchors.
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.

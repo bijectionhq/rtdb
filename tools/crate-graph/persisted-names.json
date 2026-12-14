@@ -8211,6 +8211,7 @@
   "serde.rename_all": [
    "Admission=snake_case",
    "AnomalyCategory=kebab-case",
+   "AzureCredentials=camelCase",
    "AzureObjects=camelCase",
    "BoundingCap=snake_case",
    "BufferCap=snake_case",
@@ -8321,6 +8322,7 @@
    "WorkerProcess=camelCase"
   ],
   "serde.tag": [
+   "AzureCredentials=source",
    "BoundingCap=kind",
    "Chart=kind",
    "CoordinateFrame=kind",
@@ -8444,6 +8446,9 @@
    "ArtefactOwner::Pack",
    "ArtefactOwner::Trie",
    "AzureChildResponse::EnumerationResults",
+   "AzureCredentials::managedIdentity",
+   "AzureCredentials::tokenFile",
+   "AzureCredentials::workloadIdentity",
    "BalanceWork::Move",
    "BalanceWork::Publish",
    "BalanceWork::Retire",

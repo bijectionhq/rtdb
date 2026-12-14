@@ -21,7 +21,6 @@ pub struct AzureConfig {
     pub storage_account: String,
     pub container: String,
     pub prefix: Option<String>,
-    pub user_managed_identity_client_id: Option<String>,
     pub storage_account_endpoint: Option<String>,
 }
 
@@ -43,7 +42,6 @@ impl AzureConfig {
             storage_account: storage_account.into(),
             container: container.into(),
             prefix: None,
-            user_managed_identity_client_id: None,
             storage_account_endpoint: None,
         }
     }
