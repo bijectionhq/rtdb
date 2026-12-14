@@ -751,7 +751,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     assert!(outcome.punctured > 0, "{outcome:?}");
     assert!(outcome.audit.as_ref().is_some_and(|audit| audit.passed()), "the audit finds no erased version: {outcome:?}");
 
-    let issuer = node.session(parent).await.unwrap();
+    let issuer = session_after_handoff(&node, parent).await;
     let forked = node.session(child).await.unwrap();
     for at in [Some(written), Some(erased), None] {
         assert_eq!(issuer.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the issuer as of {at:?}");
@@ -790,7 +790,6 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
     let parent = cell.create("zebranameparent", &node).await.unwrap();
-    let session = node.session(parent).await.unwrap();
     node.declare_search(parent, "docs_v").await.unwrap();
     // Each id is written twice, so compaction leaves a historical trie, which a search file covers at any size.
     for value in ["zebracorn first", "zebracorn second"] {
@@ -799,6 +798,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         }
     }
     node.checkpoint(parent).await.unwrap();
+    let session = node.session(parent).await.unwrap();
     node.put(parent, &[(8, "zebracorn woken")]).await.unwrap();
     let mut searched = false;
     for _ in 0..300 {
@@ -1430,9 +1430,22 @@ async fn versions(node: &Node, db: Db, id: i64) -> usize {
 
 /// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting.
 async fn written(node: &Node, db: Db) -> BTreeMap<i64, String> {
-    let mut read = node.session(db).await.unwrap().docs(None).await.unwrap();
+    let mut read = session_after_handoff(node, db).await.docs(None).await.unwrap();
     read.remove(&100);
     read
+}
+
+/// Open a fresh session after an operation that can replace the serving tenure.
+async fn session_after_handoff(node: &Node, db: Db) -> support::Session {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match node.session(db).await {
+                Ok(session) => break session,
+                Err(error) if error.is_not_here() => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+    }).await.expect("the database resumes serving within 10s of the handoff")
 }
 
 /// Waits for `db`'s writer to roll off `from`, rewriting row 100 meanwhile (a rewrite the roll interrupts is let go), and returns the segment it rolled to.
@@ -1475,6 +1488,10 @@ async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
                 let before = at.checked_sub(1).map(|at| &cases.applied[at]);
                 if let Some(before) = before {
                     assert_eq!(case.version.0, before.version.0 + 1, "versions rise by one per CAS");
+                    // A recorded-cut update advances the head version without installing another segment.
+                    if case.head == before.head && case.nonce == before.nonce {
+                        continue;
+                    }
                 }
                 let segment_before = before.and_then(|before| match &before.head {
                     Register::Hot { segment, .. } => Some(*segment),
@@ -1530,9 +1547,18 @@ fn created_key(cell: &Cell, segment: SegmentId) -> [u8; 32] {
     cell.created_keys().into_iter().find(|(created, _)| *created == segment).expect("a K_S a node created").1
 }
 
-/// The segment each `Hot` CAS of `cases` installs, in order.
+/// The segments installed by the head transitions, in order.
 fn installed(cases: &[HeadRecord]) -> Vec<SegmentId> {
-    cases.iter().filter_map(|case| match &case.head { Register::Hot { segment, .. } => Some(*segment), _ => None }).collect()
+    let mut previous = None;
+    cases.iter().filter_map(|case| {
+        let segment = match &case.head {
+            Register::Hot { segment, .. } => Some(*segment),
+            _ => None,
+        };
+        let changed = segment != previous;
+        previous = segment;
+        segment.filter(|_| changed)
+    }).collect()
 }
 
 /// Writes `rows` to `db` just after a roll, retrying within 10s: one sent while the node reopens the database on the new
@@ -1663,7 +1689,13 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     let own = cell.certificate(POOL, node.identity().key()).await.unwrap();
     let raw = cell.raw_keeper(&own).unwrap();
     let first_keeper = genesis.members[0].keeper;
-    let before_append = cell.stored(POOL, first_keeper, s1).await.unwrap().unwrap().len();
+    let accepted = async || {
+        let reply = raw.call(first_keeper, SegRequest::Read { segment: s1, from: genesis.base, max: 256 }).await.unwrap();
+        let SegReply::Records { records, .. } = reply else { panic!("read from the segment base: {reply:?}") };
+        records.last().map(|(at, _)| *at)
+    };
+    let before_append = accepted().await;
+    assert!(before_append.is_some(), "the first keeper has the acknowledged write");
     let remaining_keepers = &genesis.members[1..];
     for member in remaining_keepers {
         // Keep delivery within the fixture's 300 ms call deadline.
@@ -1675,7 +1707,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     let write = node.put_keyed(db, &rows, key);
     let fence = async {
         tokio::time::timeout(Duration::from_secs(10), async {
-            while cell.stored(POOL, first_keeper, s1).await.unwrap().unwrap().len() <= before_append {
+            while accepted().await <= before_append {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }).await.expect("one keeper accepted the new write");
