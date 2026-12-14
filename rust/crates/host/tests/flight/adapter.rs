@@ -3070,7 +3070,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let mut writer = Data::connect(&running.server, Some("writer:secret")).await;
         let request = writer.request(futures::stream::iter([proto::SubmitRequest {
-            database: "tenant".into(), ..erase(2, &[b"erased"])
+            database: "tenant".into(), ..erase(2, &[&erased_unit])
         }]));
         let status = writer.client.submit(request).await.unwrap_err();
         assert_eq!(status.code(), tonic::Code::PermissionDenied);

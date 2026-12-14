@@ -144,7 +144,7 @@ fn is_schema(message: &[u8]) -> bool {
 }
 
 #[tokio::test]
-async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1_refuses_their_name() {
+async fn forwarded_handshakes_refuse_unverified_placements_and_native_refuses_the_detached_name() {
     #[derive(Debug)]
     struct WriterPeer;
 
@@ -169,8 +169,8 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
         request
     };
 
-    let missing = raw.handshake(handshake("unattached")).await.err().expect("missing placement must be unavailable");
-    assert_eq!(missing.code(), tonic::Code::Unavailable);
+    let missing = raw.handshake(handshake("unattached")).await.err().expect("an unverified placement must be refused");
+    assert_eq!(missing.code(), tonic::Code::Unauthenticated);
 
     let _session = Client::connect_with_peer(
         &running.server, Some("rtdb:secret"), Some("application"), Some("writer-fixture"),
@@ -178,10 +178,10 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
     let mut native = V1::naming(&running.server, Some("rtdb:secret"), "application").await;
     running.detach("application").await;
     let detached = native.tx_status(v1::TxStatusRequest { key: vec![7; 16], ..Default::default() }).await.unwrap_err();
-    assert_eq!(detached.code(), tonic::Code::InvalidArgument);
-    error(detached, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    let reopened = raw.handshake(handshake("application")).await.err().expect("detached placement must be unavailable");
-    assert_eq!(reopened.code(), tonic::Code::Unavailable);
+    assert_eq!(detached.code(), tonic::Code::PermissionDenied);
+    error(detached, rtdb_auth::errors::DATABASE_NOT_GRANTED.kind);
+    let reopened = raw.handshake(handshake("application")).await.err().expect("a detached placement cannot verify the forwarder");
+    assert_eq!(reopened.code(), tonic::Code::Unauthenticated);
     running.stop().await;
 }
 
