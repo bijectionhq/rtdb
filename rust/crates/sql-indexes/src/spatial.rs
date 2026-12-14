@@ -341,6 +341,9 @@ impl IndexReader for SpatialReader {
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
     ) -> Result<IndexAnswer> {
+        if !matches!(claim.shape, ClaimShape::Narrow) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Spatial claims only narrow candidates"));
+        }
         let payload = SpatialClaimPayload::decode(&claim.payload)?;
         check_cancellation(partition)?;
         let cover = cover(&payload, partition)?;

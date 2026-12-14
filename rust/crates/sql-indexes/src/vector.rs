@@ -7,7 +7,6 @@ use crate::common::{claim, declarations, ordered_shape};
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use async_trait::async_trait;
 use rtdb_format::{
     SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},

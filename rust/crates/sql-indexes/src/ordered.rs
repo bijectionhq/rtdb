@@ -48,7 +48,7 @@ impl IndexSpec for OrderedSpecCodec {
             || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
             || columns
                 .iter()
-                .any(|col| SystemColumn::is_reserved_name(col) && col != "_id")
+                .any(|col| col.is_empty() || (SystemColumn::is_reserved_name(col) && col != "_id"))
         {
             return Err(Anomaly::from_code(crate::errors::ordered::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"));
         }

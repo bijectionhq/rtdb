@@ -75,7 +75,7 @@ impl IndexSpec for SearchSpecCodec {
         IndexDeclaration::validate_name(name)?;
         if !(1..=16).contains(&columns.len())
             || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
-            || columns.iter().any(|col| rtdb_format::SystemColumn::is_reserved_name(col) || col == "_id")
+            || columns.iter().any(|col| col.is_empty() || rtdb_format::SystemColumn::is_reserved_name(col))
         {
             return Err(Anomaly::from_code(crate::errors::search::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"));
         }
@@ -238,7 +238,11 @@ impl IndexReader for SearchReader {
         let mut admission = Admission::read(partition.memory)?;
         match &claim.shape {
             ClaimShape::Narrow => {
-                let text = partition.parameters.resolve_fixed_text(&payload.query)?;
+                let text = match narrow_query(&payload.query, partition.parameters)? {
+                    NarrowQuery::Null => return Candidates::new(partition.memory)?.finish(),
+                    NarrowQuery::NonText => return document_candidates(&read, places, partition, now),
+                    NarrowQuery::Text(text) => text,
+                };
                 let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
                 let Some(query) = query else { return document_candidates(&read, places, partition, now); };
                 let mut hits = BTreeMap::<VersionId, usize>::new();
@@ -300,6 +304,24 @@ fn document_bound(score: f64, length: i64, nulls_first: bool) -> OwnedOrderKey {
         OrderKey::Null
     } else {
         OrderKey::Float(TotalF64::new(score))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NarrowQuery<'a> {
+    Text(&'a str),
+    Null,
+    NonText,
+}
+
+fn narrow_query<'a>(query: &'a Fixed<String>, parameters: &'a rtdb_plan::ParameterValues) -> Result<NarrowQuery<'a>> {
+    match query {
+        Fixed::Literal(text) => Ok(NarrowQuery::Text(text.as_str())),
+        Fixed::Parameter(index) => match parameters.get(*index)? {
+            Value::Utf8(text) => Ok(NarrowQuery::Text(text.as_str())),
+            Value::Null | Value::Undefined => Ok(NarrowQuery::Null),
+            _ => Ok(NarrowQuery::NonText),
+        },
     }
 }
 
@@ -398,6 +420,20 @@ mod tests {
 
         let unknown = BTreeMap::from([("bogus".into(), Value::Bool(true))]);
         assert!(codec.validate(&table, "docs_body", &["body".into()], &[], &unknown).is_err());
+        assert!(codec.validate(&table, "docs_body", &["".into()], &[], &BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn narrow_query_preserves_null_and_non_text_parameter_parity() {
+        let param = Fixed::Parameter(rtdb_plan::ParameterIndex(0));
+        let text = rtdb_plan::ParameterValues::from_values(vec![Value::Utf8("fox".into())]);
+        let null = rtdb_plan::ParameterValues::from_values(vec![Value::Null]);
+        let undefined = rtdb_plan::ParameterValues::from_values(vec![Value::Undefined]);
+        let int = rtdb_plan::ParameterValues::from_values(vec![Value::I64(7)]);
+        assert_eq!(narrow_query(&param, &text).unwrap(), NarrowQuery::Text("fox"));
+        assert_eq!(narrow_query(&param, &null).unwrap(), NarrowQuery::Null);
+        assert_eq!(narrow_query(&param, &undefined).unwrap(), NarrowQuery::Null);
+        assert_eq!(narrow_query(&param, &int).unwrap(), NarrowQuery::NonText);
     }
 
     #[test]
