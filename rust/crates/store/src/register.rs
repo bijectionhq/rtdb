@@ -635,11 +635,16 @@ fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuati
 }
 
 /// Passive typed register handle bound to one [`RegisterFamily`].
-#[derive(Clone)]
 pub struct Register<T> {
     store: RegisterStore,
     family: RegisterFamily,
     _value: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Register<T> {
+    fn clone(&self) -> Self {
+        Self::new(self.store.clone(), self.family)
+    }
 }
 
 impl<T> Register<T> {
@@ -829,6 +834,18 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cloning_a_register_does_not_require_cloning_its_values() {
+        #[derive(Serialize, Deserialize)]
+        struct Value(u64);
+
+        let register = Register::new(RegisterStore::in_memory(), TEST_FAMILY);
+        let key = register.key("scope", &["item"]).unwrap();
+        let cloned = register.clone();
+        assert!(matches!(cloned.create(&key, &Value(42)).await.unwrap(), CasOutcome::Applied(_)));
+        assert_eq!(register.read(&key).await.unwrap().unwrap().value.0, 42);
+    }
 
     #[test]
     fn register_inventory_rejects_empty_and_stalled_native_cursors() {
