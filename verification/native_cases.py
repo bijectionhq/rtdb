@@ -107,11 +107,4 @@ CASES = {case.name: case for case in (
     Case("rust-rank-unpadded", "rtdb-text", "weights", (RANK_TEST,), standalone=RANK_WITNESS,
          mutation=(RANK_WITNESS, " * (1.0 + 16.0 * f64::EPSILON)", ""),
          failure="rounded score exceeds its window bound"),
-    Case("rust-azure-blob-baseline", "rtdb-azure", "lib"),
-    Case("rust-azure-blocklist-precondition", "rtdb-azure", "lib",
-         ("blob_store::tests::azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort",),
-         mutation=("rust/crates/azure/src/blob_store.rs",
-                   '&[("if-none-match", "*"), ("content-type", "application/xml")]',
-                   '&[("content-type", "application/xml")]'),
-         failure="if-none-match"),
 )}

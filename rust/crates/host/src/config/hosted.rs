@@ -54,9 +54,9 @@ mod tests {
             "server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem}}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
+            "modules: []",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
             "peerCache: {enabled: false, timeout: PT1S}",
-            "modules: [!AzureMonitor {connectionString: fixture}]",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }

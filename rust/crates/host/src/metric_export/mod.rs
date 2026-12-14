@@ -1,31 +1,16 @@
-mod azure;
 #[cfg(feature = "cloudwatch")]
 mod cloudwatch;
+#[cfg(any(feature = "cloudwatch", test))]
 mod points;
 
 use std::{sync::Arc, time::Duration};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, Tick, WallClock};
-use rtdb_identity::network::{AzureMonitor, ExportEndpoint};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
-
-pub(crate) use azure::Settings as AzureSettings;
-
-pub(crate) fn azure_settings(
-    modules: &[ModuleSettings],
-    memory: &Arc<MemoryBudget>,
-) -> Result<Vec<(ExportEndpoint, AzureSettings)>> {
-    modules.iter().filter_map(|module| match module {
-        ModuleSettings::AzureMonitor { connection_string, ca_anchors } => {
-            Some(AzureSettings::decode(connection_string.expose(), memory, ca_anchors.clone()))
-        }
-        ModuleSettings::CloudWatch { .. } => None,
-    }).collect()
-}
 
 const STEP_DURATION: Duration = Duration::from_secs(60);
 const STEP_MS: i64 = 60_000;
@@ -55,34 +40,19 @@ impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
     pub(crate) async fn open(
         modules: &[ModuleSettings],
-        azure_monitor: Vec<(AzureMonitor, AzureSettings)>,
         metrics: Arc<dyn CatalogMetrics>,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         entropy: Arc<dyn Entropy>,
-        #[cfg_attr(not(feature = "cloudwatch"), allow(unused_variables))]
         network: Arc<dyn rtdb_net::Network>,
     ) -> Result<Option<(MetricExportHandle, Self)>> {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
-        let mut azure_monitor = azure_monitor.into_iter();
         for module in modules {
-            let value: Arc<dyn MetricPublisher> = match module {
-                ModuleSettings::AzureMonitor { .. } => {
-                    let (export, settings) = azure_monitor.next()
-                        .ok_or_else(|| invalid("An Azure Monitor module is missing its bound transport"))?;
-                    Arc::new(azure::Azure::new(export, settings, Arc::clone(&memory)))
-                }
-                ModuleSettings::CloudWatch { namespace } => {
-                    #[cfg(feature = "cloudwatch")]
-                    { Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(&memory), network.clone()).await?) }
-                    #[cfg(not(feature = "cloudwatch"))]
-                    { let _ = namespace; return Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature")); }
-                }
-            };
+            let value = open_publisher(module, &memory, &network).await?;
             let random = entropy.draw_u64()?;
             let offset = (random % 48_000).saturating_sub(2) as i64;
             let delay = STEP_MS + 2 + offset;
@@ -149,6 +119,23 @@ impl MetricsExporter {
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
 
+async fn open_publisher(
+    module: &ModuleSettings,
+    memory: &Arc<MemoryBudget>,
+    network: &Arc<dyn rtdb_net::Network>,
+) -> Result<Arc<dyn MetricPublisher>> {
+    let ModuleSettings::CloudWatch { namespace } = module;
+    #[cfg(feature = "cloudwatch")]
+    {
+        Ok(Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(memory), Arc::clone(network)).await?))
+    }
+    #[cfg(not(feature = "cloudwatch"))]
+    {
+        let _ = (namespace, memory, network);
+        Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature"))
+    }
+}
+
 fn publish(
     index: usize,
     publisher: Arc<dyn MetricPublisher>,
@@ -194,7 +181,6 @@ mod tests {
             let registry = rtdb_metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
-                Vec::new(),
                 registry, memory,
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
                 Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))),

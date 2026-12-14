@@ -1,3 +1,10 @@
+//! AWS credential sources for the S3 provider, refreshed using the injected wall clock.
+
+mod refresh;
+
+#[cfg(test)]
+mod tests;
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -7,7 +14,7 @@ use rtdb_s3::credential_port::{S3Credential, S3CredentialPort};
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
-use crate::refresh::Refreshing;
+use refresh::Refreshing;
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 

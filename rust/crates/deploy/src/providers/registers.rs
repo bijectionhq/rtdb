@@ -126,8 +126,12 @@ async fn open_s3(
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
     cfg.endpoint = aws.endpoint_url().map(str::to_owned);
-    let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(aws, Arc::clone(effects.wall()))?);
-    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &StorageRoot::root()).await?;
+    let creds = Arc::new(crate::aws_credentials::AwsDefaultChainSource::from_sdk_config(aws, Arc::clone(effects.wall()))?);
+    let storage_root = match location.prefix.as_deref() {
+        None | Some("") => StorageRoot::root(),
+        Some(prefix) => StorageRoot::parse(prefix)?,
+    };
+    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
     Ok(opened.registers)
 }
 

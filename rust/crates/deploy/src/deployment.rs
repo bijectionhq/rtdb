@@ -17,7 +17,7 @@ pub enum Deployment {
     Local(Local),
 }
 
-/// A cell in the cloud: registers in an S3 bucket, the storage domain's objects at a provider, its key home in key
+/// A cell in the cloud: registers in an S3 bucket, the storage domain's objects in S3, its key home in key
 /// buckets under a multi-Region AWS KMS key, and the CloudWatch namespace its nodes publish their metrics to.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -135,70 +135,6 @@ pub struct Keepers {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum CloudObjects {
     S3(S3Location),
-    Azure(AzureObjects),
-    Gcs(GcsObjects),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AzureObjects {
-    pub storage_account: String,
-    #[serde(skip)]
-    pub(crate) environment: crate::secret::Environment,
-    pub container: String,
-    #[serde(default)]
-    pub prefix: Option<String>,
-    #[serde(default)]
-    pub credentials: Option<AzureCredentials>,
-    #[serde(default)]
-    pub storage_account_endpoint: Option<String>,
-    #[serde(default)]
-    pub ca_certificate: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "source", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
-pub enum AzureCredentials {
-    ManagedIdentity {
-        #[serde(default)]
-        user_managed_identity_client_id: Option<String>,
-        #[serde(default)]
-        ca_certificate: Option<String>,
-    },
-    WorkloadIdentity {
-        tenant_id: String,
-        client_id: String,
-        token_file: PathBuf,
-        authority: String,
-        ca_certificate: String,
-    },
-    TokenFile { path: PathBuf },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GcsObjects {
-    pub project_id: String,
-    pub bucket: String,
-    #[serde(default)]
-    pub credentials: Option<GcsCredentials>,
-    #[serde(default)]
-    pub endpoint: Option<String>,
-    #[serde(default)]
-    pub ca_certificate: Option<String>,
-    #[serde(default)]
-    pub prefix: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "source", rename_all = "camelCase", deny_unknown_fields)]
-pub enum GcsCredentials {
-    ManagedMetadata,
-    TokenFile {
-        path: PathBuf,
-        #[serde(rename = "userProject", default)]
-        user_project: Option<String>,
-    },
 }
 
 /// A cloud key home: two key buckets, each beside a replica of the domain's multi-Region KMS key; each medium's S3 and
@@ -255,15 +191,15 @@ impl Deployment {
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Cloud(cloud) => {
-                if let CloudObjects::S3(objects) = &cloud.objects
-                    && (objects.bucket == cloud.keys.primary_bucket || objects.bucket == cloud.keys.replica_bucket)
+                let CloudObjects::S3(objects) = &cloud.objects;
+                if objects.bucket == cloud.keys.primary_bucket || objects.bucket == cloud.keys.replica_bucket
                 {
                     return Err(invalid("The key home's buckets must not be the domain's object bucket"));
                 }
                 let recovery = &cloud.recovery_history_bucket;
                 if recovery.is_empty() || recovery == &cloud.registers.bucket
                     || recovery == &cloud.keys.primary_bucket || recovery == &cloud.keys.replica_bucket
-                    || matches!(&cloud.objects, CloudObjects::S3(objects) if recovery == &objects.bucket)
+                    || recovery == &objects.bucket
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }

@@ -38,15 +38,12 @@
   },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
-  "modules": [{"$tags": {
-    "!AzureMonitor": {"connectionString": true, "caCertificate": true}
-  }}],
+  "modules": [{"$tags": {}}],
   "nodeId": true,
   "query": {"spillLimitBytes": true},
   "readOnlyDatabases": true,
   "remotes": {"*": {"$tags": {
-    "!S3": {"accessKey": true, "secretKey": true},
-    "!AzureBlob": {"connectionString": true, "storageAccountKey": true}
+    "!S3": {"accessKey": true, "secretKey": true}
   }}},
   "search": {"enabled": true, "threads": true, "writeFormat": true},
   "statementTimeout": true,

@@ -3,20 +3,17 @@
 use std::{num::NonZeroUsize, sync::Arc};
 
 use bytes::Bytes;
-use http::{HeaderMap, HeaderValue, Method, Request, Uri, header::CONTENT_TYPE, uri::{PathAndQuery, Scheme}};
+use http::{Method, Request, Uri, header::CONTENT_TYPE, uri::Scheme};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::Network;
 use rtdb_outbound::{
-    HttpClient, HttpResponse, HttpStream, Infrastructure, InfrastructureEndpoint, MetadataDestination,
-    MetadataService, NonZeroTimeout, TrustAnchors,
+    HttpClient, HttpStream, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors,
     errors::OUTBOUND_TLS,
 };
 use rtdb_value::error::{Anomaly, Result};
 
-mod azure;
 mod gossip;
 mod members;
-pub use azure::{AzureCredentialEndpoint, AzureCredentialTransport, AzureStorage, AzureStoragePorts};
 pub use gossip::{GOSSIP_ALPN, GossipChannel, GossipDial, GossipDialer, GossipListener, GossipServing, GossipTarget};
 pub use members::{
     Cache, CachePeer, CachePorts, Job, JobClient, JobServer, MemberChannel, MemberContext,
@@ -32,15 +29,13 @@ pub struct ExportEndpoint {
 }
 
 /// Telemetry uses selected by the server role from its deployment snapshot.
-pub struct ServerTelemetry<T> {
+pub struct ServerTelemetry {
     pub otlp: Option<ExportEndpoint>,
-    pub azure_monitor: Vec<(ExportEndpoint, T)>,
 }
 
 /// Named telemetry projections. A trace binding failure disables that optional exporter.
-pub struct TelemetryPorts<T> {
+pub struct TelemetryPorts {
     pub otlp: Option<Result<Otlp>>,
-    pub azure_monitor: Vec<(AzureMonitor, T)>,
 }
 
 /// A process role's closed description of the network uses it requires.
@@ -71,87 +66,26 @@ pub fn bind<R: Role>(
     sealed::Role::issue(settings, network, context)
 }
 
-impl<T> Role for ServerTelemetry<T> {
-    type Ports = TelemetryPorts<T>;
+impl Role for ServerTelemetry {
+    type Ports = TelemetryPorts;
     type Context = Arc<MemoryBudget>;
 }
 
-impl<T> sealed::Role for ServerTelemetry<T> {
+impl sealed::Role for ServerTelemetry {
     fn issue(self, network: &Arc<dyn Network>, memory: &<Self as Role>::Context) -> Result<<Self as Role>::Ports> {
-        let azure_monitor = self.azure_monitor.into_iter().map(|(endpoint, settings)| {
-            Export::bind(endpoint, network, memory).map(|export| (AzureMonitor(export), settings))
-        }).collect::<Result<_>>()?;
-        let otlp = self.otlp.map(|endpoint| Export::bind(endpoint, network, memory).map(Otlp));
-        Ok(TelemetryPorts { otlp, azure_monitor })
+        let otlp = self.otlp.map(|endpoint| Otlp::bind(endpoint, network, memory));
+        Ok(TelemetryPorts { otlp })
     }
 }
 
-/// A storage role selects either its managed account or separately supplied material.
-pub enum GoogleCredentials<Supplied, Managed = ()> {
-    Managed(Managed),
-    Supplied(Supplied),
-}
-
-pub struct GoogleStorage<T> {
-    pub object_origin: String,
-    pub anchors: Option<TrustAnchors>,
-    pub credentials: GoogleCredentials<T>,
-}
-
-pub struct GoogleStoragePorts<T> {
-    pub objects: HttpClient<Infrastructure>,
-    pub credentials: GoogleCredentials<T, GoogleMetadata>,
-}
-
-impl<T> Role for GoogleStorage<T> {
-    type Ports = GoogleStoragePorts<T>;
-    type Context = Arc<MemoryBudget>;
-}
-
-impl<T> sealed::Role for GoogleStorage<T> {
-    fn issue(self, network: &Arc<dyn Network>, memory: &<Self as Role>::Context) -> Result<<Self as Role>::Ports> {
-        let origin = InfrastructureEndpoint::new(&self.object_origin, self.anchors)?;
-        let objects = Infrastructure::new(Arc::clone(network), vec![origin], None)?;
-        let credentials = match self.credentials {
-            GoogleCredentials::Managed(()) => {
-                let grant = Infrastructure::new(Arc::clone(network), vec![], Some(MetadataService::Google))?;
-                let target = grant.metadata(PathAndQuery::from_static("/computeMetadata/v1/instance/service-accounts/default/token"))?;
-                GoogleCredentials::Managed(GoogleMetadata {
-                    target,
-                    client: HttpClient::new(grant, Arc::clone(memory)),
-                    timeout: NonZeroTimeout::from_secs(5)?,
-                })
-            }
-            GoogleCredentials::Supplied(value) => GoogleCredentials::Supplied(value),
-        };
-        Ok(GoogleStoragePorts { objects: HttpClient::new(objects, Arc::clone(memory)), credentials })
-    }
-}
-
-/// The Google metadata effect for the configured platform account.
-pub struct GoogleMetadata {
-    target: MetadataDestination,
-    client: HttpClient<Infrastructure>,
-    timeout: NonZeroTimeout,
-}
-
-impl GoogleMetadata {
-    pub async fn token_response(&self) -> Result<HttpResponse> {
-        let mut headers = HeaderMap::new();
-        headers.insert("metadata-flavor", HeaderValue::from_static("Google"));
-        self.client.send_metadata(
-            &self.target, Method::GET, headers, self.timeout, NonZeroUsize::new(16_384).unwrap(),
-        ).await
-    }
-}
-
-struct Export {
+/// Sends OTLP protobuf only to the bound collector.
+pub struct Otlp {
     uri: Uri,
     client: HttpClient<Infrastructure>,
     timeout: NonZeroTimeout,
 }
 
-impl Export {
+impl Otlp {
     fn bind(
         settings: ExportEndpoint,
         network: &Arc<dyn Network>,
@@ -174,30 +108,12 @@ impl Export {
         })
     }
 
-    async fn post(&self, content_type: &'static str, payload: Bytes) -> Result<HttpStream> {
+    pub async fn post(&self, payload: Bytes) -> Result<HttpStream> {
         let mut request = Request::new(payload);
-        *request.method_mut() = http::Method::POST;
+        *request.method_mut() = Method::POST;
         *request.uri_mut() = self.uri.clone();
-        request.headers_mut().insert(CONTENT_TYPE, http::HeaderValue::from_static(content_type));
+        request.headers_mut().insert(CONTENT_TYPE, http::HeaderValue::from_static("application/x-protobuf"));
         self.client.stream(request, self.timeout, MAX_EXPORT_RESPONSE).await
-    }
-}
-
-/// Sends OTLP protobuf only to the bound collector.
-pub struct Otlp(Export);
-
-impl Otlp {
-    pub async fn post(&self, payload: Bytes) -> Result<HttpStream> {
-        self.0.post("application/x-protobuf", payload).await
-    }
-}
-
-/// Sends Azure Monitor envelopes only to the bound ingestion endpoint.
-pub struct AzureMonitor(Export);
-
-impl AzureMonitor {
-    pub async fn post(&self, payload: Bytes) -> Result<HttpStream> {
-        self.0.post("application/x-json-stream", payload).await
     }
 }
 
@@ -216,19 +132,13 @@ mod tests {
             ("https://telemetry.example/v1/traces", OUTBOUND_TLS),
             ("http://169.254.169.254/v2/track", OUTBOUND_EGRESS),
         ] {
-            let endpoint = || ExportEndpoint { url: url.into(), anchors: None };
+            let endpoint = ExportEndpoint { url: url.into(), anchors: None };
             let trace = bind(
-                ServerTelemetry::<()> { otlp: Some(endpoint()), azure_monitor: vec![] },
+                ServerTelemetry { otlp: Some(endpoint) },
                 &network,
                 &memory,
             ).unwrap().otlp.unwrap();
             assert!(matches!(trace, Err(error) if error.code == code));
-            let metrics = bind(
-                ServerTelemetry { otlp: None, azure_monitor: vec![(endpoint(), ())] },
-                &network,
-                &memory,
-            );
-            assert!(matches!(metrics, Err(error) if error.code == code));
         }
     }
 }

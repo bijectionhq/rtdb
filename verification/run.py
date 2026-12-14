@@ -563,8 +563,6 @@ def main():
         "rust/crates/writer/src/pipeline.rs",
         "rust/crates/writer/src/pipeline/tests.rs",
         "rust/crates/session/src/connection/placed_write.rs",
-        "rust/crates/azure/src/blob_store.rs",
-        "rust/crates/azure/src/lib.rs",
         "rust/crates/unit-store/src/publication.rs",
         "rust/crates/fold-persisted/src/index/sql.rs",
         "rust/crates/format/src/lib.rs",

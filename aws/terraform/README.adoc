@@ -10,5 +10,4 @@ Use the node image digest, issuer package, and keeper image digest from that man
 Supply the AWS providers and network inputs described in the module guides.
 
 These modules provision the AWS deployment with S3 object storage.
-An operator who supplies the cell infrastructure separately can select Azure Blob Storage or Google Cloud Storage for domain objects through `deployment.cloud.objects` in the link:../../rust/crates/deploy/src/deployment.rs[deployment configuration].
 These object providers still use S3 registers and key buckets, AWS KMS, and CloudWatch for the rest of the cloud deployment contract.

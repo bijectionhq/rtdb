@@ -41,36 +41,14 @@ pub enum MetadataService {
     Ec2Ipv4,
     Ec2Ipv6,
     Ecs,
-    Azure,
-    AzureAppService(AzureAppAddress),
-    Google,
-}
-
-/// Exact local address supplied by the Azure App Service platform.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AzureAppAddress(SocketAddr);
-
-impl AzureAppAddress {
-    pub fn new(address: SocketAddr) -> Result<Self> {
-        let ip = address.ip().to_canonical();
-        let local = ip.is_loopback() || match ip {
-            IpAddr::V4(ip) => ip.is_link_local(),
-            IpAddr::V6(ip) => ip.is_unicast_link_local(),
-        };
-        if !local || address.port() == 0 {
-            return Err(egress_denied("Azure App Service metadata requires a local IP address and nonzero port"));
-        }
-        Ok(Self(address))
-    }
 }
 
 impl MetadataService {
     fn address(self) -> SocketAddr {
         let ip = match self {
-            Self::Ec2Ipv4 | Self::Azure | Self::Google => IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
+            Self::Ec2Ipv4 => IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
             Self::Ec2Ipv6 => IpAddr::V6(Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)),
             Self::Ecs => IpAddr::V4(Ipv4Addr::new(169, 254, 170, 2)),
-            Self::AzureAppService(address) => return address.0,
         };
         SocketAddr::new(ip, 80)
     }
@@ -78,7 +56,7 @@ impl MetadataService {
 
 /// A metadata request target minted by an explicitly configured infrastructure grant.
 #[derive(Clone, Debug)]
-pub struct MetadataDestination {
+pub(crate) struct MetadataDestination {
     service: MetadataService,
     http: Destination,
 }
@@ -93,10 +71,9 @@ pub struct Infrastructure {
 
 impl Infrastructure {
     pub(crate) fn aws_metadata<B>(&self, request: &http::Request<B>) -> Result<MetadataDestination> {
-        let service = match self.metadata {
-            Some(service @ (MetadataService::Ec2Ipv4 | MetadataService::Ec2Ipv6 | MetadataService::Ecs)) => service,
-            _ => return Err(egress_denied("AWS instance or task credentials require a configured metadata grant")),
-        };
+        let service = self.metadata.ok_or_else(|| {
+            egress_denied("AWS instance or task credentials require a configured metadata grant")
+        })?;
         let uri = request.uri();
         let path = uri.path_and_query().cloned()
             .ok_or_else(|| egress_denied("AWS metadata request requires a path"))?;
@@ -158,15 +135,12 @@ impl Infrastructure {
         }
     }
 
-    pub fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
+    fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
         let service = self.metadata.ok_or_else(|| egress_denied("No instance metadata service is configured"))?;
         if !path.path().starts_with('/') || path.path().starts_with("//") {
             return Err(egress_denied("Metadata requires an origin-form request path"));
         }
-        let host = match service {
-            MetadataService::Google => "metadata.google.internal".into(),
-            _ => service.address().ip().to_string(),
-        };
+        let host = service.address().ip().to_string();
         let http = Destination { scheme: DestinationScheme::Http, host, port: service.address().port(), path_and_query: Some(path.to_string()) };
         Ok(MetadataDestination { service, http })
     }
@@ -205,7 +179,9 @@ fn check_ip(ip: IpAddr) -> Result<()> {
 mod tests {
     use std::{num::NonZeroUsize, time::Duration};
 
-    use http::{HeaderMap, Method};
+    use bytes::Bytes;
+    use http::Request;
+    use http_body_util::Full;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_net::{MemoryNetwork, NetAddress};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -257,8 +233,13 @@ mod tests {
             assert!(head.starts_with(b"GET /latest HTTP/1.1\r\n"));
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
         };
-        let (response, ()) = tokio::join!(client.send_metadata(&destination, Method::GET,
-            HeaderMap::new(), timeout, NonZeroUsize::new(64).unwrap()), server);
-        assert_eq!(response.unwrap().body, "ok");
+        let request = Request::get("http://169.254.169.254/latest")
+            .body(Full::new(Bytes::new())).unwrap();
+        let response = async {
+            client.stream_aws(request, timeout, timeout, NonZeroUsize::new(64).unwrap())
+                .await.unwrap().bytes().await.unwrap()
+        };
+        let (body, ()) = tokio::join!(response, server);
+        assert_eq!(body, "ok");
     }
 }

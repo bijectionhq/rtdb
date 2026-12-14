@@ -320,7 +320,6 @@ verification/rtdb/shells/authz-release-notes.json	-	shell	keep	eg-w8-access	Rele
 verification/rtdb/shells/authz-root-observation-cell.json	-	shell	keep	eg-w8-access	Grant root observations bind the source Cell and signer pool [rtdb-cell]	design	active
 verification/rtdb/shells/authz-signed-pools.json	-	shell	keep	eg-w8-access	Every signed link intersects its parent's pool ceiling [rtdb-trust]	design	active
 verification/rtdb/shells/authz-write-admission-evidence.json	-	shell	keep	eg-w8-access	Every recorded position has a positive epoch and exact nonzero coordinates [rtdb-value]	design	active
-verification/rtdb/shells/azure-credential-network.json	-	shell	keep	eg-w8-access	Azure credential acquisition uses admitted HTTP [rtdb-cloud-identity]	design	active
 verification/rtdb/shells/capability-use.json	-	shell	keep	eg-w8-access	Capability positions compare within one target and observation source [rtdb-trust]	design	active
 verification/rtdb/shells/cell-health-work-classes.json	-	shell	keep	eg-w8-access	Cell counts calls to the real protected log port [rtdb-host]	design	active
 verification/rtdb/shells/cell-published-audience.json	-	shell	keep	eg-w8-access	A capability route proves published membership before matching its coverage [rtdb-adapter-server]	design	active
@@ -336,7 +335,6 @@ verification/rtdb/shells/flight-upload-fixtures.json	-	shell	keep	r-w11-adapter	
 verification/rtdb/shells/founder-authority.json	-	shell	keep	eg-w8-access	Founder authority reopens and compares authenticated predecessors [rtdb-cell]	design	active
 verification/rtdb/shells/founder-installation-create.json	-	shell	keep	eg-w8-access	Admitted founder creation crosses Control placement before birth [rtdb-adapter-server]	design	active
 verification/rtdb/shells/framed-admin-authority.json	-	shell	keep	eg-w8-access	Framed administration requires a live control member of the exact cell [rtdb-cell]	design	active
-verification/rtdb/shells/gcs-network.json	-	shell	keep	eg-w8-access	GCS object scope cannot acquire credentials at metadata origins [rtdb-identity]	design	active
 verification/rtdb/shells/head-annex-budget.json	-	shell	keep	r-w1-log-link	The head annex respects its encoded total and prefix budgets [rtdb-log]	design	active
 verification/rtdb/shells/head-decisions.json	-	shell	keep	s3e	Home keeps owner ordinal zero and uses the selected head decisions [rtdb-value, rtdb-log]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request [rtdb-writer]	design	active
@@ -364,7 +362,7 @@ verification/rtdb/shells/scoped-progress.json	-	shell	keep	eg-w8-access	Data ref
 verification/rtdb/shells/scoped-text-corpus.json	-	shell	keep	r-w4-query	Text rank depends only on the admitted corpus [rtdb-host]	design	active
 verification/rtdb/shells/signed-slice-replacement.json	-	shell	keep	r-w4-temporal	Slice replacement preserves the unaffected signed intervals [rtdb-index]	design	active
 verification/rtdb/shells/speculative-submit-settlement.json	-	shell	keep	r-w6-tenure	A queued Submit retry joins the deciding key before checking a fresh basis [rtdb-writer]	design	active
-verification/rtdb/shells/telemetry-network.json	-	shell	keep	eg-w8-access	Each telemetry exporter uses its exact configured origin [rtdb-identity]	design	active
+verification/rtdb/shells/telemetry-network.json	-	shell	keep	eg-w8-access	OTLP uses its exact configured endpoint [rtdb-identity]	design	active
 verification/rtdb/shells/terminal-principal-revocations.json	-	shell	keep	eg-w8-access	Terminal revocations enter through authenticated Cell control peers [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/typed-register-namespace.json	-	shell	keep	r-w3-storage	Register updates bind the exact typed authority namespace [rtdb-store]	design	active
 verification/rtdb/shells/writer-base-homes.json	-	shell	keep	s3e	Home checkpoint and census work use their local publication and retirement owners [rtdb-writer]	design	active
@@ -1909,7 +1907,7 @@ verification/rtdb/shells/staged-handoff.json	-	shell	retire	r-shard-xact	retired
 verification/rtdb/shells/staged-publication.json	-	shell	keep	r-shard-xact	a stage folds only on its publication and predecessor manifest [rtdb-tx, rtdb-writer, rtdb-fold-persisted, rtdb-adapter-server, rtdb-database, rtdb-erasure, rtdb-unit-store, rtdb-adapter-api]	design	active
 verification/rtdb/shells/staged-remote.json	-	shell	keep	r-shard-xact	a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9) [rtdb-writer]	design	active
 verification/rtdb/shells/staged-sharded.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/staging-disposal.json	-	shell	keep	eg-multi-route	the staging timer is durable before admission and the write precedes its completion [rtdb-cell, rtdb-erasure, rtdb-store, rtdb-unit-store, rtdb-azure, rtdb-gcs, rtdb-log]	design	active
+verification/rtdb/shells/staging-disposal.json	-	shell	keep	eg-multi-route	the staging timer is durable before admission and the write precedes its completion [rtdb-cell, rtdb-erasure, rtdb-store, rtdb-unit-store, rtdb-log]	design	active
 verification/rtdb/shells/standing.json	-	shell	keep	r-w6-tenure	an ended standing refuses every event with its decision before any event is read [rtdb-writer, rtdb-cell]	design	active
 verification/rtdb/shells/stream-merge.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/stream-order.json	-	shell	keep	r-shard-xact	each appended frame becomes its stream's last version [rtdb-tx, rtdb-history]	design	active

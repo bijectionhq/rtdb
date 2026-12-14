@@ -19,18 +19,15 @@ The AWS Private CA issuer and AWS HTTPS credential providers use the same outbou
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.
-Instance metadata uses a typed Infrastructure target outside URL admission.
-The Azure SDK's credential clients inject a sealed token exchange bound separately from the Azure object service.
-App Service's plaintext token route accepts only the configured literal local platform socket.
-The workload exchange uses the configured authority's exact tenant token path and the authority's own pinned anchors.
+EC2 and ECS metadata use a typed Infrastructure target outside URL admission.
 OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scoped to the issuer host and configured endpoint hosts.
 The configured issuer supplies the anchors for every exchange.
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
-Server composition passes the configured OTLP path and Azure Monitor ingestion endpoints to `rtdb_identity::network::bind`.
-The exporter tasks receive only their purpose-specific POST ports, with the endpoint, media type, transport trust, timeout and response limit already bound.
-Each exporter has its own connection pool, including when a plaintext development endpoint is explicitly configured.
-An invalid Azure Monitor binding fails startup, while an invalid optional OTLP binding disables tracing.
+Server composition passes the configured OTLP endpoint to `rtdb_identity::network::bind`.
+The trace exporter receives a POST port with the endpoint, protobuf media type, transport trust, timeout and response limit already bound.
+The trace exporter has its own connection pool, including when a plaintext development endpoint is explicitly configured.
+An invalid OTLP binding disables tracing.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.

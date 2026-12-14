@@ -137,14 +137,12 @@ impl ServerDriver {
                     url: config.tracing.endpoint.clone(),
                     anchors: config.tracing.ca_anchors.clone(),
                 }),
-                azure_monitor: crate::metric_export::azure_settings(&config.modules, &memory)?,
             },
             &network,
             &memory,
         )?;
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,
-            telemetry.azure_monitor,
             metrics.clone(),
             Arc::clone(&memory),
             Arc::clone(effects.monotonic()),

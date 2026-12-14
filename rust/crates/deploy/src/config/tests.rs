@@ -119,17 +119,22 @@ fn a_node_engine_cannot_select_its_cloudwatch_destination() {
 }
 
 #[test]
-fn a_cloud_node_keeps_its_cloudwatch_destination_with_an_azure_monitor_module() {
+fn cloud_documents_refuse_retired_storage_providers() {
+    for objects in [
+        "azure: {storageAccount: account, container: data}",
+        "gcs: {projectId: project, bucket: data}",
+    ] {
+        let document = CLOUD.replace("s3: {bucket: data, prefix: cells/one}", objects);
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG);
+    }
+}
+
+#[test]
+fn a_cloud_node_refuses_the_retired_monitor_module() {
     let document = format!("{CLOUD}      modules: [!AzureMonitor {{connectionString: fixture}}]\n");
     let config = Config::decode(&document).unwrap();
-    let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH).unwrap() else {
-        panic!("expected Role::Node");
-    };
-    assert!(matches!(
-        sections.configuration.modules.as_slice(),
-        [ModuleSettings::AzureMonitor { .. }, ModuleSettings::CloudWatch { namespace }]
-            if namespace == "rtdb.test.metrics"
-    ));
+    let error = config.spec(UNIX_EPOCH).err().unwrap();
+    assert_eq!(error.code, rtdb_host::errors::INVALID_NODE_CONFIG);
 }
 
 #[test]

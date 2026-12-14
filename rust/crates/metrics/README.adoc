@@ -48,7 +48,7 @@ These counters step by the growth of totals their caches keep, so they follow th
 
 Disk-cache registrations observe pinned, evictable, free and maximum bytes without extending the cache's lifetime.
 Free bytes retain a negative result while pinned files exceed configured capacity.
-CloudWatch and Azure Monitor publishers run under the server's exporter owner.
+CloudWatch publishers run under the server's exporter owner.
 `CatalogMetrics::roll_step` advances sixty-second counter and count/total accumulators independently of cumulative catalog observations.
 `sample_step` returns the previous completed step and samples live gauges on the requesting future.
 Skipped polling resets a counter's current supplier, while the timer and summary tuple suppliers remain accumulated until the next consecutive poll, matching Micrometer's `StepValue` and `StepTuple2` distinction.

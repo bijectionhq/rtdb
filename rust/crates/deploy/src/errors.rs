@@ -21,3 +21,16 @@ pub const LOG_TIER_INVALID: Code = Code::new("rtdb.deploy/log-tier", Kind::Incor
 /// The keepers' log tier could not be reached or opened.
 pub const LOG_TIER: Code = Code::new("rtdb.deploy/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NO_KEEPER_ZONES: Code = Code::new("rtdb.deploy/no-keeper-zones", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const AWS_CREDENTIALS: Code = Code::new(
+    "rtdb.cloud-identity/aws-credentials",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
+pub const TOKEN_FILE: Code = Code::new(
+    "rtdb.cloud-identity/token-file",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TOKEN_FILE_UNREADABLE: Code = Code::new(
+    "rtdb.cloud-identity/token-file-unreadable",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);

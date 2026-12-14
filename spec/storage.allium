@@ -59,7 +59,7 @@
 -- The GCS final request supplies the exact size and any trailing fragment shorter than one 256 KiB quantum.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
 -- Object version and hold evidence names the exact provider namespace, key and native version.
--- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.
+-- A provider's opaque tag is the exact native precondition token.
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
 -- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
 -- Peer-cache affinity uses nonzero UUID cache lifetimes and skips invalid roster entries.
@@ -143,14 +143,9 @@ entity PublicationReceipt {
 
 -- Node configuration admits named object-store remotes through the remotes map.
 -- AWS exchanges for S3 data, registers and key buckets and for KMS keys use the pooled streaming outbound transport.
--- Google Cloud Storage object access uses its bound object origin and a separately selected credential source.
--- Managed Google credentials are acquired and refreshed through the platform metadata token port.
--- A network-free Google token file supplies material only and has no credential transport.
--- An absent Google credential source fails startup without ambient provider selection.
--- Azure Blob Storage has an exact object origin and independently bound credential transport.
--- The configured managed Azure provider uses the platform's typed local token target or its separately trusted HTTPS endpoint.
--- Workload identity uses its tenant's exact HTTPS token endpoint and a supplied assertion file.
--- A configured Azure token file supplies bearer material with no credential transport.
+-- The cloud deployment opens S3 for domain objects and conditional registers.
+-- Local deployment storage uses filesystem objects and registers.
+-- In-memory media supply objects and registers to processes assembled in code.
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
 -- When the last member's lineage and leases have been removed, destroying the family lineage secret retires the empty hold-fence slot under its observed tag.

@@ -20,6 +20,6 @@ pub use aws::AwsHttpClient;
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
 pub use http_stream::HttpStream;
-pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataDestination, MetadataService};
+pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataService};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};
 pub use timeout::NonZeroTimeout;

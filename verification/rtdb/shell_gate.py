@@ -6675,40 +6675,8 @@ class ShellTests(unittest.TestCase):
             occurrences=2,
         )
         self.check_rejected_replacements(
-            shell, "Azure allocates a block identity without submitting a block",
-            "let run_id = Uuid::new_v4();",
-            ("self.send_block().await?;\n            let run_id = Uuid::new_v4();",),
-        )
-        self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
             "if let Submission::Staged(token) = &intent.submission {\n        units.abort(token).await?;\n    }", ("",),
-        )
-        self.check_rejected_replacements(
-            shell, "Azure must arm its block-list publication before sending it",
-            '&[("if-none-match", "*"), ("content-type", "application/xml")]',
-            ('&[("content-type", "application/xml")]',),
-        )
-        self.check_rejected_replacements(
-            shell, "the final GCS request needs a live staging attachment",
-            "let url = store.session_url(token.key(), &payload.session_url)?;\n            "
-            "store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await",
-            ("store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "GCS recovery cancels or confirms the end of the exact resumable session",
-            "let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[])",
-            ("let response = self.send_authed(key, Method::GET, url, Bytes::new(), &[])",),
-        )
-        self.check_rejected_replacements(
-            shell, "GCS fork allocation opens a payload-free session and persists only its URL",
-            '.send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-type", "application/octet-stream")])',
-            ('.send_authed(key, Method::POST, &url, payload, &[("x-upload-content-type", "application/octet-stream")])',),
-        )
-        self.check_rejected_replacements(
-            shell, "Azure cancellation can delete only an uncommitted name",
-            "let blocks = self.uncommitted_blocks(key, &url).await?;\n        "
-            "Ok(!blocks.iter().any(|block| belongs_to_upload(&block.name)))",
-            ("Ok(true)",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",

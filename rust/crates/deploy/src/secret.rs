@@ -143,8 +143,7 @@ impl SecretRef {
 }
 
 /// Resolves [`SecretRef`] values ONLY in the secret fields of an `engine` YAML mapping (`authn` password/clientSecret,
-/// `!AzureMonitor` connectionString, and `!S3`/`!AzureBlob` remote credentials), and refuses `!Env` or `!File` tags on
-/// every non-secret field.
+/// and `!S3` remote credentials), and refuses `!Env` or `!File` tags on every non-secret field.
 pub(crate) fn resolve_engine_secrets(engine: &mut Yaml, environment: &Environment) -> Result<()> {
     if engine.is_null() {
         return Ok(());
@@ -159,7 +158,6 @@ pub(crate) fn resolve_engine_secrets(engine: &mut Yaml, environment: &Environmen
         };
         match name {
             "authn" => resolve_authn(value, environment)?,
-            "modules" => resolve_modules(value, environment)?,
             "remotes" => resolve_remotes(value, environment)?,
             other => reject_secret_tags(value, other)?,
         }
@@ -178,23 +176,6 @@ fn resolve_authn(value: &mut Yaml, environment: &Environment) -> Result<()> {
     }
 }
 
-fn resolve_modules(value: &mut Yaml, environment: &Environment) -> Result<()> {
-    let Yaml::Sequence(items) = value else {
-        return reject_secret_tags(value, "modules");
-    };
-    for (index, item) in items.iter_mut().enumerate() {
-        let path = format!("modules[{index}]");
-        if let Yaml::Tagged(tagged) = item
-            && tagged.tag == "AzureMonitor"
-        {
-            resolve_mapping_secrets(&mut tagged.value, &path, &["connectionString"], environment)?;
-        } else {
-            reject_secret_tags(item, &path)?;
-        }
-    }
-    Ok(())
-}
-
 fn resolve_remotes(value: &mut Yaml, environment: &Environment) -> Result<()> {
     let Yaml::Mapping(remotes) = value else {
         return reject_secret_tags(value, "remotes");
@@ -204,7 +185,6 @@ fn resolve_remotes(value: &mut Yaml, environment: &Environment) -> Result<()> {
         if let Yaml::Tagged(tagged) = entry {
             match tagged.tag.to_string().as_str() {
                 "!S3" => resolve_mapping_secrets(&mut tagged.value, &path, &["accessKey", "secretKey"], environment)?,
-                "!AzureBlob" => resolve_mapping_secrets(&mut tagged.value, &path, &["connectionString", "storageAccountKey"], environment)?,
                 _ => reject_secret_tags(&tagged.value, &path)?,
             }
         } else {

@@ -222,10 +222,8 @@ rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds 
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn follower_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
-rtdb-host	rust/crates/host/src/metric_export/azure.rs	impl Azure > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricExportHandle > fn close	Connects a concrete metrics sink to the host exporter.
-rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricsExporter > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricsExporter > fn run	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricExportHandle	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricsExporter	Connects a concrete metrics sink to the host exporter.

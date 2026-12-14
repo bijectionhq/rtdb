@@ -32,11 +32,11 @@ Ordinary listener-setup failures close the unstarted node and drain its resource
 Inspection-only callers use `ServerDriver::close_without_run` to release bound listeners and drain resources without starting database workers.
 The active server owner requests listener shutdown and joins their connection work before stopping and joining the node.
 Configured tracing starts a bounded OTLP HTTP exporter under the server owner.
-OTLP and Azure Monitor use the process network and an Infrastructure grant for the configured collector origin.
-Supply the pinned HTTPS PEM bundle in `tracer.caCertificate` or the `!AzureMonitor` module's `caCertificate`.
+OTLP uses the process network and an Infrastructure grant for the configured collector origin.
+Supply the pinned HTTPS PEM bundle in `tracer.caCertificate`.
 Shutdown closes trace admission after joining database work, drains admitted exports within thirty seconds and joins the exporter before returning.
 Trace exporter failures report diagnostics without failing user queries or transactions.
-Configured CloudWatch and Azure Monitor modules construct native clients and publish from the shared registry's sixty-second step accumulators.
+Configured CloudWatch modules construct native clients and publish from the shared registry's sixty-second step accumulators.
 The exporter owner polls rollover independently of in-flight requests, skips overlapping publication for a destination and retains each request's metric snapshot through completion.
 Shutdown joins current sends and publishes the final partial step within a thirty-second drain period.
 CloudWatch requires the `cloudwatch` feature, included by the release image (`rtdb-cli/cloudwatch`), and uses the AWS SDK's default credential and region providers.
@@ -47,11 +47,8 @@ A cloud node requires `deployment.cloud.metrics.namespace` and starts a CloudWat
 The exporter publishes the shared `rtdb.pool.bounded_reads` series with the node's cell and pool, so the follower service can scale from zero even when the node loads its engine settings from a secret.
 Its requests retain Micrometer's metric suffixes, millisecond timer units, percentile `phi` tags, value clamping, dimension limits and batches of at most one thousand data points.
 The native client further subdivides those batches by a conservative encoded-byte bound to respect CloudWatch's one-MiB request ceiling; the pinned Micrometer partitioner limits only the point count.
-Azure Monitor accepts Application Insights connection strings, including sovereign endpoint suffixes and explicit ingestion endpoints.
-It publishes native JSON metric envelopes and retries only the rejected retryable indices from partial-acceptance responses.
-Copied configuration, projected metric points, wire payloads and decoded response trees acquire reservations before allocation.
+Projected metric points and CloudWatch request payloads acquire reservations before allocation.
 AWS SDK and HTTP/TLS internal allocations remain a separate runtime qualification.
-The native publishers use bounded request and drain deadlines and a native SDK identity; they do not reproduce Application Insights Java's disk-backed retry channel or its process resource tags.
 Closing follows Micrometer's start-time bookkeeping: an in-flight publication is awaited before the partial-step rollover, without another completed-step flush afterward.
 Meter observations can cross a wall-clock boundary during live gauge I/O, as in the reference registry; the exporter does not claim an atomic observation of all meters.
 `ServerHandle` retains passive node, authentication, metric and cancellation capabilities.
@@ -170,23 +167,13 @@ When the result grows beyond the row threshold or its memory allowance (`materia
 It reads `RTDB_LOGGING_LEVEL[_<NS>]`, `RTDB_LOG_FORMAT` and `RTDB_LOG_JSON_TEMPLATE` from the environment the root hands it.
 `RTDB_LOG_FORMAT` is `text` (the default) or `json`; any other value refuses startup.
 Text lines follow the `HH:mm:ss | LEVEL logger | message` pattern in local time, with event fields appended as `name=value`.
-JSON lines follow the event template `RTDB_LOG_JSON_TEMPLATE` names, compiled at startup from one of the three bundled `rtdb:` templates or from a `file:` URI (`file:///path`, `file://localhost/path` or `file:/path`, up to 1 MiB); an empty value selects the default.
+JSON lines use the template named by `RTDB_LOG_JSON_TEMPLATE`.
+The default is the bundled `rtdb:logging/AwsCloudWatchLayout.json`, which also applies when the value is empty.
+A custom template can be loaded at startup from a `file:` URI (`file:///path`, `file://localhost/path` or `file:/path`, up to 1 MiB).
 Supported resolvers are `timestamp` (`pattern` with UTC or fixed offset, and `epoch`), `level` (`name`, `severity`), `logger`, `thread`, `message`, `mdc` (`key`, `flatten`), `source` (`fileName`, `lineNumber`, `className`; `methodName` absent), `counter` (`start`, `stringified`), `pattern` (a PatternLayout subset), `endOfBatch` (`false`), and `exception` / `exceptionRootCause` / `marker` (always omitted, as `tracing` events carry none).
 An unknown `rtdb:` URI, an unreadable or invalid `file:` template, or an unsupported resolver or option refuses startup with `rtdb.logging/json-template`.
 
-[cols="2,3"]
-|===
-|`RTDB_LOG_JSON_TEMPLATE` |Fields
-
-|`rtdb:logging/AwsCloudWatchLayout.json` (default)
-|UTC `timestamp`, `level`, `logger`, `message`, `thread` and, when the event has fields, `context`
-
-|`rtdb:logging/AzureMonitorLayout.json`
-|`Timestamp`, `Severity`, `Message`, `OperationId` / `ParentId` from a `trace_id` / `span_id` field, and `Attributes` with `log.logger.name`, `thread.name` and `custom.context`
-
-|`rtdb:GcpLayout.json`
-|`timestampSeconds`, `timestampNanos`, `severity` (`WARNING` for WARN, `DEBUG` for TRACE, `EMERGENCY` for FATAL), `message`, `logging.googleapis.com/labels`, `/sourceLocation` (`file`, `line`, `function`), `/trace`, `/spanId`, `/trace_sampled`, `thread` and `logger`
-|===
+The bundled template emits UTC `timestamp`, `level`, `logger`, `message`, `thread`, and `context` when the event has fields.
 
 `RTDB_LOGGING_LEVEL` sets the `rtdb` logger and `RTDB_LOGGING_LEVEL_<NS>` sets `rtdb.<ns>`, with `_` separating components; values are level names, and an unknown one refuses startup.
 A `rtdb_<crate>::<module>` target is the logger `rtdb.<crate>.<module>`, with `_` inside a component written as `-`, so `RTDB_LOGGING_LEVEL_UNIT-STORE_DISK-CACHE=debug` reaches `rtdb_unit_store::disk_cache`.

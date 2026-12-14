@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge`, `rtdb-pool-feed`, `rtdb-standing` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -89,9 +89,9 @@ Observation recorders and exporters belong at the roots.
 
 The crate-graph check uses this numbered band for both layers.
 
-**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
-**Layer crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-gcs`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
+**Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
@@ -103,8 +103,6 @@ A create-only put claims an absent key.
 A matching put replaces the value identified by the observed tag.
 An immutable publication uses create-only and then compares the stored bytes if the key already exists.
 S3 uses `If-None-Match: *` and `If-Match: <etag>`.
-Azure uses the same HTTP headers for blob ETags.
-GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
 `rtdb-reclaim` owns reachability and disposal decisions and mints a `CondemnedSeries` only on a `Gone` verdict.
 `rtdb-log` owns ordered database log operations, fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
@@ -135,7 +133,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
-- `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
+- `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
 
 ## Transport and trust
 
@@ -157,11 +155,12 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - `rtdb-identity -> rtdb-tls` validates certificate chains and supplies TLS verifiers.
-- `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind telemetry and Google object and credential uses to injected transport and configured endpoints.
+- `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind OTLP to the injected transport and configured endpoint.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
-- `rtdb-azure`, `rtdb-gcs` and `rtdb-s3` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
+- `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.
+- `rtdb-deploy` uses the AWS credential SDK to implement the S3 credential port.
 - `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
 
 The host assembles certificate identity with the keeper transport.
@@ -347,15 +346,15 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-xtdb-import`.
+**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-xtdb-import`.
 
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history and recovery acceptance tiers.
-- `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, explicitly bound Google metadata, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
-  It selects and opens the real storage providers, `rtdb-cloud-identity` supplies their cloud credential implementations, and `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
+  It opens S3 and filesystem storage providers and owns the AWS default-chain, static and token-file S3 credential sources.
+  `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-ffi` starts an embedded node from a configuration document through `rtdb-deploy` (or ephemerally over `MemoryMedia`) and binds its runtime to the C ABI.
@@ -376,7 +375,6 @@ The only incoming edges to Roots are the exceptions below.
 
 - `rtdb-cli` and `rtdb-ffi` may use `rtdb-deploy` to decode the configuration document and open a deployment's providers.
 - `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
-- `rtdb-deploy` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
 - Roots may use `rtdb-metrics` to install or inspect the concrete observation implementation.
 - The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
 

@@ -11,8 +11,6 @@ use tracing::Level;
 
 const BUNDLED: [(&str, &str); 3] = [
     ("rtdb:logging/AwsCloudWatchLayout.json", include_str!("templates/AwsCloudWatchLayout.json")),
-    ("rtdb:logging/AzureMonitorLayout.json", include_str!("templates/AzureMonitorLayout.json")),
-    ("rtdb:GcpLayout.json", include_str!("templates/GcpLayout.json")),
 ];
 
 /// Default bundled JSON event template.
@@ -96,7 +94,7 @@ enum Part {
     Method,
     File,
     Line,
-    /// `%replace{pattern}{^literal$}{replacement}`: only a whole-value literal match, which is what log4j's GcpLayout uses.
+    /// `%replace{pattern}{^literal$}{replacement}`: only a whole-value literal match.
     Replace { inner: Vec<Part>, whole: String, replacement: String },
 }
 
@@ -571,27 +569,6 @@ mod tests {
     }
 
     #[test]
-    fn the_gcp_template_renders_expected_fields() {
-        let template = JsonTemplate::load("rtdb:GcpLayout.json").unwrap();
-        let context = [("trace_id", "abc".to_owned()), ("database", "rtdb".to_owned())];
-        let line = template.render(&event(Level::WARN, &context));
-        assert_eq!(line["timestampSeconds"], 1_795_770_307i64);
-        assert_eq!(line["timestampNanos"], 123_456_789);
-        assert_eq!(line["severity"], "WARNING");
-        assert_eq!(line["message"], "Slow");
-        assert_eq!(line["logging.googleapis.com/labels"]["database"], "rtdb");
-        assert_eq!(line["logging.googleapis.com/trace"], "abc");
-        assert!(line.get("logging.googleapis.com/spanId").is_none());
-        assert_eq!(line["logging.googleapis.com/trace_sampled"], true);
-        assert_eq!(line["logging.googleapis.com/sourceLocation"]["file"], "node/src/database.rs");
-        assert_eq!(line["logging.googleapis.com/sourceLocation"]["line"], 42);
-        assert_eq!(line["thread"], "main");
-        assert_eq!(line["logger"], "rtdb.node.database");
-        assert!(line.get("exception").is_none());
-        assert_eq!(template.render(&event(Level::TRACE, &[]))["severity"], "DEBUG");
-    }
-
-    #[test]
     fn a_file_template_is_read_and_its_resolvers_applied() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("my layout.json");
@@ -621,7 +598,7 @@ mod tests {
 
     #[test]
     fn templates_rtdb_cannot_honour_refuse_startup() {
-        for uri in ["rtdb:EcsLayout.json", "classpath:GcpLayout.json", "https://example.com/layout.json", "file:relative.json", "file:///nonexistent/layout.json"] {
+        for uri in ["rtdb:EcsLayout.json", "classpath:layout.json", "rtdb:GcpLayout.json", "rtdb:logging/AzureMonitorLayout.json", "https://example.com/layout.json", "file:relative.json", "file:///nonexistent/layout.json"] {
             assert_eq!(JsonTemplate::load(uri).unwrap_err().code.name, "rtdb.logging/json-template", "{uri}");
         }
         for template in [
@@ -637,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gcp_function_drops_an_unknown_location() {
+    fn a_pattern_replacement_drops_an_unknown_location() {
         let parts = pattern("%replace{%C.%M}{^\\?\\.$}{}").unwrap();
         let mut unknown = event(Level::INFO, &[]);
         unknown.module = None;

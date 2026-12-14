@@ -17,29 +17,6 @@ fn local(directory: &Path) -> Deployment {
 }
 
 #[tokio::test]
-async fn gcs_credential_sources_are_explicit_before_transport_binding() {
-    let managed: crate::deployment::GcsObjects = serde_yaml::from_str(
-        "projectId: project\nbucket: objects\ncredentials: {source: managedMetadata}\n",
-    ).unwrap();
-    assert_eq!(managed.credentials, Some(GcsCredentials::ManagedMetadata));
-    let file: crate::deployment::GcsObjects = serde_yaml::from_str(
-        "projectId: project\nbucket: objects\ncredentials: {source: tokenFile, path: /run/token, userProject: payer}\n",
-    ).unwrap();
-    assert!(matches!(file.credentials, Some(GcsCredentials::TokenFile { path, user_project })
-        if path == Path::new("/run/token") && user_project.as_deref() == Some("payer")));
-    assert!(serde_yaml::from_str::<crate::deployment::GcsObjects>(
-        "projectId: project\nbucket: objects\ncredentials: {source: adc}\n",
-    ).is_err());
-    let unconfigured: crate::deployment::GcsObjects = serde_yaml::from_str(
-        "projectId: project\nbucket: objects\nendpoint: invalid-url\n",
-    ).unwrap();
-    let root = rtdb_blob::StorageRoot::root();
-    let effects = rtdb_effects::system::effects();
-    let result = cloud_objects(&CloudObjects::Gcs(unconfigured), &root, &effects, false).await;
-    assert!(matches!(result, Err(error) if error.code == rtdb_cloud_identity::errors::GCP_CREDENTIALS));
-}
-
-#[tokio::test]
 async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_directories() {
     let directory = tempfile::tempdir().unwrap();
     let deployment = local(directory.path());

@@ -12,8 +12,9 @@ use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use crate::{
-    Destination, DestinationScheme, External, Infrastructure, MetadataDestination, NonZeroTimeout, TransportSecurity,
+    Destination, DestinationScheme, External, Infrastructure, NonZeroTimeout, TransportSecurity,
     connection_pool::{Pool, RequestBody}, connector::transport_error, http_stream::HttpStream,
+    infrastructure::MetadataDestination,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,20 +238,6 @@ impl HttpClient<Infrastructure> {
             .unwrap_or_else(|| http::uri::PathAndQuery::from_static("/")));
         let request = Request::from_parts(parts, box_body(body));
         self.start(&destination, security, request, self.connector.network(), connect, timeout, maximum_response_bytes).await
-    }
-
-    pub async fn send_metadata(
-        &self,
-        destination: &MetadataDestination,
-        method: Method,
-        headers: HeaderMap,
-        timeout: NonZeroTimeout,
-        maximum_response_bytes: NonZeroUsize,
-    ) -> Result<HttpResponse> {
-        let mut request = Request::new(box_body(Full::new(Bytes::new())));
-        *request.method_mut() = method;
-        *request.headers_mut() = headers;
-        collect(self.stream_metadata(destination, request, timeout, timeout, maximum_response_bytes).await?).await
     }
 
     async fn stream_metadata(

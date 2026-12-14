@@ -159,7 +159,7 @@ impl Certification {
     }
 }
 
-/// The objects of a storage domain, opened at a provider leaf (`FsConfig`, `MemoryBlobStore`, S3, Azure, GCS) at
+/// The objects of a storage domain, opened at a provider leaf (`FsConfig`, `MemoryBlobStore`, S3) at
 /// the domain's root, with the retirement handle present only for roles that dispose (nodes) and absent for roles
 /// that never delete (workers; Pass L §3.1, invariant 9).
 pub struct OpenedObjects {

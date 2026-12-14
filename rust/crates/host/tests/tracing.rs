@@ -10,9 +10,8 @@ fn bind_otlp(settings: &TracingSettings, memory: &Arc<MemoryBudget>) -> Otlp {
     let network: Arc<dyn rtdb_net::Network> =
         Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     bind(
-        ServerTelemetry::<()> {
+        ServerTelemetry {
             otlp: Some(ExportEndpoint { url: settings.endpoint.clone(), anchors: settings.ca_anchors.clone() }),
-            azure_monitor: Vec::new(),
         },
         &network,
         memory,

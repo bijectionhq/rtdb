@@ -4,7 +4,6 @@ use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, Uns
 
 pub(crate) const ADAPTER_STARTING: Code = Code::new("rtdb.multi/adapter-starting", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const AZURE_EXPORT: Code = Code::new("rtdb.metrics/azure-export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const CLOUDWATCH_EXPORT: Code = Code::new("rtdb.metrics/cloudwatch-export", Kind::Incorrect(IncorrectKind::Invalid));
@@ -14,6 +13,7 @@ pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stop
 pub(crate) const CONNECTION_TASK: Code = Code::new("rtdb.health/connection-task", Kind::Fault(FaultKind::Internal));
 pub(crate) const INSTALLATION_ADMIN_PRINCIPAL: Code = Code::new("rtdb/installation-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
+#[cfg(any(feature = "cloudwatch", test))]
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));

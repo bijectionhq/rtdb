@@ -7,7 +7,7 @@ mod hosted;
 mod domain;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
-use rtdb_auth::{AuthConfig, Secret};
+use rtdb_auth::AuthConfig;
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
@@ -79,7 +79,7 @@ impl KeyVaultSettings {
     }
 }
 #[derive(Clone, Debug)]
-pub enum ModuleSettings { CloudWatch { namespace: String }, AzureMonitor { connection_string: Secret, ca_anchors: Option<rtdb_outbound::TrustAnchors> } }
+pub enum ModuleSettings { CloudWatch { namespace: String } }
 
 #[derive(Clone)]
 pub struct NodeConfiguration {
@@ -415,7 +415,6 @@ fn module(value: Yaml) -> Result<ModuleSettings> {
     let (tag, mut fields) = YamlFields::tagged(value, "module")?;
     let result = match tag.as_str() {
         "!CloudWatch" => ModuleSettings::CloudWatch { namespace: fields.string("namespace")?.unwrap_or_else(|| "rtdb.metrics".into()) },
-        "!AzureMonitor" => ModuleSettings::AzureMonitor { connection_string: Secret::new(fields.required_string("connectionString")?), ca_anchors: outbound_anchors(&mut fields)? },
         _ => return Err(invalid(format!("Unknown module configuration tag '{tag}'"))),
     };
     fields.finish()?;

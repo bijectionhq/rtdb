@@ -1,6 +1,6 @@
 # Storage subsystem
 
-Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure`.
+Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`.
 
 ## Scope and invariants
 
@@ -15,17 +15,7 @@ A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of it
 A dedicated blocking writer serializes region appends, whole-region second-chance eviction and durable tombstones.
 The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.
 A verified staged peer fill streams into the writer's active region with a bounded buffer.
-`rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure`) wired only at Roots.
-GCS object access uses the configured origin and its own HTTPS anchors.
-The deployment's `objects.gcs.credentials.source` selects `managedMetadata` for the platform service account or `tokenFile` with `path` and optional `userProject` for supplied bearer material.
-The managed-account path uses the bounded Google metadata token exchange, including for refresh.
-Token files are read locally and the object client has no credential-exchange transport.
-Omitting the source fails startup.
-The deployment's `objects.azure.credentials.source` selects `managedIdentity`, `workloadIdentity`, or `tokenFile`.
-Managed identity qualifies the platform VM or App Service token endpoint before the SDK is opened.
-Workload identity takes `tenantId`, `clientId`, `tokenFile`, HTTPS `authority` and its own `caCertificate`.
-The Azure SDK's injected transport checks the selected token method and endpoint on each request.
-The object client uses only the configured storage origin and its separate TLS anchors.
+`rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`) wired only at Roots.
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.
 The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.

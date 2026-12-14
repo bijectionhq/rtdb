@@ -344,7 +344,7 @@ fn startup_rejects_unknown_fields() {
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("server: {port: 65536}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
-    assert!(decode("remotes: {azure: !AzureBlob {connectionString: secret, typo: true}}").is_err());
+    assert!(decode("remotes: {azure: !AzureBlob {connectionString: secret}}").is_err());
 }
 
 #[test]

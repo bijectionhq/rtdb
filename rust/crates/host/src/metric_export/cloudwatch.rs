@@ -3,7 +3,7 @@ use aws_sdk_cloudwatch::{Client, primitives::DateTime, types::{Dimension, Metric
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
-use super::{MetricPublisher, points::{Destination, Point, Points, Unit}};
+use super::{MetricPublisher, points::{Point, Points, Unit}};
 
 pub(super) struct CloudWatch { client: Client, namespace: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl CloudWatch {
@@ -19,7 +19,7 @@ impl CloudWatch {
 #[async_trait::async_trait]
 impl MetricPublisher for CloudWatch {
     async fn publish(&self, metrics: &[CatalogMetric], timestamp: i64) -> Result<()> {
-        let points = Points::new(metrics, Destination::CloudWatch, &self.memory)?;
+        let points = Points::new(metrics, &self.memory)?;
         let mut failure = None;
         let mut remaining = points.values.as_slice();
         while !remaining.is_empty() {
@@ -60,9 +60,9 @@ mod tests {
     use super::*;
     #[test]
     fn request_partitioning_limits_encoded_dimension_bytes_before_the_thousand_point_cap() {
-        let points = (0..100).map(|_| Point { name: "fixture".into(), tags: (0..30).map(|index| (format!("dimension{index}"), "\u{1}".repeat(1024))).collect(), value: 1.0, unit: Unit::None, aggregate: None }).collect::<Vec<_>>();
+        let points = (0..100).map(|_| Point { name: "fixture".into(), tags: (0..30).map(|index| (format!("dimension{index}"), "\u{1}".repeat(1024))).collect(), value: 1.0, unit: Unit::None }).collect::<Vec<_>>();
         let count = batch_size(&points, "fixture").unwrap(); assert!(count > 0 && count < 100);
-        let oversized = Point { name: "x".repeat(1 << 20), tags: Default::default(), value: 1.0, unit: Unit::None, aggregate: None };
+        let oversized = Point { name: "x".repeat(1 << 20), tags: Default::default(), value: 1.0, unit: Unit::None };
         assert!(batch_size(&[oversized], "fixture").is_err());
     }
 }

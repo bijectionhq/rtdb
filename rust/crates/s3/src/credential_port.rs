@@ -1,7 +1,7 @@
 //! S3 leaf credential port (Pass L §3.5, Decision 36r).
 //!
 //! The S3 adapter holds no identity logic, reads no environment, runs no process, and contacts no IMDS.
-//! Implementations live in root-only `rtdb-cloud-identity`.
+//! Implementations live in `rtdb-deploy`.
 
 use async_trait::async_trait;
 use rtdb_effects::WallTime;

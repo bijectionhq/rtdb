@@ -69,27 +69,6 @@
     },
     {
       "paths": [
-        "rust/crates/azure/src/blob_store.rs"
-      ],
-      "require": {
-        "Azure must arm its block-list publication before sending it": "let payload = store\\.decode_token\\(token\\)\\?;\\s*store\\.commit_blocks\\(token\\.key\\(\\), &payload\\.block_ids\\)\\.await[\\s\\S]*?async fn commit_blocks\\([\\s\\S]*?for id in block_ids \\{\\s*blocks\\.push_str\\(\"<Uncommitted>\"\\);\\s*blocks\\.push_str\\(id\\);\\s*blocks\\.push_str\\(\"</Uncommitted>\"\\);\\s*\\}\\s*blocks\\.push_str\\(\"</BlockList>\"\\);[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?self\\s*\\.send_authed\\(\\s*key,\\s*Method::PUT,\\s*&url,\\s*Bytes::from\\(blocks\\),\\s*&\\[\\(\"if-none-match\",\\s*\"\\*\"\\),\\s*\\(\"content-type\",\\s*\"application/xml\"\\)\\]",
-        "Azure cancellation can delete only an uncommitted name": "async fn abort\\([^}]*let payload = store\\.decode_token\\(token\\)\\?;[^}]*if store\\.discard_uncommitted\\(token\\.key\\(\\), \\|id\\| ids\\.contains\\(id\\)\\)\\.await\\? \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?async fn discard_uncommitted\\([\\s\\S]*?let blocks = self\\.uncommitted_blocks\\(key, &url\\)\\.await\\?;[\\s\\S]*?if blocks\\.iter\\(\\)\\.any\\(\\|block\\| !belongs_to_upload\\(&block\\.name\\)\\) \\{\\s*return Ok\\(false\\);\\s*\\}[\\s\\S]*?\\.send_authed\\(key, Method::DELETE, &url, Bytes::new\\(\\), &\\[\\(\"if-none-match\", \"\\*\"\\)\\]\\)\\.await\\?;[\\s\\S]*?let blocks = self\\.uncommitted_blocks\\(key, &url\\)\\.await\\?;\\s*Ok\\(!blocks\\.iter\\(\\)\\.any\\(\\|block\\| belongs_to_upload\\(&block\\.name\\)\\)\\)",
-        "Azure allocates a block identity without submitting a block": "async fn allocate_fork\\([^{]*\\{\\s*self\\.physical_key\\(key\\)\\?;\\s*let key = key\\.clone\\(\\);\\s*let namespace = self\\.namespace\\.clone\\(\\);\\s*self\\.io\\.run_async\\(&ReadContext::foreground\\(\\), async move \\{\\s*let run_id = Uuid::new_v4\\(\\);\\s*Ok\\(ForkUploadToken::mint\\(id, namespace, key, run_id\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\)\\s*\\}\\)\\.await\\s*\\}[\\s\\S]*?async fn transfer_fork\\([\\s\\S]*?let run_id = store\\.fork_block_run\\(token\\)\\?;[^}]*store\\.put_blocks\\(key, &physical, run_id, payload\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/gcs/src/blob_store.rs"
-      ],
-      "require": {
-        "the GCS resumable upload is create-only": "async fn begin_resumable\\([\\s\\S]*?\\.append_pair\\(\"uploadType\", \"resumable\"\\)\\s*\\.append_pair\\(\"name\", physical\\.as_str\\(\\)\\)\\s*\\.append_pair\\(\"ifGenerationMatch\", \"0\"\\)",
-        "the final GCS request needs a live staging attachment": "async fn complete\\([^}]*let payload = store\\.decode_token\\(token\\)\\?;\\s*let url = store\\.session_url\\(token\\.key\\(\\), &payload\\.session_url\\)\\?;\\s*store\\.complete_resumable\\(token\\.key\\(\\), &url, payload\\.offset, Bytes::from\\(payload\\.tail\\)\\)\\.await[\\s\\S]*?async fn transfer_fork\\([^}]*let session_url = store\\.fork_session\\(token\\)\\?;\\s*let key = token\\.key\\(\\);\\s*let \\(digest, offset, tail\\) = store\\.upload_chunks\\(key, &session_url, payload\\)\\.await\\?;\\s*expected\\.check\\(key, digest, offset \\+ tail\\.len\\(\\) as u64\\)\\?;\\s*store\\.complete_resumable\\(key, &session_url, offset, tail\\)\\.await",
-        "GCS recovery cancels or confirms the end of the exact resumable session": "async fn abort\\([^}]*let payload = store\\.decode_token\\(token\\)\\?;\\s*let url = store\\.session_url\\(token\\.key\\(\\), &payload\\.session_url\\)\\?;\\s*store\\.cancel_resumable\\(token\\.key\\(\\), &url\\)\\.await[\\s\\S]*?async fn cancel_fork\\([^}]*let session_url = store\\.fork_session\\(token\\)\\?;\\s*store\\.cancel_resumable\\(token\\.key\\(\\), &session_url\\)\\.await\\?;\\s*Ok\\(ForkCancellation::Fenced\\)[\\s\\S]*?async fn cancel_resumable\\([^{]*\\{\\s*let response = self\\.send_authed\\(key, Method::DELETE, url, Bytes::new\\(\\), &\\[\\]\\)\\.await\\?;\\s*match response\\.status\\(\\)\\.as_u16\\(\\) \\{\\s*499 \\| 404 \\| 410 => Ok\\(\\(\\)\\),",
-        "GCS fork allocation opens a payload-free session and persists only its URL": "async fn allocate_fork\\([^}]*let session_url = store\\.begin_resumable\\(key\\)\\.await\\?;\\s*Ok\\(ForkUploadToken::mint\\(id, store\\.namespace\\.clone\\(\\), key\\.clone\\(\\), session_url\\.as_str\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\)[\\s\\S]*?async fn begin_resumable\\([\\s\\S]*?\\.send_authed\\(key, Method::POST, &url, Bytes::new\\(\\), &\\[\\(\"x-upload-content-type\", \"application/octet-stream\"\\)\\]\\)[\\s\\S]*?self\\.session_url\\(key, location\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {

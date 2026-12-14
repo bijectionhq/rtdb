@@ -245,7 +245,6 @@ mod tests {
     fn json_templates_are_bundled_or_read_from_a_file() {
         assert_eq!(config(&[]).unwrap().json_template().uri(), DEFAULT_TEMPLATE_URI);
         assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "")]).unwrap().json_template().uri(), DEFAULT_TEMPLATE_URI);
-        assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "rtdb:GcpLayout.json")]).unwrap().json_template().uri(), "rtdb:GcpLayout.json");
         let refused = config(&[("RTDB_LOG_JSON_TEMPLATE", "file:///nonexistent/rtdb/layout.json")]).unwrap_err();
         assert_eq!(refused.code.name, "rtdb.logging/json-template");
 
@@ -257,35 +256,6 @@ mod tests {
             tracing::warn!(target: "rtdb_node::database", "Slow");
         });
         assert_eq!(output, "{\"lvl\":\"WARN\",\"msg\":\"Slow\",\"app\":\"rtdb\"}\n");
-    }
-
-    #[test]
-    fn azure_and_gcp_lines_follow_their_templates() {
-        let azure = capture(config(&[("RTDB_LOG_FORMAT", "json"), ("RTDB_LOG_JSON_TEMPLATE", "rtdb:logging/AzureMonitorLayout.json")]).unwrap(), || {
-            tracing::warn!(target: "rtdb_node::database", trace_id = "abc", database = "rtdb", "Slow");
-        });
-        let line: serde_json::Value = serde_json::from_str(azure.trim_end()).unwrap();
-        assert_eq!(line["Severity"], "WARN");
-        assert_eq!(line["Message"], "Slow");
-        assert_eq!(line["OperationId"], "abc");
-        assert_eq!(line["Attributes"]["log.logger.name"], "rtdb.node.database");
-        assert_eq!(line["Attributes"]["custom.context"]["database"], "rtdb");
-        assert!(line["Timestamp"].as_str().unwrap().ends_with('Z'));
-        assert!(line.get("Exception").is_none());
-
-        let gcp = capture(config(&[("RTDB_LOG_FORMAT", "json"), ("RTDB_LOG_JSON_TEMPLATE", "rtdb:GcpLayout.json")]).unwrap(), || {
-            tracing::warn!(target: "rtdb_node::database", database = "rtdb", "Slow");
-            tracing::error!(target: "rtdb_node::database", "Failed");
-        });
-        let lines = gcp.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()).collect::<Vec<_>>();
-        assert_eq!(lines[0]["severity"], "WARNING");
-        assert_eq!(lines[1]["severity"], "ERROR");
-        assert_eq!(lines[0]["message"], "Slow");
-        assert_eq!(lines[0]["logger"], "rtdb.node.database");
-        assert_eq!(lines[0]["logging.googleapis.com/labels"]["database"], "rtdb");
-        assert_eq!(lines[0]["logging.googleapis.com/trace_sampled"], true);
-        assert!(lines[0]["timestampSeconds"].is_i64());
-        assert!(lines[0]["timestampNanos"].is_i64());
     }
 
     #[test]

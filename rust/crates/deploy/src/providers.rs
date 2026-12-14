@@ -20,12 +20,11 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
 use crate::config::{FollowerProcess, NodeProcess, Process};
-use crate::deployment::{CertificateFiles, CloudObjects, Deployment, GcsCredentials, IdentitySource};
+use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 
 mod key_home;
 mod keepers;
 mod registers;
-mod azure;
 
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use registers::{bind_pool_domain, pool_domains};
@@ -374,63 +373,17 @@ async fn cloud_objects(
 ) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
-    match objects {
-        CloudObjects::S3(location) => {
-            let http = aws_http(effects)?;
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
-            let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
-            config.prefix = location.prefix.clone();
-            config.region = aws.region().map(|region| region.as_ref().to_owned());
-            let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-                Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(&aws, wall)?);
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
-        }
-        CloudObjects::Azure(azure) => {
-            let mut config = rtdb_azure::AzureConfig::new(azure.storage_account.clone(), azure.container.clone());
-            config.prefix = azure.prefix.clone();
-            config.storage_account_endpoint = azure.storage_account_endpoint.clone();
-            let (http, creds) = azure::bind_storage(azure, &config, effects)?;
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
-        }
-        CloudObjects::Gcs(gcs) => {
-            use rtdb_identity::network::{GoogleCredentials, GoogleStorage, GoogleStoragePorts, bind};
-
-            let credentials = match gcs.credentials.as_ref() {
-                Some(GcsCredentials::ManagedMetadata) => GoogleCredentials::Managed(()),
-                Some(GcsCredentials::TokenFile { path, user_project }) => {
-                    GoogleCredentials::Supplied((path.clone(), user_project.clone()))
-                }
-                None => return Err(Anomaly::from_code(
-                    rtdb_cloud_identity::errors::GCP_CREDENTIALS, "GCS requires a configured credential source",
-                )),
-            };
-            let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
-            config.prefix = gcs.prefix.clone();
-            config.endpoint = gcs.endpoint.clone();
-            let anchors = gcs.ca_certificate.as_ref()
-                .map(|pem| rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())).transpose()?;
-            let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
-            let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
-            let GoogleStoragePorts { objects: http, credentials } = bind(
-                GoogleStorage { object_origin: config.endpoint()?.to_string(), anchors, credentials },
-                &network,
-                &memory,
-            )?;
-            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = match credentials {
-                GoogleCredentials::Managed(metadata) => Arc::new(rtdb_cloud_identity::GcpMetadataSource::new(metadata, wall)),
-                GoogleCredentials::Supplied((path, project)) => Arc::new(rtdb_cloud_identity::GcpTokenFileSource::new(
-                    path, project, wall, Duration::from_secs(30),
-                )),
-            };
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
-            Ok(OpenedObjects { opened, retirement })
-        }
-    }
+    let CloudObjects::S3(location) = objects;
+    let http = aws_http(effects)?;
+    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
+    let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
+    config.prefix = location.prefix.clone();
+    config.region = aws.region().map(|region| region.as_ref().to_owned());
+    let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
+        Arc::new(crate::aws_credentials::AwsDefaultChainSource::from_sdk_config(&aws, wall)?);
+    let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+    let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+    Ok(OpenedObjects { opened, retirement })
 }
 
 fn aws_http(effects: &Effects) -> Result<AwsHttpClient> {
