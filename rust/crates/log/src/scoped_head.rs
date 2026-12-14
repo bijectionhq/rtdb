@@ -9,8 +9,8 @@ use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Refusal, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{
-    Birth, Heads, Next, RetireUnborn, RetireUnbornOutcome, SealAnnex, SealEnvelope, Sealed,
-    UnknownCause, WriteError, WriteResult,
+    BatchSeal, Birth, Heads, Next, RetireUnborn, RetireUnbornOutcome, SealAnnex, SealEnvelope,
+    Sealed, SegmentReads, UnknownCause, WriteError, WriteResult,
 };
 use logkeeper_proto::{CasOutcome, settle};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
