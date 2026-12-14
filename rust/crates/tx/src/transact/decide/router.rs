@@ -184,6 +184,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         erasure: None, adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let tx = ResolvedTransact {
+        dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,

@@ -42,6 +42,8 @@ mod unique_claims;
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
 mod entry;
+mod dated_work;
+pub use dated_work::{DatedUnitAdmission, DatedWorkEligibility};
 pub(crate) use entry::has_trust_batch;
 pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;
@@ -1199,6 +1201,7 @@ pub struct ResolvedTransact {
     /// carries holds none in its batch: the entry carries it as its owners' sections.
     metadata: Metadata,
     effects: Vec<Effect>,
+    dated_units: Vec<DatedUnitAdmission>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,

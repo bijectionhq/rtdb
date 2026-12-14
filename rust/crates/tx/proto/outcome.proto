@@ -708,6 +708,15 @@ message TransactionRecord {
   // Used by the trust-only log batch.
   TransactionAuthority authority = 12;
   reserved "escrow_authority";
+  repeated DatedUnitAdmission dated_units = 14;
+}
+
+// Original mint facts in the receipt's integrity-covered transaction batch.
+message DatedUnitAdmission {
+  bytes unit_digest = 1;
+  optional sint64 mint_micros = 2;
+  optional sint64 expires_micros = 3;
+  bytes founder_database_id = 4;
 }
 
 // The Cell Control–signed founder register and its shared compare-and-swap revision.

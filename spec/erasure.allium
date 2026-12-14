@@ -1,4 +1,8 @@
 -- allium: 3
+-- Dated-unit mint evidence in an application transaction uses the same R127 system time as its committed receipt.
+-- Each mint binds the unit digest, founder, ordered origin and the fixed expiry computed from the class window at first admission.
+-- Opening a committed transaction reads the original expiry from the batch and verifies its stamp and exact written unit.
+-- A fresh use of an admitted unit requires both its original expiry and the separate request expiry to exceed the witnessed lower bound.
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Future family-head activation requires the shared FamilyHead model in verification/tla.

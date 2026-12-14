@@ -70,6 +70,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
     let request = CanonicalRequest(bind_custody_edep(payload, dependency));
     let tx = ResolvedTransact {
+        dated_units: Vec::new(),
         fingerprint,
         receipt,
         metadata,

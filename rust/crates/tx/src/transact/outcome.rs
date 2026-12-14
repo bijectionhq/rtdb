@@ -25,6 +25,7 @@ impl TransactionRecord {
         let Some(request) = &tx.request else {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
         };
+        tx.check_unit_mints(tx.dated_units())?;
         let message = proto::TransactionRecord {
             fingerprint: Some(tx.fingerprint.to_vec()),
             receipt: Some(receipt(&Receipt { adapter: None, ..tx.receipt.clone() })?),
@@ -39,6 +40,7 @@ impl TransactionRecord {
             text_erase: None,
             row_addresses: None,
             authority: None,
+            dated_units: tx.dated_units().iter().map(DatedUnitAdmission::message).collect(),
         };
         Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
     }
@@ -69,10 +71,13 @@ impl TransactionRecord {
             let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
             receipt.adapter = Some(evidence);
         }
+        let dated_units = message.dated_units.into_iter()
+            .map(|unit| DatedUnitAdmission::from_message(unit, &receipt)).collect::<Result<_>>()?;
         let tx = ResolvedTransact {
             fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
             receipt,
             metadata,
+            dated_units,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
@@ -83,6 +88,7 @@ impl TransactionRecord {
             appended: None,
         };
         tx.validate_admission()?;
+        tx.check_unit_mints(tx.dated_units())?;
         Ok(Self::Tx(tx))
     }
 }
@@ -807,8 +813,57 @@ mod tests {
                 reservation_guard: None, extension: None,
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
-            metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        }
+    }
+
+    #[test]
+    fn a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch() {
+        use std::{collections::BTreeSet, num::NonZeroU64};
+        use rtdb_value::{list_value::ListValue, unit_digest::UnitDigest};
+
+        let unit_bytes = b"unit-incarnation".to_vec();
+        let units = ListValue::try_from_cells([Ok(Value::Binary(unit_bytes.clone()))].into_iter()).unwrap();
+        let effect = Effect::Put {
+            table: TableRef::new("public", "docs"),
+            valid: Interval::ALL,
+            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
+        };
+        let unit = UnitDigest::of(&unit_bytes);
+        let mut tx = record(vec![effect], Metadata::default());
+        let founder = DatabaseId([6; 16]);
+        tx.admitted_at = Timestamp(17);
+        tx.census_moment = Timestamp(99);
+        tx.record_unit_mints(founder, BTreeSet::from([unit]), NonZeroU64::new(25).unwrap()).unwrap();
+        assert!(tx.record_unit_mints(founder, BTreeSet::from([unit]), NonZeroU64::new(100).unwrap()).is_err());
+        let record = TransactionRecord::Tx(tx);
+        let entry = record.entry(&MetadataSections::default()).unwrap();
+        let Some(EntryBatch::Application(opened)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
+            panic!("expected application batch");
+        };
+        let [admission] = opened.dated_units() else { panic!("expected one admission"); };
+        assert_eq!(admission.unit(), unit);
+        assert_eq!(admission.founder(), founder);
+        assert_eq!(admission.origin().basis, Basis::new([7; 16], 3));
+        assert_eq!(admission.origin().system_time, Timestamp(30));
+        assert_eq!(admission.expires_at(), Timestamp(55));
+        assert_eq!(admission.eligibility(Timestamp(42), Some(Timestamp(41))), DatedWorkEligibility::Eligible);
+        assert_eq!(admission.eligibility(Timestamp(42), Some(Timestamp(42))), DatedWorkEligibility::Expired);
+        assert_eq!(admission.eligibility(Timestamp(90), Some(Timestamp(55))), DatedWorkEligibility::Expired);
+        assert_eq!(admission.eligibility(Timestamp(90), None), DatedWorkEligibility::WitnessUnavailable);
+
+        let bytes = record.encode().unwrap();
+        let mutations: [fn(&mut proto::TransactionRecord); 4] = [
+            |wire: &mut proto::TransactionRecord| wire.dated_units[0].mint_micros = Some(99),
+            |wire: &mut proto::TransactionRecord| wire.dated_units[0].expires_micros = Some(30),
+            |wire: &mut proto::TransactionRecord| wire.dated_units[0].unit_digest = vec![3; 32],
+            |wire: &mut proto::TransactionRecord| wire.dated_units.push(wire.dated_units[0].clone()),
+        ];
+        for mutate in mutations {
+            let mut wire = proto::TransactionRecord::decode(bytes.as_ref()).unwrap();
+            mutate(&mut wire);
+            assert!(TransactionRecord::decode(&wire.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).is_err());
         }
     }
 
