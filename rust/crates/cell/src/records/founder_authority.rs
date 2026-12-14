@@ -432,7 +432,7 @@ mod tests {
 
     use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use rtdb_identity::{IssuableSubject, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
@@ -456,8 +456,7 @@ mod tests {
             let wall = ports.wall();
             let node = NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(node, PoolAddress::control("c1").unwrap());
-            let declared = IssuableSubject::task(subject.clone()).unwrap();
-            assert_eq!(declared.uris(&LogkeeperSubjectCodec).unwrap(), [
+            assert_eq!(LogkeeperSubjectCodec.encode(&subject), [
                 format!("urn:logkeeper:node:{}", node.as_uuid().hyphenated()),
                 "urn:logkeeper:cell:c1".to_owned(),
                 "urn:logkeeper:pool:control".to_owned(),

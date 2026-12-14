@@ -9,6 +9,7 @@ use rtdb_value::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
+use crate::lifecycle::DispatchBudget;
 use crate::name::DatabaseName;
 use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
 

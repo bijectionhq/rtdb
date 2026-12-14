@@ -1165,6 +1165,19 @@ mod tests {
         assert!(membership.dispatch_probes.lock().is_empty());
     }
 
+    fn follower(node: &str, draining: bool, expires_at: Millis, utilization: f64) -> MemberRecord {
+        MemberRecord {
+            node: NodeId::new(node),
+            instance: Default::default(),
+            zone: "z".into(),
+            role: MemberRole::Follower { addr: format!("{node}:1"), cache: None, schemas: Default::default(), draining },
+            expires_at_millis: expires_at,
+            utilization,
+            writer_append_capacity: None,
+            placement_load: None,
+        }
+    }
+
     #[test]
     fn follower_relay_keeps_the_rank_prefix_and_refuses_expired_or_different_peers() {
         use rtdb_identity::{Certified, PoolAddress, PoolRole};

@@ -72,7 +72,7 @@ impl<T> Role for ServerTelemetry<T> {
 }
 
 impl<T> sealed::Role for ServerTelemetry<T> {
-    fn issue(self, network: &Arc<dyn Network>, memory: &Arc<MemoryBudget>) -> Result<TelemetryPorts<T>> {
+    fn issue(self, network: &Arc<dyn Network>, memory: &Arc<MemoryBudget>) -> Result<<Self as Role>::Ports> {
         let azure_monitor = self.azure_monitor.into_iter().map(|(endpoint, settings)| {
             Export::bind(endpoint, network, memory).map(|export| (AzureMonitor(export), settings))
         }).collect::<Result<_>>()?;
@@ -104,7 +104,7 @@ impl<T> Role for GoogleStorage<T> {
 }
 
 impl<T> sealed::Role for GoogleStorage<T> {
-    fn issue(self, network: &Arc<dyn Network>, memory: &Arc<MemoryBudget>) -> Result<GoogleStoragePorts<T>> {
+    fn issue(self, network: &Arc<dyn Network>, memory: &Arc<MemoryBudget>) -> Result<<Self as Role>::Ports> {
         let origin = InfrastructureEndpoint::new(&self.object_origin, self.anchors)?;
         let objects = Infrastructure::new(Arc::clone(network), vec![origin], None)?;
         let credentials = match self.credentials {
