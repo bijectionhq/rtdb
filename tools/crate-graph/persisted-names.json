@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
@@ -56,7 +56,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.EdepHeadRestore": {
@@ -68,7 +68,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
@@ -116,13 +116,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -158,7 +158,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -200,7 +200,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:df6a70e197a065328914e21e1105c91786bb6fcb716158f190534b4295708a66",
+   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
@@ -224,7 +224,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:1a887e3acc8119bd7f70b4562901eef90c844ec04a514fb74dd3816d30d9570e",
+   "schema_id": "proto:fff4f6c5e70b6c308c17cd7f6024234a7526115cf28ee973aed824abb6cfb1df",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -254,7 +254,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:1a887e3acc8119bd7f70b4562901eef90c844ec04a514fb74dd3816d30d9570e",
+   "schema_id": "proto:fff4f6c5e70b6c308c17cd7f6024234a7526115cf28ee973aed824abb6cfb1df",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TextEpochsSnapshot": {
@@ -319,25 +319,25 @@
   "rtdb.history.ForkMaterialized": {
    "crate": "rtdb-history",
    "type": "ForkMaterialized",
-   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
+   "schema_id": "proto:379dd21c8e2cb37b982d34e507dc7aa38baab668be0ba9a83fe02784331f78e6",
    "proto_scope": "rtdb.history.ForkMaterialized"
   },
   "rtdb.history.ForkPinned": {
    "crate": "rtdb-history",
    "type": "ForkPinned",
-   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
+   "schema_id": "proto:379dd21c8e2cb37b982d34e507dc7aa38baab668be0ba9a83fe02784331f78e6",
    "proto_scope": "rtdb.history.ForkPinned"
   },
   "rtdb.history.ForkReleased": {
    "crate": "rtdb-history",
    "type": "ForkReleased",
-   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
+   "schema_id": "proto:379dd21c8e2cb37b982d34e507dc7aa38baab668be0ba9a83fe02784331f78e6",
    "proto_scope": "rtdb.history.ForkReleased"
   },
   "rtdb.history.Restored": {
    "crate": "rtdb-history",
    "type": "Restored",
-   "schema_id": "proto:6901823f3be2b26c922dafead7ccb4290150e8a0d9f7f9b113eb981a8f0b3697",
+   "schema_id": "proto:379dd21c8e2cb37b982d34e507dc7aa38baab668be0ba9a83fe02784331f78e6",
    "proto_scope": "rtdb.history.Restored"
   },
   "rtdb.history.SchemaAdmitted": {
@@ -1922,6 +1922,7 @@
    "rtdb/missing-receipt",
    "rtdb/mixed-visibility-labels",
    "rtdb/moved",
+   "rtdb/moving",
    "rtdb/multi-attachment",
    "rtdb/multi-replay",
    "rtdb/name-taken",
@@ -2002,6 +2003,7 @@
    "rtdb/restore-past-head",
    "rtdb/restore-unflushed",
    "rtdb/restore-unrooted",
+   "rtdb/resuming",
    "rtdb/retained-root",
    "rtdb/retirement-format",
    "rtdb/retirement-record",
@@ -4990,6 +4992,7 @@
    "rtdb.fold.RestoreEntry.at=3",
    "rtdb.fold.RestoreEntry.cap=2",
    "rtdb.fold.RestoreEntry.kept=6",
+   "rtdb.fold.RestoreEntry.marker_commit_micros=9",
    "rtdb.fold.RestoreEntry.position=1",
    "rtdb.fold.RestoreEntry.previous_marker=8",
    "rtdb.fold.RestoreEntry.root=5",
@@ -4997,6 +5000,7 @@
    "rtdb.fold.RestoreEntry.through=4",
    "rtdb.fold.RestoreMarkEntry.at=3",
    "rtdb.fold.RestoreMarkEntry.cap=2",
+   "rtdb.fold.RestoreMarkEntry.marker_commit_micros=4",
    "rtdb.fold.RestoreMarkEntry.position=1",
    "rtdb.fold.RetentionSnapshot.pins=2",
    "rtdb.fold.RetentionSnapshot.raised_position=4",
@@ -5354,6 +5358,7 @@
    "rtdb.history.Restored.at=3",
    "rtdb.history.Restored.cap=1",
    "rtdb.history.Restored.kept=5",
+   "rtdb.history.Restored.marker_commit_micros=8",
    "rtdb.history.Restored.position=2",
    "rtdb.history.Restored.previous_marker=7",
    "rtdb.history.Restored.root=4",
@@ -8185,7 +8190,8 @@
    "EnumerationResults.Blobs",
    "EnumerationResults.NextMarker",
    "Items.item",
-   "Lineage.placed_ever"
+   "Lineage.placed_ever",
+   "OwnerOpen.shard"
   ],
   "serde.rename": [
    "Cut=Basis",
@@ -8224,6 +8230,7 @@
    "FollowerProcess=camelCase",
    "ForbiddenKind=kebab-case",
    "ForkDisposition=snake_case",
+   "FounderOutcome=snake_case",
    "GcsBucketMeta=camelCase",
    "GcsListResponse=camelCase",
    "GcsObjectMeta=camelCase",
@@ -8252,6 +8259,7 @@
    "LossStage=snake_case",
    "Measurement=snake_case",
    "Method=kebab-case",
+   "MoveAuthority=snake_case",
    "NameRecord=snake_case",
    "NodeProcess=camelCase",
    "NotFoundKind=kebab-case",
@@ -8263,6 +8271,7 @@
    "PlainMethod=kebab-case",
    "Predecessor=snake_case",
    "Process=camelCase",
+   "PublicationMoveCause=kebab-case",
    "Relocation=snake_case",
    "Reply=snake_case",
    "Request=snake_case",
@@ -8616,6 +8625,7 @@
    "ConflictKind::pool-closed",
    "ConflictKind::pool-not-empty",
    "ConflictKind::prepared-query-out-of-date",
+   "ConflictKind::publication-abandoned",
    "ConflictKind::publication-moved",
    "ConflictKind::quarantined",
    "ConflictKind::ranked-continuation-stale",
@@ -8623,9 +8633,12 @@
    "ConflictKind::read-expired",
    "ConflictKind::read-fence-advanced",
    "ConflictKind::reservation-stock-exhausted",
+   "ConflictKind::retry-unverifiable",
    "ConflictKind::row-absent",
    "ConflictKind::serialization-failure",
    "ConflictKind::shard-late",
+   "ConflictKind::staged-erased",
+   "ConflictKind::staged-restored",
    "ConflictKind::standing-state",
    "ConflictKind::successor-moved",
    "ConflictKind::suspended",
@@ -8715,6 +8728,9 @@
    "Dml::Insert",
    "Dml::Patch",
    "Dml::Update",
+   "DropEvidence::ForkDiscard",
+   "DropEvidence::Named",
+   "DropEvidence::Unbound",
    "DropScope::EvenQuarantined",
    "DropScope::Ordinary",
    "Due::By",
@@ -8933,6 +8949,9 @@
    "ForkStagingPhase::Writing",
    "ForkUploadFence::Attached",
    "ForkUploadFence::Unarmed",
+   "FounderOutcome::accepted",
+   "FounderOutcome::bound_lowered",
+   "FounderOutcome::revision_conflict",
    "FuseRank::Text",
    "FuseRank::Vector",
    "GenerationFloor::AtLeast",
@@ -9025,6 +9044,7 @@
    "IncorrectKind::out-of-window",
    "IncorrectKind::pin-conflict",
    "IncorrectKind::protocol-violation",
+   "IncorrectKind::publication-wrong-database",
    "IncorrectKind::reserved-column",
    "IncorrectKind::transaction-characteristics-fixed",
    "IncorrectKind::unindexed-tx",
@@ -9135,6 +9155,7 @@
    "LifecycleOutcome::Forked",
    "LifecycleOutcome::HistoryWindowEdited",
    "LifecycleOutcome::Lost",
+   "LifecycleOutcome::MoveMarked",
    "LifecycleOutcome::Moved",
    "LifecycleOutcome::PoolDraining",
    "LifecycleOutcome::PoolMoved",
@@ -9216,6 +9237,8 @@
    "Method::trust",
    "Metric::wgs84-fixed-latitude-equirectangular-v1",
    "Metric::wgs84-linear-geodesic-v1",
+   "MoveAuthority::prepared_fork",
+   "MoveAuthority::route",
    "Mutation::Add",
    "Mutation::AddOwnerCounter",
    "Mutation::Define",
@@ -9317,6 +9340,9 @@
    "Overload::unpublished-bytes",
    "Overload::wakes-in-flight",
    "Overload::watch-session-bytes",
+   "OwedAfterErase::KeptTotals",
+   "OwedAfterErase::OwnerFence",
+   "OwedAfterErase::PurgeLog",
    "OwedAfterErase::RouterRetirement",
    "OwnerView::Patched",
    "OwnerView::Stored",
@@ -9405,6 +9431,10 @@
    "Process::worker",
    "Projection::All",
    "Projection::Columns",
+   "PublicationMoveCause::lease",
+   "PublicationMoveCause::manifest",
+   "PublicationMoveCause::placement",
+   "PublicationMoveCause::root",
    "QuarantineStatus::Accepted",
    "QuarantineStatus::Pending",
    "QuarantineStatus::Verified",
