@@ -5,9 +5,7 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)": "rtdb_value::cell::Cell::Home\\ =>\\ \\*home,",
-        "a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)": "folded\\.retain\\(\\|row, _\\| rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && selector\\.selects\\(row\\)\\);",
-        "a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)": "let restored = parent\\.restored_row_slots\\(roots,\\s*folded,\\s*&before,\\s*cut,\\s*marker,\\s*witnessed_upper,\\s*selector\\)\\.await\\?;[\\s\\S]*?self\\.drop_masked_armings\\(roots,\\s*&mut folded\\)\\.await\\?;\\s*Ok\\(reconcile_restored_slots\\(folded,\\s*before,\\s*cut\\.system_time,\\s*marker,\\s*cut\\.basis\\.position\\(\\),\\s*witnessed_upper\\)\\)"
+        "ordinary fork slots rewind the inherited cut and retain the parent lineage mask": "pub async fn stage_fork_row_deadlines\\([\\s\\S]*?let before = parent\\.all_slots\\(roots\\)\\.await\\?;\\s*folded\\.retain\\(\\|row, _\\| rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*parent\\.drop_masked_armings\\(roots, &mut folded\\)\\.await\\?;\\s*let restored = reconcile_restored_slots\\(folded, &before, cut\\.system_time, marker, cut\\.basis\\.position\\(\\), witnessed_upper\\);"
       }
     },
     {
@@ -15,9 +13,9 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)": "Some\\(_\\)\\ =>\\ forked\\.reconcile_reaction\\(\\&self\\.slots\\(child,\\ \\&row\\)\\.await\\?\\)\\.0,",
-        "a listing's custody slot is taken only where the birth's selector names it (SHARD-v2 R60 P1 §4)": "ReactionAddress::place_selected\\(filter,\\ \\&table,\\ place\\)\\)\\ \\&\\&\\ selector\\.selects\\(\\&row\\)\\ \\{",
-        "a birth records one reaction cut, once every listing is folded (SHARD-v2 R60 P1 §4)": "if\\s+child\\.slots\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(child\\);\\s*\\}\\s*self\\.stage_rows\\(child,\\s*slots\\)\\.await\\s*\\}"
+        "the fork selects each enrollment and wake by the inherited filter": "let table = entry\\.interest\\.table\\.table_ref\\(\\);\\s*if filter\\.is_some_and\\(\\|filter\\| !entry\\.interest\\.intersects\\(filter\\)\\) \\{ continue; \\}[\\s\\S]*?if filter\\.is_some_and\\(\\|filter\\| !ReactionAddress::place_selected\\(filter, &table, place\\)\\) \\{ continue; \\}",
+        "a fork emits only the reaction purpose into an empty child slot": "let forked = archived\\.fork_reaction\\(birth\\);\\s*if forked\\.arming_events\\(\\)\\.count\\(\\) != usize::from\\(forked\\.get\\(REACTION_PURPOSE\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*if !self\\.slots\\(child, &row\\)\\.await\\?\\.is_empty\\(\\) \\|\\| slots\\.insert\\(row, forked\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid\\(",
+        "one child checkpoint seals the projected slots and birth origin together": "if child\\.slots\\.is_none\\(\\) \\{ return Ok\\(child\\); \\}\\s*let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;\\s*let child = self\\.fork_reaction_origin\\(child, position\\)\\.await\\?;\\s*self\\.record_reaction_cut\\(child, position\\)\\.await\\s*\\}"
       }
     },
     {
@@ -25,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let Some\\(slots\\) = parent_log\\.retained_deadline_slots\\(&observed\\)"
+        "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 \u00a74, seam D)": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let Some\\(slots\\) = parent_log\\.retained_deadline_slots\\(&observed\\)"
       }
     }
   ]

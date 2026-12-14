@@ -9721,22 +9721,37 @@ class ShellTests(unittest.TestCase):
             ("let parent_log = self.log(child);\n        let observed = parent_log.head().await.map_err(log_error)?;\n        let Some(slots)",),
         )
 
-    def test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut(self):
-        """SHARD-v2 R60 P1 §4 seam D: per-share deadline selection, holders at u, one reaction cut, custodians joined."""
-        shell = "birth-deadlines"
-        for law, original, replacement in (
-            ("a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)",
-             'rtdb_value::cell::Cell::Home => *home,', 'rtdb_value::cell::Cell::Home => true,'),
-            ('a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)',
-             'folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row));', 'folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none());'),
-            ("a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)",
-             '        self.drop_masked_armings(roots, &mut folded).await?;\n        Ok(reconcile_restored_slots', '        Ok(reconcile_restored_slots'),
-            ("a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)",
-             'Some(_) => forked.reconcile_reaction(&self.slots(child, &row).await?).0,', 'Some(_) => forked,'),
-            ("a listing's custody slot is taken only where the birth's selector names it (SHARD-v2 R60 P1 §4)",
-             'ReactionAddress::place_selected(filter, &table, place)) && selector.selects(&row) {', 'ReactionAddress::place_selected(filter, &table, place)) {'),
-            ('a birth records one reaction cut, once every listing is folded (SHARD-v2 R60 P1 §4)',
-             '        self.stage_rows(child, slots).await\n    }\n\n    /// The one reaction cut', '        self.record_reaction_cut(self.stage_rows(child, slots).await?, position).await\n    }\n\n    /// The one reaction cut'),
+    def test_fork_deadlines_project_one_inherited_checkpoint(self):
+        for shell, law, original, replacement in (
+            ("birth-deadlines", "ordinary fork slots rewind the inherited cut and retain the parent lineage mask",
+             "        parent.drop_masked_armings(roots, &mut folded).await?;\n", ""),
+            ("birth-deadlines", "ordinary fork slots rewind the inherited cut and retain the parent lineage mask",
+             "let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);",
+             "let restored = reconcile_restored_slots(folded, &before, witnessed_upper, marker, cut.basis.position(), witnessed_upper);"),
+            ("birth-deadlines", "the fork selects each enrollment and wake by the inherited filter",
+             "if filter.is_some_and(|filter| !entry.interest.intersects(filter)) { continue; }", ""),
+            ("birth-deadlines", "the fork selects each enrollment and wake by the inherited filter",
+             "if filter.is_some_and(|filter| !ReactionAddress::place_selected(filter, &table, place)) { continue; }", ""),
+            ("birth-deadlines", "a fork emits only the reaction purpose into an empty child slot",
+             "forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some())", "false"),
+            ("birth-deadlines", "a fork emits only the reaction purpose into an empty child slot",
+             "!self.slots(child, &row).await?.is_empty() || ", ""),
+            ("birth-deadlines", "one child checkpoint seals the projected slots and birth origin together",
+             "self.record_reaction_cut(child, position).await", "Ok(child)"),
+            ("birth-deadlines", "one child checkpoint seals the projected slots and birth origin together",
+             "let child = self.fork_reaction_origin(child, position).await?;", ""),
+            ("fork-reaction-version", "the child opens only the last reaction checkpoint through the inherited version",
+             "parent.reaction_cut(roots, position).await?", "parent.reaction_cut(roots, Version(u64::MAX)).await?"),
+            ("keyed-changes", "fork reopens the selected keyed layout at birth without parent receipt wakes",
+             "entry.reopen(position);", ""),
+            ("keyed-changes", "fork reopens the selected keyed layout at birth without parent receipt wakes",
+             "if keyed { continue; }", ""),
+            ("fired-row-dues", "an inherited reaction wake starts armed with a child-specific event",
+             ".chain_update(birth).chain_update(armed.event_id.as_bytes())", ".chain_update(armed.event_id.as_bytes())"),
+            ("fired-row-dues", "an inherited reaction wake starts armed with a child-specific event",
+             "let slot = Slot::Armed(Armed { event_id, ..armed });", "let slot = slot;"),
+            ("reaction-debt", "fork and rewind route the resulting slots through the same debt-maintaining fold",
+             "let child = self.stage_rows(child, slots).await?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

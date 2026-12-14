@@ -453,18 +453,29 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 ## R74 fixed fan-out
 
 The cleared keyed-fanout design's “Deletions and proof dispositions” and “Laws and mutation controls” authorize the following cut.
-Retained R62, R73 and R79 admission, receipt identity, erasure-mask, pin and placement-trail checks remain mounted.
+Retained R62, R73 and R79 admission, receipt identity, erasure-mask and pin checks follow the base runtime.
 
 | Previous law | Disposition and current authority |
 |---|---|
 | An interior split keeps both successor ranges and an adjacent merge authenticates both revisions | **GONE BY DESIGN** for the topology commands. The fixed grid gives total, disjoint ownership and the layout-independent run map preserves every exclusive frontier through a count change. The routing, clipping, monotone advance and layout-only write controls in `keyed-changes` carry the conservation laws. |
-| A placed firing joins both neighbors and unions their work observations | **GONE BY DESIGN** for neighbor reads. `placed-reaction-lane` authenticates the exact pending UUID in one certified custodian, agrees on the current full-domain lane across custodians, and pins its oldest frontier through the verified placement trail. |
+| Firing lookup joins neighbors and unions their work observations | **GONE BY DESIGN** for neighbor reads. `keyed-changes` checks the exact pending UUID, the lane guard and its exclusive receipt frontiers. |
 | Guarded progress and successors install together | **REBOUND** to generation, revision, exact pending event, retained receipt validation, progress write and checkpoint under the same reservation. CheckFiring uses the same firing guard and returns before progress or slot changes. |
 | An old replacement wakes only lanes with outstanding work | **REBOUND** to the old exact event and the new layout at the winning deadline root. Per-window exclusive seeks conserve debt when a whole-lane newest receipt has already been consumed. The durable old-generation fired range, pre-armed successor timers and head CAS retain idle conversion obligations. |
-| Due recovery, custody transfer and retained history | **REBOUND** to rediscovering exact old firings after restore, pool movement and writer recovery. First Place finishes old wakes under the seated writer after the count check. Both composed fork paths check the selected holder and giver checkpoints before registering child custody. Birth admission and deadline composition derive placement from the digest-pinned root of roots. |
+| Due recovery and retained history | **REBOUND** to rediscovering exact old firings after restore, pool movement and writer recovery. Fork opens the last parent checkpoint through the inherited version of its registered birth. |
 | Restore reopens checkpointed progress with fresh revisions and a fork seeds its own history | **REBOUND** to the R60 marker or child birth generation. The original run map and selected count survive restore, and a fork inherits the selected count with a complete child-birth frontier. |
 | A read-cut rebase invalidates the remembered predecessor key registry | **REBOUND** to clear both the protected columns and their witnessed layout authority. Ordered layout witnesses also recheck the read scope, enroller, incarnation and exact layout. |
 | Old topology message scopes and keyed address are recognized | **GONE BY DESIGN** at the zero-user cut. Retired tags are reserved by name and number and checked at nested ingress, and the keyed address and enclosing persisted schema reject pre-generation data. |
+
+## PC-D35 · Single-parent reaction projection
+
+| Law | Disposition | Binding and control |
+| --- | --- | --- |
+| A row at Home comes from its own listing, and ordinary rows come only from the listing whose share selects them. | GONE BY DESIGN | S3E supplies one parent deadline root. The per-share selectors and mutants are deleted under PC-D35 §5.1. |
+| Several listings join a custody slot by the transfer rule, and each listing contributes only slots in its selector. | GONE BY DESIGN | S3E supplies one parent reaction checkpoint. PC-D35 §5.1 checks that every projected slot is reaction-only and its child address is empty. The old join and selector mutants are deleted. |
+| Exact restore checks an adoption against each former custody root, and retirement or settlement scans or covers sibling slots. | GONE BY DESIGN | PC-D35 §3 retires the multi-root adoption and sibling coverage mechanism. Rewind, bounded fired conversion, and exact pending-event consumption keep their existing controls. |
+| Ordinary fork deadlines rewind to the inherited cut and retain the parent lineage mask. | MOVED | `birth-deadlines` binds the parent slot scan, ordinary row selection, mask and timed reconciliation. Controls drop the mask or supply the wrong time. |
+| The resolved inherited version opens the parent's exact reaction checkpoint, applies the filter and writes one child checkpoint. | MOVED | `fork-reaction-version` binds the registered image and checkpoint selection. `birth-deadlines` binds enrollment and place filtering, the projection invariants, slot staging and child origin. Controls substitute the latest checkpoint, remove either filter or invariant, or omit the origin or final checkpoint. |
+| Fork reopens the selected keyed layout, rekeys each surviving ordinary wake and maintains debt in the projected root. | MOVED | `keyed-changes`, `fired-row-dues` and `reaction-debt` bind the child layout generation, absence of inherited parent receipts, child-specific armed event and shared debt fold. Controls retain an old layout, import a parent wake, hash without the child birth, retain a pending fire, or omit slot/debt staging. |
 
 ## B4 pre-lands for the S3 reader cutover
 

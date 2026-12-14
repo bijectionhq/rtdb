@@ -5,7 +5,7 @@ use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
     id::TableRef,
-    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result, UnsupportedKind},
+    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
     hash::Digest,
     labels::ReaderScope,
     place::Selector,
@@ -202,22 +202,6 @@ impl ReactionInterest {
     }
 
     pub fn keyed(&self) -> Option<&KeyedReaction> { self.keyed.as_ref() }
-
-    pub fn require_placed_admission(&self) -> Result<()> {
-        if self.keyed().is_some_and(|keyed| keyed.lane_count() != LaneCount::ONE) {
-            return Err(placed_layout_unsupported());
-        }
-        Ok(())
-    }
-
-    /// Ordered enrollment is admitted only by a writer that can also publish the keyed dues.
-    pub fn require_ordinary_custody(&self) -> Result<()> {
-        if self.keyed.is_some() {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
-                "Keyed reaction custody is unavailable"));
-        }
-        Ok(())
-    }
 
     pub fn check(&self) -> Result<()> {
         let invalid = |message| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message);
@@ -577,14 +561,6 @@ impl ReactionMutation {
         }
     }
 
-    pub fn require_placed_admission(&self) -> Result<()> {
-        match self {
-            Self::Repartition { .. } => Err(placed_layout_unsupported()),
-            Self::Enroll(interest) => interest.require_placed_admission(),
-            Self::Withdraw(_) | Self::Advance { .. } | Self::Lane(_) => Ok(()),
-        }
-    }
-
     pub fn check(&self) -> Result<()> {
         let valid = match self {
             Self::Enroll(interest) => return interest.check(),
@@ -608,11 +584,6 @@ impl ReactionMutation {
         }
         Ok(())
     }
-}
-
-fn placed_layout_unsupported() -> Anomaly {
-    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(),
-        "Placed databases require a single keyed reaction lane and do not support Repartition")
 }
 
 /// Check both request arms before ordering or storing any mutation.

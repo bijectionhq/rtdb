@@ -31,7 +31,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions_into\\(.*?self\\.stage_rows\\(child, slots\\)\\.await.*?pub async fn stage_reaction_rewind\\(.*?let restored = self\\.stage_rows\\(restored, changes\\)\\.await\\?;"
+        "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions\\(.*?let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;.*?pub async fn stage_reaction_rewind\\(.*?let restored = self\\.stage_rows\\(restored, changes\\)\\.await\\?;"
       }
     },
     {

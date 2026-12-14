@@ -9,7 +9,7 @@ use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
-    rtdb_history::row_deadline::{Armed, Covered, Slot, Slots, Refusal as SlotRefusal},
+    rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
@@ -805,25 +805,7 @@ impl DeadlineEdits {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
                 };
-                let mut armed = edit.apply(reactions.version(), slots)?;
-                let timer_key = (row.clone(), REACTION_PURPOSE.to_owned());
-                match edit.apply_coverage(slots)? {
-                    Covered::Unchanged => {}
-                    // A covered armed wake ends at the pool, unless this same staging armed it; a covered firing ends
-                    // with its fired entry, which the slot change reports below.
-                    Covered::Ended(Slot::Armed(previous)) => {
-                        armed = None;
-                        if timers.remove(&timer_key).is_none() {
-                            ended.push(RowDeadlineDue {
-                                target: self.target, table: row.table.clone(), row_key: row.row_key.clone(),
-                                role: REACTION_PURPOSE.to_owned(), at_micros: previous.at_micros, event_id: previous.event_id,
-                            });
-                        }
-                    }
-                    Covered::Ended(Slot::FiredPending(_)) => armed = None,
-                    Covered::Rearmed { armed: next, .. } => armed = Some(next),
-                }
-                if let Some(armed) = armed {
+                if let Some(armed) = edit.apply(reactions.version(), slots)? {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
                         target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
                         at_micros: armed.at_micros, event_id: armed.event_id,
@@ -1030,7 +1012,6 @@ impl MemoryReactions {
             let slots = self.slots.entry(row.clone()).or_default();
             let before = slots.get(REACTION_PURPOSE);
             edit.apply(reactions.version(), slots)?;
-            edit.apply_coverage(slots)?;
             let after = slots.get(REACTION_PURPOSE);
             if slots.is_empty() { self.slots.remove(row); }
             if before != after {
@@ -1107,24 +1088,9 @@ impl MemoryDeadlines {
         reactions.slots.get_mut(row)?.fire(REACTION_PURPOSE, event, witnessed_micros)
     }
 
-    /// What an exact restore of this custody to `cut` adopts, as the custody root's index answers it
-    /// (`RowDeadlineIndex::reaction_restore_basis`, SHARD-v2 R73 at N > 1): `None` where it never held reaction custody.
-    pub fn reaction_restore_basis(&self, cut: Version) -> Option<rtdb_row_deadlines::ReactionBasis> {
-        let current = self.reactions.lock().unwrap_or_else(|error| error.into_inner()).clone();
-        let checkpoints = self.checkpoints.lock().unwrap_or_else(|error| error.into_inner());
-        let latest = checkpoints.last_key_value().map(|(_, newest)| newest);
-        if latest.is_none() && current.enrollments.is_empty() { return None; }
-        let selected = checkpoints.range(..=cut).next_back();
-        let held: BTreeSet<Uuid> = selected.map(|(_, at_cut)| at_cut.enrollments.keys().copied().collect()).unwrap_or_default();
-        let later = current.enrollments.values().chain(latest.into_iter().flat_map(|newest| newest.enrollments.values()));
-        Some(rtdb_row_deadlines::ReactionBasis::judge(selected.map(|(at, _)| *at), &held, later, cut))
-    }
-
-    /// Rewinds this custody to its exact checkpoint at `cut` under the restore marker `marker` and the cap `cap`, as the
-    /// custody root's index stages it (`RowDeadlineIndex::stage_reaction_rewind`, SHARD-v2 R73 at N > 1, R60 §4): the
-    /// enrollments and their stock become the checkpoint's, each custody slot the checkpoint's generation at the cap (a wake
-    /// whose firing lies above the cap re-armed under the marker's event identity), and nothing of what was decided above the
-    /// cut is kept. Done once per marker: run again it changes nothing. Answers the wakes it armed anew, under `target`.
+    /// Rewinds reaction enrollments and slots to the exact checkpoint through `cut`.
+    /// A fire above `cap` re-arms under the marker's event identity, once per marker.
+    /// Returns the rearmed wakes for `target`.
     pub fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, target: DueTarget) -> Vec<RowDeadlineDue> {
         let mut checkpoints = self.checkpoints.lock().unwrap_or_else(|error| error.into_inner());
         if checkpoints.last_key_value().is_none_or(|(latest, _)| *latest >= marker) { return Vec::new(); }
@@ -1258,13 +1224,9 @@ mod tests {
         DeadlineEdits::transaction(RowRemovals::default(), Vec::new())
     }
 
-    /// SHARD-v2 R73 at N > 1, R60 §4: an owner's in-memory custody restores to its exact checkpoint at the cut, its enrollment and
-    /// its wake back, the wake re-keyed under the marker, and nothing decided above the cut kept; run again it changes nothing.
     #[test]
-    fn a_memory_custody_restores_its_exact_checkpoint_at_the_cut_once_per_marker() {
-        use rtdb_row_deadlines::ReactionBasis;
+    fn a_memory_reaction_restores_its_exact_checkpoint_once_per_marker() {
         let deadlines = MemoryDeadlines::default();
-        assert_eq!(deadlines.reaction_restore_basis(Version(5)), None, "a custody that never reacted has nothing to restore");
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
         let interest = rtdb_typed::submit::reaction::ReactionInterest::new(Uuid::from_u128(73), table.clone(), None, None).unwrap();
         let row = ReactionAddress::new(table.table_ref(), b"p", interest.id).unwrap().row().clone();
@@ -1279,7 +1241,6 @@ mod tests {
         deadlines.checkpoints.lock().unwrap().insert(Version(3), at_cut);
         // Above the cut the cursor covered the wake and the enrollment was withdrawn.
         deadlines.checkpoints.lock().unwrap().insert(Version(7), MemoryReactions::default());
-        assert_eq!(deadlines.reaction_restore_basis(Version(4)), Some(ReactionBasis { checkpoint: Some(Version(3)), unrecorded: false }));
 
         let rearmed = deadlines.restore_reactions(Version(4), Timestamp(10), Version(9), DueTarget::Unsharded);
 
@@ -1379,46 +1340,6 @@ mod tests {
         let error = lane.stage(&index, roots, &mut timers, &mut ended).await.unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
         assert!(timers.is_empty() && ended.is_empty());
-    }
-
-    /// SHARD-v2 R73: a logical cursor spanning two owners advances both custody slots under the one guard. The coordinator's own
-    /// decision consumes its firing; the participant's copy covers its own slot through the same position, ending the armed
-    /// wake the cursor covers. A stale guard refuses the coordinator's staging, so no `Xact` commits and no copy is written.
-    #[tokio::test]
-    async fn a_cursor_spanning_owners_advances_every_custody_slot_under_one_guard() {
-        let objects = RegisterStore::in_memory();
-        let memory = MemoryBudget::new(1 << 20);
-        let coordinator = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
-        let participant = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(2)));
-        let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", Uuid::from_u128(3)).unwrap();
-        let (mut timers, mut ended) = (Timers::new(), Vec::new());
-        let observe = |at: u64| {
-            let mut decision = ReactionDecision::new(Version(at));
-            decision.observe(address.clone());
-            DeadlineEdits::with_reactions(None, decision).unwrap()
-        };
-        let guarded = observe(10).stage(&coordinator, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
-        let fired = std::mem::take(&mut timers).into_values().next().unwrap();
-        let (guarded, _) = coordinator.stage_fire(guarded, address.row().clone(), REACTION_PURPOSE, fired.event_id, 200).await.unwrap().unwrap();
-        let covered = observe(9).stage(&participant, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
-        let participant_wake = std::mem::take(&mut timers).into_values().next().unwrap();
-
-        let mut stale = ReactionDecision::new(Version(12));
-        stale.consume(address.clone(), Uuid::from_u128(0xdead), Version(10)).unwrap();
-        assert!(DeadlineEdits::with_reactions(None, stale).unwrap().stage(&coordinator, guarded, &mut timers, &mut ended).await.is_err(),
-            "a stale guard refuses the coordinator's staging before its append");
-
-        let mut consume = ReactionDecision::new(Version(12));
-        consume.consume(address.clone(), fired.event_id, Version(10)).unwrap();
-        let consumed = DeadlineEdits::with_reactions(None, consume).unwrap().stage(&coordinator, guarded, &mut timers, &mut ended).await.unwrap();
-        let mut cover = ReactionDecision::new(Version(12));
-        cover.cover(address.clone(), Version(10));
-        let copied = DeadlineEdits::with_reactions(None, cover).unwrap().stage(&participant, covered, &mut timers, &mut ended).await.unwrap();
-        assert!(coordinator.slots(consumed, address.row()).await.unwrap().is_empty(), "the guarded firing is consumed");
-        assert!(participant.slots(copied, address.row()).await.unwrap().is_empty(), "the sibling slot the cursor covers ends");
-        assert!(ended.iter().any(|due| due.event_id == participant_wake.event_id), "the covered armed wake ends at the pool");
-        assert!(ended.iter().any(|due| due.event_id == fired.event_id), "the consumed firing ends");
-        assert!(timers.is_empty(), "no uncovered change re-arms");
     }
 
     /// SHARD-v2 R73 over §5.1 K6 and R52: rows an erase ends without a row effect naming them (a scoped erase's closure, an

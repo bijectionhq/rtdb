@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::row_deadline::{Armed, Covered, Slots};
+use rtdb_history::row_deadline::{Armed, Slots};
 use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
@@ -176,7 +176,6 @@ pub enum EnrollmentEdit {
 pub struct ReactionSlotEdit {
     observed: bool,
     consumed: Option<(Uuid, Version)>,
-    covered: Option<Version>,
     next_event: Uuid,
 }
 
@@ -195,7 +194,7 @@ impl ReactionDecision {
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
         self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {
-            observed: false, consumed: None, covered: None, next_event: Uuid::new_v4(),
+            observed: false, consumed: None, next_event: Uuid::new_v4(),
         })
     }
 
@@ -212,12 +211,6 @@ impl ReactionDecision {
         edit.consumed = Some((event, through));
         Ok(())
     }
-
-    /// Cover work at a sibling custody slot after the coordinating owner guarded the cursor.
-    pub fn cover(&mut self, address: ReactionAddress, through: Version) {
-        let edit = self.edit(address);
-        edit.covered = Some(edit.covered.map_or(through, |covered| covered.max(through)));
-    }
 }
 
 impl ReactionSlotEdit {
@@ -232,12 +225,6 @@ impl ReactionSlotEdit {
                 .map_err(|error| stale(format!("The pending reaction wake could not be consumed: {error:?}")))?;
         }
         Ok(armed)
-    }
-
-    pub fn apply_coverage(&self, slots: &mut Slots) -> Result<Covered> {
-        let Some(through) = self.covered else { return Ok(Covered::Unchanged); };
-        slots.cover_reaction(through.0, || self.next_event)
-            .map_err(|error| invalid(format!("The reaction custody slot could not be covered: {error:?}")))
     }
 }
 

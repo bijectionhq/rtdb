@@ -98,6 +98,14 @@
       "require": {
         "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, scope\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/row_deadline.rs"
+      ],
+      "require": {
+        "an inherited reaction wake starts armed with a child-specific event": "(?s)pub fn fork_reaction\\(.*?Sha256::new_with_prefix\\(b\"rtdb/forked-reaction/v1\\\\0\"\\)\\s*\\.chain_update\\(birth\\)\\.chain_update\\(armed\\.event_id\\.as_bytes\\(\\)\\).*?let slot = Slot::Armed\\(Armed \\{ event_id, \\.\\.armed \\}\\);"
+      }
     }
   ]
 }

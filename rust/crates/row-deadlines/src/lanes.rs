@@ -24,18 +24,6 @@ pub struct StagedReactionLanes {
     pub ended: Vec<RowDeadlineTimer>,
 }
 
-/// The explicit partitions and shared lane origin a handoff carries to a new custodian.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HandedReactionLanes {
-    origin: Option<LaneOrigin>,
-    layouts: BTreeMap<Uuid, Layout>,
-    progress: BTreeMap<ReactionAddress, LaneProgress<WriterChangeCursor>>,
-}
-
-impl HandedReactionLanes {
-    pub fn is_empty(&self) -> bool { self.origin.is_none() }
-}
-
 impl RowDeadlineIndex<'_> {
     async fn stored_reaction_progress(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, at: Version,
@@ -233,29 +221,6 @@ impl RowDeadlineIndex<'_> {
         Ok(due)
     }
 
-    /// Old keyed wake slots that must be converted before the single writer transfers deadline custody.
-    pub async fn superseded_reaction_slots(
-        &self, roots: RowDeadlineRoots, entry: &AdmittedInterest, limit: std::num::NonZeroUsize,
-    ) -> Result<Vec<ReactionFiring>> {
-        let Some(layout) = entry.layout() else { return Ok(Vec::new()); };
-        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
-        let table = entry.interest.table.table_ref();
-        let start = ReactionAddress::lane_prefix(entry.interest.id);
-        let end = ReactionAddress::layout_prefix(entry.interest.id, layout.generation);
-        let keys = RowRange { table: Some(&table), start: &start, end: Some(&end) }.fired_keys();
-        let mut firings = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
-            let (address, slots): (rtdb_history::row_deadline::RowAddress, Slots) =
-                decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            let event = slots.get(REACTION_PURPOSE).ok_or_else(|| invalid("A keyed wake is missing its reaction slot"))?.schedule().event_id;
-            let firing = ReactionFiring::new(address.table, &address.row_key, event)
-                .ok_or_else(|| invalid("The keyed wake has an invalid reaction address"))?;
-            firings.push(firing);
-            Ok(firings.len() < limit.get())
-        }).await?;
-        Ok(firings)
-    }
-
     pub(super) async fn withdraw_reaction_lanes(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
         let prefix = progress_prefix(id);
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
@@ -366,7 +331,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
-    use rtdb_value::{error::{ConflictKind, Kind, UnsupportedKind}, timestamp::Timestamp};
+    use rtdb_value::{error::{ConflictKind, Kind}, timestamp::Timestamp};
 
     struct Fixture {
         store: RegisterStore,
@@ -438,8 +403,6 @@ mod tests {
         let page = index.superseded_reaction_firings(four, &entry, None, std::num::NonZeroUsize::MIN).await.unwrap();
         assert_eq!(page.iter().map(|(_, timer)| timer.event_id).collect::<Vec<_>>(), [old_right]);
         assert_eq!(index.reaction_conversions_due(four).await.unwrap(), [(entry.interest.id, Version(99))]);
-        let held = index.superseded_reaction_slots(four, &entry, std::num::NonZeroUsize::new(2).unwrap()).await.unwrap();
-        assert_eq!(held.iter().map(ReactionFiring::event).collect::<Vec<_>>(), [old_left, old_right]);
         let boundary = Uuid::from_u128(10);
         let (four, current) = f.arm(&index, four, Version(99), RIGHT, Version(99), boundary).await;
         let newest = |_: &KeySelector, lane: &Lane<WriterChangeCursor>| {
@@ -459,42 +422,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn placed_fork_admits_only_selected_count_one_layouts_at_its_birth_cut() {
-        use rtdb_history::fork_filter::ForkFilter;
-
-        let f = Fixture::new();
-        let index = f.index(1);
-        let two = f.enroll(&index).await;
-        let one = index.stage_repartition(two, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(4)).await.unwrap();
-        let one = index.record_reaction_cut(one, Version(4)).await.unwrap();
-        let (_, inherited) = index.reaction_cut(one, Version(3)).await.unwrap().unwrap();
-        let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
-        assert!(index.require_placed_reaction_layouts(inherited, None).await.unwrap_err().is(&kind));
-
-        let table = f.interest.table.table_ref();
-        let selected = ForkFilter::family(table, b"other").unwrap();
-        assert!(index.require_placed_reaction_layouts(inherited, Some(&selected)).await.unwrap_err().is(&kind));
-        let unrelated = ForkFilter::family(TableName::new("app", "other_table").unwrap().table_ref(), b"other").unwrap();
-        index.require_placed_reaction_layouts(inherited, Some(&unrelated)).await.unwrap();
-
-        let (_, inherited) = index.reaction_cut(one, Version(4)).await.unwrap().unwrap();
-        index.require_placed_reaction_layouts(inherited, None).await.unwrap();
-        assert_eq!(index.reaction_layout(one, f.interest.id, OWNER).await.unwrap(), Layout { generation: Version(4), count: LaneCount::ONE });
-    }
-
-    #[tokio::test]
     async fn repartitioned_forks_and_restores_use_the_selected_count_and_fresh_generation() {
         let f = Fixture::new();
         let index = f.index(1);
         let parent = f.enroll(&index).await;
-        let unsupported = Kind::Unsupported(UnsupportedKind::Unsupported);
-        assert!(index.require_placed_reaction_layouts(parent, None).await.unwrap_err().is(&unsupported));
         let same_id = ReactionInterest::new_keyed(f.interest.id, f.interest.table.clone(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
         let error = index.stage_reaction_enroll(parent, OWNER, same_id.clone(), Version(3)).await.unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::Conflict)));
         let parent = index.stage_repartition(parent, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(4)).await.unwrap();
         let parent = index.record_reaction_cut(parent, Version(4)).await.unwrap();
-        index.require_placed_reaction_layouts(parent, None).await.unwrap();
         assert_eq!(index.stage_reaction_enroll(parent, OWNER, same_id, Version(5)).await.unwrap(), parent);
 
         let child = f.index(4);

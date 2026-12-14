@@ -111,17 +111,6 @@ impl RowDeadlineIndex<'_> {
         entry.layout().ok_or_else(absent)
     }
 
-    pub async fn require_placed_reaction_layouts(
-        &self, roots: RowDeadlineRoots, filter: Option<&rtdb_history::fork_filter::ForkFilter>,
-    ) -> Result<()> {
-        for entry in self.reaction_enrollments(roots).await? {
-            if filter.is_none_or(|filter| entry.interest.intersects(filter)) {
-                entry.interest.require_placed_admission()?;
-            }
-        }
-        Ok(())
-    }
-
     /// Replace the by-ID layout without opening any place progress or deadline slot.
     pub async fn stage_repartition(
         &self, roots: RowDeadlineRoots, principal: [u8; 32], id: Uuid, expected: Version, count: LaneCount, at: Version,

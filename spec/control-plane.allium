@@ -1033,7 +1033,9 @@ rule AttachPublishesAReservedFork {
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
     -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at the physical position of that registered birth image.
-    -- A fork inheriting from one stream projects its row reactions at the inherited version folded from the registered birth.
+    -- A fork opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
+    -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.
+    -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
     -- Attach claims the fork's original principal and retry key against discard.
@@ -1583,45 +1585,44 @@ rule AReactionWithdrawalReturnsTheEnrollersStock {
 }
 
 value ReactionSlotTransition {
-    -- R73 reuses the owner-scoped duty's deadline slot at the custody address of an interest and place or range.
+    -- R73 uses the database's reaction-purpose deadline slot for the interest and member place or keyed lane.
     -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
     -- A cursor commit consumes only the exact pending event it names.
     -- R74 partitions an opted-in reaction place into disjoint hash ranges, with one guarded cursor per lane.
-    -- A split clips the parent frontiers to the successor ranges at one ordered version, preserving each key's consumed prefix.
-    -- A merge guards both adjacent lanes at the same predecessor and preserves each range's consumed prefix in the successor.
+    -- A count change is a Repartition in the selected Publish or PublishPages arm, ordered at the published version.
+    -- The new layout preserves each hash's exclusive frontier and uses the published version as its generation.
+    -- Same-count publication validates the common layout witness at the ordered predecessor.
+    -- Boundary postings use the layout supplied by the selected arm.
     -- An advance extends a covered prefix and cannot lower the frontier of an already advanced range.
     -- A replacement invalidates the old cursor guards even when a successor retains a predecessor's start hash.
-    -- The ordered owner decision stages the successor partition and every replaced due together with the handler's effects.
+    -- The ordered advance stages its new frontier and replacement wake together with the handler effects.
     -- One reserved deadline root authenticates the successor partition, slot projection and fired index at the deciding version.
     -- Rewind selects the partition, constituent cursors and slots from the same checkpoint at or below the R60 cap.
     -- The restore receipt's marker becomes the revision of every reopened guard, even if the cursor or hash bounds equal those before the restore.
     -- Guards of an unwritten partition use the latest restore marker or birth until a later enrollment or edit supplies their revision.
-    -- A public lane mutation addresses a reaction and exact place with every replaced lane's revision.
+    -- A public lane mutation addresses a reaction, exact place, layout generation and lane revision.
     -- The signed request records these guards and the exact firing and consumed writer receipt of an advance.
-    -- A never-placed writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
+    -- The hosted writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
     -- The embedded database applies the same guarded lane decision to its cloned state and publishes lane cursors and dues with the handler state.
-    -- A fork starts its own change line at the birth commit while retaining the selected topology and fork-scoped wake generation.
-    -- Each commit can replace a given reaction place's partition once.
-    -- The durable enrollment binds its authenticated principal, key selector and initial range.
-    -- Never-placed hosted Submit admits a keyed enrollment only with signed receipt history and an available deadline index.
+    -- A fork starts its own keyed change line at birth and retains the selected checkpoint's count.
+    -- Ordinary inherited wakes receive a child-scoped event.
+    -- The durable enrollment binds its authenticated principal, key selector and explicit lane count.
+    -- Hosted Submit admits a keyed enrollment only with signed receipt history and an available deadline index.
     -- The selected arm's enrollment supplies its bound column for that arm's signed receipts and lane observations.
     -- While a declared column remains enrolled, the table must preserve its definition and the column's value on every protected row.
     -- Before the first lane edit, its cursor covers exactly the commits preceding enrollment, and enrollment is the initial guard revision.
-    -- Reads and lane edits derive the key and initial range from that enrollment and open the stored partition at the same deadline root.
-    -- A never-placed hosted lane open reads the keeper deadline root under the current writer epoch.
+    -- Reads and lane edits derive the selector and layout from the enrollment and open progress at the same deadline root.
+    -- A hosted lane open reads the keeper deadline root under the current writer epoch.
     -- The open requires the enroller and the exact current layout generation and revision before returning the selected cursor.
     -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
     -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
     -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
-    -- The Data capabilities advertise typed.keyed-reactions-fixed-fanout for the never-placed serving path with signed receipt history.
-    -- A keyed interest or lane edit requires certified coverage where a place has held multiple owners.
-    -- A keyed pending due carries the reaction id, layout generation, lane start and member place under the keyed custody address prefix.
+    -- The Data capabilities advertise typed.keyed-reactions-fixed-fanout for the base serving path with signed receipt history.
+    -- A keyed pending due carries the reaction id, layout generation, lane start and member place under the keyed reaction address prefix.
     -- LookupReactionLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
-    -- For a never-placed database one committed deadline root selects the pending firing, the enrollment layout and the member's exclusive hash frontiers.
-    -- Each custodian opens its committed deadline root at the same cut and authenticates the same enrollment selector, full-domain range, guard and receipt frontiers.
-    -- Exactly one active custodian must hold the firing UUID in a pending slot.
+    -- One deadline root selects the pending firing, the enrollment layout and the member's exclusive hash frontiers.
     -- A lane reopened by a restore uses the restore marker generation and keeps its receipt frontiers.
-    -- Both lookups return the enrollment key selector, the lane's exact current range and guard, and all its exclusive receipt-frontier windows.
+    -- LookupReactionLane returns the enrollment key selector, the exact lane range and guard, and all exclusive receipt-frontier windows.
     -- Bound registration and lane edits recheck the returned generation and revision when they are used.
     -- LookupReactionLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
     -- Lookup requires the enroller and unrestricted read authority.
@@ -1630,12 +1631,12 @@ value ReactionSlotTransition {
     -- Lookup, CheckFiring and Advance all match the event UUID of a fired-pending slot in the current layout generation.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
     -- A receipt at the frontier of its own hash window is already covered regardless of any other window's frontier.
-    -- A never-placed owner matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.
+    -- The writer matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.
     -- Every affected lane contributes one observation at the deciding version to the same reserved deadline root, including when a firing is already pending.
     -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.
     -- A declared column key supplied by an active enrollment is immutable for a row in the ordered predecessor.
     -- The embedded predecessor binds distinct declared key columns from the active registry at its own cut.
-    -- For a never-placed hosted database the writer captures the protected columns from its committed deadline root and binds them against the ordered predecessor's definitions.
+    -- The hosted writer captures the protected columns from its committed deadline root and binds them against the ordered predecessor's definitions.
     -- A new predecessor capture discards the previous cut's held key evidence.
     -- Withdrawal releases the constraint when the last active enrollment using the column leaves the registry.
     -- Every retained valid-time slice supplies the same key evidence before a put can publish a replacement.
@@ -1645,7 +1646,7 @@ value ReactionSlotTransition {
     -- The authenticated enroller submits the advance in the selected write branch.
     -- A stale event ends the decision before the handler's writes are appended.
     -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.
-    -- The ordinary fired index and slot handoff carry the same event, including its observed position.
+    -- The slot and fired index retain the same event through pool moves.
     -- A checkpoint at the deciding version authenticates the slot and the enrollment stock under that same reserved root.
     -- Restore selects the latest checkpoint no later than its exact retained version.
     -- A fork inherits from its exact retained version and publishes its projected slots with its Cold birth.
@@ -1726,13 +1727,10 @@ rule AReactionCursorRearmsForUncoveredWork {
 
 value FiredIndexEntry {
     -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
-    -- An owner-scoped duty's database and row key name its custody member and place (R63).
-    -- Fire and fired-index verification resolve that place at the custody member's current placement.
-    -- This includes an invitation armed before the custody member's first split.
-    -- A fire that discovers a changed slot holder during publication keeps the invitation for retry.
-    -- A source member's terminal seal cannot end the custody member's armed or fired slot.
-    -- Both a pending page and a selected-row snapshot include a non-home owner's pending slot when home's fired index is empty.
-    -- Its slot is the slot its database's head holds for that row and purpose.
+    -- A duty's database and row key name its member and place (R63).
+    -- Firing and discovery verify the slot for that row and purpose against the database head.
+    -- A fire that discovers a changed database head during publication keeps the invitation for retry.
+    -- A source member's terminal seal cannot end a different member's armed or fired slot.
     head_open: Boolean
     slot_fired_with_event: Boolean
     slot_armed_with_event: Boolean
@@ -1906,7 +1904,6 @@ rule ReactionDebtReadsOneSlotRoot {
     -- One exact counter lookup and at most one ordered first-due seek supply the observation independently of the size of the slot tree.
     -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
     -- The reply identifies the same holder, cut and slot root, whose root can change while its cut stays fixed.
-    -- After S3E one holder exists; until then the read refuses a split place.
     -- Two zero counts certify the absence of slots for the tuple at the observed root.
     -- The result makes no independent statement about receipts or enrollment existence.
     -- Restricted readers are refused before slot access; scope and custody are rechecked before delivery.

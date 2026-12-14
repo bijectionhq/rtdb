@@ -12,6 +12,14 @@
       "require": {
         "writer checks the registered fork image through cold admission": "pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\),\\s*\\)\\.await\\?;\\s*Ok\\(Arc::clone\\(&opened\\.transactions\\.head\\(\\)\\.meta\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+      ],
+      "require": {
+        "the child opens only the last reaction checkpoint through the inherited version": "let mut child = RowDeadlineRoots::default\\(\\);\\s*let Some\\(\\(_, source\\)\\) = parent\\.reaction_cut\\(roots, position\\)\\.await\\? else \\{ return Ok\\(child\\); \\};[\\s\\S]*?for mut entry in parent\\.reaction_enrollments\\(source\\)\\.await\\?"
+      }
     }
   ]
 }

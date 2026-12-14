@@ -472,13 +472,13 @@ Any durable effect that depends on the protected payload also uses the read's an
 Each enrollment has a fresh id and one schedule, and completion takes place in the database that owns the duty.
 Selective forks from a custody member can exclude the duty table to keep a copied member from inheriting the custody rows.
 
-The SHARD seam is `ShardReads::deadline_owner` over the custody table and wake key, with the slot carried by `RowDeadlineIndex::moved_slots` and `stage_handed`.
+The custody database's deadline root holds the slot addressed by table and wake key.
 `DueTarget` records the arming owner, including `Unsharded` when home owned every place.
 The invitation and R7 index keep the custody member's home as their database.
 Fire and fired-index verification resolve the slot holder from the seated home writer or by replaying the witnessed home head.
 If the holder changes during a fire, the invitation retries at the newly resolved holder.
 A fired-index read with unresolved or changing ownership keeps the entry unlisted.
-Pending and selected-row reads consult the custody owner's fired roots even when home's fired root is empty.
+Pending and selected-row reads consult the custody database's fired root.
 For unrestricted readers, `Data.PendingRowDues` checks the winning HOME row for liveness under the captured erasure mask without looking up its visibility declaration.
 For an unrestricted due held by a shard, the selected custodian's pending slot supplies the due without an owner row image.
 The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
@@ -539,7 +539,7 @@ An idempotent retry leaves the original selection, stock charge and start versio
 A reaction extends the R63 slot with the greatest matching commit position observed while its wake is owed.
 Later matching commits raise that position without replacing the armed or fired event.
 A cursor advance consumes the exact pending generation and schedules a fresh, immediately eligible event if any observed change remains past the cursor.
-The shared row-deadline indexes project the firing to the pool and carry the entire slot across an owner handoff.
+The row-deadline index projects the firing to the pool from the database root.
 The owner's `ReactionDecision` gives the deadline append at most one observation and one guarded cursor advance per custody key at its deciding frame.
 When both occur, staging includes the frame's changes before consuming the old firing.
 The writer reserves the resulting roots against the same keeper group that ordered the changes or cursor.
@@ -558,45 +558,44 @@ A cursor advance names its member and pending event id and settles alongside the
 A stale event refuses the append before any of those writes can land.
 A keyed lane uses the ordered version of its last cursor edit as a guard.
 Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane` to edit the partition.
-The signed Submit arm retains each replaced guard and the exact firing and consumed writer cursor of an advance.
-The never-placed append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
+The signed Submit arm retains the generation, lane revision, exact firing and consumed writer cursor of an advance.
+The hosted append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
-The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for never-placed history.
+The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
 The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
 `LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
 The `typed.reaction-debt` capability exposes the per-enrollment, exact-place `Data.ReactionDebt` read under the `PendingRowDues` database admission.
-The read requires unrestricted row visibility and one authoritative deadline holder for the place.
+The read requires unrestricted row visibility and uses the database's deadline root.
 The slot-root fold maintains per-table, per-enrollment, exact-place armed and fired counts and an ordered armed due index, covering the ordinary address and all keyed generations.
 Each slot change updates the projection in the same root, and hosted and embedded build the observation using the same count and due rules.
 The read takes one count lookup and at most one first-due seek.
 The hosted reply carries the holder's cut and slot-tree root, so a firing or conversion can change the observed debt at the same holder cut.
 Zero counts certify that the tuple has no slots at the observed root.
-Terminal fired-only reads and places with multiple holders cannot certify this projection.
-A legacy root with an active enrollment but no projection refuses the read until custody stages the projection during writer open or a reaction slot transition.
+Terminal fired-only reads cannot certify this projection.
+A legacy root with an active enrollment but no projection refuses the read until the writer stages the projection during writer open or a reaction slot transition.
 
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
 It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.
-It also reads the immediate neighbors' armings and pending firings from that root and returns whether each neighbor owes work alongside its own cursor.
-The host can recover a bound Changes registration or prepare a split or merge from this reply.
+The host can recover a bound Changes registration from this reply.
 Registration checks the exact range and selector, and registration and lane edits recheck the relevant revisions.
 An R60 restore reopens the partition and its constituent cursors from the checkpoint at the cap in the same reservation as the rewound slots.
 The marker gives the reopened guards fresh revisions.
-A fork preserves the selected lane topology, sets each cursor to the child's birth cut, and scopes inherited wake generations to the child.
+A fork preserves the selected count, seeds keyed cursors at the child's birth, and scopes inherited ordinary wakes to the child.
 Both forms of reaction due use the `reaction` purpose.
-The keyed due's row address contains the `0xfffe` prefix, the reaction id, the four-byte big-endian lane start and the member place.
+The keyed due's row address contains the `0xfffe` prefix, the reaction id, the eight-byte big-endian layout generation, the four-byte big-endian lane start and the member place.
 The unkeyed due retains the `0xffff` prefix followed by the reaction id and member place.
 A standalone declared-key interest can start at a retained cursor covered by an active enrollment of that table's key.
 The serving path checks that original lower cut before and after each page and lapses the interest if coverage ends.
-Its split clips the parent cursor windows to the two disjoint successor ranges.
-A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.
-The shared lane decision stages one immutable successor partition and the replacements for its affected R73 slots.
+The selected Publish or PublishPages arm orders a lane count change by Repartition.
+The published version is the new generation, each hash retains its exclusive frontier, and that frame's postings use the new layout.
+A deployment with the same count validates its common layout witness at the ordered predecessor.
 An advance checks the exact pending firing alongside the lane revision and retires it in that same decision.
 An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
 Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
-For an ordinary write to a never-placed history, the owner matches its signed coordinates under keyed enrollments and resolves each hash at the reservation's current lane partition.
+For an ordinary hosted write, the writer matches its signed coordinates under keyed enrollments and resolves each hash at the reservation's current lane partition.
 Each matched lane contributes one coalesced observation to the same R73 deadline root reserved with the write.
 The owner's radix index can seek the greatest receipt in each constituent window directly from the end of each covered prefix.
 The ordered append reserves a deadline root containing the staged cursor partition, every replacement slot and the corresponding fired index.
@@ -606,16 +605,16 @@ The typed judge compares each put with every predecessor valid-time slice and re
 An earlier delete in that arm cannot bypass the check.
 The lineage coordinate uses the canonical typed value with separate table and column domains.
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
-The ordered enrollment's key selector and initial range survive canonical request replay and the deadline checkpoint.
-Never-placed hosted Submit admits a keyed enrollment under the signed receipt history and the keeper deadline register.
+The ordered enrollment's key selector and explicit lane count survive canonical request replay and the deadline checkpoint.
+Hosted Submit admits a keyed enrollment under the signed receipt history and the keeper deadline register.
 The selected arm's enrollment binds the key in time to sign its own row receipts and contribute its first lane due.
 An active declared-column enrollment also prevents changes to the column declaration and removal of its table.
 The authenticated deadline read derives the initial lane's cursor from the commit before enrollment and uses enrollment itself as the first revision.
-The never-placed serving attachment opens one guard under the active writer's keeper deadline root, using the authenticated enroller.
-A split or merge makes predecessor guards stale even when a successor retains a predecessor's hash start.
+The hosted serving attachment opens one guard under the active writer's keeper deadline root, using the authenticated enroller.
+A generation change makes predecessor guards stale even when the new layout retains a lane's hash start.
 Lane edits reopen the same binding and pass its selector into the successor receipt seek.
 The embedded ordered predecessor binds distinct declared columns from its active reaction registry and the table declaration at that cut.
-The never-placed hosted writer captures the same protected column set from the committed deadline root and supplies it to the typed predecessor.
+The hosted writer captures the same protected column set from the committed deadline root and supplies it to the typed predecessor.
 Enrollment decisions are append barriers, so ordinary speculative writes use the captured registry until the predecessor advances.
 The last withdrawal for a column releases its guard for later submissions.
 There is no handler order across lanes.
@@ -624,7 +623,8 @@ Pool moves carry the roots those checkpoints name, copying shared pages once.
 Restore seeks the last reaction checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.
 A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
 A retained terminal head keeps the inactive slot-root reference for forks.
-A fork projects the capped registry and its outstanding wakes, restricting inherited wakes to selected places for a filtered birth.
+A fork opens the last parent checkpoint through the inherited version of its registered birth.
+Its projection filters the registry and ordinary wakes, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 
 An enrolled member selector uses explicit places or a place family.
