@@ -25,6 +25,7 @@ use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LossReleaseRefusal, Reclamation};
 use rtdb_reclaim::AwaitReason;
+use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords};
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
@@ -788,7 +789,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_or_passthrough_and_no_trace_of_the_successor_is_left() {
+async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors_data() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
     let parent = cell.create("zebranameparent", &node).await.unwrap();
@@ -815,7 +816,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 
     node.put(parent, &[(9, "zebracorn awake")]).await.unwrap();
-    drop(session);
+    node.seats().held(parent).expect("the healthy parent is held").maintenance().retained_root(None).await.unwrap();
     let evidence = LossEvidence {
         keepers: segment_members(node.log(), parent).await.unwrap().into_iter().take(2).map(|keeper| keeper.0).collect(),
         terminated: vec!["i-zebrainstance-a".into(), "i-zebrainstance-b".into()],
@@ -825,11 +826,10 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let successor = Db(uuid::Uuid::new_v4());
     let refused = node.declare_lost(parent, "zebranameparent", successor, evidence).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
-    let mut disposed = false;
-    for _ in 0..10 {
-        if node.dispose_due().await.unwrap().contains(&successor) { disposed = true; break; }
-    }
-    assert!(disposed, "D′'s Dispose fires and settles");
+    drop(session);
+    wait_for_storage_disposal(&cell, &node, &[successor]).await;
+    assert!(node.registers().control_records().dropped(&node.pool(), successor).await.unwrap().is_some(),
+        "the drop evidence remains available during the lifecycle retry window");
     let _ = node.fire_due(|p| matches!(p, DuePurpose::ForkEdge { .. })).await.unwrap();
 
     let id = [successor.0.to_string(), successor.0.simple().to_string()];
@@ -846,25 +846,23 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
     let ColdRoot::Fork(ForkRoot { parent: from, cut, .. }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
     assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
-    let register_store = cell.register_store();
     let head_keys: Vec<String> = logkeeper_proto::Bucket::list(cell.head_objects(), "head/").await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
     let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
-    // What a finished disposal leaves by design, written out here: its `End` head names D′ and holds none of its data
-    // or keys. Its `disposed/` tombstone went last, since no registry of the parent pins D′.
+    // Storage disposal keeps its completion receipts. The separate register disposal waits for the retry window.
     let simple = successor.0.simple();
-    let tombstones = [format!("register head/{}/", support::DOMAIN)];
-    left.extend(head_keys.into_iter().map(|key| format!("register {key}")));
+    let receipts = [
+        CollectionKey::DisposalReady { database: successor.0 }.encode().unwrap(),
+        CollectionKey::DisposalSettled { database: successor.0 }.encode().unwrap(),
+    ];
     let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
-    for key in register_store.list("", None, usize::MAX).await.unwrap() {
-        if names(&key) { left.push(format!("register {key}")); }
-    }
     let raw: Arc<UnitStore> = cell.objects();
     for object in raw.list(None).await.unwrap() {
         let key = object.key.to_string();
-        if !names(&key) { continue; }
-        left.push(format!("object {key}"));
+        if names(&key) && !receipts.contains(&object.key) {
+            left.push(format!("object {key}"));
+        }
     }
     let mut pending = vec![cell.key_files().to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -880,8 +878,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
             }
         }
     }
-    left.retain(|trace| !tombstones.iter().any(|tombstone| trace.starts_with(tombstone.as_str()) && (!tombstone.starts_with("register") || trace.ends_with(&format!("/{simple}")))));
-    assert!(left.is_empty(), "D′ left behind: {left:#?}");
+    assert!(left.is_empty(), "D′ left storage objects or keys behind: {left:#?}");
 
     // Written out here rather than taken from the store's own key families, so a family the store wrongly passes
     // through fails this test.
@@ -2213,7 +2210,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
 //    P's segment's K_S is retired.
 // 3. One Dispose pass: P's root registry and the uploads C does not read are gone, and the pass does not settle, since
 //    C still reaches the pages it inherited. C reads (1,"inherited"), then wakes and writes (3,"child").
-// 4. Drop C: Dispose passes settle both, and nothing remains under either's prefixes and no uploaded object remains.
+// 4. Drop C: Dispose passes finish physical disposal of both. No uploaded object or root remains.
 // Must NOT happen: the dropped name resolving; C losing a row it inherited while P's disposal is pending; P's
 //    disposal finishing while C still reaches its pages.
 #[tokio::test(flavor = "multi_thread")]
@@ -2237,20 +2234,19 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let dropped = uploads(&cell).await;
 
     assert!(node.dispose_due().await.unwrap().is_empty(), "the parent's disposal waits on what its child reads");
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the live child still pins the parent");
     let left = uploads(&cell).await;
-    assert!(left.is_subset(&dropped) && left.len() < dropped.len(), "the pass collects what the child does not read: {left:?}");
+    assert!(left.is_subset(&dropped) && left.len() < dropped.len(),
+        "the pass collects what the child does not read ({} before, {} after)", dropped.len(), left.len());
     assert!(under(&cell, &format!("collection/roots/{}", parent.0.simple())).await.is_empty(), "the parent's roots are deregistered");
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited")]), "the child keeps what it inherited");
     node.put(child, &[(3, "child")]).await.unwrap();
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "child")]));
 
     assert!(matches!(node.drop_db(child, "child").await.unwrap(), LifecycleOutcome::Dropped { .. }));
-    let mut settled = Vec::new();
-    for _ in 0..10 {
-        settled.extend(node.dispose_due().await.unwrap());
-        if settled.contains(&parent) && settled.contains(&child) { break; }
-    }
-    assert!(settled.contains(&parent) && settled.contains(&child), "both disposals finish once nothing reads the parent: {settled:?}");
+    wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
     for db in [parent, child] {
         for prefix in [format!("db/{}/", db.0), format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
             format!("lineage/{}/", db.0.simple()), format!("collection/claims/{}/", db.0.simple()), format!("collection/retired/{}/", db.0.simple())] {
@@ -2259,6 +2255,27 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     }
     assert!(uploads(&cell).await.is_empty(), "no uploaded object outlives the family");
     node.kill().await;
+}
+
+async fn wait_for_storage_disposal(cell: &Cell, node: &Node, databases: &[Db]) {
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    let mut pending = databases.to_vec();
+    for _ in 0..100 {
+        node.dispose_due().await.unwrap();
+        let mut still_pending = Vec::new();
+        for db in pending {
+            if let Some(settled) = disposal.disposal_settled(db.0).await.unwrap() {
+                assert_eq!(settled.end, head(node, db).await.recorded().0, "disposal names the selected End");
+            } else {
+                still_pending.push(db);
+            }
+        }
+        if still_pending.is_empty() { return; }
+        pending = still_pending;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("storage disposal still pending for {pending:?}");
 }
 
 async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
