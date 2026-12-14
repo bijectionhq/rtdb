@@ -17,6 +17,7 @@ prost.workspace = true
 parking_lot.workspace = true
 async-trait.workspace = true
 libc = "0.2"
+tracing.workspace = true
 
 [dev-dependencies]
 sha2.workspace = true
