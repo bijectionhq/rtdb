@@ -8688,8 +8688,8 @@ class ShellTests(unittest.TestCase):
             ("Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) => Outcome::Then",))
         self.check_rejected_replacements(
             shell, "local coverage includes speculative rows",
-            "&& snapshot.covers_overlay_sections(key)",
-            ("&& true",))
+            "let overlay = u64::from(!snapshot.covers_overlay_sections(key));",
+            ("let overlay = 0;",))
 
     def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
         shell = "index-prefetch"

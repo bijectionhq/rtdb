@@ -6,8 +6,8 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_index::{generation::{Coverage, RouterGenerationState, RouterScope}, projection::VersionId};
-use rtdb_fold_persisted::{HeadState, index::{Repair, SectionDerivation, covered, declarations_at, derive::version_of, repaired_sections_at, sql::SqlDerivation}, persisted::{ReadKey, prefetch}};
+use rtdb_index::{generation::{RouterGenerationState, RouterScope}, projection::VersionId};
+use rtdb_fold_persisted::{HeadState, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation}, persisted::{ReadKey, prefetch}};
 use rtdb_catalog::Admission;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
 use rtdb_value::index_key::split_ordered_place;
@@ -400,16 +400,10 @@ async fn activation(
         } else {
             head.make_resident(&missing).await?
         };
-        let snapshot = resident.snapshot();
-        if !covered(snapshot, &router.key) { continue; }
-        let segments = snapshot.trie_entries(&scope.table).len() as u64;
-        return Ok(Some(RouterChange::Activate {
-            id: id.clone(),
-            coverage: Coverage {
-                segments,
-                built: segments,
-            },
-        }));
+        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().position()).counts();
+        if coverage.complete() {
+            return Ok(Some(RouterChange::Activate { id: id.clone(), coverage }));
+        }
     }
     Ok(None)
 }

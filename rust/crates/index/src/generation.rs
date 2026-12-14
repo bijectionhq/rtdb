@@ -10,7 +10,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::projection::Kind;
+use super::{lifecycle::SectionCoverage, projection::Kind};
 
 const ROUTER_SCHEMA: &str = "xt";
 const ROUTER_GENERATIONS: &str = "index_router_generations";
@@ -38,32 +38,21 @@ pub struct Generation {
     pub staged_at: u64,
 }
 
-/// How far a staged generation's backfill has come: the retained segments it must cover and those it has.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Coverage {
-    pub segments: u64,
-    pub built: u64,
-}
-
-impl Coverage {
-    pub fn complete(self) -> bool { self.built >= self.segments }
-}
-
 /// The generations of one index: those activated, each from its activation position, and at most one staged.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Generations {
     activated: Vec<(u64, Generation)>,
-    staged: Option<(Generation, Coverage)>,
+    staged: Option<(Generation, SectionCoverage)>,
 }
 
 impl Generations {
     /// Stages `generation`, replacing an earlier staged one, whose sections are dropped with it.
-    pub fn stage(&mut self, generation: Generation, coverage: Coverage) {
+    pub fn stage(&mut self, generation: Generation, coverage: SectionCoverage) {
         self.staged = Some((generation, coverage));
     }
 
     /// Records the staged generation's backfill progress.
-    pub fn covered(&mut self, coverage: Coverage) -> Result<()> {
+    pub fn covered(&mut self, coverage: SectionCoverage) -> Result<()> {
         let Some((_, staged)) = self.staged.as_mut() else {
             return Err(Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "No index generation is staged"));
         };
@@ -91,7 +80,7 @@ impl Generations {
     }
 
     /// The generation staged and not yet active, which reads never use.
-    pub fn staged(&self) -> Option<(Generation, Coverage)> { self.staged }
+    pub fn staged(&self) -> Option<(Generation, SectionCoverage)> { self.staged }
 }
 
 /// A vector index at one logical place, within one incarnation of its table.
@@ -147,7 +136,7 @@ impl RouterGeneration {
     pub fn state(&self) -> RouterGenerationState { self.state }
 
     /// Activate this staged router once its owner has proved coverage at the decision cut.
-    pub fn activate(self, at: Version, coverage: Coverage) -> Result<Self> {
+    pub fn activate(self, at: Version, coverage: SectionCoverage) -> Result<Self> {
         if self.state != RouterGenerationState::Staged || at <= self.id.staged_at {
             return Err(Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "The router has no stage eligible for activation"));
         }
@@ -227,11 +216,13 @@ mod tests {
     #[test]
     fn a_staged_generation_activates_only_once_covered_and_reads_never_mix_generations() {
         let mut generations = Generations::default();
-        generations.stage(generation(1, 10), Coverage { segments: 2, built: 0 });
+        generations.stage(generation(1, 10), SectionCoverage { held: 0, missing: 2, owners: 1 });
         assert!(generations.activate(11).is_err());
-        generations.covered(Coverage { segments: 2, built: 2 }).unwrap();
+        generations.covered(SectionCoverage { held: 2, missing: 0, owners: 1 }).unwrap();
         assert_eq!(generations.activate(12).unwrap(), generation(1, 10));
-        generations.stage(generation(2, 20), Coverage { segments: 0, built: 0 });
+        generations.stage(generation(2, 20), SectionCoverage { held: 0, missing: 0, owners: 0 });
+        assert_eq!(generations.activate(25).unwrap_err().code, crate::errors::STAGED_INDEX_UNCOVERED);
+        generations.covered(SectionCoverage { held: 0, missing: 0, owners: 1 }).unwrap();
         generations.activate(25).unwrap();
         assert_eq!(generations.active_at(11), None);
         assert_eq!(generations.active_at(12), Some(generation(1, 10)));
@@ -270,9 +261,11 @@ mod tests {
             table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 3, place: b"alpha".to_vec(),
         };
         let staged = RouterGeneration::staged(scope, Version(10));
-        let covered = Coverage { segments: 2, built: 2 };
-        assert!(staged.clone().activate(Version(11), Coverage { segments: 2, built: 1 }).is_err());
+        let covered = SectionCoverage { held: 2, missing: 0, owners: 1 };
+        assert!(staged.clone().activate(Version(11), SectionCoverage { held: 1, missing: 1, owners: 1 }).is_err());
         assert!(staged.clone().activate(Version(10), covered).is_err());
+        assert_eq!(staged.clone().activate(Version(11), SectionCoverage { held: 0, missing: 0, owners: 0 })
+            .unwrap_err().code, crate::errors::STAGED_INDEX_UNCOVERED);
         let active = staged.clone().activate(Version(11), covered).unwrap();
         assert_eq!(active.state(), RouterGenerationState::Active { activated_at: Version(11) });
         assert!(active.clone().retire(Version(20)).is_err());

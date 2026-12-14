@@ -287,13 +287,6 @@ pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a Cata
     snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(file_section(trie, key), FileSection::Missing)).collect()
 }
 
-/// Whether a staged index can read every row of this resident snapshot from its signed sections.
-pub fn covered(snapshot: &Snapshot, key: &SectionKey) -> bool {
-    snapshot.live().covers_sections(key)
-        && snapshot.covers_overlay_sections(key)
-        && unsectioned(snapshot, key).is_empty()
-}
-
 /// What the signed sections of one owner say of one index at a cut: how many of the files and live segments the cut
 /// reads that hold rows of the index's generation carry its section (`held`), and how many do not (`missing`). The
 /// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is how many

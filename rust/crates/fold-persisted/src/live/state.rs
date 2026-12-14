@@ -1160,11 +1160,6 @@ impl LiveIndex {
         })
     }
 
-    /// Whether every unflushed segment holding rows of this table has a complete section for the index.
-    pub(crate) fn covers_sections(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        self.segments().all(|segment| segment.covers(key))
-    }
-
     /// How many live segments the cut at log position `cut` reads carry the head section of `key`'s index, and how many
     /// lack it: a segment counts when it holds rows of the index's table, begins at or below `cut` and wrote rows of the table at or above
     /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
@@ -1447,17 +1442,14 @@ mod tests {
             Arc::default(), Arc::default(), Arc::new(empty.clone()), rtdb_keys::memory::lineage_keys(),
         );
         let uncovered = snapshot.with_staged(&[Arc::new(write(1, None, false)), Arc::new(write(2, Some(1), true))]).unwrap();
-        assert!(!crate::index::covered(&uncovered, &section));
         assert_eq!(uncovered.index_overlays(&section).map(|entries| entries.is_some()).collect::<Vec<_>>(), [false, true]);
         assert_eq!(crate::index::section_coverage(&uncovered, &section, 2).missing, 1);
         let covered = snapshot.with_staged(&[Arc::new(write(1, None, true))]).unwrap();
-        assert!(crate::index::covered(&covered, &section));
         assert_eq!(crate::index::section_coverage(&covered, &section, 1).counts(),
             rtdb_index::lifecycle::SectionCoverage { held: 0, missing: 0, owners: 1 });
 
         let live = empty.apply(&write(1, None, false)).unwrap();
         let renewed = SectionKey { generation: 2, ..section.clone() };
-        assert!(live.covers_sections(&renewed));
         assert_eq!(live.section_coverage(&section, 0), (0, 0));
         assert_eq!(live.sections_at(&section, 0).count(), 0);
         assert_eq!(live.section_coverage(&section, 1), (0, 1));
@@ -1466,19 +1458,18 @@ mod tests {
         assert_eq!(live.sections_at(&renewed, 1).count(), 0);
         let live = live.apply(&write(2, Some(1), true)).unwrap().seal();
         assert_eq!(live.freeze(tx(2)).unwrap().sections(&table).count(), 0);
-        assert!(!live.covers_sections(&section));
+        assert_eq!(live.section_coverage(&section, 2).1, 1);
         assert_eq!(live.head_sections(&section).count(), 1);
 
         let live = live.apply(&write(3, Some(2), true)).unwrap();
-        assert!(!live.covers_sections(&section));
+        assert_eq!(live.section_coverage(&section, 3).1, 1);
         let live = live.absorb(tx(2)).unwrap();
-        assert!(live.covers_sections(&section));
         assert_eq!(live.section_coverage(&section, 3), (1, 0));
         assert!(matches!(live.sections_at(&section, 3).next(), Some(crate::index::LiveSectionRead::Held(_))));
         assert_eq!(live.head_sections(&section).count(), 1);
         let live = live.apply(&write(4, Some(3), false)).unwrap();
         let live = live.apply(&write(5, Some(4), true)).unwrap();
-        assert!(!live.covers_sections(&section));
+        assert_eq!(live.section_coverage(&section, 5).1, 1);
         assert_eq!(live.head_sections(&section).count(), 1);
         assert_eq!(live.freeze(tx(5)).unwrap().sections(&table).count(), 0);
     }

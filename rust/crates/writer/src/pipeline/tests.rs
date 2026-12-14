@@ -2363,7 +2363,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 #[tokio::test]
 async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     use rtdb_fold_core::erasure::LedgerMark;
-    use rtdb_index::{generation::{Coverage, RouterGenerationId, RouterScope}, router::{RouterCalibration, RouterModel}};
+    use rtdb_index::{generation::{RouterGenerationId, RouterScope}, lifecycle::SectionCoverage, router::{RouterCalibration, RouterModel}};
     use rtdb_tx::typed::derive::RowHistories;
     use rtdb_tx::typed::routers::{
         RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers,
@@ -2394,13 +2394,22 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     assert!(retry.replayed);
 
     let id = RouterGenerationId { scope, staged_at: Version(staged.basis.position()) };
-    let activate = |basis, built| RouterCommit { basis, change: RouterChange::Activate {
-        id: id.clone(), coverage: Coverage { segments: 1, built },
+    let activate = |basis, coverage| RouterCommit { basis, change: RouterChange::Activate {
+        id: id.clone(), coverage,
     } };
-    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(basis, 1)).await.is_err());
-    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 0)).await.is_err());
-    let activated = pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 1)).await.unwrap();
+    let covered = SectionCoverage { held: 1, missing: 0, owners: 1 };
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(basis, covered)).await.is_err());
+    let missing = SectionCoverage { held: 0, missing: 1, owners: 1 };
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, missing)).await.is_err());
+    let unanswered = SectionCoverage { owners: 0, ..covered };
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, unanswered)).await.is_err());
+    let activation = activate(staged.basis, covered);
+    let activated = pipeline.commit_router(epoch, LedgerMark::empty(), activation.clone()).await.unwrap();
     assert!(activated.basis.position() > staged.basis.position());
+    let retry = pipeline.commit_router(epoch, LedgerMark::empty(), activation).await.unwrap();
+    assert_eq!(retry.basis, activated.basis);
+    assert!(retry.replayed);
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, unanswered)).await.is_err());
 
     let measure = |at| {
         let inputs: Vec<_> = samples.iter().map(|sample| sample.components).collect();

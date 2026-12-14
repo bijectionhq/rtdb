@@ -12,8 +12,8 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_persisted::index::masked_router_sections;
 use rtdb_index::router::CommittedRouter;
 
-use rtdb_index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
-use rtdb_index::router::{RouterCalibration, RouterModel};
+use rtdb_index::generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
+use rtdb_index::{lifecycle::SectionCoverage, router::{RouterCalibration, RouterModel}};
 use rtdb_index::generation::router_section_identity;
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -50,7 +50,7 @@ impl RouterTraining {
 #[derive(Clone, Debug)]
 pub enum RouterChange {
     Stage { scope: RouterScope, training: RouterTraining },
-    Activate { id: RouterGenerationId, coverage: Coverage },
+    Activate { id: RouterGenerationId, coverage: SectionCoverage },
     Taint { id: RouterGenerationId },
     Retire { id: RouterGenerationId, erased_at: Version },
 }
@@ -91,8 +91,9 @@ impl RouterCommit {
             }
             RouterChange::Activate { id, coverage } => {
                 digest.update([1]);
-                digest.update((coverage.segments).to_be_bytes());
-                digest.update((coverage.built).to_be_bytes());
+                digest.update(coverage.held.to_be_bytes());
+                digest.update(coverage.missing.to_be_bytes());
+                digest.update(coverage.owners.to_be_bytes());
                 digest.update(router_key(id)?.as_bytes());
             }
             RouterChange::Taint { id } => {

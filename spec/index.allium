@@ -96,7 +96,8 @@ value PurgeLine {
 -- Maintained files, repaired files and pruning merges derive that generation with the same model.
 -- When an event overlaps an asserted valid slice, a projection that stores the row's valid slices retracts the entire asserted slice and asserts its surviving fragments.
 -- Both signs name the original source version and carry the replacing event's application coordinate.
--- Activation checks the file catalog for missing sections before recording the cutover.
+-- The place owner proves complete section coverage at the decision cut before recording the router cutover.
+-- Coverage is complete when at least one owner has answered and no section is missing.
 -- Maintenance samples the signed flat section's admitted versions by stable row-identity priority within one place.
 -- The sample has bounded memory and its input order does not change it.
 -- A place larger than 256 candidates can stage a model from its sample once the table's preceding rows have flushed.

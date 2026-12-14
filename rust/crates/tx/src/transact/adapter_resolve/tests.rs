@@ -196,7 +196,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
 
 #[test]
 fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places() {
-    use rtdb_index::generation::{Coverage, RouterGeneration, RouterScope};
+    use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage};
     use {rtdb_typed::filter::ValidSelect, crate::typed::routers::{generation_bounds, generation_cells}};
 
     let predicate = Predicate {
@@ -209,7 +209,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
     let staged = |place: &[u8], projection| RouterGeneration::staged(RouterScope {
         table: key.table.clone(), projection, table_generation: key.generation, place: place.to_vec(),
     }, Version(9));
-    let coverage = Coverage { segments: 1, built: 1 };
+    let coverage = SectionCoverage { held: 1, missing: 0, owners: 1 };
     let event = |time, generation: RouterGeneration| StoredEvent {
         position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: Timestamp(time), commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
