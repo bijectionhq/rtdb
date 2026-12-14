@@ -10,7 +10,6 @@
 
 #![forbid(unsafe_code)]
 
-pub mod change_positions;
 pub mod derive;
 pub mod errors;
 pub mod footprint;

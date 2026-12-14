@@ -1,7 +1,7 @@
 use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 
 use prost::Message;
-use rtdb_index::change_positions::HashRangeIndex;
+use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_typed::changes::KeySelector;
 use rtdb_value::{
     cell::{CellMask, KeyHashRange}, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},

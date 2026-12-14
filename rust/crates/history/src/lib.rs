@@ -3,6 +3,7 @@
 pub mod admission;
 pub mod basis;
 pub mod certificate;
+pub mod change_positions;
 mod entry;
 pub mod erasure_time;
 pub mod errors;

@@ -23,6 +23,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
+use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
@@ -45,7 +46,6 @@ use rtdb_typed::{
 };
 
 use rtdb_index::{
-    change_positions::HashRangeIndex,
     derive::{Asserted, ProjectableImage, derive_event},
     footprint::{Effect, Use},
     kept_total::{KeptGroup, KeptTotalIdentity},
