@@ -1,0 +1,86 @@
+use std::sync::Arc;
+
+use arrow_schema::{DataType, SchemaRef};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{FundedBatch, from_field};
+use rtdb_format::{batch::{compacted_event_schema, copy_compaction_batch}, event::{EncodedEvent, EventPositionLayout}};
+use rtdb_value::{calendar::CivilDate, error::Result, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+
+use crate::CompactionJob;
+use super::input_io::InputSegment;
+
+#[derive(Clone)]
+pub(super) struct OutputSchema {
+    pub(super) put: Option<Arc<StructFields<LogicalType>>>,
+    pub(super) iid_encoding: Option<RunEndWidth>,
+    pub(super) recency: bool,
+    pub(super) include_origins: bool,
+    pub(super) positions: EventPositionLayout,
+    pub(super) redacted_leg: bool,
+}
+
+impl OutputSchema {
+    pub(super) fn with_unit_redaction(mut self, job: &CompactionJob) -> Self {
+        let masks_closed_units = job.mask.as_ref().is_some_and(|mask| {
+            rtdb_fold_persisted::snapshot::unit_mask_columns(mask, &job.table).iter().any(|&column| {
+                self.put.as_ref().is_some_and(|fields| fields.contains_key(column))
+            })
+        });
+        self.redacted_leg |= masks_closed_units;
+        self.include_origins |= self.positions == EventPositionLayout::Mixed
+            || (masks_closed_units && self.positions == EventPositionLayout::Unpositioned);
+        self
+    }
+
+    pub(super) fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {
+        self.recency = partition.is_some();
+        self.iid_encoding = self.recency.then_some(RunEndWidth::I32);
+        self
+    }
+
+    pub(super) fn supports_retention(&self) -> bool {
+        // The spill codec can rewrite nested union slots before the final writer reads them.
+        self.put.as_ref().is_none_or(|fields| {
+            fields.iter().all(|(_, ty)| {
+                let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => ty };
+                matches!(ty, LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16
+                    | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
+                    | ScalarType::U32 | ScalarType::U64 | ScalarType::F32 | ScalarType::F64
+                    | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(1..)
+                    | ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Time { .. }
+                    | ScalarType::Timestamp { .. } | ScalarType::Duration(_) | ScalarType::Uuid))
+            })
+        })
+    }
+
+    pub(super) fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+        let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency,
+            self.redacted_leg, Some(self.positions), memory)?;
+        if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+            return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
+        }
+        Ok(batch)
+    }
+    pub(super) fn schema(&self) -> Result<SchemaRef> {
+        let schema = compacted_event_schema(self.put.as_deref().cloned(), self.iid_encoding, self.recency, self.redacted_leg)?;
+        let mut fields = schema.fields().to_vec();
+        if self.include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
+        if let Some(position) = self.positions.field() { fields.push(Arc::new(position)); }
+        Ok(Arc::new(arrow_schema::Schema::new(fields)))
+    }
+}
+
+pub(super) fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<LogicalType>>> {
+    let mut puts = Vec::new();
+    for input in inputs {
+        let schema = input.data.reader.schema();
+        let op = schema.field_with_name("op").map_err(crate::invalid)?;
+        let DataType::Union(fields, _) = op.data_type() else { return Err(crate::invalid("Input event schema lacks operation union")); };
+        if let Some((_, field)) = fields.iter().find(|(_, field)| field.name() == "put" && !matches!(field.data_type(), DataType::Struct(fields) if fields.is_empty())) {
+            puts.push(from_field(field)?);
+        }
+    }
+    if puts.is_empty() { return Ok(None); }
+    let LogicalType::Struct(fields) = LogicalType::join_all(&puts) else { return Err(crate::invalid("Merged put schema is not a struct")); };
+    Ok(Some(fields))
+}

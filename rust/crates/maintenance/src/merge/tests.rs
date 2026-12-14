@@ -1,0 +1,1506 @@
+use super::*;
+use std::io::Cursor;
+use std::fs::File;
+use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
+use rtdb_catalog::{ForkCap, io::open_input};
+use rtdb_format::{batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
+use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
+use rtdb_unit_store::artefact_io::create_file;
+use rtdb_format::event::StoredOperation;
+use rtdb_format::event::StoredEvent;
+use rtdb_format::batch::build_event_batch;
+use rtdb_value::{id::{Iid, TableRef}, time::Interval, value::Value};
+
+fn spill_region(limit: u64) -> Arc<SpillRegion> {
+    SpillRegion::in_directory(&std::env::temp_dir(), limit).unwrap()
+}
+
+#[test]
+fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
+    let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();
+    let historical = plain.clone().with_recency_layout(Some(partition)).schema().unwrap();
+    let current = plain.with_recency_layout(None).schema().unwrap();
+    assert!(historical.field_with_name("_recency").is_ok());
+    assert!(matches!(historical.field_with_name("_iid").unwrap().data_type(), DataType::RunEndEncoded(_, _)));
+    assert!(current.field_with_name("_recency").is_err());
+    assert_eq!(current.field_with_name("_iid").unwrap().data_type(), &DataType::FixedSizeBinary(16));
+}
+
+#[test]
+fn layout_preserves_stored_recency_and_fills_an_unknown_bound_from_the_source() {
+    let source = CivilDate::from_ymd(1970, 1, 5).unwrap();
+    let ceiling = Timestamp(4 * 86_400_000_000);
+    assert_eq!(preserved_recency(Some(Timestamp(17)), Some(source), ceiling).unwrap(), Timestamp(17));
+    assert_eq!(preserved_recency(None, Some(source), ceiling).unwrap(), ceiling);
+    assert!(preserved_recency(Some(Timestamp(ceiling.0 + 1)), Some(source), ceiling).is_err());
+}
+
+#[test]
+fn layout_keeps_an_unrepresentable_historical_partition_current() {
+    assert_eq!(historical_partition(Timestamp(Timestamp::MAX.0 - 1), RecencyPartition::Week).unwrap(), None);
+    assert_eq!(historical_partition(Timestamp(1), RecencyPartition::Week).unwrap(),
+        Some(CivilDate::from_ymd(1970, 1, 5).unwrap()));
+}
+
+#[tokio::test]
+async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
+    use rtdb_value::coord::Version;
+
+    let memory = MemoryBudget::new(8 << 20);
+    let compactor = SegmentCompactor::new(
+        rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+    )?;
+    let rows = [(3, StoredOperation::Delete), (2, StoredOperation::Erase), (1, StoredOperation::Delete)].map(|(time, operation)| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL, recency: None, operation,
+    });
+    let batch = build_event_batch(&rows, None, None)?;
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+    let plan = MergePlan {
+        tasks: vec![planner::Task {
+            path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }],
+        }],
+        source_precedence: vec![0],
+    };
+    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    for (table, recency_mode) in [
+        (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
+        (TableRef::new("public", "docs"), RecencyMode::Partition),
+    ] {
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+        let job = CompactionJob {
+            table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
+            output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+        };
+        let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+        let [current] = output.as_slice() else { panic!("expected one current output") };
+        let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
+        let [page] = pages.batches.as_slice() else { panic!("expected one page") };
+        let events = EventBatch::new(page.as_record_batch().clone())?;
+        assert_eq!(current.recency, None);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events.read_event(0)?, rows[0]);
+        assert_eq!(events.read_event(1)?, rows[1]);
+    }
+    Ok(())
+}
+
+/// The events one `Preserve` merge of `rows`, as a single level-0 input, writes under `horizon`.
+async fn merged_under(rows: &[StoredEvent], horizon: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
+    merged_capped(rows, horizon, None).await
+}
+
+/// [`merged_under`], with the input a fork ancestor's file read under `cap`.
+async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<ForkCap>) -> Result<Vec<StoredEvent>> {
+    use rtdb_value::coord::Version;
+
+    let memory = MemoryBudget::new(8 << 20);
+    let compactor = SegmentCompactor::new(
+        rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+    )?;
+    let batch = build_event_batch(rows, None, None)?;
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+    let plan = MergePlan {
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        source_precedence: vec![0],
+    };
+    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false,
+        positions: EventPositionLayout::from_schema(batch.schema_ref()), redacted_leg: false };
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
+    let job = CompactionJob {
+        table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: None, horizon, certifies_pruning: false, mask: None, purge: None,
+    };
+    let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+    let [current] = output.as_slice() else { panic!("expected one current output") };
+    let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
+    let mut events = Vec::new();
+    for page in &pages.batches {
+        let batch = EventBatch::new(page.as_record_batch().clone())?;
+        for index in 0..batch.len() {
+            events.push(batch.read_event(index)?);
+        }
+    }
+    Ok(events)
+}
+
+/// The `_units` column of a typed table (`rtdb_typed::model::UNITS`), which this crate does not depend on.
+const UNITS_COLUMN: &str = "_units";
+
+#[tokio::test]
+async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<()> {
+    use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
+    use rtdb_catalog::unit_fingerprint;
+    use rtdb_fold_persisted::snapshot::masked_stored_event;
+    use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, unit_digest::UnitDigest};
+
+    let memory = MemoryBudget::new(8 << 20);
+    let compactor = SegmentCompactor::new(
+        rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+    )?;
+    let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
+    let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
+    let row = |n: u8, units: &[&[u8]]| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
+        origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([(
+            UNITS_COLUMN.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into()),
+        )])),
+    };
+    let closed = StoredEvent { valid_time: Interval::from_micros(20, 30)?, ..row(1, &[b"gone", b"shared"]) };
+    let older = StoredEvent {
+        system_from: Timestamp(9), position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
+        ..row(1, &[b"kept"])
+    };
+    let rows = [closed.clone(), older, row(2, &[b"kept", b"shared"]), row(3, &[b"other", b"gone"])];
+    let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+    let input_page = EventBatch::new(batch.clone())?;
+    let original = (0..input_page.len()).map(|row| input_page.read_event(row)).collect::<Result<Vec<_>>>()?;
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+    let plan = MergePlan {
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        source_precedence: vec![0],
+    };
+    let mut erased = LineageErasures::default();
+    erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+    let erased = Arc::new(erased);
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let job = CompactionJob {
+        table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::clone(&erased)), purge: Some(Timestamp(5)),
+    };
+    let cancellation = CancellationToken::new();
+    let schema = OutputSchema {
+        put: Some(Arc::new(fields)), iid_encoding: None, recency: false,
+        include_origins: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
+    }.with_unit_redaction(&job);
+    let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    initial.start_spill(&memory, &cancellation)?;
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?;
+    let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+    let current = current.finish(&memory, &cancellation)?;
+    let normalized = current.normalize(&job.table, &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
+    let mut file = ArrowFile::open(normalized.data.read_all().map_err(crate::invalid)?.into(), None)?;
+    let mut merged = Vec::new();
+    for page in 0..file.page_count() {
+        let events = EventBatch::new(file.read_page(page)?)?;
+        for index in 0..events.len() { merged.push(events.read_event(index)?); }
+    }
+    let answer = |events: &[StoredEvent], valid_at| -> Result<_> {
+        let bounds = TemporalBounds { valid_time: Interval::at(Timestamp(valid_at))?, system_time: Interval::at(Timestamp(110))? };
+        let mut resolver = HistoryResolver::new_in(bounds, true, Arc::clone(&memory));
+        let mut images = Vec::new();
+        for event in events.iter().filter(|event| event.iid == closed.iid) {
+            if let Some(event) = masked_stored_event(&erased, &job.table, event.clone()) {
+                resolver.visit_winners(&event.header(), |image, _| {
+                    images.push(image);
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(images)
+    };
+    for (valid_at, image) in [(25, ResolvedImage::Erased), (35, ResolvedImage::Value)] {
+        let before = answer(&original, valid_at)?;
+        assert_eq!(before, [image]);
+        assert_eq!(answer(&merged, valid_at)?, before);
+    }
+    assert_eq!(merged[0], StoredEvent { operation: StoredOperation::Redacted, ..closed });
+    assert_eq!(merged[3], StoredEvent { operation: StoredOperation::Redacted, ..rows[3].clone() });
+    let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&UnitDigest::of(unit).0));
+    assert!(held(b"kept") && held(b"shared"), "the units of the rows that remain stay in the set");
+    assert!(!held(b"gone") && !held(b"other"), "no unit of a removed version stays in the output's set");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
+    use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_value::coord::Version;
+
+    let memory = MemoryBudget::new(8 << 20);
+    let compactor = SegmentCompactor::new(
+        rtdb_unit_store::memory::writer(),
+        Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+        Arc::clone(&memory),
+        MergeConfig::default(),
+    )?;
+    let fields = StructFields::from([
+        ("value".into(), LogicalType::Scalar(ScalarType::I64)), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let row = |n: u8, value: i64, name: &str| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(value)), ("name".into(), Value::Utf8(name.into()))])),
+    };
+    let rows = [row(1, -100, "lowest"), row(2, 5, "kept"), row(3, 7, "kept"), row(4, 100, "highest")];
+    let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+    let plan = MergePlan {
+        tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+        source_precedence: vec![0],
+    };
+    let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let table = TableRef::new("public", "docs");
+    let mut erased = LineageErasures::default();
+    erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
+    erased.erase_through(&table, Iid([4; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
+    erased.read_own_through(Some(5));
+    let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
+    assert!(input.admitted() < Version(5), "the input is tainted by the erase");
+    let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+    let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32] }];
+    let job = CompactionJob {
+        table, base: Version(5), inputs: vec![input], part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: None,
+    };
+    let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?;
+    let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+    let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+    let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
+    let leaves: Vec<_> = metadata.nodes().iter()
+        .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
+    let [columns] = leaves.as_slice() else { panic!("expected one page") };
+    let statistics = columns.statistics()?;
+    let value = statistics.root_column("value").expect("the page records its value column");
+    assert_eq!((value.bound("numbers", "min"), value.bound("numbers", "max")), (Some(5.0), Some(7.0)),
+        "the bounds the erased rows set are recomputed from the rows that remain");
+    let name = statistics.root_column("name").and_then(|column| column.bloom()).expect("the page records a bloom of its names");
+    let bloom = BloomFilter::from_bytes(name)?;
+    assert!(bloom.contains_value(&Value::Utf8("kept".into()), rtdb_keys::memory::stats_seed())?);
+    for erased in ["lowest", "highest"] {
+        assert!(!bloom.contains_value(&Value::Utf8(erased.into()), rtdb_keys::memory::stats_seed())?, "the bloom no longer holds {erased}");
+    }
+    Ok(())
+}
+
+fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
+    operations.iter().map(|(time, operation)| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([0; 16]), system_from: Timestamp(*time), valid_time: Interval::ALL, recency: None, operation: operation.clone(),
+    }).collect()
+}
+
+#[tokio::test]
+async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
+    use rtdb_value::{position::TxId, time::EventPosition};
+
+    let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    assert_eq!(merged_under(&rows, None).await?, rows, "without a horizon every version is kept");
+    assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..2],
+        "a read at 25 or later sees the version from 20 or the one from 40, never the one from 10");
+    assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows);
+    assert_eq!(merged_under(&rows, Some(Timestamp(19))).await?, rows, "a read at 19 still sees the version from 10");
+    let mut tied = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    for (row, version) in tied.iter_mut().zip([3, 2, 1]) {
+        row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
+    }
+    assert_eq!(merged_under(&tied, Some(Timestamp(20))).await?, tied);
+    assert_eq!(merged_under(&tied, Some(Timestamp(21))).await?, tied[..1]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Result<()> {
+    use rtdb_value::{position::TxId, time::EventPosition};
+
+    let mut rows = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete)]);
+    for (row, version) in rows.iter_mut().zip([3, 2]) {
+        row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
+    }
+    let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
+    assert_eq!(merged_capped(&rows, None, Some(cap)).await?, merged_under(&rows[1..], None).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_written_and_keeps_its_erases() -> Result<()> {
+    let rows = versions(&[
+        (50, StoredOperation::Delete), (40, StoredOperation::Erase), (20, StoredOperation::Delete), (10, StoredOperation::Delete),
+    ]);
+    let cap = |time| Some(ForkCap { at: 3, position: 1, system_time: Timestamp(time) });
+    for horizon in [None, Some(Timestamp(45)), Some(Timestamp(15))] {
+        assert_eq!(merged_capped(&rows, horizon, cap(20)).await?, merged_under(&rows[1..], horizon).await?,
+            "under {horizon:?}, the assertion at 50 is the parent's after the cut and the erase at 40 still reaches the fork");
+    }
+    assert_eq!(merged_capped(&rows, None, cap(5)).await?, merged_under(&rows[1..2], None).await?,
+        "a cap below every assertion leaves only the erase");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_horizon_keeps_a_finite_valid_version_still_current_in_system_time() -> Result<()> {
+    let mut rows = versions(&[(10, StoredOperation::Delete)]);
+    rows[0].valid_time = Interval::from_micros(1, 5)?;
+    assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_horizon_requires_supersession_of_every_valid_slice() -> Result<()> {
+    let mut rows = versions(&[(20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    rows[0].valid_time = Interval::from_micros(2, 5)?;
+    rows[1].valid_time = Interval::from_micros(1, 5)?;
+    assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
+
+    rows[0].valid_time = rows[1].valid_time;
+    assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..1]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_horizon_lowered_to_a_holds_floor_keeps_the_versions_the_hold_reads() -> Result<()> {
+    let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    assert_eq!(merged_under(&rows, Some(Timestamp(15))).await?, rows,
+        "under a history floor of 25 and a hold decided under a floor of 15, the version a read at 15 sees survives");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_horizon_above_an_erase_keeps_its_marker() -> Result<()> {
+    let rows = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase), (10, StoredOperation::Delete)]);
+    let merged = merged_under(&rows, Some(Timestamp(35))).await?;
+    assert!(merged.contains(&rows[1]), "the erase marker masks older files' versions until they are rewritten");
+    assert!(merged.contains(&rows[0]), "the version in force at the horizon is kept");
+    assert!(!merged.contains(&rows[2]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_erase_marker_above_the_horizon_survives_a_rewrite_of_its_newer_file_while_an_older_file_holds_an_earlier_event() -> Result<()> {
+    // The older file's version from 10 is in no input: only the marker in the newer file masks it.
+    let newer = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase)]);
+    let merged = merged_under(&newer, Some(Timestamp(35))).await?;
+    assert!(merged.contains(&newer[1]), "the marker survives while an older file still holds an earlier event");
+    assert!(merged.contains(&newer[0]));
+    Ok(())
+}
+
+#[test]
+fn default_compaction_spill_has_no_fixed_disk_quota() {
+    let previous_limit = 16 * 1024 * 1024 * 1024;
+    let spill = spill_region(MergeConfig::default().temporary_byte_limit);
+    assert!(spill.check_capacity(previous_limit + 1).is_ok());
+}
+
+#[test]
+fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
+    let refused = MemoryBudget::new(1).reserve(2).map(drop);
+    assert_eq!(if_memory_available(refused).unwrap(), None);
+    let storage = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.storage/memory-limit", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "full");
+    assert_eq!(if_memory_available::<()>(Err(storage)).unwrap(), None);
+    let code_only = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb/memory-budget-exceeded", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "a code alone is not a refusal");
+    assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
+    assert!(MemoryBudget::new(1).try_reserve(2).is_none());
+}
+
+/// `bytes` published as a sealed unit on a memory leaf, and its key.
+async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_store::UnitStore>, ObjectKey)> {
+    let store = rtdb_unit_store::memory::writer();
+    let key = ObjectKey::new("~objects/merge/data.arrow")?;
+    let name = rtdb_unit_store::unit_name::UnitName::new(key.clone())?;
+    let stored = store.put_unit(&name, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
+    assert!(stored.sealed.unwrap().pages >= 3);
+    Ok((store, key))
+}
+
+#[tokio::test]
+async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_before_output() -> Result<()> {
+    let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
+    let event = StoredEvent {
+        position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
+    };
+    let page = build_event_batch(&[event], Some(fields.clone()), None)?;
+    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+    let size = bytes.len();
+    let (store, key) = published_input(bytes).await?;
+    let spill = spill_region(size as u64);
+    let memory = MemoryBudget::new(8 << 20);
+    let retained = memory.scope_with_limit(size);
+    let cancellation = CancellationToken::new();
+    let first = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+    assert!(spill.check_capacity(size as u64).is_ok());
+    let second = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+    let mut first = first.read(&memory, &cancellation, Ok)?;
+    let mut second = second.read(&memory, &cancellation, Ok)?;
+    assert!(spill.check_capacity(1).is_err());
+    assert_eq!(retained.used_bytes(), size);
+
+    let batch = read_page(&mut first.reader, 0, &memory)?;
+    let spilled = read_page(&mut second.reader, 0, &memory)?;
+    assert_eq!(batch.as_record_batch(), spilled.as_record_batch());
+    let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+    let output = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory)?;
+    drop((first, second, batch, spilled));
+    assert!(spill.check_capacity(size as u64).is_ok());
+    assert_eq!(retained.used_bytes(), size);
+    drop(events);
+    assert_eq!(retained.used_bytes(), 0);
+    assert_eq!(EventBatch::new(output.as_record_batch().clone())?.header(0)?.system_from, Timestamp(10));
+    drop(output);
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -> Result<()> {
+    let page = build_event_batch(&[StoredEvent {
+        position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
+    }], None, None)?;
+    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+    let size = bytes.len();
+    let (store, key) = published_input(bytes).await?;
+    let spill = spill_region(size as u64);
+    let memory = MemoryBudget::new(8 << 20);
+    let retained = primary_data_budget(&memory);
+    let cancellation = CancellationToken::new();
+    let data = PrimaryData::stored(store.as_ref(), &key, None, &spill, size as u64,
+        &memory, &retained, &cancellation).await?;
+    let mut attempts = 0;
+    data.read(&memory, &cancellation, |mut input| {
+        attempts += 1;
+        let batch = read_page(&mut input.reader, 0, &memory)?;
+        if attempts == 1 {
+            assert!(spill.check_capacity(size as u64).is_ok());
+            assert_eq!(retained.used_bytes(), size);
+            memory.reserve(memory.limit_bytes() - memory.used_bytes() + 1)?;
+        }
+        assert!(spill.check_capacity(1).is_err());
+        assert_eq!(retained.used_bytes(), 0);
+        let header = EventBatch::new(batch.as_record_batch().clone())?.header(0)?;
+        assert_eq!(header.op, EventOp::Delete);
+        assert_eq!(header.system_from, Timestamp(10));
+        Ok(())
+    })?;
+    assert_eq!(attempts, 2);
+    assert!(spill.check_capacity(size as u64).is_ok());
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+/// A store of the sealed units of a memory leaf read through `cache`, holding `bytes` published as the unit `key`.
+async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<UnitStore>> {
+    let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
+    rtdb_unit_store::memory::publisher(&units, rtdb_keys::names::LineageId([4; 16]))
+        .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, &rtdb_format::ipc::pages::ARROW_FILE, bytes).await?;
+    Ok(Arc::new(units))
+}
+
+#[tokio::test]
+async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Result<()> {
+    use arrow_array::{ArrayRef, RecordBatch, StringArray};
+
+    let page = |value: &str| RecordBatch::try_from_iter([("value", Arc::new(StringArray::from(vec![value])) as ArrayRef)]).map_err(crate::invalid);
+    let first = page("first")?;
+    let second = page("second")?;
+    let crossing = page(&"x".repeat(INPUT_WINDOW_BYTES as usize))?;
+    let last = page("last")?;
+    let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
+    let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), first.schema_ref(), options).map_err(crate::invalid)?;
+    for page in [&first, &second, &crossing, &last] { writer.write(page).map_err(crate::invalid)?; }
+    let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
+    let size = bytes.len() as u64;
+    let tail_bytes = (size - INPUT_WINDOW_BYTES) as usize;
+    let key = ObjectKey::new("~objects/merge/data.arrow")?;
+    let directory = tempfile::tempdir().map_err(crate::invalid)?;
+    let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_effects::system::monotonic())?;
+    let store = disk_cached_unit(&cache, &key, bytes).await?;
+    let memory = MemoryBudget::new(32 << 20);
+    let window_bytes = INPUT_WINDOW_BYTES as usize;
+    let retained = primary_data_budget(&memory);
+    let cancellation = CancellationToken::new();
+    let spill = spill_region(0);
+
+    for full_window_declined in [false, true] {
+        let occupied = full_window_declined.then(|| retained.reserve(1)).transpose()?;
+        let earlier_pages_retained = if full_window_declined { 0 } else { window_bytes };
+        let last_page_retained = if full_window_declined { tail_bytes } else { 0 };
+        let occupied_bytes = usize::from(full_window_declined);
+        let data = PrimaryData::cached(&store, &key, None, &spill, size, &memory, &retained, &cancellation).await?;
+        assert!(matches!(data, PrimaryData::Ranged(_)));
+        let (first_read, second_read, crossing_read, last_read) = {
+            let memory = Arc::clone(&memory);
+            let cancellation = cancellation.clone();
+            tokio::task::spawn_blocking(move || data.read(&memory, &cancellation, |mut input| {
+                let first = read_page(&mut input.reader, 0, &memory)?;
+                let second = read_page(&mut input.reader, 1, &memory)?;
+                let crossing = read_page(&mut input.reader, 2, &memory)?;
+                let last = read_page(&mut input.reader, 3, &memory)?;
+                Ok((first, second, crossing, last))
+            })).await.map_err(crate::invalid)??
+        };
+        let expected_retained = earlier_pages_retained + last_page_retained + occupied_bytes;
+        assert_eq!(retained.used_bytes(), expected_retained);
+        assert_eq!(first_read.as_record_batch(), &first);
+        assert_eq!(second_read.as_record_batch(), &second);
+        assert_eq!(crossing_read.as_record_batch(), &crossing);
+        assert_eq!(last_read.as_record_batch(), &last);
+        drop(first_read);
+        assert_eq!(retained.used_bytes(), expected_retained);
+        drop(second_read);
+        assert_eq!(retained.used_bytes(), last_page_retained + occupied_bytes);
+        drop(last_read);
+        assert_eq!(retained.used_bytes(), occupied_bytes);
+        drop((crossing_read, occupied));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    cache.close_and_wait().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_scan_ranges_without_a_spill() -> Result<()> {
+    let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+    let event = StoredEvent {
+        position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::Utf8("x".repeat(3 << 20)))])),
+    };
+    let page = build_event_batch(&[event], Some(fields), None)?;
+    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+    let key = ObjectKey::new("~objects/merge/data.arrow")?;
+    let directory = tempfile::tempdir().unwrap();
+    let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
+    let store = disk_cached_unit(&cache, &key, bytes.clone()).await?;
+    assert!(store.keeps_scan_ranges(&key));
+    let memory = MemoryBudget::new(64 << 20);
+    let retained = primary_data_budget(&memory);
+    let cancellation = CancellationToken::new();
+    let spill = spill_region(0);
+
+    let data = PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &retained, &cancellation).await?;
+    assert!(matches!(data, PrimaryData::Ranged(_)));
+    let batch = {
+        let memory = Arc::clone(&memory);
+        let cancellation = cancellation.clone();
+        tokio::task::spawn_blocking(move || {
+            data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))
+        }).await.map_err(crate::invalid)??
+    };
+    let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
+    assert_eq!(batch.as_record_batch(), &expected.read_page(0)?);
+    drop(batch);
+    assert_eq!(memory.used_bytes(), 0);
+
+    assert!(matches!(PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation).await?,
+        PrimaryData::Retained { .. }), "an input that fits the retained budget is still retained");
+    cache.close_and_wait().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Result<()> {
+    use rtdb_format::metadata::{LeafColumns, MetadataNode};
+
+    let metadata = MetadataFile::from_nodes(vec![MetadataNode::Leaf {
+        data_page_index: 3,
+        columns: LeafColumns::new(Vec::new()),
+    }], false)?;
+    let bytes = Bytes::from(metadata.write()?);
+    let size = bytes.len();
+    let (store, key) = published_input(bytes.clone()).await?;
+    let store: Arc<UnitStore> = store;
+    let memory = MemoryBudget::new(8 << 20);
+    let retained = memory.scope_with_limit(size);
+    let cancellation = CancellationToken::new();
+    let spill = spill_region(size as u64);
+    let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+    assert!(spill.check_capacity(size as u64).is_ok());
+    assert_eq!(retained.used_bytes(), size);
+
+    let second = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+    assert!(spill.check_capacity(size as u64).is_ok());
+    assert_eq!(retained.used_bytes(), size);
+
+    let inputs = [first, second];
+    let tasks = planner::plan(&inputs, &[])?;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].pages.iter().map(|page| (page.segment, page.page)).collect::<Vec<_>>(), [(0, 3), (1, 3)]);
+    drop(inputs);
+    assert_eq!(retained.used_bytes(), 0);
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a_spill() -> Result<()> {
+    use arrow_array::RecordBatch;
+    use arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
+    use rtdb_format::metadata::{LeafColumns, MetadataNode};
+
+    let event = StoredEvent {
+        position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
+    };
+    let page = build_event_batch(&[event], None, None)?;
+    let metadata = MetadataFile::from_nodes(vec![MetadataNode::Leaf {
+        data_page_index: 0,
+        columns: LeafColumns::new(Vec::new()),
+    }], false)?;
+    let mut reader = ArrowFile::open(metadata.write()?.into(), None)?;
+    let metadata_page = reader.read_page(0)?;
+
+    let memory = MemoryBudget::new(256 << 20);
+    let cancellation = CancellationToken::new();
+    for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
+        let compress = |batch: &RecordBatch| -> Result<Bytes> {
+            let options = IpcWriteOptions::default().try_with_compression(Some(codec)).map_err(crate::invalid)?;
+            let mut writer = FileWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).map_err(crate::invalid)?;
+            writer.write(batch).map_err(crate::invalid)?;
+            let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
+            assert!(!rtdb_format::ipc::inspect_file(&mut Cursor::new(bytes.as_ref()))?.uncompressed);
+            Ok(bytes)
+        };
+        let data = compress(&page)?;
+        let data_len = data.len();
+        let (data, key) = published_input(data).await?;
+        let (metadata_store, metadata_key) = published_input(compress(&metadata_page)?).await?;
+        let metadata_store: Arc<UnitStore> = metadata_store;
+        let metadata_len = metadata_store.head(&metadata_key).await?.size as usize;
+        let data_budget = memory.scope_with_limit(data_len);
+        let metadata_budget = memory.scope_with_limit(metadata_len);
+        let spill = spill_region(0);
+
+        let input = PrimaryData::stored(data.as_ref(), &key, None, &spill, data_len as u64,
+            &memory, &data_budget, &cancellation).await?;
+        let mut primary = input.read(&memory, &cancellation, Ok)?;
+        let batch = read_page(&mut primary.reader, 0, &memory)?;
+        let metadata = open_metadata(&metadata_store, &metadata_key, None, &spill, metadata_len as u64,
+            &memory, &metadata_budget, &cancellation, None).await?;
+        let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].pages[0].page, 0);
+        assert_eq!(batch.as_record_batch(), &page);
+        assert_eq!(data_budget.used_bytes(), data_len);
+        drop((batch, primary, metadata));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    Ok(())
+}
+
+fn page(events: &[StoredEvent]) -> Vec<PageEvent> { EventBatch::new(build_event_batch(events, None, None).unwrap()).unwrap().page_events().unwrap() }
+
+#[test]
+fn unique_ordered_l0_events_keep_their_original_intervals() {
+    let event = |iid, lower, upper| StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([iid; 16]),
+        system_from: Timestamp(100),
+        valid_time: Interval::from_micros(lower, upper).unwrap(),
+        operation: StoredOperation::Delete,
+        recency: None,
+    };
+    let mut input = page(&[event(1, 10, 20), event(2, 20, 30)]);
+    assert!(!needs_same_time_resolution(&input));
+    let (resolved, _charges) = resolve_same_time(&input, &MemoryBudget::new(1 << 20)).unwrap();
+    assert_eq!(
+        input.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
+        resolved.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
+    );
+    input[1].iid = input[0].iid;
+    assert!(needs_same_time_resolution(&input));
+    input[1].iid = Iid([2; 16]);
+    input[1].op = EventOp::Erase;
+    assert!(needs_same_time_resolution(&input));
+    input[1].op = EventOp::Delete;
+    input[1].valid_time = Interval::from_micros(10, 10).unwrap();
+    assert!(needs_same_time_resolution(&input));
+    input[1].valid_time = Interval::ALL;
+    input[1].system_from = Timestamp::MAX;
+    assert!(needs_same_time_resolution(&input));
+}
+
+fn spill(schema: OutputSchema, memory: &Arc<MemoryBudget>) -> MergeOutput {
+    let mut output = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+    output.start_spill(memory, &CancellationToken::new()).unwrap();
+    output
+}
+
+fn spilled_pages(output: &MergeOutput) -> &SpilledFile {
+    let MergePages::Spilled(file) = &output.pages else { panic!("expected spilled pages") };
+    file
+}
+
+fn normalized_contents(output: layout::Normalized) -> (Arc<[u8]>, MetadataFile) {
+    (output.data.read_all().unwrap().into(), MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap())
+}
+
+fn decoded_compaction_pages(data: Arc<[u8]>) -> Vec<Vec<([u8; 32], Option<Timestamp>)>> {
+    let mut reader = ArrowFile::open(data, None).unwrap();
+    (0..reader.page_count()).map(|index| {
+        let page = EventBatch::new(reader.read_page(index).unwrap()).unwrap();
+        (0..page.len()).map(|index| {
+            let event = page.read_event(index).unwrap();
+            (event.retained_history_fingerprint().unwrap(), event.recency)
+        }).collect()
+    }).collect()
+}
+
+fn assert_decoded_metadata_eq(actual: &MetadataFile, expected: &MetadataFile) {
+    use rtdb_format::metadata::MetadataNode;
+
+    assert_eq!(actual.schema(), expected.schema());
+    assert_eq!(actual.nodes().len(), expected.nodes().len());
+    for (actual, expected) in actual.nodes().iter().zip(expected.nodes()) {
+        match (actual, expected) {
+            (MetadataNode::Leaf { data_page_index: actual_index, columns: actual_columns },
+                MetadataNode::Leaf { data_page_index: expected_index, columns: expected_columns }) => {
+                assert_eq!(actual_index, expected_index);
+                assert_eq!(serde_json::to_value(actual_columns.values().unwrap()).unwrap(),
+                    serde_json::to_value(expected_columns.values().unwrap()).unwrap());
+            }
+            _ => assert_eq!(actual, expected),
+        }
+    }
+}
+
+#[test]
+fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
+    use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, coord::Version, position::TxId};
+
+    let memory = MemoryBudget::new(32 << 20);
+    let config = MergeConfig { page_size: 3, ..Default::default() };
+    let cancellation = CancellationToken::new();
+    let fixed_width = [
+        ("day", Value::DateDay(-2)),
+        ("millis", Value::DateMilli(-1)),
+        ("time", Value::Time { value: 100, unit: TimeUnit::Nanosecond, bit_width: 64 }),
+        ("timestamp", Value::Timestamp { value: -1067, unit: TimeUnit::Nanosecond, timezone: Some("America/New_York".into()) }),
+        ("duration", Value::Duration { value: -3, unit: TimeUnit::Microsecond }),
+        ("uuid", Value::Uuid([0xab; 16])),
+        ("fixed_binary", Value::FixedSizeBinary(vec![4, 5, 6])),
+    ];
+    let mut fields = StructFields::from([
+        ("text".into(), LogicalType::Scalar(ScalarType::Utf8).maybe()),
+        ("number".into(), LogicalType::Scalar(ScalarType::F64)),
+    ]);
+    for (name, value) in &fixed_width {
+        fields.insert((*name).into(), value.logical_type());
+    }
+    let schema = OutputSchema {
+        put: Some(Arc::new(fields)),
+        iid_encoding: None, recency: false,
+        include_origins: true, positions: EventPositionLayout::Positioned, redacted_leg: false,
+    };
+    let rows = [
+        StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("a".into())), ("number".into(), Value::F64(-0.0))])),
+        StoredOperation::Put(StructFields::from([("text".into(), Value::Null), ("number".into(), Value::F64(1.0))])),
+        StoredOperation::Delete,
+        StoredOperation::Delete,
+        StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("b".into())), ("number".into(), Value::F64(2.0))])),
+    ].into_iter().enumerate().map(|(row, mut operation)| {
+        if let StoredOperation::Put(document) = &mut operation {
+            for (name, value) in &fixed_width {
+                document.insert((*name).into(), value.clone());
+            }
+        }
+        StoredEvent {
+            iid: Iid([[0, 1, 16, 64, 65][row]; 16]), system_from: Timestamp(10 + row as i64),
+            valid_time: Interval::from_micros(row as i64, 100).unwrap(),
+            entity_key: None, commit_position: 0,
+            origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, Version(1))),
+            position: Some(EventPosition { transaction: TxId(1), ordinal: row as u64 }), recency: None, operation,
+        }
+    }).collect::<Vec<_>>();
+    let input = EventBatch::new(build_event_batch(&rows, schema.put.as_deref().cloned(), None).unwrap()).unwrap();
+    let events = input.page_events().unwrap();
+    assert!(schema.supports_retention());
+    for (tasks, lengths) in [
+        (vec![(0..3, vec![0])], vec![3]),
+        (vec![(0..2, vec![0, 0]), (2..3, vec![0, 1]), (3..5, vec![1])], vec![3, 2]),
+    ] {
+        let mut retained = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema.clone());
+        let mut spilled = spill(schema.clone(), &memory);
+        for output in [&mut retained, &mut spilled] {
+            for (rows, path) in &tasks {
+                output.write(&events[rows.clone()], path.clone(), &config, &memory, &cancellation).unwrap();
+            }
+        }
+        assert!(matches!(&retained.pages, MergePages::Retained(pages) if pages.batches.len() == tasks.len()));
+        assert!(matches!(spilled.pages, MergePages::Writing(_)));
+
+        let normalize = |output: MergeOutput| {
+            let output = output.finish(&memory, &cancellation).unwrap();
+            normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+        };
+        let (retained_data, retained_meta) = normalize(retained);
+        let (spilled_data, spilled_meta) = normalize(spilled);
+        assert_eq!(decoded_compaction_pages(Arc::clone(&retained_data)), decoded_compaction_pages(spilled_data));
+        assert_decoded_metadata_eq(&retained_meta, &spilled_meta);
+        let mut reader = ArrowFile::open(retained_data, None).unwrap();
+        assert_eq!(reader.page_count(), lengths.len());
+        let mut offset = 0;
+        for (index, length) in lengths.into_iter().enumerate() {
+            let page = EventBatch::new(reader.read_page(index).unwrap()).unwrap();
+            assert_eq!(page.len(), length);
+            let observed = (0..length).map(|row| page.read_event(row).unwrap()).collect::<Vec<_>>();
+            assert_eq!(observed.as_slice(), &rows[offset..offset + length]);
+            offset += length;
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
+fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
+    use arrow_array::{RunArray, types::Int32Type};
+    use rtdb_format::metadata::MetadataNode;
+
+    const SIX_HOURS: i64 = 6 * 3_600_000_000;
+    let memory = MemoryBudget::new(32 << 20);
+    let cancellation = CancellationToken::new();
+    let date = CivilDate::from_ymd(1970, 1, 5).unwrap();
+    let mut previous_layout = None;
+    for recency in [false, true] {
+        let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
+        let schema = OutputSchema {
+            put: None, iid_encoding: Some(RunEndWidth::I32), recency,
+            include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+        };
+        assert!(schema.supports_retention());
+        let mut retained = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema.clone());
+        let mut spilled = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema);
+        spilled.start_spill(&memory, &cancellation).unwrap();
+        for task in 0..16u8 {
+            let path = vec![1, task / 4, task % 4];
+            let iid = Iid([64 + (task << 2); 16]);
+            let rows = [2, 1].map(|time| StoredEvent {
+                iid, system_from: Timestamp(time), valid_time: Interval::ALL,
+                entity_key: None, commit_position: 0, position: None, origin: None,
+                operation: StoredOperation::Delete,
+                recency: recency.then_some(Timestamp(if task % 2 == 0 { 0 } else { SIX_HOURS })),
+            });
+            let events = page(&rows);
+            for output in [&mut retained, &mut spilled] {
+                output.write(&events, path.clone(), &config, &memory, &cancellation).unwrap();
+            }
+        }
+        let normalize = |output: MergeOutput| {
+            let output = output.finish(&memory, &cancellation).unwrap();
+            normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+        };
+        let (data, meta) = normalize(retained);
+        let (spilled_data, spilled_meta) = normalize(spilled);
+        let decoded = decoded_compaction_pages(Arc::clone(&data));
+        assert_eq!(decoded, decoded_compaction_pages(spilled_data));
+        assert_decoded_metadata_eq(&meta, &spilled_meta);
+
+        let mut logical: Vec<_> = decoded.into_iter().flatten().map(|(witness, _)| witness).collect();
+        logical.sort_unstable();
+        if let Some(previous) = &previous_layout {
+            assert_eq!(&logical, previous);
+        }
+        previous_layout = Some(logical);
+        let Some(MetadataNode::IidBranch(root)) = meta.nodes().last() else { panic!("missing subtrie root") };
+        assert_eq!(root.as_slice(), &[None, root[1], None, None]);
+        let child = &meta.nodes()[root[1].unwrap()];
+        if recency {
+            let MetadataNode::RecencyBranch(cells) = child else { panic!("missing recency cells") };
+            assert!(cells.iter().map(|(boundary, _)| *boundary).eq([Timestamp(0), Timestamp(SIX_HOURS)]));
+        } else {
+            assert!(matches!(child, MetadataNode::IidBranch(_)));
+        }
+        let mut data = ArrowFile::open(data, None).unwrap();
+        assert_eq!(data.page_count(), if recency { 8 } else { 4 });
+        for index in 0..data.page_count() {
+            let batch = data.read_page(index).unwrap();
+            let iids = batch.column_by_name("_iid").unwrap().as_any().downcast_ref::<RunArray<Int32Type>>().unwrap();
+            let ends = if recency { &[2, 4][..] } else { &[2, 4, 6, 8][..] };
+            assert_eq!(iids.run_ends().values(), ends);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
+fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() {
+    let memory = MemoryBudget::new(64 << 20);
+    let config = MergeConfig::default();
+    let cancellation = CancellationToken::new();
+    let schema = OutputSchema {
+        put: Some(Arc::new(StructFields::from([("blob".into(), LogicalType::Scalar(ScalarType::Binary))]))),
+        iid_encoding: None, recency: false,
+        include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    };
+    assert!(schema.supports_retention());
+    for (count, bytes) in [(1, RETAINED_MERGE_BYTES + 1), (2, RETAINED_MERGE_BYTES / 2 + 1)] {
+        let mut output = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema.clone());
+        let events = (0..count).map(|index| StoredEvent {
+            iid: Iid([64 * index as u8; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+            entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("blob".into(), Value::Binary(vec![index as u8; bytes]))])),
+        }).collect::<Vec<_>>();
+        for (index, event) in events.iter().enumerate() {
+            let input = EventBatch::new(build_event_batch(std::slice::from_ref(event), schema.put.as_deref().cloned(), None).unwrap()).unwrap();
+            output.write(&input.page_events().unwrap(), vec![index as u8], &config, &memory, &cancellation).unwrap();
+            assert_eq!(matches!(output.pages, MergePages::Writing(_)), index + 1 == count);
+        }
+        let output = output.finish(&memory, &cancellation).unwrap();
+        assert_eq!(memory.used_bytes(), 0);
+        let (mut reader, _reservation) = open_input(spilled_pages(&output).open().unwrap(), &memory).unwrap();
+        assert_eq!(reader.page_count(), count);
+        for (index, expected) in events.iter().enumerate() {
+            let page = EventBatch::new(reader.read_page(index).unwrap()).unwrap();
+            assert_eq!(page.len(), 1);
+            assert_eq!(&page.read_event(0).unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
+    let memory = MemoryBudget::new(8 << 20);
+    let config = MergeConfig { page_size: 1, ..Default::default() };
+    let cancellation = CancellationToken::new();
+    let schema = OutputSchema {
+        put: None, iid_encoding: None, recency: false,
+        include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    };
+    let events = [0, 64].map(|bucket| StoredEvent {
+        iid: Iid([bucket; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+        entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
+        operation: StoredOperation::Delete,
+    });
+    let spill = spill_region(1);
+    let staged = || {
+        let mut output = MergeOutput::pending(spill.clone(), None, &[], schema.clone());
+        for (index, event) in events.iter().enumerate() {
+            output.write(&page(std::slice::from_ref(event)), vec![index as u8], &config, &memory, &cancellation).unwrap();
+        }
+        output.finish(&memory, &cancellation).unwrap()
+    };
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
+    assert_eq!(error.code, crate::closed().code);
+    let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
+    assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
+    assert!(spill.check_capacity(1).is_ok());
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_outputs() {
+    let memory = MemoryBudget::new(8 << 20);
+    let config = MergeConfig::default();
+    let cancellation = CancellationToken::new();
+    let schema = OutputSchema {
+        put: None, iid_encoding: None, recency: false,
+        include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    };
+    let events = [StoredEvent {
+        iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+        entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
+        operation: StoredOperation::Delete,
+    }];
+    let staged = |spill| {
+        let mut output = MergeOutput::pending(spill, None, &[], schema.clone());
+        output.start_spill(&memory, &cancellation).unwrap();
+        output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
+        output.finish(&memory, &cancellation).unwrap()
+    };
+    let normalize = |output: MergeOutput| output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
+
+    let output = staged(spill_region(u64::MAX));
+    let merge_bytes = std::fs::metadata(spilled_pages(&output).path()).unwrap().len();
+    let normalized = normalize(output).unwrap();
+    let data_bytes = std::fs::metadata(normalized.data.path()).unwrap().len();
+    let expected = std::fs::read(normalized.metadata.path()).unwrap();
+
+    let exact = merge_bytes + data_bytes + expected.len() as u64;
+    let limited = spill_region(exact - 1);
+    let error = normalize(staged(limited.clone())).err().unwrap();
+    assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
+    assert!(limited.check_capacity(exact - 1).is_ok());
+
+    let limited = spill_region(exact);
+    let normalized = normalize(staged(limited.clone())).unwrap();
+    assert_eq!(std::fs::read(normalized.metadata.path()).unwrap(), expected);
+    assert!(limited.check_capacity(merge_bytes).is_ok());
+    assert!(limited.check_capacity(merge_bytes + 1).is_err());
+    drop(normalized);
+    assert!(limited.check_capacity(exact).is_ok());
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn normalization_reuses_a_spill_page_with_nullable_union_components() {
+    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
+
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(32 << 20);
+    let config = MergeConfig::default();
+    let cancellation = CancellationToken::new();
+    let values = [Value::FixedSizeList(vec![Value::F32(-0.0), Value::F64(f64::from_bits(0x7ff8_0000_0000_0042)), Value::Null].into()), Value::Null];
+    let item = LogicalType::from_legs([LogicalType::Scalar(ScalarType::F32), LogicalType::Scalar(ScalarType::F64), LogicalType::Null]);
+    let fields = Some(StructFields::from([("v".into(), LogicalType::List {
+        kind: ListKind::FixedSizeList(3), element: Box::new(item),
+    }.maybe())]));
+    let events = values.into_iter().map(|value| StoredEvent { position: None,
+        iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+        origin: None, commit_position: 0, entity_key: None, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
+    }).collect::<Vec<_>>();
+    let input = EventBatch::new(build_event_batch(&events, fields.clone(), None).unwrap()).unwrap();
+    let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    assert!(!schema.supports_retention());
+    let mut spill = spill(schema, &memory);
+    spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
+    let spill = spill.finish(&memory, &cancellation).unwrap();
+
+    let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
+    let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
+    let decoded = read_page(&mut reader, 0, &memory).unwrap();
+    assert_ne!(decoded.as_record_batch().schema(), expected.schema());
+    let restored = rtdb_format::ipc::restore_spill_page_schema(decoded.as_record_batch(), expected.schema_ref()).unwrap().unwrap();
+    let components = |batch: &arrow_array::RecordBatch| {
+        use arrow_array::cast::AsArray;
+        let op = batch.column_by_name("op").unwrap().as_union();
+        let put = op.child(op.type_id(0)).as_struct();
+        let values = put.column(0).as_fixed_size_list().values().as_union();
+        values.child(values.type_id(0)).to_data().buffers()[0].as_ptr()
+    };
+    assert_eq!(components(decoded.as_record_batch()), components(&restored));
+    let reference = directory.path().join("rebuilt.arrow");
+    let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), expected.schema_ref()).unwrap();
+    writer.write_event_page(&expected, &memory).unwrap();
+    writer.finish().unwrap();
+    let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()).sketching();
+    metadata.write_leaf(&expected).unwrap();
+    let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+
+    let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+    assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
+        decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
+    let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+    let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
+    let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
+    let output_metadata = MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap();
+    assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
+}
+
+#[test]
+fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
+    use rtdb_value::{logical::ScalarType, value::Value};
+
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(32 << 20);
+    let cancellation = CancellationToken::new();
+    let fields = Some(StructFields::from([("v".into(), LogicalType::list(LogicalType::Scalar(ScalarType::F64).maybe()).maybe())]));
+    let events = [0, 1, 128, 129].into_iter().map(|first| {
+        let mut iid = [0; 16];
+        iid[0] = first;
+        StoredEvent {
+            position: None,
+            iid: Iid(iid), system_from: Timestamp(10), valid_time: Interval::ALL,
+            origin: None, commit_position: 0, entity_key: None, recency: None,
+            operation: if first == 1 { StoredOperation::Delete } else {
+                StoredOperation::Put(StructFields::from([("v".into(), Value::list(vec![
+                    Value::F64(-0.0), Value::Null, Value::F64(f64::from_bits(0x7ff8_0000_0000_0042)),
+                ]))]))
+            },
+        }
+    }).collect::<Vec<_>>();
+    let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let schema = output_schema.schema().unwrap();
+    for (name, page_size) in [("split", 2), ("coalesce", 4)] {
+        let directory = directory.path().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        let config = MergeConfig { page_size, ..Default::default() };
+        let mut spill = spill(output_schema.clone(), &memory);
+        let events_in = |events: &[StoredEvent]| {
+            EventBatch::new(build_event_batch(events, fields.clone(), None).unwrap()).unwrap().page_events().unwrap()
+        };
+        if name == "split" {
+            spill.write(&events_in(&events), vec![], &config, &memory, &cancellation).unwrap();
+        } else {
+            spill.write(&events_in(&events[..2]), vec![0], &config, &memory, &cancellation).unwrap();
+            spill.write(&events_in(&events[2..]), vec![2], &config, &memory, &cancellation).unwrap();
+        }
+        let spill = spill.finish(&memory, &cancellation).unwrap();
+
+        let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
+        let pages = (0..spill.leaves.len()).map(|page| {
+            let decoded = read_page(&mut reader, page, &memory).unwrap();
+            EventBatch::new(decoded.as_record_batch().clone()).unwrap()
+        }).collect::<Vec<_>>();
+        let ranges = if name == "split" { vec![(&pages[0], 2..4)] } else { vec![(&pages[0], 0..2), (&pages[1], 0..2)] };
+        assert!(rtdb_format::batch::copy_spill_event_ranges(&ranges, &memory).unwrap().is_some());
+
+        let reference = directory.join("rebuilt.arrow");
+        let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), &schema).unwrap();
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()).sketching();
+        let mut leaves = Vec::new();
+        for events in events.chunks(page_size) {
+            let batch = rtdb_format::batch::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
+            leaves.push(metadata.write_leaf(&batch).unwrap());
+            writer.write_event_page(&batch, &memory).unwrap();
+        }
+        if name == "split" { metadata.write_iid_branch([Some(leaves[0]), None, Some(leaves[1]), None]).unwrap(); }
+        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        writer.finish().unwrap();
+
+        let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+        assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
+            decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
+        let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+        let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
+        let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
+        let output_metadata = MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap();
+        assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
+    }
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+
+
+
+#[test]
+fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
+    use rtdb_value::{time::EventPosition, logical::{LogicalType, ScalarType}, position::TxId, value::Value};
+    let memory = MemoryBudget::new(1 << 20);
+    let events = [12, 11].map(|transaction| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(100),
+        valid_time: Interval::ALL,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(transaction))])),
+        recency: None,
+    });
+    let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
+    let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
+    let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory).unwrap();
+    assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
+}
+
+#[test]
+fn same_time_compaction_keeps_temporal_state_separate_for_colliding_keys() {
+    let memory = MemoryBudget::new(1 << 20);
+    let events = [b"world-a".as_slice(), b"world-b".as_slice()].map(|key| StoredEvent { position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: Some(Arc::from(key)), iid: Iid([1; 16]), system_from: Timestamp(100),
+        valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+    });
+    let input = page(&events);
+    let (rows, charges) = resolve_same_time(&input, &memory).unwrap();
+    assert_eq!(rows.iter().map(PageEvent::entity_key).collect::<Vec<_>>(), [Some(b"world-a".as_slice()), Some(b"world-b".as_slice())]);
+    drop((rows, charges));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn compaction_reserves_encoding_scratch_before_writing_a_page() {
+    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let input = build_event_batch(&[StoredEvent { position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 1 << 20]))])),
+    }], Some(fields), None).unwrap();
+    let file = tempfile::tempfile().unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+    let mut writer = ArrowFileWriter::new_reserved(file, input.schema_ref(), &memory).unwrap();
+    let position = writer.bytes_written();
+    let before = memory.used_bytes();
+
+    let error = writer.write_event_page(&input, &memory).unwrap_err();
+
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(writer.bytes_written(), position);
+    assert_eq!(memory.used_bytes(), before);
+}
+
+fn merge_event_headers<R>(
+    streams: &[Vec<rtdb_format::trie::EventRow<R>>],
+) -> Option<Vec<&rtdb_format::trie::EventRow<R>>> {
+    let key = |(stream, row): row_heap::Head| {
+        crate::compact::key::row_key(streams[stream][row].header, stream, row, stream)
+    };
+    let mut heads = row_heap::from_pages(streams.len(), |stream| streams[stream].len(), key)?;
+    let mut events = Vec::new();
+    while let Some(&(stream, _)) = heads.first() {
+        let (page, row) = row_heap::take_minimum(&mut heads, streams[stream].len(), key);
+        events.push(&streams[page][row]);
+    }
+    Some(events)
+}
+
+#[test]
+fn compaction_heap_retains_equal_time_stream_precedence() {
+    let event = |entity, system, source| rtdb_format::trie::EventRow {
+        header: rtdb_value::time::EventHeader {
+            position: None,
+            commit_position: 0,
+            iid: Iid([entity; 16]),
+            system_from: Timestamp(system),
+            valid_time: Interval::ALL,
+            op: EventOp::Put,
+        },
+        source,
+    };
+    let first = vec![
+        event(1, 3, "a3"),
+        event(1, 2, "a2-first"),
+        event(2, 9, "b9"),
+    ];
+    let second = vec![
+        event(1, 2, "a2-second"),
+        event(1, 1, "a1"),
+        event(3, 1, "c1"),
+    ];
+    let streams = [first, second];
+    let merged = merge_event_headers(&streams).unwrap();
+    assert_eq!(
+        merged.iter().map(|row| row.source).collect::<Vec<_>>(),
+        ["a3", "a2-first", "a2-second", "a1", "b9", "c1"]
+    );
+    assert!(merge_event_headers(&[vec![event(1, 1, "older"), event(1, 2, "newer")]]).is_none());
+}
+
+#[test]
+fn compaction_heap_keeps_put_after_same_transaction_erase() {
+    use rtdb_fold_persisted::PartitionState;
+    use rtdb_format::event::StoredOperation;
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_fold_core::temporal::HistoryResolver;
+    use rtdb_value::{id::EntityId, time::TemporalBounds, position::{TransactionKey, TxId}, value::Value};
+
+    let table = TableRef::new("public", "docs");
+    let document = |value| {
+        StructFields::from([
+            ("_id".into(), Value::I64(1)),
+            ("v".into(), Value::I64(value)),
+        ])
+    };
+    let state = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let budget = MemoryBudget::new(1 << 24);
+    let key = TransactionKey {
+        tx_id: TxId(0),
+        system_time: Timestamp(100),
+    };
+    let mut tx =
+        TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key, budget).unwrap();
+    tx.put(table.clone(), document(10), Interval::ALL).unwrap();
+    tx.delete(table.clone(), &EntityId::Integer(1), Interval::ALL)
+        .unwrap();
+    tx.put(table.clone(), document(20), Interval::ALL).unwrap();
+    tx.erase(table.clone(), &EntityId::Integer(1)).unwrap();
+    tx.put(table.clone(), document(30), Interval::ALL).unwrap();
+    let snapshot = tx.snapshot().unwrap();
+    let streams: Vec<_> = snapshot
+        .segments(&table)
+        .iter()
+        .map(|segment| segment.ordered_events().unwrap())
+        .collect();
+    let mut resolver = HistoryResolver::new(TemporalBounds::default(), false);
+    let mut documents = Vec::new();
+    for event in merge_event_headers(&streams).unwrap() {
+        for row in resolver
+            .resolve(&event.header, event.source.clone())
+            .unwrap()
+        {
+            if let StoredOperation::Put(document) = row.source.event().unwrap().operation {
+                documents.push(document);
+            }
+        }
+    }
+    assert_eq!(documents, vec![document(30)]);
+}
+
+#[test]
+fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
+    use std::cmp::Reverse;
+
+    let iids = [
+        Iid([0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]),
+        Iid([128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ];
+    let events: Vec<_> = iids.into_iter().flat_map(|iid| {
+        [i64::MAX - 1, i64::MIN + 1].map(|system_from| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+            iid,
+            system_from: Timestamp(system_from),
+            valid_time: Interval::from_micros(10, 20).unwrap(),
+            operation: StoredOperation::Delete,
+            recency: None,
+        })
+    }).collect();
+
+    let mut pages = vec![Vec::new()];
+    for (index, event) in events.iter().enumerate() {
+        pages.push(page(std::slice::from_ref(event)));
+        for later in &events[index..] {
+            pages.push(page(&[event.clone(), later.clone()]));
+        }
+    }
+
+    let key = |event: &PageEvent| (event.iid, Reverse(event.system_from));
+    for count in 0..=4 {
+        for mut choice in 0..pages.len().pow(count) {
+            let streams: Vec<_> = (0..count).map(|source_precedence| {
+                let events = pages[choice % pages.len()].clone();
+                choice /= pages.len();
+                planner::PageRows { source_precedence: source_precedence as usize, events }
+            }).collect();
+            let lengths: Vec<_> = streams.iter().map(|page| page.events.len()).collect();
+            let mut expected: Vec<_> = streams.iter().flat_map(|page| page.events.iter()).map(key).collect();
+            expected.sort();
+
+            let mut heap = planner::RowHeap::new(&streams).unwrap();
+            let mut positions = vec![0; streams.len()];
+            let mut observed = Vec::with_capacity(expected.len());
+            while let Some((stream, row)) = heap.next() {
+                assert_eq!(row, positions[stream], "merge skipped or repeated a row in a stream");
+                positions[stream] += 1;
+                observed.push(key(&streams[stream].events[row]));
+            }
+            assert_eq!(positions, lengths, "merge did not consume every input occurrence");
+            assert_eq!(observed, expected, "merge order differs from sorting the input");
+        }
+    }
+
+    for [later, earlier] in [[&events[1], &events[0]], [&events[2], &events[0]]] {
+        let unsorted = [planner::PageRows { source_precedence: 0, events: page(&[later.clone(), earlier.clone()]) }];
+        let error = planner::RowHeap::new(&unsorted).err().unwrap();
+        assert_eq!(error.message.as_deref(), Some("Compaction page is not IID ascending and system-position descending"));
+    }
+}
+
+#[test]
+fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time() {
+    use rtdb_value::{logical::ScalarType, value::Value};
+
+    let intervals = [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 3)];
+    let choices = intervals.len() * 2;
+    let ordinal_type = LogicalType::Scalar(ScalarType::I64);
+    let fields = StructFields::from([("ordinal".into(), ordinal_type.clone())]);
+    let contains = |span: Interval, time: i64| span.lower().0 <= time && time < span.upper().0;
+    let memory = MemoryBudget::new(1 << 20);
+
+    for count in 0..=3 {
+        for mut choice in 0..choices.pow(count) {
+            let commands: Vec<_> = (0..count).map(|ordinal| {
+                let selected = choice % choices;
+                choice /= choices;
+                let (lower, upper) = intervals[selected / 2];
+                let operation = if selected % 2 == 0 {
+                    StoredOperation::Put(StructFields::from([("ordinal".into(), Value::I64(i64::from(ordinal)))]))
+                } else { StoredOperation::Delete };
+                StoredEvent { position: None,
+                    origin: None,
+                    commit_position: 0,
+                    entity_key: None,
+                    iid: Iid([1; 16]),
+                    system_from: Timestamp(100),
+                    valid_time: Interval::from_micros(lower, upper).unwrap(),
+                    operation,
+                    recency: None,
+                }
+            }).collect();
+            let input = build_event_batch(&commands, Some(fields.clone()), None).unwrap();
+            let input = EventBatch::new(input).unwrap().page_events().unwrap();
+            let (resolved, charges) = resolve_same_time(&input, &memory).unwrap();
+
+            for instant in -1..=4 {
+                let expected = commands.iter().find(|row| contains(row.valid_time, instant)).map(|row| match &row.operation {
+                    StoredOperation::Put(document) => Some(document.get("ordinal").unwrap().clone()),
+                    StoredOperation::Delete => None,
+                    StoredOperation::Erase | StoredOperation::Redacted => unreachable!(),
+                });
+                let mut covering = resolved.iter().filter(|row| contains(row.valid_time, instant));
+                let observed = covering.next().map(|row| match row.op {
+                    EventOp::Put => Some(row.put_cell("ordinal", &ordinal_type).unwrap().into_owned()),
+                    EventOp::Delete => None,
+                    EventOp::Erase | EventOp::Redacted => unreachable!(),
+                });
+                assert!(covering.next().is_none(), "resolved same-time fragments overlap at {instant}");
+                assert_eq!(observed, expected, "same-time resolution changed the winning command at {instant}");
+            }
+
+            drop((resolved, charges));
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+}
+
+#[test]
+fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
+    let input = page(&[StoredEvent { position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(100),
+        valid_time: Interval::from_micros(10, 20).unwrap(),
+        operation: StoredOperation::Delete,
+        recency: None,
+    }]);
+    let output = row_bytes(&input[0]).unwrap() * 2;
+    let memory = MemoryBudget::new(output - 1);
+    let error = resolve_same_time(&input, &memory).err().unwrap();
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(memory.used_bytes(), 0);
+
+    let memory = MemoryBudget::new(output);
+    let (rows, charges) = resolve_same_time(&input, &memory).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].header(), input[0].header());
+    assert_eq!(memory.used_bytes(), output);
+    drop((rows, charges));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() {
+    let event = |lower, upper| StoredEvent { position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(100),
+        valid_time: Interval::from_micros(lower, upper).unwrap(),
+        operation: StoredOperation::Delete,
+        recency: None,
+    };
+    let input = page(&[event(10, 20), event(30, 40)]);
+    let ceiling = 7 * std::mem::size_of::<Timestamp>() + 256;
+    let output = row_bytes(&input[0]).unwrap() * 2;
+    let limit = output + ceiling - 1;
+    let memory = MemoryBudget::new(limit);
+    let error = resolve_same_time(&input, &memory).err().unwrap();
+    let expected = format!("Cannot reserve {ceiling} bytes from budget {limit} with {output} retained");
+    assert_eq!(error.message.as_deref(), Some(expected.as_str()));
+    assert_eq!(memory.used_bytes(), 0);
+}
