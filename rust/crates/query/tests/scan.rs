@@ -10,7 +10,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{CatalogTrie, TrieCatalog};
+use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -749,7 +749,7 @@ async fn publish_fixture_trie(
     store: &UnitStore, key: &TrieKey, data: bytes::Bytes, metadata: bytes::Bytes,
     statistics: Option<rtdb_format::trie::proto::TrieMetadata>,
 ) -> CatalogTrie {
-    use rtdb_fold_persisted::catalog::proto::publication;
+    use rtdb_catalog::proto::publication;
     use rtdb_value::object::PhysicalObjectName;
     use std::sync::atomic::{AtomicU64, Ordering};
 

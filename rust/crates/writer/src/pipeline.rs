@@ -8,7 +8,7 @@ use rtdb_keys::tokens::TokenKeyRing;
 use {rtdb_keys::database_keys::DatabaseKeys, rtdb_unit_store::crypt::{token_keys::StoredTokenKeys, tokens::StoredTokenKeyRing}};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use logkeeper_contract::Lsn;
 use rtdb_tx::transact::{TransactState, TransactionRecord};

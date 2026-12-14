@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
         let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32] };
-        let root_publish = crate::catalog::publish::RootPublish {
+        let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,

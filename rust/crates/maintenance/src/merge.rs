@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::run_index::RunIndexRef;
-use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_catalog::PublishRecord;
 pub(crate) mod layout;
 mod planner;
 pub(crate) mod row_heap;
@@ -22,7 +22,7 @@ use rtdb_format::{event::{EncodedEvent, EventPositionLayout, PageEvent}, batch::
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::index::Maintained;
-use rtdb_fold_persisted::meta::ForkCap;
+use rtdb_catalog::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
@@ -31,7 +31,7 @@ use rtdb_value::{error::{BusyKind, Kind, Result}, time::EventOp, id::{Iid, Stats
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use crate::SnapshotSource;
-use rtdb_fold_persisted::io::{open_input, read_page};
+use rtdb_catalog::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use crate::compact::key::same_time_key;
@@ -684,7 +684,7 @@ impl SegmentCompactor {
             for row in 0..events.len() {
                 let event = &mut events[row];
                 let Some(op) = rtdb_fold_persisted::snapshot::masked_event_op(mask, &job.table, event.header(), || {
-                    rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)
+                    rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)
                 })? else { continue };
                 if op == EventOp::Redacted {
                     event.redact(input.data_digest, page);
@@ -1077,7 +1077,8 @@ mod tests {
     #[tokio::test]
     async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<()> {
         use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
-        use rtdb_fold_persisted::{catalog::unit_fingerprint, snapshot::masked_stored_event};
+        use rtdb_catalog::unit_fingerprint;
+        use rtdb_fold_persisted::snapshot::masked_stored_event;
         use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, unit_digest::UnitDigest};
 
         let memory = MemoryBudget::new(8 << 20);

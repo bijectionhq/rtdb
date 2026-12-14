@@ -20,7 +20,8 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use rtdb_value::coord::Cut as Basis;
 
-use crate::{history::DbHead, meta::{Defined, ForkCap, Map}};
+use crate::{history::DbHead, meta::{Defined, Map}};
+use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Lineage};
 

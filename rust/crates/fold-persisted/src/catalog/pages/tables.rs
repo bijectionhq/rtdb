@@ -9,7 +9,7 @@ use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
     PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
 };
-use crate::catalog::{CatalogMasks, TableCatalog};
+use rtdb_catalog::{CatalogMasks, TableCatalog};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {

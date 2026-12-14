@@ -2,13 +2,14 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::basis::RestoreLink;
-use {rtdb_value::coord::Version, crate::catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
+use {rtdb_value::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
 use rtdb_fold_core::ancestry::Ancestor;
 
-use crate::meta::{ForkCap, Map};
+use rtdb_catalog::ForkCap;
+use crate::meta::Map;
 
 use super::Restore;
 

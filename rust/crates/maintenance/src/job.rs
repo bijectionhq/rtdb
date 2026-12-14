@@ -1,10 +1,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::CatalogTrie;
+use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::meta::ForkCap;
+use rtdb_catalog::ForkCap;
 use rtdb_store::ExpectedObject;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}};

@@ -34,7 +34,7 @@ use rtdb_format::metadata::MetadataNode;
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
+use rtdb_catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 #[cfg(test)]
 use rtdb_fold_persisted::live::IndexBatch;
@@ -978,7 +978,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     }
 
     fn published_fixture_trie(key: &TrieKey, data_size: usize, first_object: u64) -> CatalogTrie {
-        use rtdb_fold_persisted::catalog::proto::publication;
+        use rtdb_catalog::proto::publication;
         use rtdb_value::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
@@ -1009,7 +1009,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn a_published_trie_is_read_under_its_descriptor_object_names() {
-        use rtdb_fold_persisted::catalog::proto::publication;
+        use rtdb_catalog::proto::publication;
         use rtdb_value::object::PhysicalObjectName;
 
         let units = MemoryUnits::new();
@@ -1466,7 +1466,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_page() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = absorbed_fixture_snapshot(&state);
-        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_none()));
+        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.intrinsic_artefact(rtdb_catalog::derived::entity_history::DESCRIPTOR).is_none()));
         let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
         let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
         execution.analysis = Some(Arc::clone(&analysis));
@@ -1668,7 +1668,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             cancellation: &execution.context.cancellation,
             basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
-        let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_fold_persisted::meta::ForkCap { at: 2, position: 1, system_time: Timestamp(150) }));
+        let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_catalog::ForkCap { at: 2, position: 1, system_time: Timestamp(150) }));
         let mut visited = Vec::new();
         primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
             visited.push((event.header.system_from, event.header.op));

@@ -131,7 +131,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+        "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
         "R97 retained registration uses stored attachments and skips held postings": "(?s)pub fn unit_anchor_keys_of\\(.*?require_hold_selected\\(table, event, memory\\)\\?;\\s*if event\\.header\\(\\)\\.op != EventOp::Put \\|\\| is_held_units\\(table\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let Some\\(\\(Value::List\\(attachments\\), _charge\\)\\) = read_put_column\\(event, UNITS, memory\\)\\?.*?Value::Binary\\(unit\\) => Some\\(UnitAnchorKey::of\\(unit\\)\\)"

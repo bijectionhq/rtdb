@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::catalog::publish::ForkEdge;
+use rtdb_catalog::{ForkCap, publish::ForkEdge};
 use prost::Message;
 use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
@@ -18,10 +18,19 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use {
-    crate::{meta::{BranchTable, Carried, CountRange, Defined, ForkCap, GroupedCount, HistoryAccess, IndexDefinition, Map}, proto, schemas::{CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID, DEFINITIONS_SNAPSHOT_NAME, ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_CUT_SNAPSHOT_ID, HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME, LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME}, scoped_hold::{PublicationAddress, ScopedHold}, sections::{FlushCut, Punctured, RootPublish}},
-    rtdb_value::labels::Visibility,
+use crate::{
+    meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, HistoryAccess, IndexDefinition, Map},
+    proto,
+    schemas::{
+        CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID,
+        DEFINITIONS_SNAPSHOT_NAME, ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_CUT_SNAPSHOT_ID,
+        HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME,
+        LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
+    },
+    scoped_hold::{PublicationAddress, ScopedHold},
+    sections::{FlushCut, Punctured, RootPublish},
 };
+use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
@@ -81,7 +90,7 @@ impl Schema for HeadWitness {
 pub struct CatalogHead {
     pub(crate) punctured: Vec<Punctured>,
     pub(crate) pending_flush_cut: Option<FlushCut>,
-    pub(crate) last_root_publish: Option<crate::catalog::publish::RootPublish>,
+    pub(crate) last_root_publish: Option<rtdb_catalog::publish::RootPublish>,
 }
 
 impl CatalogHead {
@@ -89,7 +98,7 @@ impl CatalogHead {
 
     pub fn pending_flush_cut(&self) -> Option<FlushCut> { self.pending_flush_cut }
 
-    pub fn last_root_publish(&self) -> Option<&crate::catalog::publish::RootPublish> { self.last_root_publish.as_ref() }
+    pub fn last_root_publish(&self) -> Option<&rtdb_catalog::publish::RootPublish> { self.last_root_publish.as_ref() }
 
     pub(crate) fn puncture(&mut self, punctured: Punctured) { self.punctured.push(punctured); }
 

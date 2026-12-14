@@ -47,7 +47,7 @@ impl SegmentUnits {
     pub fn observe_page(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let events = EventBatch::new(batch.clone())?;
         for row in 0..events.len() {
-            for digest in encoded_unit_digests(&events.borrow_event(row)?, self.columns, memory)? {
+            for digest in crate::encoded_unit_digests(&events.borrow_event(row)?, self.columns, memory)? {
                 self.observe_unit(digest, memory)?;
             }
         }
@@ -178,7 +178,7 @@ pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory
 
 fn pre_cutover(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::PRE_CUTOVER_HELD, message.to_owned()) }
 
-pub(crate) fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<UnitDigest>> {
+pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec<UnitDigest>> {
     let Some(Value::List(units)) = first else { return Ok(Vec::new()) };
     if columns == [HELD_POSTING_UNITS] {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A held posting has an invalid erasure-unit digest");

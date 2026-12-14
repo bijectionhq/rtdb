@@ -166,7 +166,7 @@ pub async fn indexed_guard_part(
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
     use IndexedGuardError::History;
 
-    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
             if let Some(since) = since {
@@ -765,7 +765,7 @@ pub async fn witness_part_for_tables(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: OwnsTablePlace<'_>,
 ) -> Result<WitnessPart> {
-    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
             witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), false)
@@ -856,7 +856,7 @@ pub async fn live_witness(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
 ) -> Result<super::LiveWitness> {
-    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
             witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)

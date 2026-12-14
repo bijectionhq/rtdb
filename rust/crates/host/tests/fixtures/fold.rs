@@ -8,10 +8,9 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_value::object::published_object_key;
-use {
-    rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}},
-    rtdb_value::labels::Visibility,
-};
+use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}};
+use rtdb_catalog::{CatalogEvent, TableCatalog};
+use rtdb_value::labels::Visibility;
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
     trie::TrieConfig,

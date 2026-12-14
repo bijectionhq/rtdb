@@ -157,7 +157,7 @@ mod tests {
     use super::*;
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::SystemColumn;
-    use crate::catalog::TableCatalog;
+    use rtdb_catalog::TableCatalog;
 
     #[test]
     fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {

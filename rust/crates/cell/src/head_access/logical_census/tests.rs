@@ -141,9 +141,8 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
 async fn recount_parked_docs(
     fixture: &Fixture, head: &Versioned<Head>, register: &CensusRegister, ids: &[i64],
 ) -> (BTreeMap<String, rtdb_fold_persisted::census::Totals>, rtdb_fold_persisted::census::Totals) {
-    use rtdb_fold_persisted::{
-        census::Totals, persisted::{ReadKey, prefetch}, catalog::Admission,
-    };
+    use rtdb_fold_persisted::{census::Totals, persisted::{ReadKey, prefetch}};
+    use rtdb_catalog::Admission;
     use rtdb_format::event::StoredOperation;
 
     let reader = fixture.inventory.0.recorded_reader_at_head(fixture.log.clone(), head.clone()).await.unwrap();

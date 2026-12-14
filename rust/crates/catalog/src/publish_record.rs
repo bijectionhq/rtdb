@@ -4,8 +4,8 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, V
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
-use crate::catalog::publish::{LiveFile, Publication};
-use crate::catalog::proto::{self, publication};
+use crate::publish::{LiveFile, Publication};
+use crate::proto::{self, publication};
 use rtdb_format::table_keys::TrieKey;
 
 /// The record of what a unit's stored bytes are sealed under, if they are sealed.
@@ -466,7 +466,7 @@ impl PublishRecord {
     pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
 
     /// Validated files in output order.
-    pub(super) fn files(&self) -> &[LiveFile] { &self.files }
+    pub fn files(&self) -> &[LiveFile] { &self.files }
 
     /// The live tries a derived publication extends; empty for any other publication.
     pub fn derivations(&self) -> &[Derivation] { &self.derivations }

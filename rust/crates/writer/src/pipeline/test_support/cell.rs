@@ -1,5 +1,6 @@
 use rtdb_erasure::{ByReachability, Collected, ErasureOptions, ErasureStorage, ParkedFloorReader, Reclamation};
-use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, catalog::Successors};
+use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
+use rtdb_catalog::Successors;
 use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::reclaim::DomainReclaim;
@@ -8,7 +9,7 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
 use rtdb_keys::StorageDomain;
-use rtdb_fold_persisted::catalog::Limits;
+use rtdb_catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore, probe::Probe};
@@ -308,7 +309,7 @@ impl Cell {
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
             Arc::new(FixtureCollection(passes.clone())),
-            rtdb_fold_persisted::derived::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
+            rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
             Arc::clone(&storage.settings().memory),
             storage.settings().erase_ledger_bytes,
             Arc::clone(&storage.settings().monotonic),

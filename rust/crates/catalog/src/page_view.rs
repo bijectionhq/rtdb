@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::catalog::proto::publication;
+use crate::proto::publication;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 

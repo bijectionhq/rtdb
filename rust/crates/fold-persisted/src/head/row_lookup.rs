@@ -77,7 +77,7 @@ impl HeadState {
         ].into();
         let rows = read_with_limit(&open, storage, &keys, open.cut(), 64 << 20).await?;
 
-        let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_ROW, "A typed row or its definition does not decode");
+        let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, "A typed row or its definition does not decode");
         let Some(StoredOperation::Put(definition)) = rows.point(&registry, definition_iid)?.iter()
             .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
             else { return Ok(None) };

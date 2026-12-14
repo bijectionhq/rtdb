@@ -138,7 +138,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/registry.rs"
+        "rust/crates/catalog/src/registry.rs"
       ],
       "require": {
         "an ordinal ending at the time floor is still retained": "(?s)fn without_definitions_ended_before\\(.*?\\.filter\\(\\|\\(_, held\\)\\| held\\.ended\\.is_some_and\\(\\|ended\\| ended < floor\\)\\)"
@@ -146,7 +146,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+        "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
         "a fork cap includes positioned assertions only through its time and version": "(?s)\\(time, position\\.unwrap_or\\(0\\)\\) <= \\(self\\.system_time, self\\.position\\).*?let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);.*?header\\.op != rtdb_value::time::EventOp::Erase && !self\\.includes\\(header\\.system_from, position\\)"

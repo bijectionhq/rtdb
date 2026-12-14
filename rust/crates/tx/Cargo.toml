@@ -16,6 +16,7 @@ rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
+rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-columnar.workspace = true

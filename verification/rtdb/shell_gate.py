@@ -687,7 +687,7 @@ class ShellTests(unittest.TestCase):
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("a top page refuses the retired anchor-table reference",
-             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::super::extension::retired_layout());",
+             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(rtdb_catalog::retired_layout());",
              "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;"),
             ("a reserved protobuf field is refused before decode",
              'return Err(Status::invalid_argument("Message carries a retired protobuf field"));',
@@ -2646,13 +2646,13 @@ class ShellTests(unittest.TestCase):
              '*earliest = (*earliest).min(erase_by);',
              ('*earliest = (*earliest).max(erase_by);',)),
             ('a flushed file writes its exact unit set beside it (K11)',
-             'rtdb_fold_persisted::catalog::put_unit_set(store, names.next(), &evidence.set).await?;',
+             'rtdb_catalog::put_unit_set(store, names.next(), &evidence.set).await?;',
              ('None;',)),
             ('a flushed descriptor names its unit set (K11)',
              'artefacts: unit_set.into_iter().collect(),',
              ('',)),
             ('a compaction output writes its exact unit set beside it (K11)',
-             'rtdb_fold_persisted::catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;',
+             'rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;',
              ('None;',)),
             ('a compaction descriptor names its unit set (K11)',
              'artefacts: unit_set.into_iter().collect(),',
@@ -16846,7 +16846,7 @@ class ShellTests(unittest.TestCase):
              ("Effect::Put { .. } => Vec::new().into_iter()",)),
             (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
              "for unit in unit_anchor_keys_of(table, event, memory)? {",
-             ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
+             ("for unit in rtdb_catalog::event_units(event, memory)? {",)),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
         self.check_rejected_replacements(

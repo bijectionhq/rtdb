@@ -35,7 +35,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
-use crate::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
 use {
@@ -46,13 +46,14 @@ use {
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::catalog::Decision;
+use rtdb_catalog::{Decision, NoSuccessors, Successors};
 
-use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement};
+use rtdb_catalog::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement};
 use rtdb_value::cell::CellMask;
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
-use crate::catalog::{SketchDrop, SketchGeneration, TableCatalog};
+use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
+pub mod publication_view;
 pub mod read;
 mod root;
 mod census_pages;
@@ -176,7 +177,7 @@ impl CatalogDelta {
         let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
         if top.extension_refs.is_some() {
-            return Err(crate::catalog::extension::missing_admission());
+            return Err(rtdb_catalog::missing_admission());
         }
         top.require_distinct_table_oids()?;
         let TopDependencies { meta, census, schema, stats, sketches, tables } = top.dependencies();
@@ -308,7 +309,7 @@ pub struct BoundedCatalog {
     tables: TopTables,
     cache: Arc<PageCache>,
     /// The successors [`BoundedCatalog::tries`] follows from each file to the descriptor a reader opens.
-    successors: Arc<dyn super::Successors>,
+    successors: Arc<dyn Successors>,
     /// The column sketches of an erase-absorbing publication's outputs, read ahead of the synchronous step that folds
     /// it, as a table's leaves are; not part of the image.
     absorbed: Option<Arc<AbsorbedSketches>>,
@@ -390,7 +391,7 @@ impl TableTries {
         Self { table: table.clone(), files, last_erase }
     }
 
-    async fn follow(mut self, successors: &dyn super::Successors) -> Result<Self> {
+    async fn follow(mut self, successors: &dyn Successors) -> Result<Self> {
         for file in &mut self.files {
             let descriptor = successors.follow(&file.descriptor).await?;
             descriptor.require_held_unit_evidence(&self.table)?;
@@ -413,7 +414,7 @@ impl BoundedCatalog {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore { objects: store, names, codec: &crate::BaseHead }, root: RootImage::empty(database_id), schema: Arc::new(schema),
             sketches: SketchImages::default(), tables: TopTables::default(), cache,
-            successors: Arc::new(super::NoSuccessors), absorbed: None }
+            successors: Arc::new(NoSuccessors), absorbed: None }
     }
 
     pub(crate) fn using_head_codec(&self, codec: &'static dyn crate::HeadExtension) -> Self {
@@ -528,10 +529,10 @@ impl BoundedCatalog {
     }
 
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
-    pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
+    pub fn with_successors(&self, successors: Arc<dyn Successors>) -> Self { Self { successors, ..self.clone() } }
 
     /// The successors [`BoundedCatalog::tries`] follows.
-    pub fn successors(&self) -> &Arc<dyn super::Successors> { &self.successors }
+    pub fn successors(&self) -> &Arc<dyn Successors> { &self.successors }
 
     /// This catalog with the oids `allocated` gave since it was folded, by the transactions its head has staged, so a
     /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.

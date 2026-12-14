@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::read::{Read, ReadCut};
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
-use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 const READ_SET_MISS: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/read-set-miss", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));

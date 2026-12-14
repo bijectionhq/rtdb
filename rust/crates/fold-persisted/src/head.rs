@@ -10,11 +10,12 @@ use {
     rtdb_value::object::ObjectRef, rtdb_value::coord::SpaceId,
 };
 
-use crate::catalog::{CatalogTrie, TrieCatalog};
+use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
-use crate::catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
+use crate::catalog::{BoundedCatalog, PageCache, TableTries};
+use rtdb_catalog::{CatalogEvent, CatalogRefusal};
 use crate::live::LiveIndex;
-use crate::catalog::TableCatalog;
+use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::{RestoreRecord, UnitAnchor};
@@ -227,7 +228,7 @@ impl HeadState {
     }
 
     /// This head reading its files through `successors` for the reading database.
-    pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
+    pub fn following(&self, successors: Arc<dyn rtdb_catalog::Successors>) -> Self {
         self.clone().with_catalog(Arc::new(self.catalog().with_successors(successors)))
     }
 
@@ -628,7 +629,7 @@ impl HeadState {
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot().lineage_keys().stats_seed();
-        let mut delta = crate::catalog::TableMeta::default();
+        let mut delta = rtdb_catalog::TableMeta::default();
         let mut erased = false;
         for live in &tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
@@ -805,11 +806,11 @@ mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::event::{StoredEvent, StoredOperation};
-    use crate::catalog::{PublishRecord, proto::publication};
+    use rtdb_catalog::{PublishRecord, proto::publication};
     use rtdb_format::table_keys::TrieKey;
     use {
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
-        rtdb_value::object::{ObjectName, ObjectRef}, crate::catalog::publish::Publication,
+        rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
     };
 
     use super::*;
@@ -912,7 +913,7 @@ mod tests {
         let indexes = restored.snapshot().trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
-            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(crate::meta::ForkCap { at: 5, position: 1, system_time: Timestamp(1) }));
+            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(rtdb_catalog::ForkCap { at: 5, position: 1, system_time: Timestamp(1) }));
         }
     }
 
@@ -936,7 +937,7 @@ mod tests {
     struct Followed;
 
     #[async_trait::async_trait]
-    impl crate::catalog::Successors for Followed {
+    impl rtdb_catalog::Successors for Followed {
         async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
             let mut followed = file.as_ref().clone();
             followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
@@ -947,8 +948,8 @@ mod tests {
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
         head.snapshot().trie_entries(&docs()).iter().any(|trie| match &trie.objects {
-            crate::catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
-            crate::catalog::TrieObjects::Keyed => true,
+            rtdb_catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
+            rtdb_catalog::TrieObjects::Keyed => true,
         })
     }
 
@@ -1004,7 +1005,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_catalog_apply_returns_the_replay_noop() {
-        use crate::catalog::Decision;
+        use rtdb_catalog::Decision;
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (_, both) = flushed_head(&store);
@@ -1067,7 +1068,7 @@ mod tests {
         let registered = empty.catalog().with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let flushed = head.step(Version(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::catalog::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
+        let (taints, _notice) = rtdb_catalog::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Version(5), &taints[0]).unwrap();
         (flushed, erased)
     }
@@ -1179,7 +1180,7 @@ mod tests {
         let drop = CatalogEvent::DropSketches(vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Version(1_000), &drop).unwrap();
         let meta = dropped.catalog().table_catalog().metadata(&docs()).cloned().unwrap();
-        assert_eq!(meta.sketches_dropped, Some(crate::catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
+        assert_eq!(meta.sketches_dropped, Some(rtdb_catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot().column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }

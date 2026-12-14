@@ -2,7 +2,7 @@
 //! the same staged write as their transaction, read back through the decision's read set.
 
 use rtdb_format::log_record::RecordFacts;
-use rtdb_fold_persisted::catalog::Admission;
+use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
 

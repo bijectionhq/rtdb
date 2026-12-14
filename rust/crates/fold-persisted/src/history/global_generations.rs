@@ -174,7 +174,8 @@ mod tests {
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     use super::*;
-    use crate::{catalog::{publish::ForkEdge, roots::base_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
+    use rtdb_catalog::publish::ForkEdge;
+    use crate::{catalog::roots::base_inventory, history::{DbHead, restore::Restore}, meta::HeadLimits};
 
     #[test]
     fn global_generations_checkpoint_and_restore_at_the_selected_version() {

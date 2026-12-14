@@ -12,11 +12,9 @@ use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{
-    catalog::{CatalogTrie, unit_anchor_keys_of, held_copy_source, is_held_units, require_hold_selected},
-    io::{open_input, read_page},
-    persisted::{DataProjection, route_pages},
-};
+use rtdb_catalog::{CatalogTrie, unit_anchor_keys_of, held_copy_source, require_hold_selected, io::{open_input, read_page}};
+use rtdb_typed::seek::is_held_units;
+use rtdb_fold_persisted::persisted::{DataProjection, route_pages};
 use rtdb_format::{batch::EventBatch, event::PageEvent, table_keys::TableSlug};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
@@ -50,7 +48,7 @@ impl FileAttachments {
     /// `_units`. A held posting attaches
     /// nothing of its own: it carries the units its copy's own row registers.
     ///
-    /// Refused [`rtdb_fold_persisted::errors::PRE_CUTOVER_HELD`] by a held copy or posting that predates its hold's unit: the
+    /// Refused [`rtdb_catalog::errors::PRE_CUTOVER_HELD`] by a held copy or posting that predates its hold's unit: the
     /// first split registers no such state, and nothing backfills it (hard cutover).
     pub fn observe(&mut self, events: &[PageEvent], table: &TableRef, locate: Locate<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
         self.observe_selected(events, table, locate, &|_| true, memory)
@@ -260,7 +258,7 @@ mod tests {
     /// source row's cell, where a live write of the copy registers them: never at the copy's own iid's cell, never at `Home`.
     #[test]
     fn a_held_file_registers_each_copy_by_its_hold_and_generation_units_at_its_source_cell() {
-        let hold = rtdb_fold_persisted::catalog::hold_unit(b"hold-1");
+        let hold = rtdb_typed::erase::hold_unit(b"hold-1");
         let page = held_page(COPY, b"hold-1", &[hold.clone(), generation()], &[b"plain".to_vec(), generation()]);
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
@@ -271,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_scoped_scan_selects_a_held_copy_by_its_source_cell() {
-        let hold = rtdb_fold_persisted::catalog::hold_unit(b"hold-1");
+        let hold = rtdb_typed::erase::hold_unit(b"hold-1");
         let page = held_page(COPY, b"hold-1", &[hold.clone(), generation()], &[generation()]);
         let memory = MemoryBudget::new(1 << 20);
         let events = EventBatch::new(page).unwrap().page_events().unwrap();
@@ -307,7 +305,7 @@ mod tests {
         let old = held_page(COPY, b"hold-1", &[b"plain".to_vec()], &[b"plain".to_vec()]);
         let mut found = FileAttachments::default();
         let refused = found.observe_page(&old, &held(), Locate::HeldSource(&locate_source), &memory).unwrap_err();
-        assert_eq!(refused.code, rtdb_fold_persisted::errors::PRE_CUTOVER_HELD);
+        assert_eq!(refused.code, rtdb_catalog::errors::PRE_CUTOVER_HELD);
         assert!(found.attaches.is_empty(), "nothing registers from a refused file");
     }
 
@@ -320,6 +318,6 @@ mod tests {
         let page = build_event_batch(&[event(COPY, 1, posting)], Some(fields), None).unwrap();
         let refused = FileAttachments::default()
             .observe_page(&page, &TableRef::new("sys", "held$units"), Locate::Iid, &MemoryBudget::new(1 << 20)).unwrap_err();
-        assert_eq!(refused.code, rtdb_fold_persisted::errors::PRE_CUTOVER_HELD);
+        assert_eq!(refused.code, rtdb_catalog::errors::PRE_CUTOVER_HELD);
     }
 }

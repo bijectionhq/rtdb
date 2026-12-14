@@ -4,8 +4,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use imbl::OrdMap;
-use crate::catalog::{PublishRecord, proto::publication};
-use crate::catalog::Decision;
+use crate::{PublishRecord, proto::publication};
+use crate::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_value::cell::{CellMask, CellRange};
@@ -66,7 +66,7 @@ pub struct Publication {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Life {
     /// A position in the producer's log; a reader compares it only as [`Life::admitted_in`] its own.
-    pub(super) admitted: Version,
+    pub admitted: Version,
     pub removed: Option<Version>,
     pub first: Version,
     /// A catalog that reads a file another database id admitted has inherited it.
@@ -146,7 +146,7 @@ impl LiveFile {
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
     pub(super) fn into_meta(self) -> FileMeta { self.meta }
-    pub(super) fn through(&self) -> Version { self.through }
+    pub fn through(&self) -> Version { self.through }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
@@ -311,7 +311,7 @@ impl TableCat {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
-            let adds = |derivation: &crate::catalog::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, file)| !held(live, *name, file));
+            let adds = |derivation: &crate::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, file)| !held(live, *name, file));
             if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
                 .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
             {
@@ -436,12 +436,12 @@ impl TableCat {
     }
 
     /// Admits all of a retired owner's escrow block files alongside the receiving owner's own block files.
-    pub(super) fn compose_merge_blocks(&self, at: Version, place: Version, own: SpaceId, giver: Option<(&TableCat, SpaceId)>) -> Self {
+    pub fn compose_merge_blocks(&self, at: Version, place: Version, own: SpaceId, giver: Option<(&TableCat, SpaceId)>) -> Self {
         self.compose_merge_share(at, place, own, &CellMask::default(), &CellMask::all(), giver)
     }
 
     /// Carries the moved receipt cells while preserving Home's retry-key rows.
-    pub(super) fn compose_merge_receipts(
+    pub fn compose_merge_receipts(
         &self, at: Version, place: Version, own: SpaceId, moved: &CellMask, giver: Option<(&TableCat, SpaceId)>,
     ) -> Self {
         self.compose_merge_share(at, place, own, &CellMask::default(), moved, giver)
@@ -860,7 +860,7 @@ mod tests {
     fn a_composed_file_keeps_its_segment_unit_filter() {
         // SHARD-v2 R53: a merge admits the giver's files by reference, so a file's no-false-negative unit filter travels
         // with its descriptor; an absent filter stays absent (unknown membership).
-        let filter = crate::catalog::SegmentUnits::default().finish().unwrap().filter;
+        let filter = crate::SegmentUnits::default().finish().unwrap().filter;
         let filtered = |seq: u64| {
             let p = flush(0, 5, seq);
             let outputs = p.outputs.iter().map(|output| publication::File {
@@ -992,7 +992,7 @@ mod tests {
         }
     }
     fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        crate::catalog::derived_publication(TABLE, Version(base),
+        crate::derived_publication(TABLE, Version(base),
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
     fn artefacts_of(cat: &TableCat, trie: u64) -> Vec<ObjectName> {
@@ -1013,8 +1013,8 @@ mod tests {
 
         let second = extended.publish(Version(10), PRODUCER, PRODUCER, &derive(9, &[(1, derived(1, 51, 1))]), MergeFence::NONE).unwrap();
         assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
-        let merge = crate::catalog::derived_retirement(TABLE, Version(10),
-            vec![crate::catalog::Retirement::File(name(50)), crate::catalog::Retirement::File(name(51))],
+        let merge = crate::derived_retirement(TABLE, Version(10),
+            vec![crate::Retirement::File(name(50)), crate::Retirement::File(name(51))],
             vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
         assert_eq!(second.decide(Version(11), PRODUCER, &merge, MergeFence::NONE), Decision::Applied);
         let merged = second.publish(Version(11), PRODUCER, PRODUCER, &merge, MergeFence::NONE).unwrap();
@@ -1061,11 +1061,11 @@ mod tests {
         file.metadata.as_mut().unwrap().definition_ordinal = Some(16_390);
         file
     }
-    fn retirement(version: u64) -> crate::catalog::Retirement {
-        crate::catalog::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
+    fn retirement(version: u64) -> crate::Retirement {
+        crate::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        crate::catalog::derived_retirement(TABLE, Version(base), vec![retirement(version)],
+        crate::derived_retirement(TABLE, Version(base), vec![retirement(version)],
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
 
@@ -1096,7 +1096,7 @@ mod tests {
         let replaced = catalog.publish(Version(8), PRODUCER, PRODUCER, &replacement, MergeFence::NONE).unwrap();
         assert_eq!(artefacts_of(&replaced, 1), vec![name(51)]);
         assert_eq!(replaced.decide(Version(9), PRODUCER, &replacement, MergeFence::NONE), Decision::AlreadyApplied);
-        assert!(crate::catalog::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
+        assert!(crate::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
             "a publication does not add a file of a version it retires");
     }
 }

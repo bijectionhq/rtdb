@@ -3,7 +3,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
+use crate::catalog::{BoundedCatalog, root_name};
+use rtdb_catalog::CatalogEvent;
 use crate::head::HeadState;
 use crate::HeadExtension;
 use crate::live::LiveIndex;
@@ -15,11 +16,12 @@ use crate::persisted::{BasisHead, BasisRequest, open_basis};
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::{TransactionKey, TxId}},
-    rtdb_value::object::ObjectRef, crate::catalog::publish::{ForkEdge, RootPublish},
+    rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
 
-use crate::catalog::{PageCache, Successors, database_id};
+use crate::catalog::{PageCache, database_id};
+use rtdb_catalog::Successors;
 use rtdb_seal::layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 
@@ -535,7 +537,7 @@ mod tests {
     struct NoneFollowed;
 
     impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &DbHead) -> Arc<dyn crate::catalog::Successors> { Arc::new(crate::catalog::NoSuccessors) }
+        fn of(&self, _: &DbHead) -> Arc<dyn rtdb_catalog::Successors> { Arc::new(rtdb_catalog::NoSuccessors) }
     }
 
     fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -676,7 +678,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pinned_root_opens_at_the_exact_version_below_it() {
-        use crate::catalog::{PublishRecord, TableCatalog, proto::publication, publish::Publication, sealed_under};
+        use rtdb_catalog::{PublishRecord, TableCatalog, proto::publication, publish::Publication, sealed_under};
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
         use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};

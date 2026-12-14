@@ -6,10 +6,11 @@ use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
-use rtdb_fold_persisted::catalog::proto::publication;
+use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
-use rtdb_fold_persisted::catalog::CatalogTrie;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors, database_id};
+use rtdb_catalog::CatalogTrie;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_index::generation::{router_models_table, router_section_identity};
@@ -533,7 +534,7 @@ mod tests {
     #[test]
     fn a_negative_segment_filter_only_excludes_exact_typed_data_targets() {
         use rtdb_fold_core::erasure::EraseMark;
-        use rtdb_fold_persisted::catalog::SegmentUnits;
+        use rtdb_catalog::SegmentUnits;
         use std::collections::BTreeMap;
 
         let rows = TableRef::new("app", "rows");
@@ -569,7 +570,7 @@ mod tests {
         assert_eq!(selected.slot(&table, iid, version.time, version.version, version.ordinal), Some(Slot::Tombstone));
         assert_eq!(subjects.slot(&table, iid, version.time, version.version, version.ordinal), None);
         let units = [UnitDigest::of(b"closed").0];
-        let old = rtdb_fold_persisted::catalog::SegmentUnits::default().finish().unwrap();
+        let old = rtdb_catalog::SegmentUnits::default().finish().unwrap();
         let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
         assert!(may_hold_attachment_versions(&table, &file, &units).is_err());
         assert!(!may_hold_attachment_versions(&TableRef::new("app", "rows"), &file, &units).unwrap());
@@ -621,7 +622,7 @@ mod tests {
     }
 
     fn history() -> ArtefactRecord {
-        ArtefactRecord { kind: Some(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
+        ArtefactRecord { kind: Some(rtdb_catalog::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
     }
 
     fn search() -> ArtefactRecord {

@@ -220,7 +220,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let held = self.placement(&table);
         if held == class { return Ok(()); }
         if !held.is_home() || class.is_home() {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
+            return Err(Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
         }
         self.tables.entry(table).or_default().placement = class;
         Ok(())
@@ -855,7 +855,7 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
     assert_eq!(write.placement(), &class);
     let place = keys.place_of(&class, &EntityId::String("acme".into()));
     assert_eq!(write.batch().unwrap().view().read_event(0).unwrap().iid, keys.table(&orders).at(place, &id));
-    let registered = staged.register_tables(&crate::catalog::TableCatalog::default()).unwrap();
+    let registered = staged.register_tables(&rtdb_catalog::TableCatalog::default()).unwrap();
     assert_eq!(registered.placement(&orders), &class);
     assert_eq!(registered.placement(&TableRef::new("public", "docs")), &PlacementClass::Home);
 }

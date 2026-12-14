@@ -1,9 +1,9 @@
-use rtdb_fold_persisted::catalog::{Admission, PublishRecord, proto::publication};
+use rtdb_catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_seal::layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
-use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
@@ -69,7 +69,7 @@ impl SegmentCompactor {
                 return Err(crate::closed());
             }
             let meta = self.put_fresh(&mut names, &FIXED, meta_file).await?;
-            let unit_set = rtdb_fold_persisted::catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
+            let unit_set = rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
             files.push(publication::File {
                 artefacts: unit_set.into_iter().collect(),
                 data: Some(data),
@@ -206,7 +206,7 @@ pub(crate) async fn put_section(
         identity: Some(key.identity.to_vec()),
         generation: Some(key.generation),
         object: Some(publication::PhysicalObject {
-            sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.history_name().into()),
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),

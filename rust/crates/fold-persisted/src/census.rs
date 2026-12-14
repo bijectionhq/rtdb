@@ -283,7 +283,7 @@ pub fn index_bytes(
     key_bytes: u64,
 ) -> Result<u64> {
     let Some(definition) = definition else { return Ok(0); };
-    let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A live census row has no measurable key or value");
+    let invalid = || Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, "A live census row has no measurable key or value");
     let add = |total: &mut u64, bytes: u64| -> Result<()> {
         *total = total.checked_add(bytes).ok_or_else(invalid)?;
         Ok(())
@@ -327,7 +327,7 @@ pub fn measure(
     definition: Option<&crate::meta::BranchTable>,
     mut cells: StructFields<Value>,
 ) -> Result<(Vec<u8>, RowSize)> {
-    let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A live census row has no measurable key or value");
+    let invalid = || Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, "A live census row has no measurable key or value");
     let id = match cells.get("_id").ok_or_else(invalid)? {
         Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key.clone()),
         value => value.owned_entity_id()?,

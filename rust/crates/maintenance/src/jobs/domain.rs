@@ -15,13 +15,15 @@ use futures::TryStreamExt;
 use rtdb_effects::Monotonic;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, roots::FollowedSuccessors};
-use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};
+use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, Successors};
+use rtdb_fold_persisted::derived_kinds::DerivedKinds;
+use rtdb_catalog::derived::DerivedPublisher;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{Repair, derive_section_runs, unsectioned};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
@@ -411,7 +413,7 @@ impl DomainJobs {
             }
         };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
-        rtdb_fold_persisted::catalog::derived_publication(oid, catalog.at(), vec![(file.meta.object.name, added)]).map(Some)
+        rtdb_catalog::derived_publication(oid, catalog.at(), vec![(file.meta.object.name, added)]).map(Some)
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.
@@ -441,7 +443,7 @@ impl DomainJobs {
             if retirements.is_empty() { continue; }
             replan = true;
             let entry = value.table_catalog().require_entry(&table)?;
-            rtdb_fold_persisted::io::retire_derived(publisher, entry, base, retirements).await?;
+            rtdb_catalog::io::retire_derived(publisher, entry, base, retirements).await?;
         }
         Ok(replan)
     }
@@ -537,7 +539,7 @@ mod tests {
     use std::time::Duration;
 
     use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_fold_persisted::catalog::ErasureStage;
+    use rtdb_catalog::ErasureStage;
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -579,7 +581,8 @@ mod tests {
 
     async fn check_legacy_erasure_rewrite(mixed: bool) -> Result<()> {
         use rtdb_blob::key::ObjectKey;
-        use rtdb_fold_persisted::{PartitionState, catalog::{CatalogEvent, TableCatalog, publish::Publication}};
+        use rtdb_fold_persisted::PartitionState;
+        use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
         use rtdb_format::{
             batch::{EventBatch, build_event_batch},
             event::{EventPositionLayout, StoredEvent, StoredOperation},
@@ -689,7 +692,7 @@ mod tests {
         assert!(!behind.throttled());
         let tries = catalog.tries(&table).await?;
         let [output] = tries.files() else { panic!("expected one live replacement") };
-        let key = rtdb_fold_persisted::catalog::CatalogTrie::published(&output.descriptor)?.data_key(&entry.slug)?;
+        let key = rtdb_catalog::CatalogTrie::published(&output.descriptor)?.data_key(&entry.slug)?;
         let bytes = store.read_object(&key, rtdb_store::ObjectRead::Whole).await?;
         let mut file = ArrowFile::open(bytes.to_vec().into(), None)?;
         assert_eq!(EventPositionLayout::from_schema(&file.schema()),

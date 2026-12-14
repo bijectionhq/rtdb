@@ -1518,9 +1518,9 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[tokio::test]
 async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_release() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_fold_persisted::catalog::TrieCatalog;
+    use rtdb_catalog::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
-    use rtdb_fold_persisted::catalog::TableCatalog;
+    use rtdb_catalog::TableCatalog;
     use rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}, value::Value};
 
     let memory = MemoryBudget::new(4 << 20);
@@ -1585,7 +1585,8 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 #[tokio::test]
 async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog() -> Result<()> {
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_fold_persisted::{catalog::{TableCatalog, TrieCatalog}, live::LiveIndex};
+    use rtdb_catalog::{TableCatalog, TrieCatalog};
+    use rtdb_fold_persisted::live::LiveIndex;
 
     let permit = Arc::new(());
     let source = Arc::downgrade(&permit);
@@ -1620,7 +1621,7 @@ async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog(
 #[cfg(test)]
 mod accelerator_tests {
     use rtdb_format::table_keys::TrieKey;
-    use rtdb_fold_persisted::catalog::{CatalogTrie, TrieCatalog};
+    use rtdb_catalog::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_value::coord::Version;
 
@@ -1630,7 +1631,7 @@ mod accelerator_tests {
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
         let tries = capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(rtdb_fold_persisted::meta::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
+            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(rtdb_catalog::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
         });
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
     }

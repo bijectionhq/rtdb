@@ -1,8 +1,8 @@
 use prost::Message;
-use {rtdb_value::object::ObjectName, crate::catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_value::object::ObjectName, rtdb_catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
-use crate::catalog::{PublishRecord, proto as catalog_pb};
+use rtdb_catalog::{PublishRecord, proto as catalog_pb};
 use rtdb_value::{
     coord::{Lsn, Version},
     error::{Anomaly, Result},
@@ -252,7 +252,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_value::object::ObjectRef, crate::catalog::publish::Publication};
+    use {rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
 
     fn name(seq: u64) -> ObjectName {
         ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([9; 32]), seq }
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn a_publish_adding_a_derived_file_with_no_planned_mark_is_refused() {
         use rtdb_format::trie::proto::ArtefactRecord;
-        use crate::catalog::proto::publication;
+        use rtdb_catalog::proto::publication;
         let derived = publication::DerivedFile {
             object: Some(publication::PhysicalObject {
                 sealed: None,
@@ -343,7 +343,7 @@ mod tests {
             metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
             planned: None,
         };
-        let unplanned = crate::catalog::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
+        let unplanned = rtdb_catalog::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
         assert!(CatalogPublish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
 
         let raw = proto::CatalogPublish {

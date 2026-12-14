@@ -1,8 +1,8 @@
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_fold_persisted::catalog::CatalogTrie;
+use rtdb_catalog::proto::publication;
+use rtdb_catalog::CatalogTrie;
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;

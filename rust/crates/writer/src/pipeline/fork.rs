@@ -22,7 +22,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_persisted::catalog::publish::RootPublish};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
@@ -142,7 +142,7 @@ impl Forks<'_> {
         filter: &ForkFilter, cut: Cut, staging: Option<&WritingForkStaging>,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::write_root;
-        use rtdb_fold_persisted::catalog::CatalogEvent;
+        use rtdb_catalog::CatalogEvent;
 
         let head = self.database.erasure().masked(&head);
         // The freshly materialized files belong to the child's aligned birth line.

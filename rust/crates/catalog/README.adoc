@@ -1,0 +1,3 @@
+= rtdb-catalog
+
+Owns the table and trie catalogs, publication records and decisions, the table registry, write pressure and derived artefacts.

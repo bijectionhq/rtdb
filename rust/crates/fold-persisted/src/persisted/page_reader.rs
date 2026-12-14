@@ -13,7 +13,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
-use crate::catalog::CatalogTrie;
+use rtdb_catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
 use crate::live::IndexBatch;
 
@@ -560,7 +560,7 @@ pub async fn held_versions_of(
         let events = EventBatch::new(batch)?;
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            if crate::catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| units.contains(&unit.0)) {
+            if rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| units.contains(&unit.0)) {
                 let header = event.header();
                 let charge = Arc::get_mut(&mut found._memory).expect("held selection owns its charge");
                 charge.grow_to(charge.bytes().saturating_add(128))?;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish.rs"
+        "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
         "composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3)": "\\.filter\\(\\|\\(name,\\s*_\\)\\|\\s*leaf\\.life\\.get\\(\\*name\\)\\.is_some_and\\(\\|life\\|\\s*life\\.admitted_in\\(own\\)\\s*<\\s*place\\)\\)[\\s\\S]*?\\(!reads\\.intersect\\(replaced\\)\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(\\*name,\\s*normalized\\(reads\\.minus\\(replaced\\),\\s*&span\\)\\)\\)",
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/trie_catalog.rs"
+        "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
         "every read of a masked file skips each event at a cell outside its mask, erases included (SHARD-v2 R60 P1 §5)": "self\\.fork_cap\\.is_some_and\\(\\|cap\\|\\s*cap\\.hides\\(header\\)\\)\\s*\\|\\|\\s*!self\\.owns\\(&header\\.iid\\)",

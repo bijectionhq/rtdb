@@ -1,0 +1,54 @@
+//! Table and trie catalogs, publication records and decisions, and derived artefacts.
+
+#![forbid(unsafe_code)]
+#![deny(clippy::disallowed_methods)]
+
+pub mod derived;
+pub mod errors;
+pub mod io;
+mod publication;
+mod erasure_behind;
+mod extension;
+mod page_view;
+mod pressure;
+pub mod publish;
+mod publish_record;
+mod registry;
+mod successors;
+mod taint;
+mod tiered_publication;
+mod trie_catalog;
+mod unit_filter;
+mod unit_set;
+
+pub use extension::{CatalogMasks, CatalogRefs};
+pub use extension::{missing_admission, required_extension, retired_layout};
+pub use page_view::{page_overlay, page_view};
+pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
+pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
+pub use publication::{Decision, PublicationRequest};
+pub use publish_record::{
+    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta,
+    sealed_under,
+};
+pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
+pub use registry::{
+    DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
+    TableCatalog, TableMeta, TableOids,
+};
+pub use successors::{NoSuccessors, Successors};
+pub use unit_filter::{
+    SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, require_hold_selected, unit_anchor_keys_of,
+};
+pub use unit_filter::attachment_digests;
+pub(crate) use unit_filter::encoded_unit_digests;
+pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
+pub use taint::{OwedNotice, Taint};
+pub use trie_catalog::{
+    CatalogTrie, ForkCap, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,
+};
+
+/// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.
+pub mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.fold.catalog.rs"));
+}

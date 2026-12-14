@@ -203,7 +203,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl JobBuilder for Unoffered {
-        async fn build(&self, _: &JobRequest, _: &CancellationToken) -> Result<Option<rtdb_fold_persisted::catalog::PublishRecord>> {
+        async fn build(&self, _: &JobRequest, _: &CancellationToken) -> Result<Option<rtdb_catalog::PublishRecord>> {
             Ok(None)
         }
     }

@@ -4,7 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::{catalog::Admission, history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
+use rtdb_catalog::Admission;
+use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
     derived::{IndexDeclaration, KindId},

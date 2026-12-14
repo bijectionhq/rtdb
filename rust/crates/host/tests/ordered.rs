@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 const ORDERED_KIND: &str = "ordered-index";
-use rtdb_fold_persisted::catalog::Decision;
+use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_database::attached::AttachmentAt;

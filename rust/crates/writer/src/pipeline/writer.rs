@@ -29,10 +29,10 @@ use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
-use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
+use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
@@ -929,7 +929,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_fold_persisted::derived::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_catalog::derived::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }
@@ -2332,7 +2332,7 @@ mod transact_kind_tests {
 
 #[cfg(test)]
 mod waiting_tests {
-    use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
+    use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_value::coord::Version};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{self as adapter, BoundedAdd}};
 
     use super::*;

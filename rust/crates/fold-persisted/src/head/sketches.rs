@@ -1,8 +1,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
-use crate::catalog::proto::publication;
-use crate::catalog::CatalogTrie;
+use rtdb_catalog::proto::publication;
+use rtdb_catalog::CatalogTrie;
 use crate::catalog::OutputSketches;
 use rtdb_store::ObjectRead;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget, rtdb_format::table_keys::TableSlug};

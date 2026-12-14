@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish_record.rs"
+        "rust/crates/catalog/src/publish_record.rs"
       ],
       "require": {
         "the writer overrides every artefact mark and missing marks count as old": "for\\s+artefact\\s+in\\s+wire\\.derivations\\.iter_mut\\(\\)\\.flat_map\\(\\|derivation\\|\\s+derivation\\.artefacts\\.iter_mut\\(\\)\\)\\s+\\{\\s+artefact\\.planned\\s+=\\s+Some\\(planned\\.clone\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(planned\\)\\s+=\\s+\\&self\\.planned\\s+else\\s+\\{\\s+return\\s+true\\s+\\};\\s+let\\s+newest\\s+=\\s+planned\\.ledgers\\.iter\\(\\)\\.find\\(\\|ledger\\|\\s+ledger\\.issuer\\.as_deref\\(\\)\\s+==\\s+Some\\(issuer\\.as_slice\\(\\)\\)\\)\\.and_then\\(\\|ledger\\|\\s+ledger\\.newest\\);\\s+newest\\.is_none_or\\(\\|newest\\|\\s+newest\\s+<\\s+position\\)"
@@ -169,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publication.rs"
+        "rust/crates/catalog/src/publication.rs"
       ],
       "require": {
         "a publication stamps the record with the held planning mark before releasing both to the writer": "Ok\\(\\(self\\.record\\.planned_under\\(&self\\.planned\\.0\\)\\?, self\\.planned\\)\\)"

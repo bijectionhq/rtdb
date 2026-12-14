@@ -3,7 +3,7 @@
 
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Taint};
+use rtdb_catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::sections::TextEraseCorrections;
 use rtdb_unit_store::cache::BufferPool;

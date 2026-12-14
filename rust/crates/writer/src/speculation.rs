@@ -11,12 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{
-    live::StagedWrite,
-    history::DbHead,
-    persisted::{ReadFootprint, ReadKey, ReadSet, prefetch},
-    catalog::Admission,
-};
+use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{ReadFootprint, ReadKey, ReadSet, prefetch}};
+use rtdb_catalog::Admission;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_keys::claims::ClaimVerifier;
@@ -452,7 +448,7 @@ impl SpeculativeHead {
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
         if write.retained_batch_bytes() > staging_room {
-            return Err(rtdb_fold_persisted::catalog::WritePressure::UnpublishedBytes.into_anomaly());
+            return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
         let entry = prepared.entry()?;
         let cut = prepared.cut();
@@ -719,7 +715,7 @@ mod tests {
             rtdb_effects::system::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let kernel = Request::Write(Box::new(request.clone()));
         let (head, keys) = head_state.read_keys_for(&kernel, None)?;
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
@@ -782,7 +778,7 @@ mod tests {
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_fold_persisted::persisted::prefetch(durable_head, &storage, &keys, durable_head.cut(), &mut admission).await?;
 
         let Lookup::Found(found) = head.tx_status(&prefetched, &key, None)? else {
@@ -805,7 +801,7 @@ mod tests {
             rtdb_effects::system::monotonic(),
         ));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let kernel = Request::Write(Box::new(timed));
         let (head, keys) = head_state.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
@@ -837,9 +833,9 @@ mod tests {
 
     #[tokio::test]
     async fn decide_kernel_stages_a_write_and_evaluates_publication() {
-        use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication};
+        use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication};
         use rtdb_fold_core::erasure::LedgerMark;
-        use rtdb_fold_persisted::catalog::PublishRecord;
+        use rtdb_catalog::PublishRecord;
         use rtdb_value::coord::Lsn;
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -911,7 +907,7 @@ mod tests {
         let mut head = speculative(&store);
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
         let mark = head.decision_snapshot().unwrap().mark;
         let request = Request::Write(Box::new(delete(&[1; 16])));
         let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();

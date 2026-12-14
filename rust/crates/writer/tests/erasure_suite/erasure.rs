@@ -49,7 +49,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
         }
     }
     assert!(cell.jobs.compaction_requests(CHILD, child.job_root().await.unwrap().unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
-    assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_fold_persisted::catalog::Decision::Applied)), "{applied:?}");
+    assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_catalog::Decision::Applied)), "{applied:?}");
     assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
 
     let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
@@ -432,7 +432,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's flushed trie lacks its entity history");
     let request = artefact(cell.jobs.artefact_requests(CHILD, child.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap());
     let built = cell.jobs.build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
@@ -447,7 +447,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let replanned = artefact(cell.jobs.artefact_requests(CHILD, child.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap());
     assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
     let rebuilt = cell.jobs.build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
-    assert_eq!(child.accept_job(replanned.clone(), JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(child.accept_job(replanned.clone(), JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
 }
 
 #[tokio::test]
@@ -684,7 +684,7 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
     let ledger = rtdb_erase_ledger::erase_ledger::listed(child.erase_site().await.unwrap().store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(child.erase_site().await.unwrap().store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
     let table = table();
-    let catalog = child.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = child.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut caught = 0;
@@ -820,7 +820,7 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
     let ledger = rtdb_erase_ledger::erase_ledger::listed(child.erase_site().await.unwrap().store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(child.erase_site().await.unwrap().store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
     let table = table();
-    let catalog = child.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = child.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut holding = 0;
@@ -915,11 +915,11 @@ struct Stored {
 
 /// The data objects `db`'s root publishes for the table, as it published them, past any successor.
 async fn published_data(db: &WriterHandle) -> Vec<Stored> {
-    let catalog = db.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = db.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
 }
 
-fn stored(object: &rtdb_fold_persisted::catalog::proto::publication::PhysicalObject) -> Stored {
+fn stored(object: &rtdb_catalog::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
     let name: rtdb_value::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
     let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
@@ -973,7 +973,7 @@ async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_b
 
 async fn source_file(
     catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, source: &Stored,
-) -> Arc<rtdb_fold_persisted::catalog::proto::publication::File> {
+) -> Arc<rtdb_catalog::proto::publication::File> {
     let tries = catalog.tries(&table()).await.unwrap();
     let file = tries.files().iter().find(|file| {
         file.descriptor.data.as_ref().is_some_and(|data| stored(data).key == source.key)
@@ -982,11 +982,11 @@ async fn source_file(
 }
 
 /// The source file as the reader opens it through successors and the key its data is read under.
-async fn followed_file(reader: &WriterHandle, source: &Stored) -> (Arc<rtdb_fold_persisted::catalog::proto::publication::File>, rtdb_blob::key::ObjectKey) {
+async fn followed_file(reader: &WriterHandle, source: &Stored) -> (Arc<rtdb_catalog::proto::publication::File>, rtdb_blob::key::ObjectKey) {
     let catalog = reader.applied_head().await.unwrap().catalog().clone();
     let descriptor = source_file(&catalog, source).await;
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-    let key = rtdb_fold_persisted::catalog::CatalogTrie::published(&descriptor).unwrap().data_key(&slug).unwrap();
+    let key = rtdb_catalog::CatalogTrie::published(&descriptor).unwrap().data_key(&slug).unwrap();
     (descriptor, key)
 }
 
@@ -997,7 +997,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let before = page_bytes(&units, &data.key).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let original = source_file(&catalog, &data).await;
     let holding = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
         .expect("the file has a page index");
@@ -1038,7 +1038,7 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 }
 
 /// The metadata `descriptor` names, opened.
-async fn opened_metadata(cell: &Cell, descriptor: &rtdb_fold_persisted::catalog::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
+async fn opened_metadata(cell: &Cell, descriptor: &rtdb_catalog::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
     let name: rtdb_value::object::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
     let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
@@ -1060,7 +1060,7 @@ fn leaves(metadata: &rtdb_format::metadata::MetadataFile) -> BTreeMap<usize, rtd
 /// A file's metadata as published and as its issuer reads it after the erase job, opened,
 /// and the seed its statistics hash under.
 async fn patched_metadata(cell: &Cell, writer: &WriterHandle, data: &Stored) -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_value::id::StatsSeed) {
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let original = source_file(&catalog, data).await;
     let before = opened_metadata(cell, &original).await;
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
@@ -1135,7 +1135,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
 #[tokio::test]
 async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the_erase_reached() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &data).await;
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
@@ -1155,7 +1155,7 @@ async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &data).await;
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
     let metadata = stored(descriptor.metadata.as_ref().unwrap());
@@ -1214,7 +1214,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let holding = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
@@ -1267,7 +1267,7 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
 
 #[tokio::test]
 async fn a_writers_head_follows_successors_across_its_own_flushes_and_roots() {
-    use rtdb_fold_persisted::catalog::Successors as _;
+    use rtdb_catalog::Successors as _;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1682,7 +1682,7 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
 #[tokio::test]
 async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incident_rather_than_skip_it() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor).find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let mut unsealed_data = descriptor.as_ref().clone();
     unsealed_data.data.as_mut().unwrap().sealed = None;
@@ -1732,7 +1732,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptors = catalog.tries(&table()).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)).collect::<Vec<_>>();
     assert_eq!(descriptors.len(), 1, "one flush publishes one file");
     let original = &descriptors[0];
@@ -1748,7 +1748,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let raw: Arc<UnitStore> = cell.store.clone();
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position);
     let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads);
-    let replacement = rtdb_fold_persisted::catalog::proto::publication::File {
+    let replacement = rtdb_catalog::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
     rtdb_erasure::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement).await.unwrap();
@@ -1767,7 +1767,7 @@ async fn history_request(cell: &Cell, writer: &WriterHandle) -> Option<rtdb_main
     let cancellation = tokio_util::sync::CancellationToken::new();
     cell.jobs.artefact_requests(DATABASE, writer.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
+            if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
 }
 
 /// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
@@ -1776,13 +1776,13 @@ async fn build_history(cell: &Cell, writer: &WriterHandle) {
     let request = history_request(cell, writer).await.expect("the file lacks its entity history");
     let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
-    assert_eq!(writer.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     writer.retained_root(None).await.unwrap();
 }
 
 /// The entity histories `file` carries.
-fn histories(file: &rtdb_fold_persisted::catalog::proto::publication::File) -> usize {
-    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str())).count()
+fn histories(file: &rtdb_catalog::proto::publication::File) -> usize {
+    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str())).count()
 }
 
 #[tokio::test]
@@ -1947,7 +1947,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     child.transact(erase(4, 2)).await.unwrap();
     child.retained_root(None).await.unwrap();
 
-    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &data).await;
     let storage = cell.erasure();
     let planner = ErasePlan::over(&storage);
@@ -2257,7 +2257,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");
     let pinned = pinned.remove(0);
-    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &pinned).await;
     rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
@@ -2374,7 +2374,7 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
 /// A parent with rows 1 and 2, forked into `CHILD`, which flushes its own version of row 1, and the entity-history job
 /// the child's root then offers, built: no erase has been recorded yet.
-async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_fold_persisted::catalog::PublishRecord) {
+async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_catalog::PublishRecord) {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.at(1_000);
@@ -2391,7 +2391,7 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, Writer
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.jobs.artefact_requests(CHILD, child.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
     let built = cell.jobs.build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     (cell, parent, child, request, built)
@@ -2402,7 +2402,7 @@ async fn history_objects(db: &WriterHandle) -> BTreeSet<rtdb_blob::key::ObjectKe
     let catalog = db.applied_head().await.unwrap().catalog().clone();
     let tries = catalog.tries(&table()).await.unwrap();
     tries.files().iter().map(|file| &file.descriptor).flat_map(|descriptor| descriptor.artefacts.iter())
-        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
+        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
         .map(|artefact| {
             let name: rtdb_value::object::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
             rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap()
@@ -2433,7 +2433,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     let published = child.publish_job(built, request.ledger.clone()).await;
     let rooted = child.retained_root(None).await;
     cell.plant(&entry, recorded).await;
-    assert_eq!(published.unwrap(), rtdb_fold_persisted::catalog::Decision::Applied);
+    assert_eq!(published.unwrap(), rtdb_catalog::Decision::Applied);
     rooted.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
@@ -2461,11 +2461,11 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     child.retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.jobs.artefact_requests(CHILD, child.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
     let built = cell.jobs.build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
-    assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     child.retained_root(None).await.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1);

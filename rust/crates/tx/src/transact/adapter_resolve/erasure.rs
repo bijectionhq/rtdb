@@ -14,7 +14,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
 pub async fn retained_hold_versions(
     head: &super::super::HeadState,
     buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    admission: &mut rtdb_fold_persisted::catalog::Admission,
+    admission: &mut rtdb_catalog::Admission,
     units: &BTreeSet<Vec<u8>>,
 ) -> Result<Vec<adapter::FamilyHoldVersion>> {
     use rtdb_fold_persisted::persisted::retained_table_history;

@@ -8,7 +8,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, logical::TimeUnit, po
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
-use crate::catalog::{Limits, UnpublishedBudget};
+use rtdb_catalog::{Limits, UnpublishedBudget};
 
 use super::{ReadKey, page_reader::trie_predecessor, prefetch};
 

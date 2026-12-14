@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, crate::catalog::publish::ForkEdge};
+use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_catalog::publish::ForkEdge};
 
 use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
 
-use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
+use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, Map}};
+use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
 
@@ -250,7 +251,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::meta::{BranchTable, ForkCap};
+    use crate::meta::BranchTable;
+    use rtdb_catalog::ForkCap;
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];

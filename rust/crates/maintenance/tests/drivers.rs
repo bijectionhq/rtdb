@@ -1,13 +1,14 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
-use rtdb_fold_persisted::catalog::Decision;
-use rtdb_fold_persisted::catalog::TableCatalog;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
+use rtdb_catalog::CatalogEvent;
+use rtdb_catalog::Decision;
+use rtdb_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 

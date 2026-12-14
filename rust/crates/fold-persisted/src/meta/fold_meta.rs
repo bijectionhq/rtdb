@@ -8,10 +8,11 @@ pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
-    crate::catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
+    rtdb_catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
 };
 use rtdb_fold_core::ancestry::Ancestor;
 use serde::{Deserialize, Serialize};
+use rtdb_catalog::ForkCap;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use crate::history::{
@@ -265,33 +266,6 @@ impl Default for HeadLimits {
 }
 
 
-
-/// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
-/// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.
-/// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
-/// capped inputs, so an output is never capped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkCap {
-    /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
-    /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the
-    /// root's frontier (engine audit A10); at one aligned stream they are equal.
-    pub at: u64,
-    /// The version of the cut, in the parent's line (engine audit A10).
-    pub position: u64,
-    pub system_time: Timestamp,
-}
-
-impl ForkCap {
-    pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
-        (time, position.unwrap_or(0)) <= (self.system_time, self.position)
-    }
-
-    /// An ancestral erase still applies through a fork or restore.
-    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool {
-        let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        header.op != rtdb_value::time::EventOp::Erase && !self.includes(header.system_from, position)
-    }
-}
 
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -955,7 +929,7 @@ mod tests {
     #[test]
     fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
         let docs = TableRef::new("public", "docs");
-        let (catalog, key) = (crate::catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_keys::memory::lineage_keys());
+        let (catalog, key) = (rtdb_catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_keys::memory::lineage_keys());
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?
@@ -994,7 +968,7 @@ mod tests {
     fn the_top_page_snapshots_hold_no_natural_id_and_no_table_name() -> Result<()> {
         let publications = TableRef::new("public", "press_releases");
         let publication = EntityId::String("release-2026-ward-b".into());
-        let catalog = crate::catalog::TableCatalog::default().with_entries_for([publications.clone()])?;
+        let catalog = rtdb_catalog::TableCatalog::default().with_entries_for([publications.clone()])?;
         let key = rtdb_keys::memory::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let meta = DbHead::genesis([1; 16]).advance(cut(1))?

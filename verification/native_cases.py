@@ -48,7 +48,7 @@ def baseline_and_controls(name, package, target, test, controls, *, features=(),
         yield Case(f"{name}-{suffix}", package, target, (test,), features, (file, before, after), failure)
 
 
-CATALOG = "rust/crates/fold-persisted/src/"
+CATALOG = "rust/crates/catalog/src/"
 MAINTENANCE = "rust/crates/maintenance/src/"
 HISTORICAL = "historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory"
 COMPLETE = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
@@ -61,20 +61,20 @@ CASES = {case.name: case for case in (
     Case("rust-generated-trace", "rtdb-fold-core", "visibility",
          ("the_production_resolver_agrees_with_the_reference_trace",)),
     *baseline_and_controls(
-        "rust-naming-epoch", "rtdb-fold-persisted", "catalogs",
+        "rust-naming-epoch", "rtdb-catalog", "catalogs",
         "reset_relocates_the_compacted_primary_from_a_checkpoint", (
-            ("omit-recovered-epoch", CATALOG + "catalog/trie_catalog/naming.rs",
+            ("omit-recovered-epoch", CATALOG + "trie_catalog/naming.rs",
              "if shard.level > 0 {", "if false {",
              'left: {"l01-rc-b01"}'),
         )),
-    Case("rust-catalog-baseline", "rtdb-fold-persisted", "catalogs",
+    Case("rust-catalog-baseline", "rtdb-catalog", "catalogs",
          (HISTORICAL, COMPLETE, "a_newer_nascent_sibling_cannot_complete_an_older_group")),
-    Case("rust-catalog-forget-pending", "rtdb-fold-persisted", "catalogs", (HISTORICAL,),
-         mutation=(CATALOG + "catalog/trie_catalog.rs",
+    Case("rust-catalog-forget-pending", "rtdb-catalog", "catalogs", (HISTORICAL,),
+         mutation=(CATALOG + "trie_catalog.rs",
                    "self.l1h_recencies.entry(block).or_default().insert(recency);", ""),
          failure='left: {"l00-rc-b02", "l01-rc-b01"}'),
-    Case("rust-catalog-skip-last-bucket", "rtdb-fold-persisted", "catalogs", (COMPLETE,),
-         mutation=(CATALOG + "catalog/tiered_publication.rs", "\n        && is_usable(members[3], block)", ""),
+    Case("rust-catalog-skip-last-bucket", "rtdb-catalog", "catalogs", (COMPLETE,),
+         mutation=(CATALOG + "tiered_publication.rs", "\n        && is_usable(members[3], block)", ""),
          failure='left: {"l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00"}'),
     *baseline_and_controls(
         "rust-system-time", "rtdb-writer", "lib", "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression", (

@@ -175,10 +175,8 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_fold_persisted::{
-        catalog::{NoSuccessors, PageCache, Successors, roots::FollowedSuccessors},
-        history::DbHead, meta::HeadLimits,
-    };
+    use rtdb_catalog::{NoSuccessors, Successors};
+    use rtdb_fold_persisted::{catalog::{PageCache, roots::FollowedSuccessors}, history::DbHead, meta::HeadLimits};
     use uuid::Uuid;
 
     use super::*;

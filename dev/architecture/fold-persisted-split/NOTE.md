@@ -51,7 +51,7 @@ Code strings and kinds do not change.
 
 Module paths keep their shape, so most callers change only the crate prefix.
 `rtdb-head` keeps `history` as a module, because `history/scoped_hold.rs` and the top-level `scoped_hold.rs` would otherwise collide: `rtdb_fold_persisted::history::DbHead` becomes `rtdb_head::history::DbHead`, and `rtdb_fold_persisted::meta::BranchTable` becomes `rtdb_head::meta::BranchTable`.
-`rtdb-catalog`'s `lib.rs` takes `catalog.rs`'s declarations and re-export lines for its own modules, so `rtdb_fold_persisted::catalog::TableCat` becomes `rtdb_catalog::TableCat`.
+`rtdb-catalog`'s `lib.rs` declares its model modules and exports `rtdb_catalog::TableCat` at the crate root.
 `rtdb-catalog-pages`'s `lib.rs` is `pages.rs`, so `rtdb_fold_persisted::catalog::BoundedCatalog` becomes `rtdb_catalog_pages::BoundedCatalog`.
 `catalog.rs` re-exports `rtdb_typed::{erase::hold_unit, seek::is_held_units}`; that re-export is dropped and its callers name `rtdb_typed` directly.
 

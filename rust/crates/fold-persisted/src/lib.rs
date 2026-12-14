@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 
-pub mod derived;
+pub mod derived_kinds;
 pub mod catalog;
 pub mod census;
 pub mod errors;
@@ -12,7 +12,6 @@ pub mod head;
 mod head_extension;
 pub mod history;
 pub mod index;
-pub mod io;
 pub mod live;
 pub mod meta;
 mod partition;
@@ -29,11 +28,6 @@ pub mod typed_definition;
 /// [`proto::LogicalFields`] ([`history::logical_fields`]).
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
-
-    /// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.
-    pub mod catalog {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.fold.catalog.rs"));
-    }
 }
 
 mod schemas {
@@ -47,12 +41,6 @@ mod transaction_tests;
 pub use head::{HeadState, IndexRows};
 pub use head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite};
-
-/// The table registry lookup used to address folded rows.
-pub trait TableOids {
-    fn oid(&self, table: &rtdb_value::id::TableRef) -> Option<u32>;
-    fn table_of(&self, oid: u32) -> Option<&rtdb_value::id::TableRef>;
-}
 
 pub mod scoped_hold;
 

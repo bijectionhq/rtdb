@@ -7,11 +7,11 @@ use std::sync::Arc;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
-use rtdb_fold_persisted::catalog::SegmentUnits;
+use rtdb_catalog::SegmentUnits;
 use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
-use rtdb_fold_persisted::io::{open_input, read_page};
+use rtdb_catalog::io::{open_input, read_page};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchWriter as SpillWriter};
 use super::planner::bucket;
 
@@ -270,11 +270,11 @@ impl StreamingTrie {
 pub(crate) struct Normalized {
     pub(crate) data: SpilledFile,
     pub(crate) metadata: SpilledFile,
-    pub(crate) summary: rtdb_fold_persisted::catalog::proto::publication::Summary,
+    pub(crate) summary: rtdb_catalog::proto::publication::Summary,
     pub(crate) run_index: RunIndexRef,
     pub(crate) unit_filter: Vec<u8>,
     /// The exact fingerprints of the units the output's rows are attached to (SHARD-v2 §5.1 K11), which its sidecar holds.
-    pub(crate) unit_set: rtdb_fold_persisted::catalog::UnitSet,
+    pub(crate) unit_set: rtdb_catalog::UnitSet,
 }
 
 pub(super) fn normalize(input: &MergeOutput, table: &TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
@@ -315,7 +315,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
     let _metadata_serialization = memory.reserve(serialization)?;
     let iids = output.metadata.iid_prefixes();
     let (metadata, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-    let summary = rtdb_fold_persisted::catalog::proto::publication::Summary { metadata: Some(details), ..Default::default() }
+    let summary = rtdb_catalog::proto::publication::Summary { metadata: Some(details), ..Default::default() }
         .with_iid_prefixes(iids);
     let sink = input.spill.create().map_err(crate::invalid)?;
     let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;

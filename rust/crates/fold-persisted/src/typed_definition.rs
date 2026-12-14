@@ -25,7 +25,7 @@ pub fn decode_definition(cells: &StructFields<Value>) -> Result<Defined> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_ROW, message.into())
+    Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, message.into())
 }
 
 #[cfg(test)]

@@ -142,7 +142,7 @@ impl HostedDatabase {
                         for (ordinal, binding) in bindings.iter().enumerate() {
                             grant.check_write(ordinal, binding).await?;
                         }
-                        let mut reads = rtdb_fold_persisted::catalog::Admission::read(&self.memory)?;
+                        let mut reads = rtdb_catalog::Admission::read(&self.memory)?;
                         rtdb_tx::transact::probe_single_log_descendant_bindings(
                             fold, storage.engine_files(), &mut reads, visibility, bindings, birth, &basis,
                         ).await

@@ -12,7 +12,7 @@ struct VectorRouterRecords;
 impl rtdb_vector::RouterRecords for VectorRouterRecords {
     async fn committed(
         &self, context: &rtdb_query_scan::side_index::PartitionReadContext<'_>,
-        admission: &mut rtdb_fold_persisted::catalog::Admission,
+        admission: &mut rtdb_catalog::Admission,
     ) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
         let read = context.partition.read();
         // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
@@ -44,8 +44,8 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
 
 /// Maintenance materializes the signed projections missing from files owned by the domain
 /// (wave 46 I1, I5).
-pub fn default_derived_kinds() -> rtdb_fold_persisted::derived::DerivedKinds {
-    rtdb_fold_persisted::derived::DerivedKinds::default()
+pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKinds {
+    rtdb_fold_persisted::derived_kinds::DerivedKinds::default()
         .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections))
 }
 

@@ -2,13 +2,13 @@ use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_store::ObjectRead;
 
 use rtdb_seal::layout::FIXED;
-use {rtdb_budget::memory::MemoryBudget, crate::catalog::publish::Publication};
+use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 
 use super::*;
 use super::sketch_images::SketchImage;
 use crate::history::DbHead;
 use rtdb_value::schema::Schema as _;
-use crate::catalog::TableMeta;
+use rtdb_catalog::TableMeta;
 
 #[test]
 fn catalog_page_and_root_keys_preserve_persisted_bytes() {
@@ -64,7 +64,7 @@ fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), l
 fn flush_of(table_oid: u32, lo: u64, hi: u64, out: u64) -> CatalogEvent {
     let publication = Publication { table_oid, base: Lsn(hi), inputs: vec![], tail: Some((Version(lo), Version(hi))),
         outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-    CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
+    CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
     let (base, inputs, outputs, tail, witness, prune) = match at {
         4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
         5..=7 => (4, vec![first], vec![compacted], None, None, None),
-        8 => return crate::catalog::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
+        8 => return rtdb_catalog::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
         9 => (4, vec![second], vec![merged], None, None, None),
         10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
         11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -210,7 +210,7 @@ fn publish_requires_an_erase_at_its_ordered_catalog_position() {
     let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)))
         .step(Version(2), &flush(0, 1, 100)).unwrap();
     let erase = |at| {
-        crate::catalog::Taint::erased(at, rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
+        rtdb_catalog::Taint::erased(at, rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
     };
     let erased = catalog.step(Version(5), &erase(Version(5))).unwrap();
     let digest = erased.top_digest(rtdb_value::coord::Lsn(0)).unwrap();
@@ -234,7 +234,7 @@ async fn publish_view_taints_a_resident_file_at_the_erase_cut_before_new_pages()
     let cached = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), cache, &crate::BaseHead).await.unwrap();
     assert_eq!(cached.tries(&table()).await.unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [false]);
 
-    let event = crate::catalog::Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
+    let event = rtdb_catalog::Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
     for before in [resident, cached] {
         let erased = before.step(Version(3), &event).unwrap();
         assert_eq!(before.tries(&table()).await.unwrap().files().iter().map(|file| file.tainted).collect::<Vec<_>>(), [false]);
@@ -353,7 +353,7 @@ async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() 
             table_oid: oid(&table()), base, inputs, tail, outputs: vec![output(sequence)],
             drop_markers_below: None, absorbs_erase: None, horizon: None,
         };
-        CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())
+        CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&publication, vec![file]).unwrap())
     };
     let first = empty.step(Version(2), &publish(100, Lsn(1), Some((Version(0), Version(1))), vec![])).unwrap();
     let replaced = first.step(Version(3), &publish(101, Lsn(2), None, vec![output(100).name])).unwrap();
@@ -505,7 +505,7 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         drop_markers_below: None,
         absorbs_erase: None, horizon: None,
     };
-    let live = CatalogEvent::Publish(crate::catalog::PublishRecord::new(&live, vec![l0(200)]).unwrap());
+    let live = CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&live, vec![l0(200)]).unwrap());
     let mut catalog = empty
         .step(Version(2), &flush(0, 1, 100)).unwrap()
         .step(Version(3), &live).unwrap();
@@ -693,7 +693,7 @@ async fn a_compaction_root_retires_its_inputs_and_the_pages_it_rewrote_and_adds_
     let first_root = written(&first, &empty, &store).await;
     let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(100).name, output(101).name], tail: None,
         outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-    let second = first.step(Version(5), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
+    let second = first.step(Version(5), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
     let second_root = written(&second, &first, &store).await;
 
     let changes = first.changes_to(&second).await.unwrap();
@@ -913,7 +913,7 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
 /// already holds narrows what it gives, and a name two listings hold is admitted once at the lower admission and first.
 #[test]
 fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_listing_s_mask() {
-    use super::super::publish::MergeFence;
+    use rtdb_catalog::publish::MergeFence;
     let own = database_id();
     let lower = CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
     let record = |event: CatalogEvent| match event { CatalogEvent::Publish(record) => record, _ => unreachable!("a flush") };
@@ -977,13 +977,13 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
     // file's, so a negative probe still proves a unit absent from the whole segment and so from the receiver's range of it.
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let filter = crate::catalog::SegmentUnits::default().finish().unwrap().filter;
+    let filter = rtdb_catalog::SegmentUnits::default().finish().unwrap().filter;
     let mut file = l0(1);
     file.unit_filter = Some(filter.clone());
     let publication = Publication { table_oid: oid(&table()), base: Lsn(1), inputs: vec![], tail: Some((Version(0), Version(1))),
         outputs: vec![output(1)], drop_markers_below: None, absorbs_erase: None, horizon: None };
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
-        .step(Version(3), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
+        .step(Version(3), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
     let receiver = giver.with_catalog_id(SpaceId([8; 32])).with_places(Some(places)).unwrap();
     let held = receiver.tries(&table()).await.unwrap();
@@ -1025,7 +1025,7 @@ async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
     assert_eq!(reopened.fold().readable_from, None);
     assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
     assert_eq!(reopened.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest);
-    assert_eq!(reopened.tries(&table()).await.unwrap().files()[0].meta, crate::catalog::file_meta(&l0(100)).unwrap());
+    assert_eq!(reopened.tries(&table()).await.unwrap().files()[0].meta, rtdb_catalog::file_meta(&l0(100)).unwrap());
 }
 
 #[tokio::test]
@@ -1585,7 +1585,7 @@ async fn a_renewed_oid_takes_its_tables_sketch_page_across_so_a_fresh_install_st
 
 #[tokio::test]
 async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_and_follower() {
-    use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+    use rtdb_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };

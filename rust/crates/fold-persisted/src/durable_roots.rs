@@ -36,7 +36,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
-use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, crate::catalog::publish::RootPublish};
+use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth

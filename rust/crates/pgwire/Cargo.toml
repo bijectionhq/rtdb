@@ -40,6 +40,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 memmap2.workspace = true
 
 [dev-dependencies]
+rtdb-catalog.workspace = true
 rcgen = "=0.14.10"
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true

@@ -133,7 +133,7 @@ pub enum DefinitionEvent {
 }
 
 impl TableCatalog {
-    pub(crate) fn for_filtered_fork(&self) -> Self {
+    pub fn for_filtered_fork(&self) -> Self {
         let mut next = self.clone();
         for stats in next.tables.values_mut() {
             stats.hlls.clear();
@@ -142,7 +142,7 @@ impl TableCatalog {
         next
     }
 
-    pub(crate) fn with_fork_row_count(&self, table: &TableRef, row_count: i64) -> Self {
+    pub fn with_fork_row_count(&self, table: &TableRef, row_count: i64) -> Self {
         let mut next = self.clone();
         next.tables.entry(table.clone()).or_default().row_count = row_count;
         next
@@ -653,7 +653,13 @@ mod tests {
     }
 }
 
-impl crate::TableOids for TableCatalog {
+/// The table registry lookup used to address folded rows.
+pub trait TableOids {
+    fn oid(&self, table: &rtdb_value::id::TableRef) -> Option<u32>;
+    fn table_of(&self, oid: u32) -> Option<&rtdb_value::id::TableRef>;
+}
+
+impl TableOids for TableCatalog {
     fn oid(&self, table: &TableRef) -> Option<u32> { self.entry(table).map(|entry| entry.oid) }
 
     fn table_of(&self, oid: u32) -> Option<&TableRef> { self.table_of(oid) }

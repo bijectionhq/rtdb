@@ -24,7 +24,8 @@ pub(crate) fn legacy_unplaced_bounds() -> Anomaly {
 pub async fn check_opening_bounds(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<()> {
-    use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
+    use rtdb_catalog::Admission;
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     let table = bounds_table().table.table_ref();
     if !head.snapshot().contains_table(&table) { return Ok(()); }
     let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);

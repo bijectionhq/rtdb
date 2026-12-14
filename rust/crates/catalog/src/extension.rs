@@ -23,20 +23,20 @@ pub struct CatalogRefs {
 }
 
 impl CatalogRefs {
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.places.is_none() && self.pending.is_empty()
             && self.composed.is_empty() && self.masks.is_empty()
     }
 }
 
-pub(crate) fn required_extension() -> Anomaly {
+pub fn required_extension() -> Anomaly {
     Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog requires an installed extension")
 }
 
-pub(super) fn retired_layout() -> Anomaly {
+pub fn retired_layout() -> Anomaly {
     Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The checkpoint uses a retired placed catalog layout")
 }
 
-pub(super) fn missing_admission() -> Anomaly {
+pub fn missing_admission() -> Anomaly {
     Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "Placed catalog references require placed schema admission")
 }

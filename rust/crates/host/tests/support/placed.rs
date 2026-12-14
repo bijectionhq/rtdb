@@ -15,8 +15,8 @@ use rtdb_keys::StorageDomain;
 use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
-use rtdb_fold_persisted::catalog::TrieCatalog;
-use rtdb_fold_persisted::catalog::Decision;
+use rtdb_catalog::TrieCatalog;
+use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_database::attached::AttachmentAt;

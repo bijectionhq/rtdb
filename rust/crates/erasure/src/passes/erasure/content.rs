@@ -4,10 +4,8 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::ErasedSubjects;
-use rtdb_fold_persisted::{
-    catalog::CatalogTrie,
-    persisted::{ErasedPages, HeldVersions, erased_pages_of, held_versions_of},
-};
+use rtdb_catalog::CatalogTrie;
+use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, erased_pages_of, held_versions_of};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{FaultKind, Kind, Result}, id::TableRef};

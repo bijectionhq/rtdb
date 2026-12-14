@@ -17,7 +17,8 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogTrie, UnitSet, read_unit_set, unit_fingerprint};
+use rtdb_fold_persisted::catalog::BoundedCatalog;
+use rtdb_catalog::{CatalogTrie, UnitSet, read_unit_set, unit_fingerprint};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::SpaceId, error::Result, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
@@ -160,7 +161,7 @@ fn due_key(due: &[([u8; 32], Timestamp)]) -> [u8; 32] {
 type Due = ([u8; 32], Timestamp);
 
 /// The `due` units `file`'s Bloom filter does not rule out: all of them for a file that carries no filter.
-fn bloom_hits(file: &rtdb_fold_persisted::catalog::proto::publication::File, due: &[Due]) -> Result<Vec<Due>> {
+fn bloom_hits(file: &rtdb_catalog::proto::publication::File, due: &[Due]) -> Result<Vec<Due>> {
     let mut hits = Vec::new();
     for &(unit, erase_by) in due {
         if file.may_contain_units([UnitDigest(unit)])? { hits.push((unit, erase_by)); }
@@ -180,7 +181,7 @@ fn confirmed(bloom: Vec<Due>, set: Option<&UnitSet>) -> Option<(Timestamp, bool)
 /// Whether `file` holds one of the `due` units, and by when the earliest of them must be gone: the Bloom filter first, the exact
 /// set only on a hit.
 async fn file_hit(
-    file: &rtdb_fold_persisted::catalog::proto::publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
+    file: &rtdb_catalog::proto::publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Timestamp, bool)>> {
     let bloom = bloom_hits(file, due)?;
     if bloom.is_empty() { return Ok(None); }
@@ -196,7 +197,7 @@ async fn file_hit(
 /// hits and whose set is missing, damaged or never written may hold them (fail-safe). An erase's purge receipt reads its family
 /// window by it.
 pub async fn may_hold_units(
-    file: &rtdb_fold_persisted::catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
+    file: &rtdb_catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     let due: Vec<Due> = units.iter().map(|unit| (*unit, Timestamp(0))).collect();
     Ok(file_hit(file, &due, store, memory).await?.is_some())
@@ -205,7 +206,7 @@ pub async fn may_hold_units(
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::erasure::EraseInflight;
-    use rtdb_fold_persisted::catalog::{SegmentUnits, proto::publication};
+    use rtdb_catalog::{SegmentUnits, proto::publication};
 
     use super::*;
 

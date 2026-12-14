@@ -36,7 +36,7 @@ pub trait WriterReclaim: Send + Sync {
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11), which its writer's admission reads and its
     /// removal job writes: the database's own, so a throttle never reaches another database.
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind>;
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
 
     /// Drives the disposal of `ended`, a database of `pool` whose log ended by a drop, through the one path every ended
     /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
@@ -66,7 +66,7 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
     /// standing, so every database of it is on track and none is throttled.
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         let _ = database;
         Arc::default()
     }

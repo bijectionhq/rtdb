@@ -883,9 +883,9 @@ fn detached_stage_identities(
 impl TypedProjections {
     /// A retirement planned at a catalog root must still be safe at the writer's ordering point.
     pub async fn check_section_publication(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, record: &rtdb_fold_persisted::catalog::PublishRecord,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, record: &rtdb_catalog::PublishRecord,
     ) -> Result<()> {
-        use rtdb_fold_persisted::catalog::Retirement;
+        use rtdb_catalog::Retirement;
         use rtdb_value::error::PublicationMoveCause;
 
         let retired: BTreeSet<_> = record.retirements().iter().filter_map(|retirement| match retirement {

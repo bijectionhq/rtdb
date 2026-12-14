@@ -18,7 +18,7 @@ pub use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_fold_persisted::catalog::TableCatalog;
+use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_row_deadlines::{RowRemovals};

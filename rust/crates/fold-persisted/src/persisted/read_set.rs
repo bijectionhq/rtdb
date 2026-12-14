@@ -1,12 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use crate::catalog::CatalogTrie;
+use rtdb_catalog::CatalogTrie;
 use crate::live::LiveTable;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_columns};
 use super::visible;
-use crate::catalog::Admission;
+use rtdb_catalog::Admission;
 use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, live_folded_slots}};
 use {rtdb_log::{DatabaseLog, deadline::RowDeadlineHead}, rtdb_history::row_deadline::Armed};
@@ -982,7 +982,7 @@ pub async fn label_index_versions(
     let mut admitted = BTreeMap::new();
     reader.visit_selected(table, EventSelection::Selected(&iids), Some(&[label_column.to_owned()]), &mut |event| {
         if cancellation.is_cancelled() {
-            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Text statistics read cancelled"));
+            return Err(Anomaly::from_code(rtdb_catalog::errors::CANCELLED, "Text statistics read cancelled"));
         }
         let version = crate::index::derive::version_of(&event);
         if let StoredOperation::Put(cells) = &event.operation
@@ -1407,9 +1407,9 @@ impl Charge<'_> {
 
     fn hold(&mut self, more: usize) -> Result<()> {
         let reservation = self.admission.reservation_mut();
-        let target = reservation.bytes().checked_add(more).ok_or_else(|| crate::catalog::WritePressure::UnpublishedBytes.into_anomaly())?;
+        let target = reservation.bytes().checked_add(more).ok_or_else(|| rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly())?;
         reservation.grow_to(target).map_err(|error| {
-            if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) { crate::catalog::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
+            if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) { rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
         })?;
         self.bytes = self.bytes.saturating_add(more);
         Ok(())

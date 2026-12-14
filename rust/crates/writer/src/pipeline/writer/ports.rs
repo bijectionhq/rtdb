@@ -2,12 +2,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, Versioned};
 use rtdb_fold_core::erasure::EraseInflight;
-use rtdb_fold_persisted::{
-    census::Aggregate,
-    persisted::history::{ForkFrom, RestorableRange},
-    durable_roots::{ColdImage, recovery::{Withdrawn, Won}},
-    catalog::Decision,
-};
+use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::{ColdImage, recovery::{Withdrawn, Won}}};
+use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};

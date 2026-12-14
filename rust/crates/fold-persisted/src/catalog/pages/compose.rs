@@ -122,7 +122,7 @@ impl BoundedCatalog {
 /// names, as a cap judges an inherited file ([`TableTries`]).
 fn contributed_through(listing: &TableCat, share: &CellMask) -> Version {
     listing.live_files()
-        .filter(|file| !crate::catalog::publish::owned_cells(listing.owned_of(&file.meta().object.name), &crate::catalog::publish::file_span(&file.meta().part))
+        .filter(|file| !rtdb_catalog::publish::owned_cells(listing.owned_of(&file.meta().object.name), &rtdb_catalog::publish::file_span(&file.meta().part))
             .intersect(share).is_empty())
         .map(LiveFile::through)
         .max()

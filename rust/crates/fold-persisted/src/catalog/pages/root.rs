@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_fold_core::digest::{CatalogMetadata, sigma_cat};
-use crate::catalog::proto::publication;
+use rtdb_catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
 use {
@@ -25,11 +25,11 @@ use super::{
 use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry, Section};
-use crate::catalog::NoSuccessors;
+use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
 use rtdb_history::admission::SchemaInventory;
-use crate::catalog::{CatalogRefs, TableCatalog, TableMeta};
-use super::super::extension::{required_extension, retired_layout};
+use rtdb_catalog::{CatalogRefs, TableCatalog, TableMeta};
+use rtdb_catalog::{required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
 use crate::history::{DbHead, IndexHead};
 
@@ -269,7 +269,7 @@ impl PageStore {
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
         }
         if top.extension_refs.is_some() {
-            return Err(crate::catalog::extension::missing_admission());
+            return Err(rtdb_catalog::missing_admission());
         }
         top.require_distinct_table_oids()?;
         weight = weight.saturating_add(schema_page.bytes.len());
@@ -633,7 +633,7 @@ impl BoundedCatalog {
             masks: self.tables.masks(&self.schema)?,
         };
         if !refs.is_empty() {
-            return Err(crate::catalog::extension::missing_admission());
+            return Err(rtdb_catalog::missing_admission());
         }
         let top = TopPage {
             format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,

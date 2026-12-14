@@ -18,7 +18,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history index java-regex observe pg-codec seal sql-syntax text typed value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
-    'Index': 'cow-tree erase-ledger fold-core fold-persisted row-deadlines',
+    'Index': 'catalog cow-tree erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
@@ -54,8 +54,9 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'catalog': 'erase-ledger fold-core',
     'erase-ledger': 'fold-core',
-    'fold-persisted': 'fold-core cow-tree erase-ledger row-deadlines',
+    'fold-persisted': 'catalog fold-core cow-tree erase-ledger row-deadlines',
     'row-deadlines': 'cow-tree fold-core',
     'identity': 'net outbound store tls',
     'identity-aws': 'blob identity net outbound store',
@@ -85,7 +86,7 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-protocol': 'adapter-api auth cell database keys log tx',
-    'adapter-cell': 'adapter-api adapter-protocol auth blob cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance standing store trust unit-store writer',
+    'adapter-cell': 'adapter-api adapter-protocol auth blob catalog cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance standing store trust unit-store writer',
     'adapter-server': 'adapter-protocol adapter-cell grpc trust log net tx',  # Peer relays carry NetStream.
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
@@ -105,11 +106,13 @@ FORBIDDEN = {
     ('rtdb-adapter-protocol', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-adapter-cell', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
@@ -119,6 +122,7 @@ FORBIDDEN = {
     ('rtdb-ordered-index', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-catalog'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-cow-tree'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-erase-ledger'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",

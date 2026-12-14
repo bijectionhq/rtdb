@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use futures::{FutureExt, TryStreamExt};
 use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_fold_persisted::catalog::TrieState;
+use rtdb_catalog::TrieState;
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -71,7 +71,7 @@ async fn read_history(
         while reads.len() < 8 {
             let Some(trie) = sources.next() else { break; };
             let Some(table) = entry else { return Ok(None); };
-            let record = trie.intrinsic_artefact(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR);
+            let record = trie.intrinsic_artefact(rtdb_catalog::derived::entity_history::DESCRIPTOR);
             reads.push_back(async move {
                 if request.cancellation.is_cancelled() { return Err(cancelled()); }
                 let mut rows = Vec::new();

@@ -4,17 +4,11 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rtdb_value::coord::SpaceId;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::{
-    PartitionState, PartitionValue,
-    derived::DerivedPublisher,
-    catalog::{CatalogTrie, TrieCatalog, TrieState},
-    history::DbHead,
-    catalog::{BoundedCatalog, PageCache},
-    catalog::{Decision, TableCatalog},
-};
+use rtdb_fold_persisted::{PartitionState, PartitionValue, history::DbHead, catalog::{BoundedCatalog, PageCache}};
+use rtdb_catalog::{derived::DerivedPublisher, CatalogTrie, TrieCatalog, TrieState, Decision, TableCatalog};
 use rtdb_format::trie::TrieConfig;
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_catalog::PublishRecord;
 use rtdb_maintenance::{DerivedLane, SnapshotSource};
 use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

@@ -35,11 +35,11 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+        "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
         "a missing filter cannot rule out a segment": "let Some\\(filter\\) = filter else \\{ return Ok\\(true\\) \\};",
-        "the filter hashes every binary attachment in each written put": "for row in 0\\.\\.events\\.len\\(\\) \\{\\s*for digest in encoded_unit_digests\\(&events\\.borrow_event\\(row\\)\\?, self\\.columns, memory\\)\\? \\{\\s*self\\.observe_unit\\(digest, memory\\)\\?;[\\s\\S]*?units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| match unit\\.as_ref\\(\\) \\{ Value::Binary\\(unit\\) => Some\\(UnitDigest::of\\(unit\\)\\)",
+        "the filter hashes every binary attachment in each written put": "for row in 0\\.\\.events\\.len\\(\\) \\{\\s*for digest in crate::encoded_unit_digests\\(&events\\.borrow_event\\(row\\)\\?, self\\.columns, memory\\)\\? \\{\\s*self\\.observe_unit\\(digest, memory\\)\\?;[\\s\\S]*?units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| match unit\\.as_ref\\(\\) \\{ Value::Binary\\(unit\\) => Some\\(UnitDigest::of\\(unit\\)\\)",
         "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
       }
     },
@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish.rs"
+        "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
         "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)": "leaf\\.live\\.insert\\(name,\\s*file\\.clone\\(\\)\\);"

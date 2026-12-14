@@ -24,7 +24,7 @@ use crate::{WriterOptions, WriterHandle};
 /// What every database an opener opens shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
 pub struct DatabaseSettings {
-    pub limits: rtdb_fold_persisted::catalog::Limits,
+    pub limits: rtdb_catalog::Limits,
     pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     pub flush_max_age: Duration,
     /// The catalog page cache shared by the domain's opens on this node.
@@ -62,7 +62,7 @@ impl DatabaseSettings {
         Self {
             monotonic,
             wall,
-            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 64 << 20,
@@ -517,7 +517,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.run_erasures(self, time, issuer).await
     }
 
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reclaim.erasure_behind(database)
     }
 
@@ -550,7 +550,8 @@ mod tests {
     use super::*;
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
     use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
-    use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
+    use rtdb_catalog::Successors;
+    use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
     struct Retiring(EnabledRetirement);
 

@@ -497,7 +497,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let keys: BTreeSet<_> = iids.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
         .chain([ReadKey::BatchTime { pos: 1 }]).collect();
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
-    let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget)?;
+    let mut admission = rtdb_catalog::Admission::read(&budget)?;
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
     let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
     let view = state::View { head: &head, cut: cut(2), reads: &reads };
@@ -622,7 +622,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
         .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
-    let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+    let mut admission = rtdb_catalog::Admission::read(&budget).unwrap();
     let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     {
         // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.

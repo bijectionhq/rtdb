@@ -11,12 +11,12 @@ use {
     rtdb_keys::lineage::LineageKeys,
 };
 
-use crate::catalog::{CatalogTrie, TrieCatalog};
+use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::history::DbHead;
 use rtdb_fold_core::erasure::LineageErasures;
 use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
-use crate::catalog::TableCatalog;
+use rtdb_catalog::TableCatalog;
 use rtdb_format::relation_types::absent_type;
 use rtdb_index::section::SectionKey;
 

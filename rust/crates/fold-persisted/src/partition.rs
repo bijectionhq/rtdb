@@ -32,10 +32,10 @@ pub struct CatalogCheckpoint {
 use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::catalog::BoundedCatalog;
-use crate::catalog::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_catalog::{CatalogTrie, TrieCatalog, TrieState};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::history::DbHead;
-use crate::catalog::TableCatalog;
+use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 
 mod read_selection;
@@ -524,8 +524,8 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
-    use crate::catalog::TableCatalog;
-    use crate::catalog::TrieCatalog;
+    use rtdb_catalog::TableCatalog;
+    use rtdb_catalog::TrieCatalog;
     use rtdb_value::ordered::StructFields;
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();

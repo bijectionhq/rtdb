@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
-use rtdb_fold_persisted::catalog::{CatalogTrie, Shard, TrieCatalog, TrieState};
-use rtdb_fold_persisted::catalog::{TableCatalog, TableMeta};
+use rtdb_catalog::{CatalogTrie, Shard, TrieCatalog, TrieState};
+use rtdb_catalog::{TableCatalog, TableMeta};
 use rtdb_format::relation_types::merge_column_types;
 use rtdb_value::{coord::Version, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp};
 

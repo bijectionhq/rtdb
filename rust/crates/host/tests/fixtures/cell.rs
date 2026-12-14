@@ -52,7 +52,7 @@ use rtdb_cell::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRo
 use rtdb_cell::registers::Registers;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
-use rtdb_fold_persisted::catalog::Limits;
+use rtdb_catalog::Limits;
 use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
@@ -206,7 +206,7 @@ impl FakeStorage {
                 Arc::clone(opener.page_cache()),
                 Arc::clone(&settings.lineage_secrets),
                 collection.clone(),
-                rtdb_fold_persisted::derived::DerivedKinds::default(),
+                rtdb_fold_persisted::derived_kinds::DerivedKinds::default(),
                 memory,
                 settings.erase_ledger_bytes,
                 Arc::clone(&settings.monotonic),

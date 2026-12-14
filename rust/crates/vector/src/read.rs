@@ -1,10 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::{
-    catalog::Admission,
-    index::sql::{captured_router_sections, captured_sections, captured_target},
-};
+use rtdb_catalog::Admission;
+use rtdb_fold_persisted::{index::{sql::{captured_router_sections, captured_sections, captured_target}}};
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext};

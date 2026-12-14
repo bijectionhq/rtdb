@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
-use rtdb_fold_persisted::catalog::Limits;
+use rtdb_catalog::Limits;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::CellLimits;
 use {
@@ -102,7 +102,7 @@ impl HostedCell {
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived::DerivedKinds::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
+            rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic),
         ));
         let store = Arc::clone(opener.store());

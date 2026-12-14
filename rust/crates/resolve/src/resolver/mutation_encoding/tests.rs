@@ -397,7 +397,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
         system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
-    let base = Snapshot::new(Arc::new(rtdb_fold_persisted::catalog::TrieCatalog::default()), Arc::new(rtdb_fold_persisted::catalog::TableCatalog::default()),
+    let base = Snapshot::new(Arc::new(rtdb_catalog::TrieCatalog::default()), Arc::new(rtdb_catalog::TableCatalog::default()),
         Arc::new(rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_keys::memory::lineage_keys());
     let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
     for row in 0..input.len() {

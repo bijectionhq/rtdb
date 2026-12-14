@@ -40,7 +40,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
 pub fn definition_ordinal(
     context: &QueryContext,
-    key: &rtdb_fold_persisted::catalog::DefinitionKey,
+    key: &rtdb_catalog::DefinitionKey,
 ) -> rtdb_value::error::Result<Option<u32>> {
     use rtdb_plan::Catalog;
     let database = context.catalog.database(context.catalog.default_database())?;

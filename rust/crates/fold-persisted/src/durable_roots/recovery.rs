@@ -202,7 +202,7 @@ mod tests {
         let version = Version(47);
         writer.send(Lsn(1), (0..physical.0).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
             .unwrap().await.unwrap();
-        let published = crate::catalog::publish::RootPublish {
+        let published = rtdb_catalog::publish::RootPublish {
             frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,

@@ -28,6 +28,7 @@ rtdb-adapter-cell = { path = "rust/crates/adapter-cell" }
 rtdb-adapter-protocol = { path = "rust/crates/adapter-protocol" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-auth = { path = "rust/crates/auth" }
+rtdb-catalog = { path = "rust/crates/catalog" }
 rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-erase-ledger = { path = "rust/crates/erase-ledger" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }

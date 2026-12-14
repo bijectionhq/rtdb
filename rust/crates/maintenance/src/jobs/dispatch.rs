@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rtdb_fold_persisted::catalog::Decision;
+use rtdb_catalog::Decision;
 use rtdb_keys::StorageDomain;
 use rtdb_value::error::{AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_value::names::NodeId;

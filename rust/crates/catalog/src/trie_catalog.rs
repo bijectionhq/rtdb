@@ -1,9 +1,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
+use serde::{Deserialize, Serialize};
 use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
-use crate::catalog::proto as catalog_pb;
-use crate::meta::ForkCap;
+use crate::proto as catalog_pb;
 use rtdb_format::table_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey};
 use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
@@ -17,6 +17,33 @@ mod naming;
 mod membership;
 
 pub type TrieState = membership::TrieState<()>;
+
+/// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
+/// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.
+/// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
+/// capped inputs, so an output is never capped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkCap {
+    /// The basis root's log position for a fork, or the `Restored` record's version for a restore. It is compared with
+    /// versions (file admissions, `ForkMaterialized`), so it stays untyped until a split stream gives a fork's cap the
+    /// root's frontier (engine audit A10); at one aligned stream they are equal.
+    pub at: u64,
+    /// The version of the cut, in the parent's line (engine audit A10).
+    pub position: u64,
+    pub system_time: Timestamp,
+}
+
+impl ForkCap {
+    pub fn includes(self, time: Timestamp, position: Option<u64>) -> bool {
+        (time, position.unwrap_or(0)) <= (self.system_time, self.position)
+    }
+
+    /// An ancestral erase still applies through a fork or restore.
+    pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool {
+        let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
+        header.op != rtdb_value::time::EventOp::Erase && !self.includes(header.system_from, position)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogTrie {
@@ -56,7 +83,7 @@ pub struct TrieSections {
 
 impl TrieSections {
     /// The section of `key`'s index and generation.
-    pub(crate) fn runs<'a>(
+    pub fn runs<'a>(
         &'a self, key: &rtdb_index::section::SectionKey,
     ) -> impl Iterator<Item = &'a PublishedObject> + use<'a> {
         let key = (key.identity, key.generation);
@@ -139,7 +166,7 @@ impl PublishedObject {
         let key = object_key(published_object_key(name)?)?;
         match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
             Some(overlay) => {
-                let view = crate::catalog::page_view::page_view(key, overlay)
+                let view = crate::page_view::page_view(key, overlay)
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
                 let view_key = view.key()
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
@@ -211,7 +238,7 @@ impl CatalogTrie {
         }
     }
 
-    pub(crate) fn may_contain_units(&self, table: &rtdb_value::id::TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
+    pub fn may_contain_units(&self, table: &rtdb_value::id::TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
         let filter = match &self.objects {
             TrieObjects::Keyed => None,
             TrieObjects::Published { unit_filter, .. } => unit_filter.as_deref(),
@@ -502,7 +529,7 @@ impl TableTries {
                     let usable = matches!(member.state, TrieState::Nascent | TrieState::Live);
                     Some((member.key.through().0 as i64, usable))
                 });
-                if crate::catalog::tiered_publication::can_publish(members, block.0 as i64) {
+                if crate::tiered_publication::can_publish(members, block.0 as i64) {
                     for sibling in siblings {
                         if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
                     }
@@ -552,7 +579,7 @@ impl TrieCatalog {
     fn table_mut(&mut self, table: &TableRef) -> Option<&mut TableTries> {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
-    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+    pub fn without_split_table(&self, table: &TableRef) -> Self {
         let mut next = self.clone();
         next.tables.remove(table);
         next

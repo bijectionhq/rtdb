@@ -5,7 +5,8 @@ use rtdb_index::router::invalid_record;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
+use rtdb_catalog::Admission;
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::cache::BufferPool;
 
 use rtdb_fold_persisted::index::masked_router_sections;

@@ -13,6 +13,7 @@ test-fixtures = [
     "dep:logkeeper-testkit",
     "dep:parking_lot",
     "dep:rtdb-blob",
+    "dep:rtdb-catalog",
     "dep:rtdb-crypto",
     "dep:rtdb-erase-ledger",
     "dep:rtdb-erasure",
@@ -43,6 +44,7 @@ rtdb-adapter-protocol.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob = { workspace = true, optional = true }
 rtdb-budget.workspace = true
+rtdb-catalog = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-crypto = { workspace = true, optional = true }
 rtdb-database.workspace = true
@@ -79,6 +81,7 @@ logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
+rtdb-catalog.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-erase-ledger.workspace = true

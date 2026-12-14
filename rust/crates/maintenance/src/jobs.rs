@@ -16,7 +16,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
-use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_catalog::PublishRecord;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
-use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
+use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 
 use crate::DerivedJob;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
@@ -336,7 +336,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
-        let record = rtdb_fold_persisted::catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
+        let record = rtdb_catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
         let builder = Scripted(
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "refused"))]),
             Mutex::default(),

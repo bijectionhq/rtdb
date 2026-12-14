@@ -78,7 +78,7 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
     event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
         let StoredOperation::Put(cells) = &event.operation else { unreachable!("the mask opens attachments only for a put") };
         let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
-        Ok(crate::catalog::attachment_digests(columns, cells.get(*column))
+        Ok(rtdb_catalog::attachment_digests(columns, cells.get(*column))
             .map_or(true, |units| closes_any(masks, &units)))
     }).unwrap()
 }
@@ -154,7 +154,7 @@ mod tests {
         let rows = rtdb_format::batch::EventBatch::new(rows).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let masked_op = |index| masked_event_op(&masks, &table, rows.header(index).unwrap(), || {
-            crate::catalog::erasure_units_of(&table, &rows.borrow_event(index)?, &memory)
+            rtdb_catalog::erasure_units_of(&table, &rows.borrow_event(index)?, &memory)
         }).unwrap();
         assert_eq!(masked_op(0), Some(EventOp::Redacted));
         assert_eq!(masked_op(1), Some(EventOp::Put));
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(columns, [UNITS]);
         assert!(!hides_stored_event(&masks, &table, &event));
         let masked_op = |masks: &LineageErasures| masked_event_op(masks, &table, event.header(), || {
-            crate::catalog::erasure_units_of(&table, &borrowed, &memory)
+            rtdb_catalog::erasure_units_of(&table, &borrowed, &memory)
         }).unwrap();
         assert_eq!(masked_op(&masks), Some(EventOp::Put));
         for unit in [hold_unit(b"standing"), next.to_unit()] {

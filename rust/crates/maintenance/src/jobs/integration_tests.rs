@@ -1,15 +1,16 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, CatalogTrie, Decision, PageCache, Taint, derived_publication};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
+use rtdb_catalog::{CatalogEvent, CatalogTrie, Decision, Taint, derived_publication};
 use rtdb_fold_persisted::index::{FileSection, file_section};
 use rtdb_index::section::SectionKey;
-use rtdb_fold_persisted::catalog::TableCatalog;
+use rtdb_catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_value::object::PhysicalObjectName;
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication};
 
 fn name(seq: u64) -> ObjectName {
     PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
@@ -253,7 +254,7 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 fn capped_fold(at: u64) -> rtdb_fold_persisted::history::DbHead {
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::{history::DbHead, meta::HeadLimits};
-    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_persisted::catalog::publish::ForkEdge};
+    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_catalog::publish::ForkEdge};
     const PARENT: [u8; 16] = [3; 16];
     let parent = DbHead::genesis(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };

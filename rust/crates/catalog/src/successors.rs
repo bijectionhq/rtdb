@@ -7,7 +7,7 @@
 
 use std::{fmt, sync::Arc};
 
-use crate::catalog::proto::publication;
+use crate::proto::publication;
 use rtdb_value::error::Result;
 
 /// The successors the reading database follows.

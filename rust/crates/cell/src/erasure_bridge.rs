@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
-use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
+use rtdb_catalog::Successors;
+use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
@@ -112,7 +113,7 @@ impl DomainCollection {
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
     /// reads (SHARD-v2 §5.1 K11).
-    pub fn erasure_behind_registry(&self) -> &Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry> {
+    pub fn erasure_behind_registry(&self) -> &Arc<rtdb_catalog::ErasureBehindRegistry> {
         self.reach.behind()
     }
 
@@ -173,7 +174,7 @@ impl DomainReclaim for DomainCollection {
     }
 
 
-    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reach.behind().of(database)
     }
 

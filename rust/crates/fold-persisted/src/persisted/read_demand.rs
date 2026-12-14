@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use crate::catalog::{Admission, Limits, UnpublishedBudget};
+use rtdb_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::labels::Visibility;

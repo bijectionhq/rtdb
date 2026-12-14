@@ -20,7 +20,7 @@ use {
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
-use crate::catalog::TableMeta;
+use rtdb_catalog::TableMeta;
 use crate::snapshot::{EventMask, stored_event_mask, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
@@ -470,7 +470,7 @@ impl LiveTable {
         } else {
             (BTreeMap::new(), None)
         };
-        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: crate::catalog::SketchGeneration::default() };
+        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: rtdb_catalog::SketchGeneration::default() };
         Ok((metadata, reservation))
     }
 }
@@ -863,7 +863,7 @@ impl StagedWrite {
     }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
-    pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
+    pub fn register_tables(&self, catalog: &rtdb_catalog::TableCatalog) -> Result<rtdb_catalog::TableCatalog> {
         let mut next = catalog
             .with_renewed_oids(&self.renewed)?
             .with_entries_for(self.tables.keys().cloned())?;
@@ -881,7 +881,7 @@ impl StagedWrite {
     }
 
     /// Whether applying this batch may change `catalog`'s oids, placements or index declarations.
-    pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
+    pub fn registers_tables(&self, catalog: &rtdb_catalog::TableCatalog) -> bool {
         !self.renewed.is_empty() || !self.index_changes.is_empty()
             || self.tables.iter().any(|(table, write)| catalog.entry(table).is_none()
                 || (!write.placement().is_home() && catalog.placement(table) != write.placement()))

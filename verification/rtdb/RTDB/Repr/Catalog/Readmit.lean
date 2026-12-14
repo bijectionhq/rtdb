@@ -4,7 +4,7 @@ import Std
 SHARD-v1 §8: merge re-admission keeps producer-relative erase checks sound (§8 step 3, E-FD6, engine audit A43).
 
 Source, bound in `shells/merge-readmission.json`:
-- `fold-persisted/src/pages/publish.rs`:
+- `catalog/src/publish.rs`:
   - `Life::admitted_in(own)` is the admission where `producer == own`, else 0, and `Life::revocation_admitted_in(own)` is
     `carried.unwrap_or(admitted)` where `producer == own`, else 0.
   - `decide_files` and `decide_derived` refuse an input as `TaintedInput` when the table has a `last_erase` that the

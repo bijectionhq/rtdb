@@ -36,7 +36,8 @@ use std::{
 use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, Successors, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pages, reachable_pages};
+use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
@@ -166,7 +167,7 @@ pub struct Reclamation<'a> {
 pub struct ByReachability {
     retirement: Option<rtdb_keys::KeyRetirement>,
     /// Each database's physical removal against its deadlines, which the domain's removal job writes and its writers read.
-    behind: Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry>,
+    behind: Arc<rtdb_catalog::ErasureBehindRegistry>,
 }
 
 impl ByReachability {
@@ -181,7 +182,7 @@ impl ByReachability {
     }
 
     /// The standing of every database's physical removal, shared with the domain's removal job (SHARD-v2 §5.1 K11).
-    pub fn behind(&self) -> &Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry> { &self.behind }
+    pub fn behind(&self) -> &Arc<rtdb_catalog::ErasureBehindRegistry> { &self.behind }
 
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalStep> {
         let log = pool.database(ended.db());

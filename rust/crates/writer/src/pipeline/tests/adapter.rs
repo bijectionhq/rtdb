@@ -83,7 +83,7 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
 async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
-    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_format::event::StoredOperation;
     let table = adapter_table().table_ref();
@@ -599,7 +599,8 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 
 #[tokio::test]
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
-    use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
+    use rtdb_catalog::Admission;
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_index::lifecycle::StageLease;
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
@@ -674,7 +675,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
     let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
-    assert_eq!(applied, Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(applied, Some(rtdb_catalog::Decision::Applied));
 
     let head = writer.head();
     let cold = head.snapshot().clone().with_trie_catalog(Arc::default());
@@ -3594,7 +3595,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 /// again, a row erased whole, and a row put once.
 #[tokio::test]
 async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retained_history() {
-    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
     use {rtdb_tx::typed::cells, rtdb_typed::model::Defined};
     use rtdb_value::id::TypedRange;

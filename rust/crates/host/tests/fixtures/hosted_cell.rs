@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
-use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
+use rtdb_catalog::{Limits, derived::DerivedBuilder};
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use {

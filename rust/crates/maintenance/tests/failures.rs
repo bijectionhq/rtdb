@@ -4,14 +4,15 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
-use rtdb_fold_persisted::catalog::TrieCatalog;
-use rtdb_fold_persisted::catalog::Decision;
-use rtdb_fold_persisted::catalog::TableCatalog;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
+use rtdb_catalog::CatalogEvent;
+use rtdb_catalog::TrieCatalog;
+use rtdb_catalog::Decision;
+use rtdb_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_blob::{BlobStore, ReadContext, StorageRoot, UNIT_SPACE_PREFIX, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
@@ -19,7 +20,7 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;

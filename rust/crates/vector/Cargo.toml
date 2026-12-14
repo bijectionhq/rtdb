@@ -10,6 +10,7 @@ publish.workspace = true
 rtdb-index.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 async-trait.workspace = true
 futures.workspace = true

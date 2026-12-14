@@ -5,10 +5,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
-use rtdb_fold_persisted::{
-    catalog::{Admission, roots::Catalogs},
-    durable_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot},
-};
+use rtdb_catalog::Admission;
+use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot}};
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
     seat::Seat,

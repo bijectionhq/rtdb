@@ -19,6 +19,7 @@ rtdb-eval.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-fold-core.workspace = true
+rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-observe.workspace = true
 stacker.workspace = true

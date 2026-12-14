@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_format::trie::proto::TemporalMetadata;
-use rtdb_fold_persisted::catalog::{PublishRecord, SegmentUnits, proto::publication};
+use rtdb_catalog::{PublishRecord, SegmentUnits, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_seal::layout::FIXED;
@@ -28,7 +28,7 @@ use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_catalog::publish::Publication,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -269,7 +269,7 @@ pub(crate) async fn write_l0(
         max_system_from: Some(last_system_from.0),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
-    let unit_set = rtdb_fold_persisted::catalog::put_unit_set(store, names.next(), &evidence.set).await?;
+    let unit_set = rtdb_catalog::put_unit_set(store, names.next(), &evidence.set).await?;
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
@@ -340,7 +340,7 @@ impl FreshNames {
 
 fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
     publication::PhysicalObject {
-        sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+        sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(name.history_name().into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),
@@ -461,9 +461,10 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
-        use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
+        use rtdb_catalog::CatalogEvent;
+        use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
-        use rtdb_fold_persisted::catalog::TableCatalog;
+        use rtdb_catalog::TableCatalog;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

@@ -38,9 +38,9 @@ tonic-prost = "=0.14.5"
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-catalog.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-erasure.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-grpc.workspace = true
 rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+        "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
         "every observed unit enters the exact fingerprint set a Bloom hit is checked against (K11)": "if\\ self\\.fingerprints\\.insert\\(fingerprint\\(\\&digest\\.0\\)\\)\\ \\{",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_set.rs"
+        "rust/crates/catalog/src/unit_set.rs"
       ],
       "require": {
         "a unit set has one canonical encoding, so no byte may follow its last fingerprint (K11)": "if\\ !rest\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(corrupt\\(\"bytes\\ follow\\ its\\ last\\ fingerprint\"\\)\\);\\ \\}",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish_record.rs"
+        "rust/crates/catalog/src/publish_record.rs"
       ],
       "require": {
         "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+derivations\\.iter\\(\\)\\.flat_map\\(Derivation::artefacts\\)\\.any\\(\\|\\(_,\\s*file\\)\\|\\s*file\\.is_unit_set\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(invalid_publication\\(\\\"A unit set is written with its file, never by a derived publication\\\"\\)\\);"
@@ -51,7 +51,7 @@
         "rust/crates/writer/src/flush_cut.rs"
       ],
       "require": {
-        "a flushed file writes its exact unit set beside it (K11)": "rtdb_fold_persisted::catalog::put_unit_set\\(store,\\ names\\.next\\(\\),\\ \\&evidence\\.set\\)\\.await\\?;",
+        "a flushed file writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(store,\\ names\\.next\\(\\),\\ \\&evidence\\.set\\)\\.await\\?;",
         "a flushed descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
       }
     },
@@ -60,7 +60,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "a compaction output writes its exact unit set beside it (K11)": "rtdb_fold_persisted::catalog::put_unit_set\\(\\&self\\.store,\\ names\\.next\\(\\),\\ \\&unit_set\\)\\.await\\?;",
+        "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ names\\.next\\(\\),\\ \\&unit_set\\)\\.await\\?;",
         "a compaction descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
       }
     },
@@ -78,7 +78,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {
@@ -109,7 +109,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/erasure_behind.rs"
+        "rust/crates/catalog/src/erasure_behind.rs"
       ],
       "require": {
         "falling behind alerts and reprioritizes, and never throttles first (K11)": "\\(ErasureStage::OnTrack,\\ false\\)\\ =>\\ \\(ErasureStage::Reprioritized,\\ ErasureStep::Alerted\\),",
@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pressure.rs"
+        "rust/crates/catalog/src/pressure.rs"
       ],
       "require": {
         "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.admit_erasing\\(batch,\\ max_l0\\)",
@@ -130,7 +130,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/errors.rs"
+        "rust/crates/catalog/src/errors.rs"
       ],
       "require": {
         "the throttle's refusal is Busy erasure-behind (K11)": "pub\\ const\\ ERASURE_BEHIND:\\ Code\\ =\\ Code::new\\(\"rtdb/erasure\\-behind\",\\ Kind::Busy\\(BusyKind::ErasureBehind\\)\\);"
@@ -321,8 +321,8 @@
       "paths": [
         "rust/crates/maintenance/src/jobs/domain.rs",
         "rust/crates/maintenance/src/unit_purge.rs",
-        "rust/crates/fold-persisted/src/catalog/erasure_behind.rs",
-        "rust/crates/fold-persisted/src/catalog/pressure.rs"
+        "rust/crates/catalog/src/erasure_behind.rs",
+        "rust/crates/catalog/src/pressure.rs"
       ],
       "forbid": {
         "erasure deadlines and the throttle read no wall clock (K11, X20)": "WallClock|\\b(?:clock|wall)\\.now\\(|SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|rtdb_effects::system::wall\\(|\\bself\\.stage_clock\\b"

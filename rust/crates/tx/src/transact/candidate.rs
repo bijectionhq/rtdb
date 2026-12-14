@@ -217,7 +217,7 @@ impl<'a> Candidate<'a> {
     fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
         let held = self.placement(table);
         if held == *class { return Ok(()); }
-        let immutable = |message: String| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_IMMUTABLE, message);
+        let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
         if !held.is_home() || class.is_home() {
             return Err(immutable(format!("Table {table} keeps the placement class it was declared with")));
         }

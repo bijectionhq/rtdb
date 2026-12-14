@@ -1,6 +1,6 @@
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}}, rtdb_keys::lineage::LineageKeys};
 
-use crate::TableOids;
+use rtdb_catalog::TableOids;
 
 /// How fold metadata names a row without holding its id or its table's name: by the table's catalog oid and the row's
 /// keyed iid.

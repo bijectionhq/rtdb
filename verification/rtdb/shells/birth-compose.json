@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish.rs"
+        "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
         "a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)": "let\\s+contributed\\s*=\\s*owned_cells\\(listing\\.owned_of\\(&name\\),\\s*&span\\)\\.intersect\\(share\\);",

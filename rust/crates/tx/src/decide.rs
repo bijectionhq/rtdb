@@ -281,15 +281,11 @@ mod tests {
     use std::sync::Arc;
 
     use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
-    use rtdb_fold_persisted::catalog::publish::Publication;
+    use rtdb_catalog::publish::Publication;
     use rtdb_fold_core::erasure::LedgerMark;
-    use rtdb_fold_persisted::{
-        history::DbHead,
-        catalog::PageCache,
-        persisted::prefetch,
-        catalog::Admission,
-    };
-    use rtdb_fold_persisted::catalog::PublishRecord;
+    use rtdb_fold_persisted::{history::DbHead, catalog::PageCache, persisted::prefetch};
+    use rtdb_catalog::Admission;
+    use rtdb_catalog::PublishRecord;
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{

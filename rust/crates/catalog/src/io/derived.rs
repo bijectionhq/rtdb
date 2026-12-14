@@ -3,7 +3,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
-use crate::catalog::{Retirement, derived_retirement, proto::publication};
+use crate::{Retirement, derived_retirement, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
@@ -14,9 +14,9 @@ use rtdb_seal::layout::FIXED;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::ObjectName};
 use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 
-use crate::catalog::Decision;
+use crate::Decision;
 use crate::derived::DerivedPublisher;
-use crate::catalog::{TrieCatalog, TrieObjects};
+use crate::{TrieCatalog, TrieObjects};
 
 pub struct TriePublication<'a>(pub &'a TrieCatalog);
 
@@ -85,7 +85,7 @@ pub async fn publish_derived_run(store: &UnitStore, publisher: &dyn DerivedPubli
     let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
-            sealed: crate::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            sealed: crate::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
         }),
         metadata: Some(ArtefactRecord { published_version: None, ..staged.record }),
@@ -118,12 +118,12 @@ mod tests {
     use rtdb_unit_store::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
-    use crate::catalog::PublishRecord;
+    use crate::PublishRecord;
     use rtdb_value::object::PhysicalObjectName;
     use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_value::object::ObjectName};
 
     use super::*;
-    use crate::catalog::{CatalogTrie, TrieCatalog};
+    use crate::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<PublishRecord>>);

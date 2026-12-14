@@ -2,11 +2,9 @@
 use rtdb_format::derived::{FormatGeneration, KindId};
 
 pub mod entity_history;
-mod kinds;
 mod port;
 mod staged;
 
-pub use kinds::DerivedKinds;
 pub use port::{BuiltDerived, CancelCheck, CancelFlag, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
 pub use staged::StagedDerived;
 mod publication;

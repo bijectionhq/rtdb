@@ -379,7 +379,7 @@ impl IndexHead {
 
     pub fn fork_pins(&self) -> &ForkPins { &self.lineage.fork_pins }
 
-    pub fn fork_caps(&self) -> &[crate::meta::ForkCap] { self.lineage.fork_caps() }
+    pub fn fork_caps(&self) -> &[rtdb_catalog::ForkCap] { self.lineage.fork_caps() }
 
     pub fn fork_depth(&self) -> u32 { self.lineage.fork_depth() }
 
@@ -455,13 +455,13 @@ impl IndexHead {
 
     pub fn ancestors(&self) -> &[rtdb_fold_core::ancestry::Ancestor] { self.lineage.ancestors() }
 
-    pub fn birth_edge(&self) -> Option<crate::catalog::publish::ForkEdge> { self.lineage.birth_edge() }
+    pub fn birth_edge(&self) -> Option<rtdb_catalog::publish::ForkEdge> { self.lineage.birth_edge() }
 
-    pub fn fork_edge(&self) -> Option<crate::catalog::publish::ForkEdge> { self.lineage.edge() }
+    pub fn fork_edge(&self) -> Option<rtdb_catalog::publish::ForkEdge> { self.lineage.edge() }
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 
-    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<crate::meta::ForkCap> { self.lineage.inherited_cap(capped_at) }
+    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<rtdb_catalog::ForkCap> { self.lineage.inherited_cap(capped_at) }
 
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
 

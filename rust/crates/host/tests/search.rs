@@ -65,7 +65,7 @@ async fn a_database_without_side_index_plugins_builds_entity_history() {
     let tries = catalog.current_tries(&table);
     assert!(!tries.is_empty());
     assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
-        rtdb_fold_persisted::derived::entity_history::DESCRIPTOR,
+        rtdb_catalog::derived::entity_history::DESCRIPTOR,
     ).is_some()));
     placed.stop().await;
 }

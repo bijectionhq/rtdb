@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+        "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy is current only when its attachments name its hold's unit (R75)": "encoded_unit_digests\\(event, &\\[UNITS\\], memory\\)\\?\\.contains\\(&UnitDigest::of\\(&hold_unit\\(&hold\\)\\)\\)",

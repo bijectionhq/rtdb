@@ -5,7 +5,8 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use futures::StreamExt;
 
 use rtdb_format::log_record::{ContinuingRecord as Record};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, FoldImage};
+use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
@@ -15,7 +16,7 @@ use rtdb_value::coord::WriterEpoch;
 use crate::transact::{EntryBatch, Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::{ForkEdge, RootPublish},
+    rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -896,7 +897,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(version, event),
-                Err(rtdb_fold_persisted::catalog::CatalogRefusal(rtdb_fold_persisted::catalog::Decision::AlreadyApplied))),
+                Err(rtdb_catalog::CatalogRefusal(rtdb_catalog::Decision::AlreadyApplied))),
         })
     }
 

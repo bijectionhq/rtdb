@@ -844,7 +844,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     let rollup_keyrings = output_keyrings(&built);
-    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
 
     let erased = writer.apply_transaction(&request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
@@ -866,7 +866,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let keyrings = output_keyrings(&built);
     assert_eq!(keyrings.len(), 1, "the rewrite seals its outputs under its own publication's keyring");
     assert!(keyrings.is_disjoint(&rollup_keyrings), "no output of the rewrite is sealed under the tainted file's keyring");
-    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     assert_eq!(tainted(&writer).await, 0);
     assert!(writer.writes().tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
@@ -883,7 +883,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_keys
 }
 
 /// The keyrings `record`'s output objects are sealed under.
-fn output_keyrings(record: &rtdb_fold_persisted::catalog::PublishRecord) -> std::collections::BTreeSet<Vec<u8>> {
+fn output_keyrings(record: &rtdb_catalog::PublishRecord) -> std::collections::BTreeSet<Vec<u8>> {
     record.wire().outputs.iter().flat_map(|file| [&file.data, &file.metadata]).flatten()
         .filter_map(|object| object.sealed.as_ref()?.keyring.clone()).collect()
 }
@@ -1153,7 +1153,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
     let request = requests.first().expect("the files the restore caps are offered for rewrite");
     let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
-    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied),
+    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied),
         "a job planned at the restore's record read the files under its cap");
     let table = |request: &rtdb_maintenance::jobs::JobRequest| match &request.job {
         rtdb_maintenance::jobs::JobKind::Compaction { table, .. } => table.clone(),
@@ -1165,7 +1165,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
         let root = writer.flush_read().job_root().unwrap();
         let Some(request) = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
         let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned at the newest root builds");
-        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
         applied.insert(table(&request));
     }
     assert!(cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
@@ -1234,7 +1234,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
     }
     assert!(cell.jobs.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
         "the child's compaction runs out: {decisions:?}");
-    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_fold_persisted::catalog::Decision::Applied)), "{decisions:?}");
+    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_catalog::Decision::Applied)), "{decisions:?}");
     assert!(!child.forks().settle_fork_caps().await.unwrap(), "no file the cap names remains");
     assert_eq!(visible_docs(&child).await, 1);
 }
@@ -1275,7 +1275,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
         for request in requests {
             let JobKind::Compaction { table, output } = &request.job else { continue };
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
-            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
             offered.push((table.table.clone(), output.clone()));
         }
     }
@@ -1580,7 +1580,7 @@ async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() 
 
 #[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
-    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
@@ -1930,7 +1930,8 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 
 #[tokio::test]
 async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
-    use rtdb_fold_persisted::{catalog::{database_id, publish::ForkEdge}, history::DbHead};
+    use rtdb_fold_persisted::{catalog::database_id, history::DbHead};
+    use rtdb_catalog::publish::ForkEdge;
     use rtdb_history::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
@@ -2205,11 +2206,11 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     writer.apply_transaction(&put(2, 2, "cut")).await.unwrap();
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    use rtdb_fold_persisted::catalog::PublicationRequest;
+    use rtdb_catalog::PublicationRequest;
     assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record.clone(), request.ledger.clone())).await.unwrap_err().code.name, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record, request.ledger.clone())).await.unwrap(), rtdb_fold_persisted::catalog::Decision::Applied);
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record, request.ledger.clone())).await.unwrap(), rtdb_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
@@ -2506,7 +2507,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     gate.add_permits(2);
     let decision = tokio::time::timeout(Duration::from_secs(10), submitted).await
         .expect("the compaction lands once the cut is published").unwrap().unwrap();
-    assert_eq!(decision, rtdb_fold_persisted::catalog::Decision::Applied);
+    assert_eq!(decision, rtdb_catalog::Decision::Applied);
     assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the RootPublish empties the slot");
     assert!(published(&pipeline).await, "the compaction's outputs are in the catalog");
     let root_published = pipeline.job_root().await.unwrap().unwrap().through;
@@ -2541,11 +2542,11 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let again = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
-    let planned = |record: &rtdb_fold_persisted::catalog::PublishRecord| rtdb_fold_persisted::catalog::publish::Publication { outputs: Vec::new(), ..record.publication().clone() };
+    let planned = |record: &rtdb_catalog::PublishRecord| rtdb_catalog::publish::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
     let census_before = writer.head().meta.census_aggregate().clone();
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     assert_eq!(writer.head().meta.census_aggregate(), &census_before);
     let rows = visible_docs(&writer).await;
     let document = StructFields::from([("text".into(), Value::Utf8("superseded".into()))]);
@@ -2583,7 +2584,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         })
     };
     async fn assert_recount(database: &WriterCore) {
-        use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+        use rtdb_catalog::{Limits, UnpublishedBudget};
 
         let head = database.head();
         let cut = head.cut();
@@ -2673,7 +2674,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
     let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
-    assert_eq!(applied, Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(applied, Some(rtdb_catalog::Decision::Applied));
 
     let activated = writer.apply_transaction(&create).await.unwrap();
     assert_eq!(activated.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
@@ -2735,15 +2736,15 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     assert!(worker.build(&unregistered, &cancellation).await.unwrap().is_none(), "a root no registry names offers no job");
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
-    let objects = |record: &rtdb_fold_persisted::catalog::PublishRecord| record.publication().outputs.iter()
+    let objects = |record: &rtdb_catalog::PublishRecord| record.publication().outputs.iter()
         .map(|output| rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(output.name).unwrap()).unwrap())
         .collect::<Vec<_>>();
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
 
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     let stale = writer.flush_writer().accept_job(&request, JobReply::Built(lost.clone())).await.unwrap();
-    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_fold_persisted::catalog::Decision::Applied),
+    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_catalog::Decision::Applied),
         "the same job's second result is an outcome, not a second publication: {stale:?}");
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::NotOffered).await.unwrap(), None);
 
@@ -2784,7 +2785,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
         .expect("the inherited L0 file is offered for compaction");
     let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
-    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     for key in 2..=3 {
         publish_root(&mut parent, key).await;
     }
@@ -3725,14 +3726,14 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.jobs.artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
+            if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
         .expect("the flushed trie lacks its entity history");
     let built = cell.jobs.build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
     assert!(built.is_derived(), "an artefact job publishes a derived file");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_fold_persisted::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     let again = writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_fold_persisted::catalog::Decision::Applied), "{again:?}");
+    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_catalog::Decision::Applied), "{again:?}");
 }
 
 #[tokio::test]
@@ -4246,7 +4247,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_value::id::EntityId;
     use std::collections::BTreeSet;
@@ -4300,7 +4301,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use std::collections::BTreeSet;
 

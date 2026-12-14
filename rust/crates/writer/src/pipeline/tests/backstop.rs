@@ -1,7 +1,7 @@
 //! The Logkeeper backstop of a database's unpublished-bytes bound U (SHARD-v2 R59): a writer opens only where the cell's
 //! per-database Logkeeper quota is at least U, so Logkeeper never refuses a write before U's escrow does.
 
-use rtdb_fold_persisted::catalog::Limits;
+use rtdb_catalog::Limits;
 use rtdb_log::CellLimits;
 
 use super::*;

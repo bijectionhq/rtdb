@@ -14,23 +14,20 @@ use std::{
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
-use rtdb_fold_persisted::{
-    PartitionValue,
+use rtdb_fold_persisted::PartitionValue;
+use rtdb_catalog::{
+    Decision, Retirement, TrieState,
     derived::{
-        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived,
-        StagedObject,
+        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived, StagedObject,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    catalog::TrieState,
     io::{TriePublication, publish_derived_file, read_page, retire_derived},
-    catalog::Decision,
 };
 use rtdb_format::{
     derived::{BuildId, DerivedOrigin, KindId, OwnerView, ReadPattern},
     entity_history as history_format,
 };
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_fold_persisted::catalog::Retirement;
 use rtdb_scratch::ScratchRegion;
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{
@@ -456,7 +453,7 @@ pub async fn build_derived_job(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::catalog::{CatalogTrie, TableCatalog, TrieCatalog};
+    use rtdb_catalog::{CatalogTrie, TableCatalog, TrieCatalog};
     use rtdb_format::{derived::IndexDeclaration, trie::TrieConfig};
     use rtdb_value::timestamp::Timestamp;
 

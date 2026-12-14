@@ -4,7 +4,7 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
 use rtdb_keys::StorageDomain;
-use rtdb_fold_persisted::catalog::Limits;
+use rtdb_catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore, probe::Probe};
@@ -119,7 +119,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
         units: rtdb_unit_store::unit_store::UnitStore,
         database: uuid::Uuid,
         chain: &[uuid::Uuid],
-    ) -> std::sync::Arc<dyn rtdb_fold_persisted::catalog::Successors> {
+    ) -> std::sync::Arc<dyn rtdb_catalog::Successors> {
         self.reach.successors_through(store, units, database, chain)
     }
 }

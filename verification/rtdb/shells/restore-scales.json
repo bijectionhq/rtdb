@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/publish.rs"
+        "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
         "a publication covers versions through its logical frontier": "pub fn covers_version\\(&self, version: Version\\) -> bool \\{\\s+version <= self\\.frontier\\s+\\}"

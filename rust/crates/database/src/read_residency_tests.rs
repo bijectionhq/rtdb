@@ -3,10 +3,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_seal::layout::FIXED;
-use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
+use rtdb_catalog::CatalogEvent;
+use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
@@ -18,12 +19,12 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
-fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
+fn registry() -> rtdb_catalog::TableCatalog {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()

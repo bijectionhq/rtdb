@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(read(&head, 8, cut(2, 29)).rows, 0);
 
         let child_id = [5; 16];
-        let child = DbHead::fork_child(&head, database, child_id, 3, Some(cut(1, 20)), crate::catalog::publish::ForkEdge {
+        let child = DbHead::fork_child(&head, database, child_id, 3, Some(cut(1, 20)), rtdb_catalog::publish::ForkEdge {
             predecessor: rtdb_value::coord::SpaceId([6; 32]), through: rtdb_value::coord::Lsn(3), evidence: [7; 32],
         }, crate::meta::HeadLimits::default()).unwrap();
         let inherited_cut = TimedCut { basis: Cut::new(child_id, 1), system_time: Timestamp(20) };

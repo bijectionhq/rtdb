@@ -20,7 +20,7 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
+use rtdb_catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

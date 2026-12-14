@@ -450,7 +450,7 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     let tries = catalog.current_tries(&table);
     assert!(!tries.is_empty());
     assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
-        rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_none()));
+        rtdb_catalog::derived::entity_history::DESCRIPTOR).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }
         for id in [5, 6, 7, 8, 1_999, 2_000] {

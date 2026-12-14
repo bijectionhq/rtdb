@@ -215,8 +215,8 @@ impl rtdb_effects::WallClock for ClosureWall {
 struct NoneFollowed;
 
 impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
-    fn of(&self, _: &rtdb_fold_persisted::history::DbHead) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
-        Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+    fn of(&self, _: &rtdb_fold_persisted::history::DbHead) -> Arc<dyn rtdb_catalog::Successors> {
+        Arc::new(rtdb_catalog::NoSuccessors)
     }
 }
 
@@ -239,8 +239,8 @@ impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
     }
     fn successors_through(
         &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: Uuid, _: &[Uuid],
-    ) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
-        Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
+    ) -> Arc<dyn rtdb_catalog::Successors> {
+        Arc::new(rtdb_catalog::NoSuccessors)
     }
 }
 
@@ -255,7 +255,7 @@ impl DifferentialCell {
         let settings = rtdb_writer::DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),
-            limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
+            limits: rtdb_catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: std::time::Duration::from_secs(60),
             cache_bytes: 1 << 20,

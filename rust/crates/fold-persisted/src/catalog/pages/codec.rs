@@ -102,7 +102,7 @@ pub(super) struct SchemaPage {
     pub(super) next_oid: u32,
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
-    pub(super) definitions: Vec<(crate::catalog::DefinitionKey, crate::catalog::HeldDefinition)>,
+    pub(super) definitions: Vec<(rtdb_catalog::DefinitionKey, rtdb_catalog::HeldDefinition)>,
     /// Generic side-index declarations held in this database's captured table catalog (Pass K §2, §3 Q1).
     pub(super) index_declarations: Vec<rtdb_format::derived::IndexDeclaration>,
     /// The placement class of each placed table by its oid (SHARD-v1 §7); every table it leaves out is at `Home`.
@@ -184,7 +184,7 @@ pub(super) fn decode_table(bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
     let page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
     if !rest.is_empty() {
-        return Err(super::super::extension::retired_layout());
+        return Err(rtdb_catalog::retired_layout());
     }
     if !page.leaves.windows(2).all(|pair| pair[0].0 < pair[1].0) {
         return Err(corrupt("A table page's leaf prefixes are not in canonical order"));
@@ -320,7 +320,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let format: u32 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
     if matches!(format, RETIRED_MASKED_FORMAT | RETIRED_EXTENSION_FORMAT) {
-        return Err(super::super::extension::retired_layout());
+        return Err(rtdb_catalog::retired_layout());
     }
     if format != PAGE_FORMAT {
         return Err(Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
@@ -331,7 +331,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         for _ in 0..2 {
             let retired: Option<()> = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-            if retired.is_some() { return Err(super::super::extension::retired_layout()); }
+            if retired.is_some() { return Err(rtdb_catalog::retired_layout()); }
         }
         if rest.is_empty() {
             if page.tail.is_empty() { return Err(corrupt("An empty top-page tail is not canonical")); }
@@ -347,7 +347,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
                 if !rest.is_empty() {
                     return Err(corrupt("Bytes follow a top page's anchor table"));
                 }
-                return Err(super::super::extension::retired_layout());
+                return Err(rtdb_catalog::retired_layout());
             }
         }
     }

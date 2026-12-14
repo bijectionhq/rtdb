@@ -19,7 +19,7 @@ type ProbeBasis = BTreeMap<rtdb_value::coord::DatabaseId, Version>;
 /// Reads the requested bindings at one admitted single-log member head.
 pub async fn probe_single_log_descendant_bindings(
     head: &HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    admission: &mut rtdb_fold_persisted::catalog::Admission, visibility: &DecisionVisibility,
+    admission: &mut rtdb_catalog::Admission, visibility: &DecisionVisibility,
     bindings: &[rtdb_typed::erase::binding::BindingRef], birth: Version, basis: &ProbeBasis,
 ) -> Result<Vec<rtdb_typed::erase::binding::DescendantBindingProbe>> {
     use rtdb_typed::erase::binding::{self, DescendantBindingProbe};

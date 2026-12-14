@@ -2,7 +2,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::StreamExt;
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_fold_persisted::{catalog::TrieState, snapshot::Snapshot};
+use rtdb_catalog::TrieState;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::Scan;
 use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gather_with_funded_columns};
 use rtdb_unit_store::cache::BufferPool;

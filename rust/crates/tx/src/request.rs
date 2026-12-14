@@ -3,9 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-pub use rtdb_fold_persisted::catalog::{
-    Decision as PublicationDecision, PublicationRequest, PublicationView,
-};
+pub use rtdb_catalog::{Decision as PublicationDecision, PublicationRequest};
+pub use rtdb_fold_persisted::catalog::PublicationView;
 use rtdb_value::{
     error::{Anomaly, OutcomeEffect, Result},
     id::TableRef,

@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+        "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
         "a version's stored attachment digest is taken from its attachment cell": "Ok\\(units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| match unit\\.as_ref\\(\\) \\{ Value::Binary\\(unit\\) => Some\\(UnitDigest::of\\(unit\\)\\), _ => None \\}\\)\\.collect\\(\\)\\)"
@@ -59,7 +59,7 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?crate::catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)"
+        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)"
       }
     },
     {
@@ -67,7 +67,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "K11 persists the shared operation using the held attachment selection": "let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_fold_persisted::catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}"
+        "K11 persists the shared operation using the held attachment selection": "let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}"
       }
     },
     {

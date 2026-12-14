@@ -3,12 +3,12 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_fold_persisted::catalog::proto::publication;
+use rtdb_catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_seal::layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
-use rtdb_fold_persisted::catalog::CatalogTrie;
+use rtdb_catalog::CatalogTrie;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
@@ -245,7 +245,7 @@ impl<'a> Patcher<'a> {
             let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(kept.encode())).await?;
             sections.push(publication::IndexSection {
                 object: Some(publication::PhysicalObject {
-                    sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                    sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                     name: Some(name.history_name().into()),
                     sha256: Some(stored.sha256.to_vec()),
                     length: Some(stored.length),
@@ -261,7 +261,7 @@ impl<'a> Patcher<'a> {
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, Bytes::from(rebuilt.bytes)).await?;
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
-                sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
                 name: Some(name.history_name().into()),
                 sha256: Some(stored.sha256.to_vec()),
                 length: Some(stored.length),
