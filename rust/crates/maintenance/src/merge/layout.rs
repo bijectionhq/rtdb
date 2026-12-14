@@ -1,6 +1,5 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
-use std::collections::BTreeMap;
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
@@ -337,15 +336,34 @@ fn normalize_pages(
         let width = cell_width(rows, minimum, maximum, page_size)?;
         let part = input.part.as_slice();
         if let Some(width) = width {
-            let mut cells: BTreeMap<Timestamp, StreamingTrie> = BTreeMap::new();
-            for leaf in &input.leaves {
-                let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
-                for event in events {
-                    let boundary = cell_boundary(event.recency.ok_or_else(|| crate::invalid("Historical row has no recency"))?, width)?;
-                    cells.entry(boundary).or_insert_with(|| StreamingTrie::new(part.len(), page_size)).add(event, output)?;
+            // Replay only pages that can reach the current cell. One trie owns buffered rows at a time,
+            // even if the partition spans a year and every recency cell has an open leaf.
+            let mut children = Vec::new();
+            let mut next = Some(cell_boundary(minimum, width)?);
+            while let Some(boundary) = next.take() {
+                let mut trie = StreamingTrie::new(part.len(), page_size);
+                for leaf in &input.leaves {
+                    if output.cancellation.is_cancelled() { return Err(crate::closed()); }
+                    let (Some(lower), Some(upper)) = (leaf.min_recency, leaf.max_recency)
+                        else { return Err(crate::invalid("Historical spill has no leaf recency bounds")); };
+                    if cell_boundary(upper, width)? < boundary { continue; }
+                    let first = cell_boundary(lower, width)?;
+                    if first > boundary {
+                        next = Some(next.map_or(first, |previous| previous.min(first)));
+                        continue;
+                    }
+                    let (events, _charge) = page_events(&read(leaf.page)?, leaf, output.memory)?;
+                    for event in events {
+                        let cell = cell_boundary(event.recency.ok_or_else(|| crate::invalid("Historical row has no recency"))?, width)?;
+                        if cell == boundary {
+                            trie.add(event, output)?;
+                        } else if cell > boundary {
+                            next = Some(next.map_or(cell, |previous| previous.min(cell)));
+                        }
+                    }
                 }
+                children.push((boundary, trie.finish(output)?));
             }
-            let children = cells.into_iter().map(|(boundary, trie)| Ok((boundary, trie.finish(output)?))).collect::<Result<_>>()?;
             let mut child = output.metadata.write_recency_branch(children)?;
             for bucket in part.iter().rev() {
                 let mut children = [None; 4]; children[usize::from(*bucket)] = Some(child);

@@ -19,7 +19,7 @@ use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
-use crate::{CompactionJob, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
+use crate::{CompactionJob, RecencyMode, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
 
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
@@ -30,18 +30,23 @@ impl SegmentCompactor {
         snapshot: &Snapshot,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
+        let primary_recency = match job.recency_mode {
+            RecencyMode::Partition => None,
+            RecencyMode::Preserve => job.output.recency(),
+        };
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file the horizon emptied is dropped rather than published, or a horizon rewrite would offer it again.
         if job.horizon.is_some() {
             outputs.retain(|output| !output.leaves.is_empty());
         }
-        let mut outputs = outputs.into_iter();
-        let initial = outputs.next();
+        // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.
+        outputs.sort_by_key(|output| output.recency == primary_recency);
+        let primary = outputs.iter().position(|output| output.recency == primary_recency);
         let mut files = Vec::new();
         let mut written = Vec::new();
         let mut pruned_sections = Vec::new();
         let mut names = FreshNames::new();
-        for mut output in outputs.chain(initial) {
+        for mut output in outputs {
             written.push(output.written.take());
             pruned_sections.push(output.pruned_sections.take());
             if cancellation.is_cancelled() {
@@ -88,8 +93,10 @@ impl SegmentCompactor {
                 rebuilt.insert(key);
             }
         }
-        if job.horizon.is_none() || self.projections.is_none() {
-            self.carry_sections(job, &mut files, &written, &mut names, snapshot, &rebuilt, cancellation).await?;
+        if let Some(primary) = primary
+            && (job.horizon.is_none() || self.projections.is_none())
+        {
+            self.carry_sections(job, &mut files, (&written, primary), &mut names, snapshot, &rebuilt, cancellation).await?;
         }
         let publication = Publication {
             table_oid: entry.oid,
@@ -111,10 +118,10 @@ impl SegmentCompactor {
     /// still sum to the index at every retained cut.
     /// Missing sections of maintained projections derive from the same input events and their retained histories.
     async fn carry_sections(
-        &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
+        &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &mut FreshNames,
         snapshot: &Snapshot, rebuilt: &BTreeSet<SectionKey>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        if files.is_empty() { return Ok(()); }
+        let (written, fallback) = routing;
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::index::masked_router_sections).unwrap_or_default();
         let maintained: BTreeSet<_> = self.projections.iter().flat_map(|(projections, _)| projections.keys.iter())
             .filter(|key| key.table == job.table).cloned().collect();
@@ -166,7 +173,7 @@ impl SegmentCompactor {
             let merged = Section::merge(sections, i64::MIN)?;
             let mut parts = vec![Vec::new(); files.len()];
             for entry in merged.entries() {
-                parts[carrier(entry, written)].push(entry.clone());
+                parts[carrier(entry, written, fallback)].push(entry.clone());
             }
             for (file, part) in files.iter_mut().zip(parts) {
                 file.sections.push(put_section(&self.store, names, &key, &Section::new(part)).await?);
@@ -254,10 +261,9 @@ impl Written {
 /// A retraction or a surviving slice asserted in a later commit follows the row at the exact writing commit.
 /// An entry whose writing event the merge
 /// did not keep (one an erase in the same row hid, whose version every read masks) goes with the row's newest kept
-/// event, and with the last output, the current one, where the merge kept none of the row.
-pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize {
-    let last = written.len().saturating_sub(1);
-    if written.len() <= 1 { return last; }
+/// event, and with the primary output where the merge kept none of the row.
+fn carrier(entry: &SignedEntry, written: &[Option<Written>], fallback: usize) -> usize {
+    if written.len() == 1 { return fallback; }
     let iid = Iid(entry.version.iid);
     let version = (entry.version.system_from, entry.version.version, entry.version.ordinal);
     let writer = match entry.sign {
@@ -268,7 +274,7 @@ pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize
             .min_by_key(|(order, _)| *order),
     };
     writer.or_else(|| held(written, |output| output.newest(iid)).max_by_key(|(order, _)| *order))
-        .map_or(last, |(_, index)| index)
+        .map_or(fallback, |(_, index)| index)
 }
 
 /// Each tracked output's index with what `find` reads of it.
@@ -302,15 +308,16 @@ mod tests {
     #[test]
     fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() {
         let outputs = [written(&[(1, 10, 10, 0)]), written(&[(1, 20, 20, 0), (2, 30, 30, 0)])];
-        assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs), 0, "an assertion goes with its version");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs), 1, "a retraction goes with the event that ended it");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Plus), &outputs), 1, "a surviving fragment goes with the event that split its slice");
-        assert_eq!(carrier(&entry(1, 20, 20, Sign::Plus), &outputs), 1);
-        assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs), 1, "an entry whose event was not kept goes with its row's newest");
-        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs), 1, "a row the merge kept none of goes with the last output");
-        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &[None]), 0, "one output carries everything");
+        assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs, 1), 0, "an assertion goes with its version");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs, 1), 1, "a retraction goes with the event that ended it");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Plus), &outputs, 1), 1, "a surviving fragment goes with the event that split its slice");
+        assert_eq!(carrier(&entry(1, 20, 20, Sign::Plus), &outputs, 1), 1);
+        assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs, 1), 1, "an entry whose event was not kept goes with its row's newest");
+        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs, 1), 1, "a row the merge kept none of goes with the primary output");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &[None], 0), 0, "one output carries everything");
+        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs, 0), 0);
         let tied = [written(&[(1, 10, 10, 0)]), written(&[(1, 10, 11, 0)])];
         let retraction = SignedEntry { at: 11, ..entry(1, 10, 10, Sign::Minus) };
-        assert_eq!(carrier(&retraction, &tied), 1);
+        assert_eq!(carrier(&retraction, &tied, 0), 1);
     }
 }

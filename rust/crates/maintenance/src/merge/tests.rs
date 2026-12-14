@@ -869,6 +869,51 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
 }
 
 #[test]
+fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> {
+    use rtdb_format::metadata::MetadataNode;
+
+    const SIX_HOURS: i64 = 6 * 3_600_000_000;
+    let memory = MemoryBudget::new(16 << 20);
+    let cancel = CancellationToken::new();
+    let config = MergeConfig { page_size: 1, ..Default::default() };
+    let date = CivilDate::from_ymd(1970, 4, 1).unwrap();
+    let schema = OutputSchema {
+        put: None, iid_encoding: None, recency: false, include_origins: false,
+        positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    }.with_recency_layout(Some(date));
+    let mut output = MergeOutput::pending(spill_region(16 << 20), Some(date), &[], schema);
+    output.start_spill(&memory, &cancel)?;
+    let recencies = [0, SIX_HOURS, 3 * SIX_HOURS];
+    for start in [0u8, 8, 16, 24] {
+        let rows = (start..start + 8).map(|iid| StoredEvent {
+            iid: Iid([iid; 16]), system_from: Timestamp(0), valid_time: Interval::ALL,
+            entity_key: None, commit_position: 0, position: None, origin: None,
+            operation: StoredOperation::Delete,
+            recency: Some(Timestamp(recencies[usize::from(iid) % recencies.len()])),
+        }).collect::<Vec<_>>();
+        output.write(&page(&rows), Vec::new(), &config, &memory, &cancel)?;
+    }
+    let output = output.finish(&memory, &cancel)?.normalize(
+        &TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancel,
+    )?;
+    let (data, metadata) = normalized_contents(output);
+    let Some(MetadataNode::RecencyBranch(cells)) = metadata.nodes().last() else { panic!("missing recency cells"); };
+    assert!(cells.iter().map(|(boundary, _)| boundary.0).eq(recencies));
+    let mut reader = ArrowFile::open(data, None)?;
+    let mut found = Vec::new();
+    for index in 0..reader.page_count() {
+        let batch = EventBatch::new(reader.read_page(index)?)?;
+        for row in 0..batch.len() {
+            let event = batch.read_event(row)?;
+            found.push((event.iid.0[0], event.recency.unwrap().0));
+        }
+    }
+    found.sort_unstable();
+    assert!(found.into_iter().eq((0u8..32).map(|iid| (iid, recencies[usize::from(iid) % recencies.len()]))));
+    Ok(())
+}
+
+#[test]
 fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
     use arrow_array::{RunArray, types::Int32Type};
     use rtdb_format::metadata::MetadataNode;
@@ -1202,22 +1247,6 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
     let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
     let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory).unwrap();
     assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
-}
-
-#[test]
-fn same_time_compaction_keeps_temporal_state_separate_for_colliding_keys() {
-    let memory = MemoryBudget::new(1 << 20);
-    let events = [b"world-a".as_slice(), b"world-b".as_slice()].map(|key| StoredEvent { position: None,
-        origin: None,
-        commit_position: 0,
-        entity_key: Some(Arc::from(key)), iid: Iid([1; 16]), system_from: Timestamp(100),
-        valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
-    });
-    let input = page(&events);
-    let (rows, charges) = resolve_same_time(&input, &memory).unwrap();
-    assert_eq!(rows.iter().map(PageEvent::entity_key).collect::<Vec<_>>(), [Some(b"world-a".as_slice()), Some(b"world-b".as_slice())]);
-    drop((rows, charges));
-    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]

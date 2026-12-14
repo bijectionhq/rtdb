@@ -1,34 +1,34 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::horizon_step::system_cell_closed;
+use super::{decision_step::{Disposition, emission}, horizon_step::system_cell_closed};
 use crate::merge::row_bytes;
 
-pub(crate) struct MergeStep<'a> {
-    states: EntityStates<'a, AdmittedPolygonCalculator>,
+pub(crate) struct MergeStep {
+    states: EntityState<AdmittedPolygonCalculator>,
     last_prunable_time: Option<i64>,
 }
 
-impl<'a> MergeStep<'a> {
+impl MergeStep {
     pub(crate) fn new(horizon: Option<Timestamp>) -> Self {
         // The horizon is the first readable time, including every retained version that ties there.
         let last_prunable_time = horizon.and_then(|floor| floor.0.checked_sub(1));
-        Self { states: EntityStates::new(), last_prunable_time }
+        Self { states: EntityState::new(), last_prunable_time }
     }
 
     pub(crate) fn visit(
         &mut self,
-        event: &'a PageEvent,
+        event: &PageEvent,
         same_time_erase: impl FnOnce() -> bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Timestamp>> {
-        let calculator = self.states.get(event, memory, || {
+        let calculator = self.states.get(event.iid, || {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
-        })?;
+        });
         let Some((mut recency, superseded)) = calculator.visit(&event.header(), |polygon| {
             let superseded = self.last_prunable_time.is_some_and(|last_prunable_time| {
                 polygon.ranges().all(|(lower, upper, system_to)| {
@@ -41,57 +41,35 @@ impl<'a> MergeStep<'a> {
             return Ok(None);
         };
         let marker = event.op == EventOp::Erase || same_time_erase();
-        if superseded && !marker {
-            return Ok(None);
-        }
-        // Keep a same-time cohort together while file precedence can resolve its operation order.
-        if marker {
-            recency = Timestamp::MAX;
-        } else if event.position.is_some() {
+        // A same-time cohort needs one output while file precedence resolves its operation order.
+        if event.position.is_some() {
             recency = recency.max(event.system_from);
         }
-        Ok(Some(recency))
+        // The merge has no marker-elision authority. Its inputs already carry the applied lineage mask.
+        let visible = (!superseded || marker).then_some(if marker { i64::MAX } else { recency.0 });
+        Ok(match emission(event.op == EventOp::Erase, event.header().version().transaction_version().0, None, false, visible) {
+            Disposition::Current => Some(Timestamp::MAX),
+            Disposition::RouteAt(time) => Some(Timestamp(time)),
+            Disposition::MarkerBelow | Disposition::Masked | Disposition::Invisible => None,
+        })
     }
 }
 
-/// Page and trie order use IID, then descending system time. Each complete
-/// key within the current physical bucket owns its temporal state.
-struct EntityStates<'a, State> {
-    bucket: Option<Iid>,
-    plain: Option<State>,
-    keyed: BTreeMap<&'a [u8], (State, Arc<MemoryReservation>)>,
+/// Page and trie order group consecutive events of the same IID.
+struct EntityState<State> {
+    current: Option<(Iid, State)>,
 }
 
-impl<'a, State> EntityStates<'a, State> {
+impl<State> EntityState<State> {
     fn new() -> Self {
-        Self {
-            bucket: None,
-            plain: None,
-            keyed: BTreeMap::new(),
-        }
+        Self { current: None }
     }
 
-    fn get(
-        &mut self,
-        event: &'a PageEvent,
-        memory: &Arc<MemoryBudget>,
-        init: impl FnOnce() -> State,
-    ) -> Result<&mut State> {
-        if self.bucket != Some(event.iid) {
-            self.plain = None;
-            self.keyed.clear();
-            self.bucket = Some(event.iid);
+    fn get(&mut self, iid: Iid, init: impl FnOnce() -> State) -> &mut State {
+        if self.current.as_ref().is_none_or(|(current, _)| *current != iid) {
+            self.current = Some((iid, init()));
         }
-        let Some(key) = event.entity_key() else {
-            return Ok(self.plain.get_or_insert_with(init));
-        };
-        match self.keyed.entry(key) {
-            std::collections::btree_map::Entry::Occupied(entry) => Ok(&mut entry.into_mut().0),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let charge = memory.reserve(std::mem::size_of::<State>() + 512)?;
-                Ok(&mut entry.insert((init(), charge)).0)
-            }
-        }
+        &mut self.current.as_mut().expect("The current IID has state").1
     }
 }
 
@@ -116,13 +94,13 @@ pub(crate) fn resolve_same_time(
 ) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
     let mut result = Vec::new();
     let mut charges = Vec::new();
-    let mut states = EntityStates::new();
+    let mut states = EntityState::new();
     for event in events {
-        let state = states.get(event, memory, || SameTimeState {
+        let state = states.get(event.iid, || SameTimeState {
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
             system_from: None,
             erased: false,
-        })?;
+        });
         if state.erased {
             continue;
         }

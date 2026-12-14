@@ -1,4 +1,4 @@
-use rtdb_format::event::{EncodedEvent, PageEvent};
+use rtdb_format::event::PageEvent;
 use rtdb_value::{time::EventHeader, id::Iid, timestamp::Timestamp};
 
 use crate::merge::row_heap;
@@ -20,10 +20,6 @@ pub(crate) fn row_key(
     )
 }
 
-pub(crate) fn same_time_key(event: &PageEvent) -> (Iid, Option<Vec<u8>>, Timestamp) {
-    (
-        event.iid,
-        event.entity_key().map(<[u8]>::to_vec),
-        event.system_from,
-    )
+pub(crate) fn same_time_key(event: &PageEvent) -> (Iid, Timestamp) {
+    (event.iid, event.system_from)
 }

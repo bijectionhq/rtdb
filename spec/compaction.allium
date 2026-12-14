@@ -61,7 +61,7 @@ rule PlanAvailableJob {
                 compactor.catalog.tries.contains(inp)
                 and compactor.catalog.tries[inp].state == live)
         and (job.priority == erasure_rewrite implies (job.witnessed_erase != null or job.unit_purge_deadline != null))
-        and (job.priority != erasure_rewrite implies
+        and (job.witnessed_erase == null implies
                 (for inp in job.inputs:
                     compactor.catalog.tries[inp].admitted_at.value >= compactor.catalog.last_erase.value))
         and (job.horizon == null
@@ -105,7 +105,7 @@ invariant TaintedInputRequiresErasureRewrite {
     -- Ordinary compaction jobs never select an input admitted before the table's latest erase without witnessing that erase.
     for c in Compactor:
         for job in c.queued_jobs:
-            job.priority != erasure_rewrite implies
+            job.witnessed_erase == null implies
                 (for inp in job.inputs:
                     not c.catalog.tries.contains(inp)
                     or c.catalog.tries[inp].admitted_at.value >= c.catalog.last_erase.value)
@@ -124,3 +124,5 @@ invariant TaintedInputRequiresErasureRewrite {
 -- A dispatch pass can build publications for independent tables concurrently, with one active job per table.
 -- Cancelling dispatch stops new work and sends cancellation to the active build, including when a remote writer closes its job connection.
 -- Intrinsic entity-history builds read the owner in bounded pages and keep their staging files through publication.
+-- Historical normalization processes one recency cell's open trie at a time and publishes its boundary in the output metadata.
+-- A carried index entry with no retained writing event follows the newest retained event of its row, or the primary output when none survives.

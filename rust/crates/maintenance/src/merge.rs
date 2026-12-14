@@ -27,7 +27,6 @@ use schema::{OutputSchema, merged_put_schema};
 #[derive(Clone, Debug)]
 pub struct MergeConfig {
     pub page_size: usize,
-    pub within_file_recency_branching: bool,
     pub recency_partition: RecencyPartition,
     pub temporary_directory: PathBuf,
     /// Upper bound on temporary work per job. `u64::MAX` leaves it to the filesystem.
@@ -35,7 +34,7 @@ pub struct MergeConfig {
 }
 
 impl Default for MergeConfig {
-    fn default() -> Self { Self { page_size: 1024, within_file_recency_branching: false,
+    fn default() -> Self { Self { page_size: 1024,
         recency_partition: RecencyPartition::Week, temporary_directory: std::env::temp_dir(), temporary_byte_limit: u64::MAX } }
 }
 
@@ -96,8 +95,7 @@ const RETAINED_MERGE_TASKS: usize = 16;
 
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
 pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
-    event.document_bytes()?.checked_add(event.entity_key().map_or(0, |key| key.len()))
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
+    event.document_bytes()?.checked_add(std::mem::size_of::<PageEvent>() + 128).ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
 fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplier: usize) -> Result<Arc<MemoryReservation>> {
@@ -371,10 +369,11 @@ impl SegmentCompactor {
             }
             drop(step);
             if let Some((projections, keys)) = rebuild {
-                self.derive_pruned_sections(projections, keys, &mut outputs, &buckets)?;
-            }
-            for (index, events) in buckets {
-                outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
+                self.write_pruned_pages(projections, keys, &mut outputs, buckets, &task.path, cancellation)?;
+            } else {
+                for (index, events) in buckets {
+                    outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
+                }
             }
             tokio::task::yield_now().await;
         }
@@ -383,22 +382,25 @@ impl SegmentCompactor {
 
     /// Merge tasks partition the IID space. Group the retained events across recency outputs within each task,
     /// then derive each output's own contributions using that complete retained history.
-    fn derive_pruned_sections(
+    fn write_pruned_pages(
         &self, projections: &Maintained, keys: &[&rtdb_index::section::SectionKey], outputs: &mut [MergeOutput],
-        buckets: &BTreeMap<usize, Vec<PageEvent>>,
+        buckets: BTreeMap<usize, Vec<PageEvent>>, path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
         let mut output_events = Vec::with_capacity(buckets.len());
         let mut charges = Vec::with_capacity(buckets.len());
-        for (&index, events) in buckets {
-            let charge = event_reservation(&self.memory, events, 2)?;
-            let batch = outputs[index].schema.batch(events, &self.memory)?;
+        for (index, events) in buckets {
+            let charge = event_reservation(&self.memory, &events, 2)?;
+            let page_memory = self.memory.scope();
+            let batch = outputs[index].schema.batch(&events, &page_memory)?;
             let page = EventBatch::new(batch.as_record_batch().clone())?;
             let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
             for event in &stored {
                 histories.entry(event.iid).or_default().push(event.clone());
             }
             output_events.push((index, stored));
+            drop(page);
+            outputs[index].write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
             charges.push(charge);
         }
         for history in histories.values_mut() {
@@ -481,6 +483,24 @@ impl MergeOutput {
         if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
         let batch = match candidate { Some(batch) => batch, None => self.schema.batch(events, memory)? };
         self.spill_page(&batch, memory, cancellation)?;
+        self.record_leaf(path, events);
+        Ok(())
+    }
+
+    fn write_page(&mut self, batch: FundedBatch, bytes: usize, events: &[PageEvent], path: Vec<u8>,
+        config: &MergeConfig, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        if let MergePages::Retained(retained) = &mut self.pages
+            && events.len() <= config.page_size
+            && bytes <= RETAINED_MERGE_BYTES - retained.bytes
+            && batch.as_record_batch().schema() == self.schema.schema()?
+        {
+            retained.bytes += bytes;
+            retained.batches.push(batch);
+        } else {
+            if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
+            self.spill_page(&batch, memory, cancellation)?;
+        }
         self.record_leaf(path, events);
         Ok(())
     }

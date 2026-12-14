@@ -1,4 +1,4 @@
-use std::{fs::File, io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
+use std::{io::{Cursor, Read, Seek, SeekFrom, Write}, ops::Range, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedBytes}};
@@ -125,7 +125,8 @@ pub(crate) struct PrimaryReader {
 }
 
 pub(crate) enum PrimaryData {
-    File(File),
+    #[cfg(test)]
+    File(std::fs::File),
     Spilled(SpilledFile),
     Retained { bytes: Bytes, spill: Arc<SpillRegion> },
     Ranged(RangedInput),
@@ -147,6 +148,7 @@ pub(crate) struct RangedInput {
     retention: Arc<MemoryBudget>,
     scratch: Option<Arc<MemoryReservation>>,
     cancellation: CancellationToken,
+    runtime: tokio::runtime::Handle,
 }
 
 struct InputWindow {
@@ -166,7 +168,8 @@ impl RangedInput {
         let reusable = memory.reserve(allocation.retained_bytes.max(window))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
         Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
-            retention: Arc::clone(retention), scratch, cancellation: cancellation.clone() })
+            retention: Arc::clone(retention), scratch, cancellation: cancellation.clone(),
+            runtime: tokio::runtime::Handle::current() })
     }
 
     fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
@@ -187,7 +190,16 @@ impl RangedInput {
                 self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
-            let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, reservation, None, &self.cancellation))?;
+            // Arrow's seek reader runs on a blocking thread. Run its asynchronous storage read on the runtime.
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            let store = Arc::clone(&self.store);
+            let key = self.key.clone();
+            let cancellation = self.cancellation.clone();
+            let _read = self.runtime.spawn(async move {
+                let read = read_input_bytes(&store, &key, start, reservation, None, &cancellation).await;
+                let _ = send.send(read);
+            });
+            let bytes = receive.recv().map_err(|_| crate::closed())??;
             self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None });
         }
         Ok(self.window.as_mut().expect("the window was fetched above"))
@@ -255,6 +267,7 @@ pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudge
 }
 
 impl PrimaryData {
+    #[cfg(test)]
     pub(crate) async fn stored(
         store: &UnitStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
@@ -296,6 +309,7 @@ impl PrimaryData {
     ) -> Result<T> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let file = match self {
+            #[cfg(test)]
             Self::File(file) => {
                 let (reader, opening) = open_input(file, memory)?;
                 return consume(PrimaryReader { reader, _opening: opening });

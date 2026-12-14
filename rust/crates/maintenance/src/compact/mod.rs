@@ -1,4 +1,3 @@
-#[cfg(test)]
 mod decision_step;
 pub(super) mod horizon_step;
 pub(super) mod key;

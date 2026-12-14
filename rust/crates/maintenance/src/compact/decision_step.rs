@@ -3,8 +3,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(any(test, verus_keep_ghost))]
 pub type Key = (u128, i64, u64, i64);
 
+#[cfg(any(test, verus_keep_ghost))]
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum KeyAdvance {
     Accept(Key),
@@ -55,6 +57,7 @@ verus! {
     }
 }
 
+#[cfg(any(test, verus_keep_ghost))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == match previous {
@@ -86,6 +89,7 @@ pub fn advance(previous: Option<Key>, current: Key) -> KeyAdvance {
     }
 }
 
+#[cfg(any(test, verus_keep_ghost))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (earlier(event.0 as int, event.1 as nat, erase.0 as int, erase.1 as nat)
@@ -100,6 +104,7 @@ pub fn erase_masks(event: (i64, u64), erase: (i64, u64), position: u64, bound: O
         }
 }
 
+#[cfg(any(test, verus_keep_ghost))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == visible_cell(lower as int, upper as int, start as int, end as int),
 ))]
