@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/identity/src/network/members.rs"],
+      "paths": ["rust/crates/network-caps/src/members.rs"],
       "require": {
         "job and cache listeners consume the member stream inside the identity owner": "ListenerMode::Tls \\{ acceptance: Acceptance::Tls\\(self\\.tls\\)[\\s\\S]*?self\\.peer\\.admit\\(stream, Usage::Client, None\\)",
         "a dedicated endpoint checks the address and absence of an ALPN before admission": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;[\\s\\S]*?if stream\\.alpn_protocol\\(\\)\\.is_some\\(\\)[\\s\\S]*?stream\\.admit_peer_lifetime",
