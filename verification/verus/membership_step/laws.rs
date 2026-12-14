@@ -93,62 +93,59 @@ pub fn an_older_snapshot_never_replaces_a_newer_one(current: u64, incoming: u64)
     assert(first);
 }
 
-pub fn freshness_is_the_staleness_bound(updated_at: i64, now: i64, max_staleness: i64)
-    requires
-        i64::MIN <= now - updated_at <= i64::MAX,
-{
-    let fresh = is_snapshot_fresh(updated_at, now, max_staleness);
-    assert(fresh == (now - updated_at <= max_staleness));
+pub fn freshness_ends_at_the_refresh_deadline(refresh_by: i64, now: i64) {
+    let fresh = is_snapshot_fresh(refresh_by, now);
+    assert(fresh == (now < refresh_by));
 }
 
-pub fn a_missing_snapshot_is_unknown(max_staleness: i64, writer_key: [u8; 32], node: u64, now: i64) {
-    let by_key = lookup_by_writer_key(None::<SnapshotView<'_, u64, u64>>, max_staleness, writer_key, now);
-    let by_node = lookup_by_node(None::<SnapshotView<'_, u64, u64>>, max_staleness, &node, now);
+pub fn a_missing_snapshot_is_unknown(writer_key: [u8; 32], node: u64, now: i64) {
+    let by_key = lookup_by_writer_key(None::<SnapshotView<'_, u64, u64>>, writer_key, now);
+    let by_node = lookup_by_node(None::<SnapshotView<'_, u64, u64>>, &node, now);
     assert(by_key is Unknown);
     assert(by_node is Unknown);
 }
 
 pub fn a_stale_snapshot_is_unknown_never_absent(
-    snapshot: SnapshotView<'_, u64, u64>, max_staleness: i64, writer_key: [u8; 32], node: u64, now: i64,
+    snapshot: SnapshotView<'_, u64, u64>, writer_key: [u8; 32], node: u64, now: i64,
 )
-    requires !snapshot_fresh(snapshot.updated_at_millis as int, now as int, max_staleness as int),
+    requires !snapshot_fresh(snapshot.refresh_by_millis as int, now as int),
 {
-    let by_key = lookup_by_writer_key(Some(snapshot), max_staleness, writer_key, now);
-    let by_node = lookup_by_node(Some(snapshot), max_staleness, &node, now);
+    let by_key = lookup_by_writer_key(Some(snapshot), writer_key, now);
+    let by_node = lookup_by_node(Some(snapshot), &node, now);
     assert(by_key is Unknown);
     assert(by_node is Unknown);
 }
 
 pub fn a_fresh_snapshot_without_a_live_match_is_absent(
-    snapshot: SnapshotView<'_, u64, u64>, max_staleness: i64, writer_key: [u8; 32], now: i64,
+    snapshot: SnapshotView<'_, u64, u64>, writer_key: [u8; 32], now: i64,
 )
     requires
-        snapshot_fresh(snapshot.updated_at_millis as int, now as int, max_staleness as int),
+        snapshot_fresh(snapshot.refresh_by_millis as int, now as int),
         forall|i: int| 0 <= i < snapshot.members@.len()
             ==> !live_by_writer_key(#[trigger] snapshot.members@[i], writer_key, now),
 {
-    let status = lookup_by_writer_key(Some(snapshot), max_staleness, writer_key, now);
+    let status = lookup_by_writer_key(Some(snapshot), writer_key, now);
     assert(status is Absent);
 }
 
 pub fn live_is_an_unexpired_match_in_a_fresh_snapshot(
-    snapshot: SnapshotView<'_, u64, u64>, max_staleness: i64, node: u64, now: i64,
+    snapshot: SnapshotView<'_, u64, u64>, node: u64, now: i64,
 ) {
-    let status = lookup_by_node(Some(snapshot), max_staleness, &node, now);
+    let status = lookup_by_node(Some(snapshot), &node, now);
     if status is Live {
-        assert(snapshot_fresh(snapshot.updated_at_millis as int, now as int, max_staleness as int));
+        assert(snapshot_fresh(snapshot.refresh_by_millis as int, now as int));
         assert(exists|i: int| 0 <= i < snapshot.members@.len()
             && (#[trigger] snapshot.members@[i]).node == node && now < snapshot.members@[i].expires_at_millis);
     }
 }
 
 pub fn a_fresh_snapshot_is_never_unknown(
-    snapshot: SnapshotView<'_, u64, u64>, max_staleness: i64, writer_key: [u8; 32], node: u64, now: i64,
+    snapshot: SnapshotView<'_, u64, u64>, writer_key: [u8; 32], node: u64, now: i64,
 )
-    requires snapshot_fresh(snapshot.updated_at_millis as int, now as int, max_staleness as int),
+    requires snapshot_fresh(snapshot.refresh_by_millis as int, now as int),
 {
-    let by_key = lookup_by_writer_key(Some(snapshot), max_staleness, writer_key, now);
-    let by_node = lookup_by_node(Some(snapshot), max_staleness, &node, now);
+    let by_key = lookup_by_writer_key(Some(snapshot), writer_key, now);
+    let by_node = lookup_by_node(Some(snapshot), &node, now);
     assert(!(by_key is Unknown) && !(by_node is Unknown));
 }
 

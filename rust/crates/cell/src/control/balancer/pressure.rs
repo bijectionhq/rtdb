@@ -108,7 +108,7 @@ pub(super) struct PoolPressure {
 
 impl PoolPressure {
     pub(super) fn observe(view: &PoolView, journal: &JournalWindow, now: Millis) -> Self {
-        if now >= view.refresh_by() {
+        if !view.is_fresh(now) {
             return Self::default();
         }
         let journal = journal.rate.clone().map(|demand| Capacity {

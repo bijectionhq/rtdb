@@ -42,9 +42,9 @@
       ],
       "require": {
         "a snapshot replaces the held one only at an equal or higher version": "pub\\s+const\\s+fn\\s+should_install_snapshot\\(current_version:\\s*Option<u64>,\\s*incoming_version:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*match\\s*current_version\\s*\\{\\s*Some\\(cur\\)\\s*=>\\s*incoming_version\\s*>=\\s*cur,\\s*None\\s*=>\\s*true,\\s*\\}\\s*\\}",
-        "a snapshot is fresh only within the staleness bound": "pub\\s+const\\s+fn\\s+is_snapshot_fresh\\(updated_at_millis:\\s*i64,\\s*now_millis:\\s*i64,\\s*max_staleness_millis:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*let\\s+age\\s*=\\s*match\\s+now_millis\\.checked_sub\\(updated_at_millis\\)\\s*\\{\\s*Some\\(diff\\)\\s*=>\\s*diff,\\s*None\\s*=>\\s*\\{\\s*if\\s+now_millis\\s*>=\\s*0\\s*\\{\\s*i64::MAX\\s*\\}\\s*else\\s*\\{\\s*i64::MIN\\s*\\}\\s*\\}\\s*\\};\\s*age\\s*<=\\s*max_staleness_millis\\s*\\}",
-        "a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s+fn\\s+lookup_by_writer_key<N,\\s*M:\\s*Clone>\\([\\s\\S]*?let\\s+snap\\s*=\\s*match\\s+snapshot\\s*\\{\\s*Some\\(s\\)\\s*=>\\s*\\{\\s*if\\s+!is_snapshot_fresh\\(s\\.updated_at_millis,\\s*now_millis,\\s*max_staleness_millis\\)\\s*\\{\\s*return\\s+LookupStatus::Unknown;\\s*\\}\\s*s\\s*\\}\\s*None\\s*=>\\s*return\\s+LookupStatus::Unknown,\\s*\\};\\s*let\\s+mut\\s+i:\\s*usize\\s*=\\s*0;\\s*(?:#\\[cfg_attr\\(verus_keep_ghost,\\s*verus_spec\\(invariant[\\s\\S]*?\\)\\)\\]\\s*)?while\\s+i\\s*<\\s*snap\\.members\\.len\\(\\)\\s*\\{\\s*let\\s+member\\s*=\\s*&snap\\.members\\[i\\];\\s*if\\s+let\\s+Some\\(key\\)\\s*=\\s*&member\\.writer_key\\s*\\{\\s*if\\s+key\\.as_slice\\(\\)\\s*==\\s*writer_key\\.as_slice\\(\\)\\s*&&\\s*member\\.expires_at_millis\\s*>\\s*now_millis\\s*\\{\\s*return\\s+LookupStatus::Live\\(member\\.record\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*i\\s*\\+=\\s*1;\\s*\\}\\s*LookupStatus::Absent",
-        "a node lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s+fn\\s+lookup_by_node<N:\\s*PartialEq,\\s*M:\\s*Clone>\\([\\s\\S]*?let\\s+snap\\s*=\\s*match\\s+snapshot\\s*\\{\\s*Some\\(s\\)\\s*=>\\s*\\{\\s*if\\s+!is_snapshot_fresh\\(s\\.updated_at_millis,\\s*now_millis,\\s*max_staleness_millis\\)\\s*\\{\\s*return\\s+LookupStatus::Unknown;\\s*\\}\\s*s\\s*\\}\\s*None\\s*=>\\s*return\\s+LookupStatus::Unknown,\\s*\\};\\s*let\\s+mut\\s+i:\\s*usize\\s*=\\s*0;\\s*(?:#\\[cfg_attr\\(verus_keep_ghost,\\s*verus_spec\\(invariant[\\s\\S]*?\\)\\)\\]\\s*)?while\\s+i\\s*<\\s*snap\\.members\\.len\\(\\)\\s*\\{\\s*let\\s+member\\s*=\\s*&snap\\.members\\[i\\];\\s*if\\s+member\\.node\\s*==\\s*\\*node\\s*&&\\s*member\\.expires_at_millis\\s*>\\s*now_millis\\s*\\{\\s*return\\s+LookupStatus::Live\\(member\\.record\\.clone\\(\\)\\);\\s*\\}\\s*i\\s*\\+=\\s*1;\\s*\\}\\s*LookupStatus::Absent"
+        "a publication is fresh strictly before its refresh deadline": "pub\\s+const\\s+fn\\s+is_snapshot_fresh\\(refresh_by_millis:\\s*i64,\\s*now_millis:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*now_millis\\s*<\\s*refresh_by_millis\\s*\\}",
+        "a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s+fn\\s+lookup_by_writer_key<N,\\s*M:\\s*Clone>\\([\\s\\S]*?let\\s+snap\\s*=\\s*match\\s+snapshot\\s*\\{\\s*Some\\(s\\)\\s*=>\\s*\\{\\s*if\\s+!is_snapshot_fresh\\(s\\.refresh_by_millis,\\s*now_millis\\)\\s*\\{\\s*return\\s+LookupStatus::Unknown;\\s*\\}\\s*s\\s*\\}\\s*None\\s*=>\\s*return\\s+LookupStatus::Unknown,\\s*\\};\\s*let\\s+mut\\s+i:\\s*usize\\s*=\\s*0;\\s*(?:#\\[cfg_attr\\(verus_keep_ghost,\\s*verus_spec\\(invariant[\\s\\S]*?\\)\\)\\]\\s*)?while\\s+i\\s*<\\s*snap\\.members\\.len\\(\\)\\s*\\{\\s*let\\s+member\\s*=\\s*&snap\\.members\\[i\\];\\s*if\\s+let\\s+Some\\(key\\)\\s*=\\s*&member\\.writer_key\\s*\\{\\s*if\\s+key\\.as_slice\\(\\)\\s*==\\s*writer_key\\.as_slice\\(\\)\\s*&&\\s*member\\.expires_at_millis\\s*>\\s*now_millis\\s*\\{\\s*return\\s+LookupStatus::Live\\(member\\.record\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*i\\s*\\+=\\s*1;\\s*\\}\\s*LookupStatus::Absent",
+        "a node lookup is unknown without a fresh snapshot and live only for an unexpired match": "pub\\s+fn\\s+lookup_by_node<N:\\s*PartialEq,\\s*M:\\s*Clone>\\([\\s\\S]*?let\\s+snap\\s*=\\s*match\\s+snapshot\\s*\\{\\s*Some\\(s\\)\\s*=>\\s*\\{\\s*if\\s+!is_snapshot_fresh\\(s\\.refresh_by_millis,\\s*now_millis\\)\\s*\\{\\s*return\\s+LookupStatus::Unknown;\\s*\\}\\s*s\\s*\\}\\s*None\\s*=>\\s*return\\s+LookupStatus::Unknown,\\s*\\};\\s*let\\s+mut\\s+i:\\s*usize\\s*=\\s*0;\\s*(?:#\\[cfg_attr\\(verus_keep_ghost,\\s*verus_spec\\(invariant[\\s\\S]*?\\)\\)\\]\\s*)?while\\s+i\\s*<\\s*snap\\.members\\.len\\(\\)\\s*\\{\\s*let\\s+member\\s*=\\s*&snap\\.members\\[i\\];\\s*if\\s+member\\.node\\s*==\\s*\\*node\\s*&&\\s*member\\.expires_at_millis\\s*>\\s*now_millis\\s*\\{\\s*return\\s+LookupStatus::Live\\(member\\.record\\.clone\\(\\)\\);\\s*\\}\\s*i\\s*\\+=\\s*1;\\s*\\}\\s*LookupStatus::Absent"
       }
     },
     {
@@ -66,7 +66,7 @@
         "a view serves log entries only above its retained floor": "fn\\s+since\\(&self,\\s*after:\\s*u64\\)\\s*->\\s*Option<Vec<MembershipDelta>>\\s*\\{\\s*if\\s+after\\s*<\\s*self\\.floor\\s*\\|\\|\\s*after\\s*>\\s*self\\.through\\(\\)\\s*\\{\\s*return\\s+None;\\s*\\}",
         "a view replaces another only at a higher summary version": "if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|view\\|\\s*summary\\.value\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
         "pool snapshot install delegates monotonicity to should_install_snapshot": "let\\s+held\\s*=\\s*pools\\.get\\(pool\\)\\.map\\(\\|view\\|\\s*view\\.version\\);[\\s\\S]*?if\\s+should_install_snapshot\\(held,\\s*next\\.version\\)\\s*\\{\\s*pools\\.insert\\(pool\\.clone\\(\\),\\s*Arc::new\\(next\\)\\);\\s*\\}",
-        "pool lookups delegate writer-key and node queries to snapshot_step": "fn\\s+staleness\\(&self\\)\\s*->\\s*Millis\\s*\\{\\s*self\\.refresh_by\\(\\)\\.saturating_sub\\(self\\.updated_at\\(\\)\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+by_writer_key\\(&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_writer_key\\(Some\\(view\\),\\s*self\\.staleness\\(\\),\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s+fn\\s+by_node\\(&self,\\s*node:\\s*&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_node\\(Some\\(view\\),\\s*self\\.staleness\\(\\),\\s*&node,\\s*now_millis\\)"
+        "pool lookups delegate writer-key and node queries to snapshot_step": "pub\\s+fn\\s+by_writer_key\\(&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?let view = SnapshotView \\{ refresh_by_millis: self\\.refresh_by\\(\\), members: &members \\};\\s*match\\s+lookup_by_writer_key\\(Some\\(view\\),\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s+fn\\s+by_node\\(&self,\\s*node:\\s*&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?let view = SnapshotView \\{ refresh_by_millis: self\\.refresh_by\\(\\), members: &members \\};\\s*match\\s+lookup_by_node\\(Some\\(view\\),\\s*&node,\\s*now_millis\\)"
       }
     },
     {
@@ -119,6 +119,40 @@
       ],
       "require": {
         "data peer admission checks the authenticated scope and tests the lease after the exact key read": "pub async fn admits_data_peer\\([\\s\\S]*?if peer\\.scope\\.cell\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != rtdb_identity::PoolRole::Member\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let node = NodeId::new\\(peer\\.node\\.to_string\\(\\)\\);\\s*let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = crate::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and\\(\\|member\\| \\{\\s*member\\.value\\.writer_key\\(\\) == Some\\(peer\\.key\\) && member\\.value\\.expires_at_millis > now"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership/snapshot_step.rs"
+      ],
+      "require": {
+        "the linked freshness predicate excludes refresh equality": "pub open spec fn snapshot_fresh\\(refresh_by: int, now: int\\) -> bool \\{\\s*now < refresh_by\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "pool projections consume the published refresh deadline": "pub\\(crate\\) fn is_fresh\\(&self, now: Millis\\) -> bool \\{ is_snapshot_fresh\\(self\\.refresh_by\\(\\), now\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_envelope.rs"
+      ],
+      "require": {
+        "the memory envelope requires a fresh complete publication": "pub fn read\\(&self\\) -> Option<PoolEnvelope> \\{\\s*let view = self\\.membership\\.pool\\(&self\\.pool\\)\\?;\\s*let now = crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if !view\\.is_fresh\\(now\\) \\|\\| !view\\.coverage\\(\\)\\.is_complete\\(\\) \\{\\s*return None;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs",
+        "rust/crates/cell/src/membership/snapshot_step.rs",
+        "rust/crates/cell/src/pool_envelope.rs"
+      ],
+      "forbid": {
+        "membership deadlines and freshness never use the recorded census moment": "\\b(?:census_moment|commit_ts)\\b"
       }
     }
   ]

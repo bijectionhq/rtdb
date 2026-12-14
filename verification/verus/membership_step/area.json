@@ -29,7 +29,7 @@
     "proof::laws::a_transport_error_keeps_an_unexpired_advertisement": "verification/verus/membership_step/laws.rs",
     "proof::laws::a_transport_error_lapses_an_expired_advertisement_at_its_expiry": "verification/verus/membership_step/laws.rs",
     "proof::laws::an_older_snapshot_never_replaces_a_newer_one": "verification/verus/membership_step/laws.rs",
-    "proof::laws::freshness_is_the_staleness_bound": "verification/verus/membership_step/laws.rs",
+    "proof::laws::freshness_ends_at_the_refresh_deadline": "verification/verus/membership_step/laws.rs",
     "proof::laws::a_missing_snapshot_is_unknown": "verification/verus/membership_step/laws.rs",
     "proof::laws::a_stale_snapshot_is_unknown_never_absent": "verification/verus/membership_step/laws.rs",
     "proof::laws::a_fresh_snapshot_without_a_live_match_is_absent": "verification/verus/membership_step/laws.rs",
@@ -172,13 +172,13 @@
         }
       ]
     },
-    "saturation_inverted": {
-      "defect": "An overflowing snapshot age saturates to the wrong end.",
+    "refresh_deadline_included": {
+      "defect": "A snapshot remains fresh at its refresh deadline.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/membership/snapshot_step.rs",
-          "find": "            if now_millis >= 0 {\n                i64::MAX\n            } else {\n                i64::MIN\n            }",
-          "replace": "            if now_millis >= 0 {\n                i64::MIN\n            } else {\n                i64::MAX\n            }"
+          "find": "    now_millis < refresh_by_millis",
+          "replace": "    now_millis <= refresh_by_millis"
         }
       ],
       "expect": [
@@ -194,8 +194,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/membership/snapshot_step.rs",
-          "find": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
-          "replace": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
+          "find": "            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
+          "replace": "            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
         }
       ],
       "expect": [
@@ -211,13 +211,13 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/membership/snapshot_step.rs",
-          "find": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
-          "replace": "            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis, max_staleness_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
+          "find": "            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Unknown;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key(",
+          "replace": "            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Absent;\n            }\n            s\n        }\n        None => return LookupStatus::Unknown,\n    };\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        snapshot == Some(snap),\n        fresh_view(snapshot, now_millis),\n        i <= snap.members@.len(),\n        forall|j: int| 0 <= j < i ==> !live_by_writer_key("
         },
         {
           "file": "rust/crates/cell/src/membership/snapshot_step.rs",
-          "find": "    if !fresh_view(snapshot, now, max_staleness) {\n        status is Unknown\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key(",
-          "replace": "    if !fresh_view(snapshot, now, max_staleness) {\n        !(status is Live)\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key("
+          "find": "    if !fresh_view(snapshot, now) {\n        status is Unknown\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key(",
+          "replace": "    if !fresh_view(snapshot, now) {\n        !(status is Live)\n    } else {\n        let members = snapshot->Some_0.members@;\n        match status {\n            LookupStatus::Unknown => false,\n            LookupStatus::Absent =>\n                forall|i: int| 0 <= i < members.len() ==> !live_by_writer_key("
         }
       ],
       "expect": [

@@ -144,6 +144,7 @@ impl CellRouter {
             return Vec::new();
         };
         let now = crate::wall_millis(self.wall.as_ref());
+        if !snapshot.is_fresh(now) { return Vec::new(); }
         let key = (pool.clone(), db);
         let cached = self.fresh(self.rings.lock().get_mut(&key), now);
         if let Some(ring) = cached.filter(|ring| ring.version == snapshot.version) {

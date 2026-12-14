@@ -147,12 +147,11 @@ impl HomeRoute {
         let (pool, log) = self.address_of(db_id).await?;
         let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
         let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(None) };
-        let now = crate::wall_millis(self.wall.as_ref());
         let record = if pool == self.pool {
-            self.records.member_by_writer(&pool, writer, now).await?
+            self.records.member_by_writer(&pool, writer, crate::wall_millis(self.wall.as_ref())).await?
         } else {
             let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(None) };
-            match view.by_writer_key(writer, now) {
+            match view.by_writer_key(writer, crate::wall_millis(self.wall.as_ref())) {
                 MemberStatus::Live(record) => Some(record),
                 _ => None,
             }

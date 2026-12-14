@@ -106,7 +106,7 @@ pub struct PoolHeadroom {
     /// The summary's publish version: an envelope replaces another of its pool only at a higher one.
     pub summary_version: u64,
     pub updated_at_millis: Millis,
-    /// Past this the summary is stale and its pool's nodes are refreshing it.
+    /// At this instant the summary becomes stale.
     pub refresh_by_millis: Millis,
     /// Nodes whose lease is live.
     pub live_nodes: u32,
@@ -144,7 +144,7 @@ impl PoolWriterCapacity {
 
 impl PoolView {
     pub(crate) fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
-        if !self.coverage().is_complete() || now >= self.refresh_by() {
+        if !self.coverage().is_complete() || !self.is_fresh(now) {
             return None;
         }
         self.live_nodes(now)
@@ -199,13 +199,13 @@ impl PoolEnvelopeSource {
         Self { pool, limits, membership, wall }
     }
 
-    /// The pool's envelope, when this node has a complete view of its pool.
+    /// The pool's envelope from a fresh, complete publication.
     pub fn read(&self) -> Option<PoolEnvelope> {
         let view = self.membership.pool(&self.pool)?;
-        if !view.coverage().is_complete() {
+        let now = crate::wall_millis(self.wall.as_ref());
+        if !view.is_fresh(now) || !view.coverage().is_complete() {
             return None;
         }
-        let now = crate::wall_millis(self.wall.as_ref());
         Some(PoolEnvelope {
             pool: self.pool.clone(),
             limits: self.limits,
@@ -322,6 +322,32 @@ mod tests {
         assert_eq!(capacity.submits_per_second(), Some(0));
         let capacity = PoolWriterCapacity { appends_per_second: u64::MAX, ..capacity };
         assert_eq!(capacity.submits_per_second(), Some(u64::MAX));
+    }
+
+    #[test]
+    fn the_envelope_is_unavailable_at_refresh_equality_until_the_next_publication() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+
+        let micros = Arc::new(AtomicI64::new(49_000));
+        let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
+        let pool = Pool::new("p1");
+        let membership = Arc::new(Membership::default());
+        let limits = PoolLimits {
+            max_nodes: NonZeroU32::new(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
+        };
+        let source = PoolEnvelopeSource::new(pool.clone(), limits, membership.clone(), wall);
+        let members = vec![node("a", 100, 0.5, false)];
+        membership.replace(&pool, None, Some(PoolView::published(3, 10, 50, members.clone())));
+        assert_eq!(source.read().unwrap().headroom.summary_version, 3);
+
+        micros.store(50_000, Ordering::SeqCst);
+        assert_eq!(source.read(), None);
+        micros.store(51_000, Ordering::SeqCst);
+        assert_eq!(source.read(), None);
+
+        let previous = membership.pool(&pool).unwrap();
+        membership.replace(&pool, Some(previous.as_ref()), Some(PoolView::published(4, 51, 70, members)));
+        assert_eq!(source.read().unwrap().headroom.summary_version, 4);
     }
 
     #[test]

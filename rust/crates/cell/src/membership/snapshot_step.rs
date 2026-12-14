@@ -24,27 +24,15 @@ pub open spec fn advertisement_live(expires_at: int, now: int) -> bool {
     now < expires_at
 }
 
-/// The snapshot's age, saturated into `i64` as the code computes it.
-pub open spec fn saturated_age(updated_at: int, now: int) -> int {
-    let age = now - updated_at;
-    if age > i64::MAX as int {
-        i64::MAX as int
-    } else if age < i64::MIN as int {
-        i64::MIN as int
-    } else {
-        age
-    }
-}
-
-/// `fresh`, with the code's saturated age.
-pub open spec fn snapshot_fresh(updated_at: int, now: int, max_staleness: int) -> bool {
-    saturated_age(updated_at, now) <= max_staleness
+/// A publication is usable strictly before its refresh deadline.
+pub open spec fn snapshot_fresh(refresh_by: int, now: int) -> bool {
+    now < refresh_by
 }
 
 /// A held snapshot that is fresh at `now`; a missing one never is.
-pub open spec fn fresh_view<N, M>(snapshot: Option<SnapshotView<'_, N, M>>, now: i64, max_staleness: i64) -> bool {
+pub open spec fn fresh_view<N, M>(snapshot: Option<SnapshotView<'_, N, M>>, now: i64) -> bool {
     match snapshot {
-        Some(view) => snapshot_fresh(view.updated_at_millis as int, now as int, max_staleness as int),
+        Some(view) => snapshot_fresh(view.refresh_by_millis as int, now as int),
         None => false,
     }
 }
@@ -72,11 +60,10 @@ pub open spec fn live_by_node<N: PartialEq, M>(member: SnapshotMember<N, M>, nod
 pub open spec fn looks_up_writer_key<N, M: Clone>(
     snapshot: Option<SnapshotView<'_, N, M>>,
     now: i64,
-    max_staleness: i64,
     writer_key: [u8; 32],
     status: LookupStatus<M>,
 ) -> bool {
-    if !fresh_view(snapshot, now, max_staleness) {
+    if !fresh_view(snapshot, now) {
         status is Unknown
     } else {
         let members = snapshot->Some_0.members@;
@@ -96,11 +83,10 @@ pub open spec fn looks_up_writer_key<N, M: Clone>(
 pub open spec fn looks_up_node<N: PartialEq, M: Clone>(
     snapshot: Option<SnapshotView<'_, N, M>>,
     now: i64,
-    max_staleness: i64,
     node: N,
     status: LookupStatus<M>,
 ) -> bool {
-    if !fresh_view(snapshot, now, max_staleness) {
+    if !fresh_view(snapshot, now) {
         status is Unknown
     } else {
         let members = snapshot->Some_0.members@;
@@ -139,7 +125,7 @@ pub struct SnapshotMember<N, M> {
 /// Pure view of a pool membership snapshot (no async, no store types).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SnapshotView<'a, N, M> {
-    pub updated_at_millis: i64,
+    pub refresh_by_millis: i64,
     pub members: &'a [SnapshotMember<N, M>],
 }
 
@@ -159,35 +145,24 @@ pub const fn should_install_snapshot(current_version: Option<u64>, incoming_vers
 
 /// Pure snapshot freshness predicate (no async, no store types; Pass C4).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == snapshot_fresh(updated_at_millis as int, now_millis as int, max_staleness_millis as int),
+    ensures out == snapshot_fresh(refresh_by_millis as int, now_millis as int),
 ))]
-pub const fn is_snapshot_fresh(updated_at_millis: i64, now_millis: i64, max_staleness_millis: i64) -> bool {
-    let age = match now_millis.checked_sub(updated_at_millis) {
-        Some(diff) => diff,
-        None => {
-            if now_millis >= 0 {
-                i64::MAX
-            } else {
-                i64::MIN
-            }
-        }
-    };
-    age <= max_staleness_millis
+pub const fn is_snapshot_fresh(refresh_by_millis: i64, now_millis: i64) -> bool {
+    now_millis < refresh_by_millis
 }
 
 /// Pure writer-key lookup over a snapshot view (no async, no store types; Pass C4).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures looks_up_writer_key(snapshot, now_millis, max_staleness_millis, writer_key, out),
+    ensures looks_up_writer_key(snapshot, now_millis, writer_key, out),
 ))]
 pub fn lookup_by_writer_key<N, M: Clone>(
     snapshot: Option<SnapshotView<'_, N, M>>,
-    max_staleness_millis: i64,
     writer_key: [u8; 32],
     now_millis: i64,
 ) -> LookupStatus<M> {
     let snap = match snapshot {
         Some(s) => {
-            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {
+            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {
                 return LookupStatus::Unknown;
             }
             s
@@ -197,7 +172,7 @@ pub fn lookup_by_writer_key<N, M: Clone>(
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
         snapshot == Some(snap),
-        fresh_view(snapshot, now_millis, max_staleness_millis),
+        fresh_view(snapshot, now_millis),
         i <= snap.members@.len(),
         forall|j: int| 0 <= j < i ==> !live_by_writer_key(#[trigger] snap.members@[j], writer_key, now_millis),
         decreases snap.members@.len() - i,
@@ -216,17 +191,16 @@ pub fn lookup_by_writer_key<N, M: Clone>(
 
 /// Pure node-id lookup over a snapshot view (no async, no store types; Pass C4).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures N::obeys_eq_spec() ==> looks_up_node(snapshot, now_millis, max_staleness_millis, *node, out),
+    ensures N::obeys_eq_spec() ==> looks_up_node(snapshot, now_millis, *node, out),
 ))]
 pub fn lookup_by_node<N: PartialEq, M: Clone>(
     snapshot: Option<SnapshotView<'_, N, M>>,
-    max_staleness_millis: i64,
     node: &N,
     now_millis: i64,
 ) -> LookupStatus<M> {
     let snap = match snapshot {
         Some(s) => {
-            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {
+            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {
                 return LookupStatus::Unknown;
             }
             s
@@ -236,7 +210,7 @@ pub fn lookup_by_node<N: PartialEq, M: Clone>(
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
         snapshot == Some(snap),
-        fresh_view(snapshot, now_millis, max_staleness_millis),
+        fresh_view(snapshot, now_millis),
         i <= snap.members@.len(),
         N::obeys_eq_spec() ==> forall|j: int| 0 <= j < i ==> !live_by_node(#[trigger] snap.members@[j], *node, now_millis),
         decreases snap.members@.len() - i,
@@ -262,14 +236,11 @@ mod tests {
         assert!(should_install_snapshot(Some(5), 6));
         assert!(!should_install_snapshot(Some(5), 4));
 
-        assert!(is_snapshot_fresh(100, 150, 50));
-        assert!(!is_snapshot_fresh(100, 151, 50));
-        assert!(is_snapshot_fresh(-1, i64::MAX, i64::MAX));
-        assert!(!is_snapshot_fresh(-1, i64::MAX, i64::MAX - 1));
-        assert!(is_snapshot_fresh(i64::MIN, 0, i64::MAX));
-        assert!(!is_snapshot_fresh(i64::MIN, 0, i64::MAX - 1));
-        assert!(is_snapshot_fresh(i64::MAX, i64::MIN, i64::MIN));
-        assert!(is_snapshot_fresh(1, i64::MIN, 0));
+        assert!(is_snapshot_fresh(150, 149));
+        assert!(!is_snapshot_fresh(150, 150));
+        assert!(!is_snapshot_fresh(150, 151));
+        assert!(is_snapshot_fresh(i64::MAX, i64::MIN));
+        assert!(!is_snapshot_fresh(i64::MIN, i64::MIN));
 
         let members = [SnapshotMember {
             node: "n1",
@@ -277,17 +248,17 @@ mod tests {
             expires_at_millis: 500,
             record: 42u32,
         }];
-        let view = SnapshotView { updated_at_millis: 100, members: &members };
-        assert_eq!(lookup_by_writer_key(None::<SnapshotView<'_, &str, u32>>, 500, [3; 32], 200), LookupStatus::Unknown);
-        assert_eq!(lookup_by_writer_key(Some(view), 500, [3; 32], 200), LookupStatus::Live(42));
-        assert_eq!(lookup_by_writer_key(Some(view), 500, [3; 32], 500), LookupStatus::Absent);
-        assert_eq!(lookup_by_writer_key(Some(view), 500, [4; 32], 200), LookupStatus::Absent);
-        assert_eq!(lookup_by_writer_key(Some(view), 500, [3; 32], 700), LookupStatus::Unknown);
+        let view = SnapshotView { refresh_by_millis: 600, members: &members };
+        assert_eq!(lookup_by_writer_key(None::<SnapshotView<'_, &str, u32>>, [3; 32], 200), LookupStatus::Unknown);
+        assert_eq!(lookup_by_writer_key(Some(view), [3; 32], 200), LookupStatus::Live(42));
+        assert_eq!(lookup_by_writer_key(Some(view), [3; 32], 500), LookupStatus::Absent);
+        assert_eq!(lookup_by_writer_key(Some(view), [4; 32], 200), LookupStatus::Absent);
+        assert_eq!(lookup_by_writer_key(Some(view), [3; 32], 600), LookupStatus::Unknown);
 
-        assert_eq!(lookup_by_node(None::<SnapshotView<'_, &str, u32>>, 500, &"n1", 200), LookupStatus::Unknown);
-        assert_eq!(lookup_by_node(Some(view), 500, &"n1", 200), LookupStatus::Live(42));
-        assert_eq!(lookup_by_node(Some(view), 500, &"n1", 500), LookupStatus::Absent);
-        assert_eq!(lookup_by_node(Some(view), 500, &"n2", 200), LookupStatus::Absent);
-        assert_eq!(lookup_by_node(Some(view), 500, &"n1", 700), LookupStatus::Unknown);
+        assert_eq!(lookup_by_node(None::<SnapshotView<'_, &str, u32>>, &"n1", 200), LookupStatus::Unknown);
+        assert_eq!(lookup_by_node(Some(view), &"n1", 200), LookupStatus::Live(42));
+        assert_eq!(lookup_by_node(Some(view), &"n1", 500), LookupStatus::Absent);
+        assert_eq!(lookup_by_node(Some(view), &"n2", 200), LookupStatus::Absent);
+        assert_eq!(lookup_by_node(Some(view), &"n1", 600), LookupStatus::Unknown);
     }
 }

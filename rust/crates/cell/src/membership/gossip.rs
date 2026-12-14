@@ -93,7 +93,7 @@ impl MembershipClient {
         let held = current.map(|view| Held { summary: view.version, through: view.through() });
         write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &held).await?;
         let (version, summary, log) = match read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await? {
-            MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by() > now) => return Ok(Followed::Unchanged),
+            MembershipReply::Unchanged if current.is_some_and(|view| view.is_fresh(now)) => return Ok(Followed::Unchanged),
             MembershipReply::Advanced { version, summary, log } => (version, summary, Some(log)),
             MembershipReply::Behind { version, summary } => (version, summary, None),
             _ => return Err(unavailable("Peer has no current membership version")),
@@ -129,7 +129,7 @@ async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32)
 pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: NetStream, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
     let _ = timeout(monotonic, EXCHANGE_WITHIN, async {
         let held: Option<Held> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
-        let Some(view) = membership.pool(pool).filter(|view| view.refresh_by() > wall.now().as_millis().max(0)) else {
+        let Some(view) = membership.pool(pool).filter(|view| view.is_fresh(wall.now().as_millis().max(0))) else {
             return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
         };
         if held.as_ref().is_some_and(|held| held.summary == view.version) {

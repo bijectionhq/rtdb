@@ -327,6 +327,7 @@ rule FenceRecoveryPeerDispatched {
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
     -- A lookup by writer key or node in the view answers Live, Absent or Unknown.
+    -- A view is fresh strictly before its published refresh deadline on the membership lease clock.
     -- A stale view answers Unknown, and a fresh incomplete view can answer Live or Unknown.
     -- A view replaces the held one only at an equal or higher summary version.
     -- Concurrent create requests without usable membership evidence share one bounded arrival wait.
@@ -340,12 +341,13 @@ entity MembershipReader {
     -- A partial lookup waits within the same request deadline for a fresh view with a complete census or an eligible writer in every bounded routing window.
     through: Integer
     summary_version: Integer
-    past_refresh_deadline: Boolean
+    observed_at: Integer
+    refresh_by: Integer
     complete_census: Boolean
     answered_absent: Boolean
 
     invariant OnlyFreshCompleteViewAnswersAbsent {
-        answered_absent implies not past_refresh_deadline and complete_census
+        answered_absent implies observed_at < refresh_by and complete_census
     }
 }
 
@@ -1996,13 +1998,14 @@ rule MembershipSummaryPublished {
 rule PoolEnvelopePublished {
     -- Round 28 converged item 3: a pool's envelope is its configured limits and the headroom of its newest membership summary the answering node holds.
     -- Placement uses an enumerated census and counts each unreadable advertisement against capacity as a saturated node.
-    -- An incomplete membership view cannot answer a request for the pool envelope.
+    -- The publication must be fresh when used and must have complete census coverage.
     -- It is answered from memory, never from a register read or a log read, and a client replaces a pool's envelope only with one at a higher summary version.
-    when: PoolEnvelopeRead(reader, membership, log, summary_version)
+    when: PoolEnvelopeRead(reader, membership, log, summary_version, now)
     requires: summary_version <= log.summary_version
         and summary_version == membership.summary_version
         and summary_version >= reader.envelope_version
         and membership.complete_census
+        and now < membership.refresh_by
 
     ensures:
         reader.envelope_version = summary_version

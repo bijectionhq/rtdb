@@ -42,7 +42,7 @@ pub mod renew_step;
 pub mod snapshot_step;
 pub use gossip::MembershipClient;
 
-use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
+use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
 /// A three-valued member lookup in a published view (I05-15, T24): a view past its refresh deadline answers
 /// [`LookupStatus::Unknown`], never collapsed into `Absent`.
@@ -348,6 +348,8 @@ impl PoolView {
 
     pub(crate) fn refresh_by(&self) -> Millis { self.summary.refresh_by_millis }
 
+    pub(crate) fn is_fresh(&self, now: Millis) -> bool { is_snapshot_fresh(self.refresh_by(), now) }
+
     pub(crate) fn coverage(&self) -> CensusCoverage {
         if self.records.len() == self.summary.leases.len() {
             self.summary.coverage
@@ -357,17 +359,19 @@ impl PoolView {
     }
 
     fn settles_arrival(&self, now: Millis) -> bool {
-        self.refresh_by() > now && (self.coverage().is_complete() || self.arrival_through > now)
+        self.is_fresh(now) && (self.coverage().is_complete() || self.arrival_through > now)
     }
 
     /// Every data member with both an advertisement and a lease, by node.
     pub fn records(&self) -> &[MemberRecord] { &self.records }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
-        self.nodes.iter().filter(move |candidate| candidate.record.expires_at_millis > now)
+        let fresh = self.is_fresh(now);
+        self.nodes.iter().filter(move |candidate| fresh && candidate.record.expires_at_millis > now)
     }
 
     pub(crate) fn live_follower_count(&self, now: Millis) -> usize {
+        if !self.is_fresh(now) { return 0; }
         self.followers.iter().filter(|candidate| candidate.record.expires_at_millis > now && !candidate.record.draining()).count()
     }
 
@@ -381,9 +385,6 @@ impl PoolView {
             .collect()
     }
 
-    /// How long after its publish this view answers lookups: through its summary's refresh deadline.
-    fn staleness(&self) -> Millis { self.refresh_by().saturating_sub(self.updated_at()) }
-
     fn lookup_members(&self) -> Vec<SnapshotMember<&NodeId, &MemberRecord>> {
         self.records.iter()
             .map(|record| SnapshotMember {
@@ -395,8 +396,8 @@ impl PoolView {
     /// The live node advertising writer key `writer_key` (for redirects and placement only).
     pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {
         let members = self.lookup_members();
-        let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
-        match lookup_by_writer_key(Some(view), self.staleness(), writer_key, now_millis) {
+        let view = SnapshotView { refresh_by_millis: self.refresh_by(), members: &members };
+        match lookup_by_writer_key(Some(view), writer_key, now_millis) {
             LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
             LookupStatus::Absent if self.coverage().is_complete() => MemberStatus::Absent,
             LookupStatus::Absent | LookupStatus::Unknown => MemberStatus::Unknown,
@@ -406,8 +407,8 @@ impl PoolView {
     /// The live member whose certificate names `node`, by node id (no `alias/` indirection).
     pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {
         let members = self.lookup_members();
-        let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
-        match lookup_by_node(Some(view), self.staleness(), &node, now_millis) {
+        let view = SnapshotView { refresh_by_millis: self.refresh_by(), members: &members };
+        match lookup_by_node(Some(view), &node, now_millis) {
             LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
             LookupStatus::Absent if self.coverage().is_complete() => MemberStatus::Absent,
             LookupStatus::Absent | LookupStatus::Unknown => MemberStatus::Unknown,
@@ -415,16 +416,19 @@ impl PoolView {
     }
 
     pub fn rank(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+        if !self.is_fresh(now) { return Vec::new(); }
         placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, schemas)
     }
 
     /// The followers a read of `key` is relayed to, best first: every live, undrained follower that reads `schemas`,
     /// placed by rendezvous weighted by headroom. Empty when the pool has none, and the reading node serves the read.
     pub fn followers(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+        if !self.is_fresh(now) { return Vec::new(); }
         follower_order(key, &self.followers, now, schemas)
     }
 
     pub(crate) fn affinity_rank(&self, key: &str, now: Millis) -> Vec<Candidate> {
+        if !self.is_fresh(now) { return Vec::new(); }
         order(key, self.clockwise(key).take(K).cloned().collect(), now, None)
     }
 
@@ -439,10 +443,12 @@ impl PoolView {
     }
 
     fn refreshers(&self, pool: &Pool, now: Millis) -> impl Iterator<Item = &Candidate> {
-        self.clockwise(pool.as_str()).filter(move |candidate| candidate.record.is_candidate(now, None)).take(REFRESHERS)
+        let fresh = self.is_fresh(now);
+        self.clockwise(pool.as_str()).filter(move |candidate| fresh && candidate.record.is_candidate(now, None)).take(REFRESHERS)
     }
 
     fn gossip_targets(&self, pool: &Pool, reader: &str, now: Millis) -> Vec<Candidate> {
+        if !self.is_fresh(now) { return Vec::new(); }
         if let Some(&mine) = self.node_positions.get(&NodeId::new(reader)) {
             let start = self.ring_start(pool.as_str());
             let len = self.nodes.len();
@@ -460,6 +466,7 @@ impl PoolView {
     }
 
     pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(names::NodeId, String)> {
+        if !self.is_fresh(now) { return Vec::new(); }
         self.cache_zones.get(zone).into_iter().flatten()
             .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, addr.clone())).collect()
     }
@@ -471,7 +478,7 @@ impl PoolView {
         admitted: &AdmittedSchemas,
         now: Millis,
     ) -> bool {
-        if self.refresh_by() <= now { return false; }
+        if !self.is_fresh(now) { return false; }
         let Some(&mine) = self.node_positions.get(node) else { return false; };
         if self.nodes[mine].record.expires_at_millis <= now { return false; }
         let len = self.nodes.len();
@@ -498,6 +505,7 @@ impl PoolView {
     }
 
     pub(crate) fn background_owner(&self, key: &str, now: Millis) -> Option<Candidate> {
+        if !self.is_fresh(now) { return None; }
         let start = self.ring_start(key);
         let mut clockwise = self.nodes[start..].iter().chain(&self.nodes[..start]);
         let ranked = order(key, clockwise.by_ref().take(K).cloned().collect(), now, None);
@@ -508,6 +516,7 @@ impl PoolView {
     }
 
     pub(crate) fn background_candidate_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
+        if !self.is_fresh(now) { return None; }
         let &mine = self.node_positions.get(node)?;
         let current = &self.nodes[mine];
         if !current.record.is_candidate(now, None) { return None; }
@@ -720,7 +729,7 @@ impl Membership {
         let records = registers.control_records();
         let now = wall.now().as_millis().max(0);
         if let Some(view) = self.pool(pool)
-            && view.refresh_by() > now
+            && view.is_fresh(now)
             && self.gossip_with(&records, client, pool, view.gossip_targets(pool, reader, now), wall).await
         { return Ok(()); }
         self.refresh_authority(registers, pool).await
@@ -735,11 +744,11 @@ impl Membership {
         }
         let mut current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if current.as_ref().is_none_or(|view| view.refresh_by() <= now) {
+        if current.as_ref().is_none_or(|view| !view.is_fresh(now)) {
             self.refresh_authority(registers, pool).await?;
             current = self.pool(pool);
             let now = wall.now().as_millis().max(0);
-            if current.as_ref().is_none_or(|view| view.refresh_by() <= now) {
+            if current.as_ref().is_none_or(|view| !view.is_fresh(now)) {
                 return self.publish(registers, pool, current.as_deref(), Some(node), wall, heartbeat).await;
             }
         }
@@ -751,11 +760,11 @@ impl Membership {
         self.refresh_authority(registers, pool).await?;
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if current.as_ref().is_some_and(|view| view.refresh_by() > now && (
+        if current.as_ref().is_some_and(|view| view.is_fresh(now) && (
             view.refresh_by() > now.saturating_add(crate::lifecycle::millis(heartbeat))
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
-        let recovering = current.as_ref().is_none_or(|view| view.refresh_by() <= now).then_some(node);
+        let recovering = current.as_ref().is_none_or(|view| !view.is_fresh(now)).then_some(node);
         self.publish(registers, pool, current.as_deref(), recovering, wall, heartbeat).await
     }
 
@@ -916,6 +925,27 @@ mod tests {
 
     fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
         PoolView::published(1, 0, refresh_by, members)
+    }
+
+    #[test]
+    fn refresh_equality_expires_each_publication_projection_before_the_member_lease() {
+        let live = node_record("live", 100);
+        let snapshot = view(50, vec![live.clone()]);
+        let writer = live.writer_key().unwrap();
+
+        assert_eq!(snapshot.by_writer_key(writer, 49), MemberStatus::Live(live.clone()));
+        assert_eq!(snapshot.by_node(&live.node, 49), MemberStatus::Live(live.clone()));
+        assert_eq!(snapshot.rank("orders", 49, None).len(), 1);
+        assert!(snapshot.ranks_first(&live.node, "orders", 49));
+
+        for now in [50, 51] {
+            assert_eq!(snapshot.by_writer_key(writer, now), MemberStatus::Unknown);
+            assert_eq!(snapshot.by_node(&live.node, now), MemberStatus::Unknown);
+            assert!(snapshot.rank("orders", now, None).is_empty());
+            assert!(snapshot.seat_candidates(now).is_empty());
+            assert!(!snapshot.ranks_first(&live.node, "orders", now));
+            assert!(!snapshot.settles_arrival(now));
+        }
     }
 
     #[test]

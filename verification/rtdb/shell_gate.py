@@ -6657,8 +6657,8 @@ class ShellTests(unittest.TestCase):
 
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
-        writer = "pub fn lookup_by_writer_key<N, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;"
-        node = "pub fn lookup_by_node<N: PartialEq, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    max_staleness_millis: i64,\n    node: &N,\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis) {\n                return LookupStatus::Unknown;"
+        writer = "pub fn lookup_by_writer_key<N, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Unknown;"
+        node = "pub fn lookup_by_node<N: PartialEq, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    node: &N,\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Unknown;"
         for law, original, replacement in (
             ("a displaced agent plans no renewal write and active writes expect their own tag",
              "RenewState::Displaced => None,", "RenewState::Displaced => Some((None, None)),"),
@@ -6730,11 +6730,13 @@ class ShellTests(unittest.TestCase):
             ("pool snapshot install delegates monotonicity to should_install_snapshot",
              "if should_install_snapshot(held, next.version) {",
              "if true {"),
-            ("a snapshot is fresh only within the staleness bound",
-             "age <= max_staleness_millis", "true"),
-            ("a snapshot is fresh only within the staleness bound",
-             "if now_millis >= 0 {\n                i64::MAX\n            } else {\n                i64::MIN\n            }",
-             "i64::MIN"),
+            ("a publication is fresh strictly before its refresh deadline",
+             "now_millis < refresh_by_millis", "now_millis <= refresh_by_millis"),
+            ("the linked freshness predicate excludes refresh equality",
+             "now < refresh_by", "now <= refresh_by"),
+            ("the memory envelope requires a fresh complete publication",
+             "if !view.is_fresh(now) || !view.coverage().is_complete() {",
+             "if !view.coverage().is_complete() {"),
             ("a writer-key lookup is unknown without a fresh snapshot and live only for an unexpired match",
              writer, writer.replace("LookupStatus::Unknown", "LookupStatus::Absent")),
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
@@ -6742,14 +6744,14 @@ class ShellTests(unittest.TestCase):
             ("a node lookup is unknown without a fresh snapshot and live only for an unexpired match",
              "member.node == *node && member.expires_at_millis > now_millis", "member.node == *node"),
             ("pool lookups delegate writer-key and node queries to snapshot_step",
-             "match lookup_by_node(Some(view), self.staleness(), &node, now_millis)",
+             "match lookup_by_node(Some(view), &node, now_millis)",
              "match LookupStatus::<&MemberRecord>::Absent"),
             ("pool lookups delegate writer-key and node queries to snapshot_step",
-             "match lookup_by_writer_key(Some(view), self.staleness(), writer_key, now_millis)",
+             "match lookup_by_writer_key(Some(view), writer_key, now_millis)",
              "match LookupStatus::<&MemberRecord>::Absent"),
-            ("pool lookups delegate writer-key and node queries to snapshot_step",
-             "fn staleness(&self) -> Millis { self.refresh_by().saturating_sub(self.updated_at()) }",
-             "fn staleness(&self) -> Millis { Millis::MAX }"),
+            ("pool projections consume the published refresh deadline",
+             "is_snapshot_fresh(self.refresh_by(), now)",
+             "is_snapshot_fresh(Millis::MAX, now)"),
             ("a refresher that loses the race for a log version publishes nothing",
              "if records.append_membership_delta(pool, &delta).await?.applied().is_none() { return Ok(()); }",
              "records.append_membership_delta(pool, &delta).await?;"),

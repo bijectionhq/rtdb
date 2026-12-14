@@ -7293,3 +7293,6 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 exact authenticated data-peer admission.
   Run `cargo test --locked -p rtdb-cell --lib data_peer_admission_rechecks_the_lease_when_the_exact_read_settles` and `cargo test --locked -p rtdb-host --test edge_ingress the_cell_resolves_local_names_and_admits_live_peer_nodes`.
   Qualify the Node, Follower and Control ingress paths with a peer whose lease expires while its exact advertisement read is in flight.
+- pc-d37 publication refresh boundary.
+  Run `cargo test --locked -p rtdb-cell --lib snapshot_step_enforces_monotonicity_freshness_and_three_valued_lookups`, `cargo test --locked -p rtdb-cell --lib refresh_equality_expires_each_publication_projection_before_the_member_lease`, and `cargo test --locked -p rtdb-cell --lib the_envelope_is_unavailable_at_refresh_equality_until_the_next_publication`.
+  Qualify the membership source mutants, the Lean and Verus freshness bindings, the adapter PoolEnvelope Unavailable reply, and concurrent publication replacement.

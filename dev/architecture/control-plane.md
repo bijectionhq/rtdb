@@ -4,7 +4,7 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 
 ## Scope and invariants
 
-`rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued lookups in a published `PoolView` (`PoolView::{by_writer_key, by_node}`: `Live | Absent | Unknown`, `Unknown` past the summary's refresh deadline).
+`rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued lookups in a published `PoolView` (`PoolView::{by_writer_key, by_node}`: `Live | Absent | Unknown`, `Unknown` at or after the summary's refresh deadline).
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 The in-process founder raise first checks the Control caller and ownership of the retry key.
@@ -129,6 +129,9 @@ A pool's published membership is three register families, not one record.
 The membership log (`membership-log`) holds one create-only entry per log version, carrying the members that joined, changed their advertisement or left; its key is the linearization point, so two refreshers racing for a version write it once, and the loser folds the winner's entry before diffing again.
 A checkpoint (`membership-view`) is the advertised membership at one log version, split by node into `MEMBERSHIP_VIEW_SHARDS` create-only shards that readers fetch concurrently.
 The summary (`membership-summary`), replaced by CAS at every refresher publish, names the log version, the newest checkpoint, the retained log floor and the refresh deadline, and holds the observed live members' leases and load plus whether the census was complete.
+Every projection uses the held publication strictly before its refresh deadline on the membership lease clock.
+A usable publication conveys a live lease only while its expiry is strictly after the same clock reading.
+A pool envelope requires a fresh, complete publication and reads it from memory.
 Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
 The certificate authenticates the Control node.
 Before releasing a framed request, the outbound Control dial compares the selected registration with the live entry in the current roster.
