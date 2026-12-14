@@ -544,29 +544,20 @@ mod tests {
 
 
     #[test]
-    fn a_negative_segment_filter_only_excludes_exact_typed_data_targets() {
-        use rtdb_fold_core::erasure::EraseMark;
-        use rtdb_catalog::SegmentUnits;
-        use std::collections::BTreeMap;
+    fn held_attachment_search_uses_current_segment_evidence() {
+        let held = rtdb_typed::model::legal_hold_definition().table;
+        let attached = UnitDigest::of(b"attached");
+        let absent = UnitDigest::of(b"absent");
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
 
-        let rows = TableRef::new("app", "rows");
-        let model = router_models_table();
-        let iid = Iid([4; 16]);
-        let version = EraseMark { time: Timestamp(10), version: 0, ordinal: 1 };
-        let mut subjects = ErasedSubjects {
-            t_e: Timestamp(20), version: 0, tables: BTreeMap::new(), versions: BTreeMap::from([
-                (rows.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
-                (model.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
-            ]),
-        };
-        let units = [UnitDigest::of(b"closed").0];
-        let empty = publication::File { unit_filter: Some(SegmentUnits::default().finish().unwrap().filter), ..Default::default() };
-        assert!(!may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
-        assert!(may_hold_unit_versions(&rows, &publication::File::default(), &subjects, &units).unwrap());
-        assert!(may_hold_unit_versions(&model, &empty, &subjects, &units).unwrap());
-        assert!(may_hold_unit_versions(&rows, &empty, &subjects, &[]).unwrap());
-        subjects.tables.insert(rows.clone(), BTreeMap::from([(iid, 4)]));
-        assert!(may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
+        for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
+            let mut units = rtdb_catalog::SegmentUnits::for_table(&table);
+            units.observe_unit(attached, &memory).unwrap();
+            let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };
+            assert!(may_hold_attachment_versions(&table, &file, &[attached.0]).unwrap());
+            assert!(!may_hold_attachment_versions(&table, &file, &[absent.0]).unwrap());
+            assert!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).is_err());
+        }
     }
 
     #[test]

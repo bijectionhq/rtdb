@@ -53,7 +53,7 @@
         "only attachment searches can exclude a file by its unit filter": "pub\\(super\\) fn may_hold_attachment_versions\\([\\s\\S]*?file\\.require_held_unit_evidence\\(table\\)\\?;\\s*file\\.may_contain_units\\(closed_units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(UnitDigest\\)\\)"
       },
       "forbid": {
-        "exact data page lookup cannot use a unit filter": "impl PageIndex for RootPages<[^>]+> \\{(?:(?!\\n\\}).)*?(?:may_contain_units|may_hold_unit_versions)\\("
+        "exact data page lookup cannot use a unit filter": "impl PageIndex for RootPages<[^>]+> \\{(?s:(?:(?!\\n\\}).)*?)(?:may_contain_units|may_hold_unit_versions)\\("
       }
     },
     {
