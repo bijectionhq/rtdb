@@ -133,8 +133,6 @@ rule CollectUnreachableObjects {
     -- Finding a matching authenticated object protects it immediately, while a negative probe requires a complete walk.
     -- Ordinary and final retirement share the exact object order, with sealed successors visited before recorded objects.
     -- An object named in a publication's added set is excluded from removal and puncture by that same retirement record.
-    -- Reference retirement uses bounded batches of governed objects and visits one retirement record at a time.
-    -- A reference can retire only after every batch is disjoint from each reader's captured current roots and a fresh root read confirms that selection.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)
 

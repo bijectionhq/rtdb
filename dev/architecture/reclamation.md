@@ -18,8 +18,7 @@ The floor anchor opens a catalog at or below the logical floor, using the catalo
 Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex.
 The history receipt joins a settled physical log prefix with the floor's version and any separately certified owner versions.
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
-Disposal checks a reference's captured reader roots against bounded batches of the owner's governed objects, including its final retirement.
-The tagged retirement follows a complete disjoint walk and a fresh check of the reader roots.
+Collection and disposal refuse `rtdb.erasure/owner-reference` when a stored entry remains in the retired owner-reference directory.
 Collection checks the observed head against its log and takes the target database from that same log.
 Ordinary and final retirement visit sealed successors before their recorded objects.
 An overlapping addition keeps the object's custody with the acquiring publication and excludes it from both deletion and puncture by that record.

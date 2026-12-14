@@ -349,10 +349,6 @@ impl Forks<'_> {
     }
 
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
-    /// A database of more than one shard pins home's root of roots published at `at` through its shard runtime, home's writer being
-    /// the log's one appender (SHARD-v2 R60 S1, P1 §6): the child's edge on that root of roots
-    /// and home's reference to every owner database come first, so every collection, home's and each owner's, keeps what the
-    /// pinned point reaches, every listed owner root included.
     pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             self.database.refresh().await?;
