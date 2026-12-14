@@ -247,7 +247,7 @@ impl PoolLifecycle {
         if capability.pool().as_str() != self.pool.as_str() {
             return None;
         }
-        let creator = rtdb_domain::tenant::TenantSelector::from_member(capability.cell(), principal.tenant_member()?)?;
+        let creator = principal.stable_actor(capability.cell())?;
         let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
         Some(BoundLifecycle {
             api: Arc::clone(&self.api),

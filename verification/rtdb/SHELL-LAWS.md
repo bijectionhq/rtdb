@@ -6130,3 +6130,14 @@ Every failure was a stale control; no law was loosened and none was a code regre
 | `shard-due-route`: the shard-home register and the owning resolver are gone. | STRENGTHENED. The forbid now also covers `cell-due/src/lib.rs` and `cell-due/src/due_store.rs`, where the due modules and the timer-notice accessor moved. | The planted `shard_homes` module and accessor land in the new files. |
 | `row-expiry`: an unchanged guard's expiring inputs are live at its basis. | MOVED to the event-page filter `.filter(\|event\| !event_after(event, basis))`. | The mutant filters by `live_at` instead. |
 | `placed-erase-receipt`: an erase-job progress fact is create only under its value digest and preserves a racing winner. | REBOUND by `f9cece9350`, which propagates `ConflictingObject` instead of swallowing it. An identical racing winner still succeeds, because the unit store compares the opened plaintext of an occupied unit; only divergent content at a digest-named key now refuses. | Mutants discard the write's result, restore the swallowing `match`, or write under another digest. |
+
+## One stable-actor derivation at the adapter (`refactor(adapter)`, lane gate-debt3)
+
+Installation administration and pool lifecycle binding now call `rtdb_auth::Principal::stable_actor(realm)` (`7dc55e9ad1`) instead of deriving the selector inline from `tenant_member()`.
+The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_member(realm, self.tenant_member()?)`, and both call sites keep their refusal.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `authz-admin-work-classes` · Admin checks the exact proved actor and erasure before dispatch | REBOUND, STRENGTHENED. | Binds `principal.stable_actor(&realm).ok_or_else(deny)?` immediately followed by `authority.authorize(&actor, …)`. Mutants restore the inline derivation or name another realm. |
+| `authz-deny-by-default` · installation creation carries the receipt owner and the authenticated tenant member | REBOUND. | Binds the same call. Mutants restore the inline derivation or name another realm. |
+| `authz-deny-by-default` · Cell lifecycle derives the creator from the same proved tenant member used by reads | REBOUND. | Binds `principal.stable_actor(capability.cell())?`. Mutants derive from a local user, restore the inline derivation, or name another cell. |

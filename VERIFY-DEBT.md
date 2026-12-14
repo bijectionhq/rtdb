@@ -868,3 +868,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Written and unrun: `cargo test --locked -p rtdb-writer an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position` (the retry and TxStatus read the committed entry; an unadmitted write discloses none).
 - Owed: a regression that a receipt whose entry is below the log floor or trimmed discloses no evidence, and that a position holding another decision is refused `rtdb/entry-metadata`.
 - Non-Home anchored receipts (`TxStatusAt` at a shard place) are not disclosed: they read a shard owner's state, and the sharded path is scheduled for deletion.
+## Adapter installation and lifecycle actors through `Principal::stable_actor` (lane gate-debt3)
+
+- Built: no. Run `cargo check --locked -p rtdb-adapter-server`.
+- Run `cargo test --locked -p rtdb-adapter-server admin` and `cargo test --locked -p rtdb-adapter-server cell::lifecycle` (behaviour-preserving: the installation actor and the lifecycle creator are the same selector, with the same refusals).

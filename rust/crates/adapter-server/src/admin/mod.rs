@@ -71,7 +71,7 @@ impl AdminService {
             return Err(deny());
         }
         let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        let actor = TenantSelector::from_member(&realm, principal.tenant_member().ok_or_else(deny)?).ok_or_else(deny)?;
+        let actor = principal.stable_actor(&realm).ok_or_else(deny)?;
         authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         if let InstallationAdminAction::Delete { installation } = action {
             principal.require_erasure(installation).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;

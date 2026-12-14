@@ -221,7 +221,7 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = TenantSelector::from_member\\(&realm, principal\\.tenant_member\\(\\)\\.ok_or_else\\(deny\\)\\?\\).*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create.*?lifecycle\\.create_installation\\(request, &actor\\)"
+        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;.*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create.*?lifecycle\\.create_installation\\(request, &actor\\)"
       }
     },
     {
@@ -301,7 +301,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
-        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = rtdb_domain::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), principal\\.tenant_member\\(\\)\\?\\)\\?;"
+        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = principal\\.stable_actor\\(capability\\.cell\\(\\)\\)\\?;"
       }
     },
     {
