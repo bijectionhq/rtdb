@@ -24,6 +24,17 @@ fn initial_statement_mismatch(line: usize, column: usize) -> String {
     )
 }
 
+fn assert_statement_token(message: &str, detail: &serde_json::Value, source: &str, token: &str) {
+    let start = source.trim_start().find(token).unwrap();
+    let end = start + token.len();
+    let expected = format!("Errors parsing SQL statement:\n  - Syntax error at byte {start}..{end}: expected SELECT, FROM, VALUES, RECORDS, or parenthesized query, found '{token}'");
+    assert_eq!(message, expected);
+    assert_eq!(detail["category"], "incorrect");
+    assert_eq!(detail["code"], "rtdb.sql/sql-error");
+    assert_eq!(detail["message"], expected);
+    assert_eq!(detail["data"], serde_json::json!({"position": start + 1, "span": {"start": start, "end": end}}));
+}
+
 #[tokio::test]
 async fn date64_arrow_copy_can_be_read_as_binary_postgres_dates() {
     use arrow_array::{ArrayRef, Date64Array, Int64Array, RecordBatch};
@@ -288,12 +299,8 @@ async fn first_simple_query_report_preserves_an_open_transaction_and_a_plain_det
     let fields = frames[0].1.split(|&byte| byte == 0).filter_map(|field| field.split_first()).collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(fields[&b'C'], b"08P01");
     let message = std::str::from_utf8(fields[&b'M']).unwrap();
-    assert!(message.starts_with("Errors parsing SQL statement:\n  - line 1:0 mismatched input 'SELEC' expecting "));
     let detail: serde_json::Value = serde_json::from_slice(fields[&b'D']).unwrap();
-    assert_eq!(detail["category"], "incorrect");
-    assert_eq!(detail["code"], "rtdb.sql/sql-error");
-    assert_eq!(detail["message"], message);
-    assert_eq!(detail["data"]["sql"], sql);
+    assert_statement_token(message, &detail, sql, "SELEC");
     assert!(detail.get("@type").is_none());
 
     let resumed = client.query("SELECT 42 AS answer").await;
@@ -1699,22 +1706,19 @@ fn prepare_error_detail(frame: &(u8, Vec<u8>)) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn simple_query_reports_initial_mismatch_and_unwanted_token_with_the_received_sql() {
+async fn simple_query_reports_the_initial_unexpected_token_at_its_byte_span() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    for (sql, message) in [
-        ("SELEC 1", "line 1:0 mismatched input 'SELEC'"),
-        ("  -- comment\n extra SELECT 1 ;", "line 2:1 extraneous input 'extra'"),
+    for (sql, token) in [
+        ("SELEC 1", "SELEC"),
+        ("  -- comment\n extra SELECT 1 ;", "extra"),
     ] {
         let frames = client.query(sql).await;
         assert_eq!(tags(&frames), b"EZ");
         assert_eq!(frames[1].1, b"I");
-        assert!(frames[0].1.split(|&byte| byte == 0).any(|field| field == b"C08P01"));
-        let detail = prepare_error_detail(&frames[0]);
-        assert_eq!(detail["code"], "rtdb.sql/sql-error");
-        assert_eq!(detail["data"], serde_json::json!({"sql": sql}));
-        let prefix = format!("Errors parsing SQL statement:\n  - {message} expecting ");
-        assert!(detail["message"].as_str().unwrap().starts_with(&prefix));
+        let (state, message, detail) = error_fields(&frames[0].1);
+        assert_eq!(state, "08P01");
+        assert_statement_token(&message, &detail, sql, token);
     }
     assert_eq!(rows(&client.query("SELECT 42::bigint AS answer").await), [vec![Some(b"42".to_vec())]]);
     drop(client);
