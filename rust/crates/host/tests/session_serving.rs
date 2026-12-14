@@ -1553,10 +1553,16 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.advance_by(10);
-    let before = submit_typed!(&writer, epoch, 1, vec![note_write(b"kept", Some("The foxes")), note_write(b"other", Some("owl owl owl"))]);
+    let before = submit_typed!(&writer, epoch, 1, vec![
+        note_write(b"kept", Some("The foxes")),
+        note_write(b"other", Some("owl owl owl")),
+        note_write(b"another", Some("lynx lynx")),
+    ]);
     clock.advance_by(61_000_000);
     assert!(writer.flush().await.unwrap().is_some());
-    submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None)]);
+    // Retract enough documents to publish the new corpus size.
+    let deleted = submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None), note_write(b"another", None)]);
+    assert!(matches!(deleted.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Text {
@@ -1567,7 +1573,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     });
 
     for (at, expected) in [
-        (Some(before.basis.position()), 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
+        (Some(before.basis.position()), (1.0_f64 + 2.5 / 1.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
         (None, (1.0_f64 + 0.5 / 1.5).ln()),
     ] {
         let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
@@ -1576,7 +1582,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         let hits = &page.rows;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0.0.id.as_slice(), b"kept");
-        assert!((hits[0].1.0 - expected).abs() < 1e-12);
+        assert!((hits[0].1.0 - expected).abs() < 1e-12, "cut {at:?}: score {}, expected {expected}", hits[0].1.0);
     }
 }
 
@@ -1694,7 +1700,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
 }
 
 #[tokio::test]
-async fn restricted_text_scores_ignore_invisible_epoch_advances() {
+async fn restricted_text_scores_use_only_visible_documents() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}, submit::{Mutation, Term}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
@@ -1736,11 +1742,11 @@ async fn restricted_text_scores_ignore_invisible_epoch_advances() {
     });
     let scope = |labels| ReaderScope::scoped(LabelScope { read: labels, write: BTreeSet::new() });
     let allowed = scope(BTreeSet::from([vec![1], vec![3]]));
-    let over_limit = scope((1..=66u8).filter(|label| *label != 2).map(|label| vec![label]).collect());
+    let additional_labels = scope((1..=66u8).filter(|label| *label != 2).map(|label| vec![label]).collect());
     let mut scores = Vec::new();
-    for (cut, reader, limited) in [
-        (initial.basis, &allowed, false), (invisible.basis, &allowed, false), (within.basis, &allowed, false),
-        (outside.basis, &allowed, false), (within.basis, &over_limit, true),
+    for (cut, reader) in [
+        (initial.basis, &allowed), (invisible.basis, &allowed), (within.basis, &allowed),
+        (outside.basis, &allowed), (within.basis, &additional_labels),
     ] {
         let (read, _) = driver.adapter_read(
             vec![probe.clone()], Some(cut.position()), NoEvidence, reader, &CancellationToken::new(),
@@ -1749,13 +1755,13 @@ async fn restricted_text_scores_ignore_invisible_epoch_advances() {
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].0.0.id, b"a");
-        assert_eq!(page.footprint.text_statistics_partition_limit, limited);
+        assert!(!page.footprint.text_statistics_partition_limit);
         scores.push(page.rows[0].1);
     }
     assert_eq!(scores[0], scores[1]);
-    assert_eq!(scores[1], scores[2]);
+    assert!(scores[2] > scores[1]);
     assert!(scores[3] > scores[2]);
-    assert!(scores[4] > scores[2]);
+    assert_eq!(scores[4], scores[2]);
 }
 
 #[tokio::test]
@@ -3346,7 +3352,11 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
         submit(typed_submit(driver.database_id(), 6, vec![note(b"b", "owl", 20)])).await.unwrap();
     }
     assert!(matches!(submit(check(3)).await.unwrap().0.adapter, Some(Evidence::Validated { .. })));
-    submit(typed_submit(driver.database_id(), 4, vec![note(b"outside", "owl", 10)])).await.unwrap();
+    // Disturb the corpus enough to pass the published count's drift band.
+    submit(typed_submit(driver.database_id(), 4, vec![
+        note(b"outside", "owl", 10),
+        note(b"also-outside", "hare", 10),
+    ])).await.unwrap();
     assert!(matches!(submit(check(5)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
 }
 
