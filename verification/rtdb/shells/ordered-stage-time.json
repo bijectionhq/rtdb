@@ -1,0 +1,49 @@
+{
+  "enforce_forbids": true,
+  "checks": [
+    {
+      "paths": ["rust/crates/maintenance/src/jobs/domain/index_planning.rs"],
+      "require": {
+        "section requests and job construction share the maintenance projection gate": "self\\.derived_kinds\\.sections\\(\\)\\.maintained\\(head, storage, table\\)\\.await[\\s\\S]*?self\\.maintained\\(&resident, &storage, table\\)\\.await\\?"
+      },
+      "forbid": {
+        "stage planning reads process time": "\\b(?:StageExpiryClock|WallClock|SystemTime|wall|stage_clock)\\b|\\.now\\s*\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "require": {
+        "maintenance stages use the next R127 instant from the opened head": "let stage_time = maintenance_stage_time\\(&head\\.meta\\)\\?;\\s*self\\.maintained_for\\(head, storage, head\\.cut\\(\\), stage_time, Some\\(table\\)\\)\\.await",
+        "the next R127 instant uses the folded lower bound and the ordered head successor": "let predecessor = head\\.head\\(\\)\\.system_time\\.max\\(head\\.last_restore_commit\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s*let lower = head\\.witnessed_lo\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);\\s*assign\\(None, Some\\(predecessor\\.0\\), TimeReq::Observed\\(lower\\.0\\)\\)"
+      },
+      "forbid": {
+        "stage derivation reads process time": "\\b(?:StageExpiryClock|WallClock|SystemTime)\\b|\\.now\\s*\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/*/src/**/*.rs"],
+      "exclude": ["rust/crates/index/src/lifecycle.rs"],
+      "forbid": {
+        "raw index stage deadline comparison": "\\bexpires_at_micros\\s*(?:[<>]|==|!=)|(?:[<>]=?|==|!=)\\s*(?:[A-Za-z_]\\w*\\s*\\.\\s*)*expires_at_micros\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "require": {
+        "historical retirement candidates have elapsed under the shared predicate": "defined\\.staged\\.iter\\(\\)\\.filter\\(\\|stage\\| !rtdb_index::lifecycle::stage_live_at\\(now\\.0, stage\\.expires_at_micros\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/due.rs"],
+      "require": {
+        "an invitation is armed only for a stage live at the transaction instant": "staged\\.iter\\(\\)\\.filter\\(\\|stage\\| \\{\\s*rtdb_index::lifecycle::stage_live_at\\(tx\\.receipt\\(\\)\\.system_time\\.0, stage\\.expires_at_micros\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "require": {
+        "replay requires the stage to have elapsed at the recorded transaction instant": "!submit\\.index_stage_expiry\\(\\)\\.is_some_and\\(\\|expiry\\| \\{\\s*!rtdb_index::lifecycle::stage_live_at\\(receipt\\.system_time\\.0, expiry\\.expires_at_micros\\)"
+      }
+    }
+  ]
+}

@@ -190,6 +190,7 @@ def check_shell(root, manifest, *, chain=(), missing_only=False):
                 failures.extend(frame_stream_matches(root, sources))
             if check.get("terraform_outputs"):
                 failures.extend(terraform_output_failures(root, sources, manifest.stem))
+        if not missing_only or rule.get("enforce_forbids"):
             for name, expression in check.get("forbid", {}).items():
                 regex = re.compile(expression, re.MULTILINE)
                 for path, source in sources.items():
@@ -2312,6 +2313,25 @@ class ShellTests(unittest.TestCase):
                 with self.subTest(replacement=replacement):
                     driver.write_text(sources[relative].replace(original, replacement, occurrences))
                     self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
+
+    def test_index_stage_time_excludes_process_time_and_raw_deadlines(self):
+        shell = "ordered-stage-time"
+        self.check_forbidden_replacements(
+            shell, "stage planning reads process time",
+            "self.derived_kinds.sections().maintained(head, storage, table).await",
+            ("let now = self.stage_clock.0.now();\n        self.derived_kinds.sections().maintained(head, storage, table).await",),
+        )
+        self.check_forbidden_replacements(
+            shell, "raw index stage deadline comparison",
+            "rtdb_index::lifecycle::stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)",
+            ("stage.expires_at_micros > tx.receipt().system_time.0",
+             "tx.receipt().system_time.0 < stage.expires_at_micros"),
+        )
+        self.check_rejected_replacements(
+            shell, "the next R127 instant uses the folded lower bound and the ordered head successor",
+            "assign(None, Some(predecessor.0), TimeReq::Observed(lower.0)).map(Timestamp).map_err(time_refusal)",
+            ("Ok(lower)", "Ok(predecessor.max(lower))"),
+        )
 
     def check_forbidden_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None):
         manifest = manifest or RULES / f"{shell}.json"

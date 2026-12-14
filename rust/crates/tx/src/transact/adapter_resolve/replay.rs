@@ -72,7 +72,9 @@ pub(in crate::transact) fn check_record(
     }
     if submit.names_index_expiry().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
-        || !submit.index_stage_expiry().is_some_and(|expiry| expiry.expires_at_micros <= receipt.system_time.0)
+        || !submit.index_stage_expiry().is_some_and(|expiry| {
+            !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
+        })
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..

@@ -7224,3 +7224,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-grpc --lib flight_upload_` checks the independent LZ4 wire length and the nested descriptor-budget refusal.
 - Run `ShellTests.test_flight_upload_fixture_mutants` in the final source-mutation pass.
+## PC-D5 Wave 4 · maintenance stage time
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor` covers both operands of the R127 maximum, a regressing witness, exact expiry equality, and exhausted time.
+- Rerun `cargo test --locked -p rtdb-tx --lib only_a_detached_stage_without_a_retained_active_definition_can_retire` for legacy retirement using the shared deadline edge. Qualify planning and job construction against the same root after a Beacon and restore.
+- Written and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` covers wall time, both directions of raw deadline comparison, and the missing ordered successor.

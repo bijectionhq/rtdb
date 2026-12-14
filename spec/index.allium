@@ -452,10 +452,11 @@ rule DeriveMissingSection {
 }
 
 rule MaterializeMissingSections {
-    -- Stage 6: maintenance offers, for each table a live file of which lacks the section of an index the database
-    -- maintains (active or staged), a job that derives each such section from the file's rows and their histories and
-    -- replaces the file with a copy carrying it. This is a staged generation's backfill and the persistent repair of a
-    -- section a merge could not carry; reads never wait on it.
+    -- Stage 6: maintenance offers a job for every live file missing a maintained index section.
+    -- The job derives that section from the file's rows and their histories and publishes a copy carrying it.
+    -- Planning and construction include a staged index only while max(L*, T_head + 1 microsecond) is before its deadline.
+    -- L* is the keeper lower bound folded into the opened root, and T_head is its ordered system time including a surviving restore marker.
+    -- Backfill and persistent repair do not delay reads.
     when: SectionsMaterialized(state, file_entries, written)
 
     ensures:

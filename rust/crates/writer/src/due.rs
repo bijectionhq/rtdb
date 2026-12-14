@@ -705,7 +705,9 @@ pub async fn arm_index_stages(
     let BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(()); };
     for write in writes {
         let Write::Define { def, lineage: Lineage::Evolves { staged, .. }, .. } = write else { continue; };
-        for stage in staged.iter().filter(|stage| stage.expires_at_micros > tx.receipt().system_time.0) {
+        for stage in staged.iter().filter(|stage| {
+            rtdb_index::lifecycle::stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)
+        }) {
             reporter.arm_index_stage_expiry(database, stage.expiry(&def.table)?).await?;
         }
     }

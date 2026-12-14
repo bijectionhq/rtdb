@@ -110,7 +110,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
         domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
         Default::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
-        Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
+        Arc::clone(&settings.monotonic),
     ));
     let buffers = storage.buffers();
     let store = Arc::clone(storage.store());

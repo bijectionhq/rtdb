@@ -5609,3 +5609,10 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `flight-upload-fixtures` · the LZ4 fixture reads the wire length independently | ADDED BINDING | The fixture reads eight little-endian bytes before understating the extent. The control restores the removed helper call. |
 | `flight-upload-fixtures` · nested admission renders the typed resource refusal on gRPC | ADDED BINDING | The fixture checks both the outer gRPC status and the structured busy kind. The control restores the stale outer status. |
+
+## PC-D5 Wave 4 · ordered stage planning
+
+| Binding | Disposition | Law and control |
+| --- | --- | --- |
+| `ordered-stage-time` · `MaterializeMissingSections` | STRENGTHENED | Section enumeration and job construction use one passive gate. The prospective stage time is the checked R127 successor of the ordered head, or the greater folded witness. The wall-clock and missing-successor mutants fail. |
+| `ordered-stage-time` · `StageIndex` and legacy expiry | STRENGTHENED | Retirement discovery, invitation arming and replay use the common exclusive deadline predicate with their existing ordered inputs. Both directions of a raw comparison fail. The mandatory static hook enforces these forbids. |

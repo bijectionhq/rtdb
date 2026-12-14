@@ -1,22 +1,20 @@
-//! Wall time for index preparation leases.
+//! Index section planning from an admitted catalog root.
 
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{Monotonic, WallClock};
+use rtdb_effects::Monotonic;
 use rtdb_fold_core::erasure::ErasurePolicy;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_fold_persisted::{catalog::{Decision, PageCache, Retirement, PublishRecord, derived_retirement}, derived::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}};
 use rtdb_keys::{StorageDomain, lineage::LineageSecrets};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::TableRef};
 
 use uuid::Uuid;
 
 use super::{DomainJobs, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
 use crate::unit_purge::UnitPurge;
-
-pub(super) struct StageExpiryClock(Arc<dyn WallClock>);
 
 impl DomainJobs {
     /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
@@ -27,19 +25,18 @@ impl DomainJobs {
     pub fn new(
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
-        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            erase_ledger_bytes, monotonic, stage_clock: StageExpiryClock(wall), removal,
+            erase_ledger_bytes, monotonic, removal,
         }
     }
 
     pub(super) async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef) -> Result<Maintained> {
-        let now = Timestamp(self.stage_clock.0.now().as_micros());
-        self.derived_kinds.sections().maintained(head, storage, now, table).await
+        self.derived_kinds.sections().maintained(head, storage, table).await
     }
 
     /// Publishes an exact-name retirement from the root's retained definition history.
@@ -80,13 +77,12 @@ impl DomainJobs {
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let stage_time = Timestamp(self.stage_clock.0.now().as_micros());
         let mut plan = SectionPlan::default();
         for table in catalog.tables() {
             let table_plan = async {
                 let resident = head.make_resident(std::slice::from_ref(table)).await?;
                 if resident.snapshot().trie_entries(table).is_empty() { return Ok(()); }
-                let maintained = self.derived_kinds.sections().maintained(&resident, &storage, stage_time, table).await?;
+                let maintained = self.maintained(&resident, &storage, table).await?;
                 for key in maintained.keys {
                     for trie in unsectioned(resident.snapshot(), &key) {
                         plan.requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));

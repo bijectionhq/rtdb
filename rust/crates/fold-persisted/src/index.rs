@@ -252,8 +252,9 @@ pub trait Projections: Send + Sync {
         &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
     ) -> Result<BTreeSet<[u8; 32]>>;
 
+    /// The projections eligible for maintenance at the next ordered instant from this head.
     async fn maintained(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
     ) -> Result<Maintained>;
 }
 
@@ -269,7 +270,7 @@ impl Projections for NoIndexes {
     }
 
     async fn maintained(
-        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _now: Timestamp, _table: &TableRef,
+        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _table: &TableRef,
     ) -> Result<Maintained> {
         Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes), declarations: Vec::new() })
     }

@@ -842,11 +842,19 @@ impl Projections for TypedProjections {
     }
 
     async fn maintained(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
     ) -> Result<Maintained> {
-        let cut = head.cut();
-        self.maintained_for(head, storage, cut, now.max(cut.system_time), Some(table)).await
+        let stage_time = maintenance_stage_time(&head.meta)?;
+        self.maintained_for(head, storage, head.cut(), stage_time, Some(table)).await
     }
+}
+
+fn maintenance_stage_time(head: &rtdb_fold_persisted::history::DbHead) -> Result<Timestamp> {
+    use crate::system_time::{TimeReq, assign, time_refusal};
+
+    let predecessor = head.head().system_time.max(head.last_restore_commit().unwrap_or(Timestamp::MIN));
+    let lower = head.witnessed_lo().unwrap_or(Timestamp::MIN);
+    assign(None, Some(predecessor.0), TimeReq::Observed(lower.0)).map(Timestamp).map_err(time_refusal)
 }
 
 fn detached_stage_identities(
@@ -865,7 +873,7 @@ fn detached_stage_identities(
     let mut candidates = BTreeSet::new();
     for defined in history {
         protected.extend(section_keys(&defined.def, 0).map(|(.., key)| key.identity));
-        for stage in defined.staged.iter().filter(|stage| stage.expires_at_micros <= now.0) {
+        for stage in defined.staged.iter().filter(|stage| !rtdb_index::lifecycle::stage_live_at(now.0, stage.expires_at_micros)) {
             candidates.extend(staged_projections(&defined.def, stage).map(|p| p.identity()));
         }
     }
@@ -892,7 +900,8 @@ impl TypedProjections {
         let moved = || Anomaly::publication_moved(PublicationMoveCause::Root,
             "Index section publication no longer matches the ordered table definition");
         if let Some((identity, generation)) = backfill {
-            let maintained = self.maintained(head, storage, head.cut().system_time, table).await?;
+            let cut = head.cut();
+            let maintained = self.maintained_for(head, storage, cut, cut.system_time, Some(table)).await?;
             if !maintained.keys.iter().any(|key| key.identity == identity && key.generation == generation) {
                 return Err(moved());
             }
@@ -1011,6 +1020,28 @@ mod tests {
             expires: false,
             place_by: None,
         })
+    }
+
+    #[test]
+    fn maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor() -> Result<()> {
+        use rtdb_fold_persisted::history::DbHead;
+        use rtdb_index::lifecycle::stage_live_at;
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let db = [1; 16];
+        let head = DbHead::genesis(db).advance(TimedCut { basis: Cut::new(db, 1), system_time: Timestamp(98) })?;
+        let before = head.witnessed(Timestamp(98));
+        let elapsed = before.witnessed(Timestamp(100)).witnessed(Timestamp(97));
+        assert_eq!(maintenance_stage_time(&before)?, Timestamp(99));
+        assert!(stage_live_at(maintenance_stage_time(&before)?.0, 100));
+        assert_eq!(maintenance_stage_time(&elapsed)?, Timestamp(100));
+        assert!(!stage_live_at(maintenance_stage_time(&elapsed)?.0, 100));
+
+        let at_deadline = before.advance(TimedCut { basis: Cut::new(db, 2), system_time: Timestamp(99) })?;
+        assert_eq!(maintenance_stage_time(&at_deadline)?, Timestamp(100));
+        let exhausted = at_deadline.advance(TimedCut { basis: Cut::new(db, 3), system_time: Timestamp(i64::MAX - 1) })?;
+        assert_eq!(maintenance_stage_time(&exhausted).unwrap_err().code, crate::errors::TIME_OVERFLOW);
+        Ok(())
     }
 
     #[test]

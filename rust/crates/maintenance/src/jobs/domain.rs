@@ -38,7 +38,6 @@ use uuid::Uuid;
 use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
 
 mod index_planning;
-use index_planning::StageExpiryClock;
 use crate::unit_purge::{UnitHits, UnitPurge};
 use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
     plan_derived_jobs, uncovered_records};
@@ -106,7 +105,6 @@ pub struct DomainJobs {
     memory: Arc<MemoryBudget>,
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
-    stage_clock: StageExpiryClock,
     removal: Removal,
 }
 
