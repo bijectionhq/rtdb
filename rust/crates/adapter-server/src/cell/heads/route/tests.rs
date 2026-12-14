@@ -84,7 +84,12 @@ impl rtdb_log::scoped_head::FeedKeyLookup for ChangingRegisters {
     }
 }
 
-struct EmptyAdvanceSource;
+#[derive(Default)]
+struct EmptyAdvanceSource {
+    reads: std::sync::atomic::AtomicUsize,
+    waits: std::sync::atomic::AtomicUsize,
+    advance: tokio::sync::Notify,
+}
 
 #[async_trait::async_trait]
 impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
@@ -110,6 +115,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
         cursor: &rtdb_cell::pool_feed::RangeCursor,
         _limit: usize,
     ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(rtdb_cell::pool_feed::RangePage {
             complete_through_us: None,
             entries: Vec::new(),
@@ -134,8 +140,12 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
         _cursor: &rtdb_cell::pool_feed::RangeCursor,
         bound: std::time::Duration,
     ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
-        tokio::time::sleep(bound).await;
-        Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        use rtdb_cell::pool_feed::AdvanceWait;
+        Ok(match tokio::time::timeout(bound, self.advance.notified()).await {
+            Ok(()) => AdvanceWait::Advanced,
+            Err(_) => AdvanceWait::Elapsed,
+        })
     }
 }
 
@@ -266,7 +276,7 @@ impl Fixture {
     }
 
     fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
-        Self::with_advance_source(registers, root_fetch, Arc::new(EmptyAdvanceSource))
+        Self::with_advance_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()))
     }
 
     fn with_advance_source(
@@ -1037,7 +1047,6 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
         rtdb_effects::deterministic::Seed(0),
         rtdb_effects::deterministic::FaultPlan::empty(),
     ).unwrap();
-    let monotonic = Arc::clone(det.effects().monotonic());
     det.block_on(async move {
     use std::sync::atomic::Ordering;
     use rtdb_crypto::KeyDigest;
@@ -1045,7 +1054,8 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use rtdb_value::names::{CellName, PoolName};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let source = Arc::new(EmptyAdvanceSource::default());
+    let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
     let signer = PoolSigner::new(1, &[1; 32]);
@@ -1080,14 +1090,19 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     }, MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
-    let before = fixture.changing.reads.load(Ordering::Relaxed);
     assert!(futures::poll!(&mut next).is_pending());
-    let at_tail = fixture.changing.reads.load(Ordering::Relaxed);
-    assert!(at_tail > before);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
+    assert_eq!(source.waits.load(Ordering::Relaxed), 1);
 
-    monotonic.sleep(Duration::from_secs(6)).await;
+    tokio::time::advance(rtdb_cell::pool_feed::ADVANCE_WAIT + Duration::from_secs(1)).await;
     assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(fixture.changing.reads.load(Ordering::Relaxed), at_tail);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
+    assert_eq!(source.waits.load(Ordering::Relaxed), 2);
+
+    source.advance.notify_one();
+    assert!(futures::poll!(&mut next).is_pending());
+    assert_eq!(source.reads.load(Ordering::Relaxed), 2);
+    assert_eq!(source.waits.load(Ordering::Relaxed), 3);
     });
 }
 

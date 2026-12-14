@@ -417,6 +417,7 @@ entity FeedSubscription {
 
     invariant CaughtUpWaitsOnlyOnTheKeeper {
         -- A caught-up subscriber waits on the bounded owner-addressed advance read of its own ranges, or has ended on cancellation.
+        -- When a known keeper range reports that its wait elapsed unchanged, the subscriber rechecks authority and routing before waiting for that range again.
         (caught_up and not cancelled) implies waiting_on_keeper
     }
 }
