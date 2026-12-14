@@ -865,10 +865,12 @@ mod tests {
         ));
         head_state.acknowledge(1).unwrap();
 
+        let batches = rtdb_fold_core::temporal::time_map::batches_table();
+        let table_oid = head_state.durable().head().catalog().table_catalog().require_entry(&batches).unwrap().oid;
         let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let record = PublishRecord::new(
             &Publication {
-                table_oid: 1,
+                table_oid,
                 base: Lsn(1),
                 inputs: vec![input],
                 horizon: None,
@@ -885,10 +887,7 @@ mod tests {
         let pub_decision = head_state
             .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, u64::MAX)
             .unwrap();
-        assert!(matches!(
-            pub_decision,
-            SpeculationDecision::Publication(decision) if decision != PublicationDecision::Applied
-        ));
+        assert!(matches!(pub_decision, SpeculationDecision::Publication(PublicationDecision::InputNotLive(name)) if name == input));
     }
 
     #[tokio::test]
