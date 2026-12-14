@@ -13,10 +13,6 @@ pub trait Schema: Sized + 'static {
 
     fn encode(&self) -> Result<Vec<u8>>;
     fn try_decode(bytes: &[u8]) -> Result<Self>;
-
-    fn reads(id: SchemaId) -> bool {
-        id == Self::ID
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -107,5 +103,13 @@ mod tests {
     fn matching_payload_with_an_unknown_schema_identity_is_refused() {
         let frame = Framed::from_parts(Counter::NAME.into(), SchemaId([1; 32]), 3_u32.to_le_bytes().to_vec());
         assert_eq!(frame.decode::<Counter>().unwrap_err().code, crate::errors::BEHIND_SCHEMA);
+    }
+
+    #[test]
+    fn a_matching_identity_under_another_family_is_refused_before_the_schema_check() {
+        for id in [Counter::ID, SchemaId([1; 32])] {
+            let frame = Framed::from_parts("rtdb.test.Other".into(), id, 3_u32.to_le_bytes().to_vec());
+            assert_eq!(frame.decode::<Counter>().unwrap_err().code, crate::errors::WRONG_FAMILY);
+        }
     }
 }

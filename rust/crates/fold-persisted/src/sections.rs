@@ -529,6 +529,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_cursorless_history_pin_requires_its_exact_current_descriptor() -> Result<()> {
+        use rtdb_value::schema::Framed;
+
+        let pin = HistoryPin {
+            name: "nightly".into(), time: 150, expires: 350,
+            after: None, original_at: None, cursor_started: None,
+        };
+        let framed = Framed::encode(&pin)?.into_untyped();
+        assert_eq!(framed.decode::<HistoryPin>()?, pin);
+
+        let mut other = framed.schema();
+        other.0[0] ^= 1;
+        let unreadable = Framed::from_parts(framed.family().into(), other, framed.bytes().to_vec());
+        assert_eq!(unreadable.decode::<HistoryPin>().unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+        Ok(())
+    }
+
+    #[test]
     fn retention_and_erasure_sections_round_trip_and_refuse_absent_fields() {
         let pin = HistoryPin {
             name: "feed".into(),

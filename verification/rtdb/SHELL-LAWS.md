@@ -5549,3 +5549,10 @@ No shared descriptor source changed in S3E.
 | `row-deadline-head` · deadline selection projects the resolved application | MOVED | The resolved application comes from the same owner batch read. The decision, append binding and registry observations retain their existing checks. |
 | `row-settle` · frame transaction projection preserves the meaning of its owned record | MOVED | Use the typed application arm at the same projection point. The other existing record projections retain their guards. |
 | `suspension` · scan distinguishes applications beyond erasure from permitted work | MOVED | The typed application still enters the existing effect and metadata predicate. The original control and Stage decisions retain their order. |
+
+## PC-D25 exact family framing and named pins
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| Family and identity both match before an owner opens its payload. | KEPT | `Framed::decode` retains the family-first check and then compares the exact ID. The unused trait predicate had no callers. |
+| A served named pin preserves its selected cut and cursor semantics. | CORRECTED | The current identity supports cursor omission. A mismatched identity with the same bytes refuses. A future incompatible activation must preserve the pin through authenticated replacement or obtain the owner's terminal discharge. |

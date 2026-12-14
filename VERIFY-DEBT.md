@@ -7145,3 +7145,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_folds_the_scoped_observation_without_an_application_receipt`.
 - Updated and unrun: `cargo test --locked -p rtdb-tx --lib transaction_entries_use_one_schema_and_refuse_a_retired_descriptor`, `cargo test --locked -p rtdb-tx --lib transact::tests`, and `cargo test --locked -p rtdb-tx --lib decide::tests`.
 - Hosted qualification owes the writer's queue, deadline, append and recovery regressions around a trust observation next to application writes.
+
+## PC-D25 Wave 4 · current-only named pin framing
+
+- Written and unrun: `cargo test --locked -p rtdb-value --lib a_matching_identity_under_another_family_is_refused_before_the_schema_check` and `cargo test --locked -p rtdb-fold-persisted --lib a_cursorless_history_pin_requires_its_exact_current_descriptor`.
+- The named-pin replacement requirement still needs the witness-selected replacement qualification, including a signed pin held at the old exact cut and an unresolved original opening that blocks activation.
