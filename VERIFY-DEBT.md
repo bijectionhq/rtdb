@@ -7659,6 +7659,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
 - Written and unrun. Run `cargo test --locked -p rtdb-log --lib both_annex_objects_share_the_head_identity_and_stay_outside_its_census`.
   The fixture exercises the annex owner for control records and seal preparations, including same-domain lookup from another pool and separation from a sibling domain.
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket`.
+  The fixture returns an effective bucket region different from the ambient SDK region and checks signing on the register probes and both mounted namespaces.
+  At managed activation, qualify refusal of this mixed locator even when policy read-backs and bucket names agree.
 
 ## RG-833 whole-Cell recovery contract
 

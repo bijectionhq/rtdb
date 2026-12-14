@@ -48,21 +48,34 @@ impl SignedRequest {
         let received = query.split('&').find_map(|pair| pair.strip_prefix("prefix=")).unwrap();
         assert_eq!(received.replace("%2F", "/").replace("%2f", "/"), prefix);
     }
+
+    fn assert_signing_region(&self, region: &str) {
+        let authorization = &self.headers["authorization"];
+        assert!(authorization.starts_with("AWS4-HMAC-SHA256 Credential=fixture/"), "{authorization}");
+        assert!(authorization.contains(&format!("/{region}/s3/aws4_request,")), "{authorization}");
+    }
+}
+
+fn fixture_db() -> DbRef {
+    DbRef {
+        cell: CellId::new("c1").unwrap(),
+        pool: PoolId::new(DomainId::new("d1").unwrap(), PoolName::new("p1").unwrap()),
+        db: DbId(1),
+    }
 }
 
 #[tokio::test]
 async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces() {
-    let db = DbRef {
-        cell: CellId::new("c1").unwrap(),
-        pool: PoolId::new(DomainId::new("d1").unwrap(), PoolName::new("p1").unwrap()),
-        db: DbId(1),
-    };
+    let db = fixture_db();
     let head = head_key(&db);
     let annex = control_record_key(&db, [0; 32]);
     let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
     let enrollments = ControlFamily::FenceEnrollment.declaration();
     let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
-    let requests = capture(&db, &annex, &hint, enrollment.as_str()).await;
+    let requests = capture(&db, &annex, &hint, enrollment.as_str(), REGION).await;
+    for request in &requests {
+        request.assert_signing_region(REGION);
+    }
     let [
         register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census,
         hint_write, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
@@ -120,7 +133,28 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     assert!(hint.starts_with("hint/c1/"));
 }
 
-async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
+#[tokio::test]
+async fn the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket() {
+    let db = fixture_db();
+    let annex = control_record_key(&db, [0; 32]);
+    let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
+    let enrollment = ControlFamily::FenceEnrollment.declaration().key("c1", &["ns", "ledger", "database"]).unwrap();
+    let ambient_region = "eu-west-1";
+    let requests = capture(&db, &annex, &hint, enrollment.as_str(), ambient_region).await;
+    let [register_read, list_family, list_namespace, logkeeper_requests @ ..] = requests.as_slice() else {
+        panic!("missing mounted register requests");
+    };
+    register_read.assert_object("GET", &format!("registers/{enrollment}"));
+    logkeeper_requests.first().unwrap().assert_object("PUT", &head_key(&db));
+    for request in [register_read, list_family, list_namespace] {
+        request.assert_signing_region(REGION);
+    }
+    for request in logkeeper_requests {
+        request.assert_signing_region(ambient_region);
+    }
+}
+
+async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_region: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
@@ -145,7 +179,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
     );
     let sdk = aws_config::SdkConfig::builder()
         .behavior_version(aws_config::BehaviorVersion::latest())
-        .region(aws_config::Region::new(REGION))
+        .region(aws_config::Region::new(sdk_region.to_owned()))
         .credentials_provider(SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test")))
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
@@ -188,9 +222,6 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
             let headers = lines.filter_map(|line| line.split_once(':'))
                 .map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_owned())).collect::<BTreeMap<_, _>>();
             assert_eq!(headers["host"], "s3.example.test");
-            let authorization = &headers["authorization"];
-            assert!(authorization.starts_with("AWS4-HMAC-SHA256 Credential=fixture/"), "{authorization}");
-            assert!(authorization.contains(&format!("/{REGION}/s3/aws4_request,")), "{authorization}");
             if let Some(length) = headers.get("content-length") {
                 let mut payload = vec![0; length.parse().unwrap()];
                 connection.read_exact(&mut payload).await.unwrap();
@@ -200,6 +231,11 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
                 "HTTP/1.1 {status}\r\n{response_headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}", body.len(),
             );
             connection.write_all(response.as_bytes()).await.unwrap();
+        }
+        let [bucket_probe, versioning, lock, lifecycle, ..] = requests.as_slice() else { panic!("missing register probes") };
+        bucket_probe.assert_signing_region(sdk_region);
+        for request in [versioning, lock, lifecycle] {
+            request.assert_signing_region(REGION);
         }
         requests.into_iter().skip(4).collect()
     };
