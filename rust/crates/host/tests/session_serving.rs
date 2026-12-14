@@ -3084,11 +3084,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
     use rtdb_typed::submit::Evidence;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -3121,7 +3117,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     seat.maintenance().flush().await.unwrap();
     seat.handle().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
-    clock.store(1_000, Ordering::SeqCst);
+    clock.advance_to(1_000);
     driver.adapter_submit(epoch, principal, second, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
     let segment = log.head().await.unwrap().value.segment().unwrap();
@@ -3145,7 +3141,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
     reopened_seat.handle().release_pin("original").await.unwrap();
-    clock.store(2_000, Ordering::SeqCst);
+    clock.advance_to(2_000);
     reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.err().unwrap();
