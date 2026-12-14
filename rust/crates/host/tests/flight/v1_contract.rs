@@ -363,6 +363,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
                 table: "public.protected_rows".into(),
                 rows: vec![v1::Row { cells: [
                     ("_id".into(), integer_cell(id)),
+                    ("_valid_from".into(), integer_cell(0)),
                     ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![label])))),
                 ].into() }],
                 if_absent: false,
@@ -2681,6 +2682,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
                 rows: vec![v1::Row { cells: [
                     ("_id".into(), integer_cell(1)),
                     ("n".into(), integer_cell(13)),
+                    ("_valid_from".into(), integer_cell(0)),
                     ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"red".as_slice()])))),
                 ].into() }],
                 if_absent: false,
