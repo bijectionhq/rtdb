@@ -364,6 +364,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = node.create("orders").await.unwrap();
+    let _session = node.session(db).await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let at = cut().await;
     node.put(db, &[(1, "undone"), (2, "undone")]).await.unwrap();
@@ -1553,6 +1554,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
     let db = node.create("orders").await.unwrap();
+    let _session = node.session(db).await.unwrap();
     node.put(db, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, writer, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     tokio::time::sleep(Duration::from_millis(2200)).await;
@@ -1688,6 +1690,7 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
     let parent = node.create("parent").await.unwrap();
+    let _session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, version) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     tokio::time::sleep(Duration::from_millis(2200)).await;
@@ -1753,6 +1756,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
     let parent = node.create("parent").await.unwrap();
+    let _session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let before = node.seats().held(parent).expect("the parent is written here");
