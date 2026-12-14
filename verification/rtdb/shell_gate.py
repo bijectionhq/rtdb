@@ -2822,14 +2822,15 @@ class ShellTests(unittest.TestCase):
             ("a candidate is retained when any probed digest is positive",
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
-            ("a filter negative skips exact data page lookup while a candidate still needs exact matching",
-             "if !may_hold_unit_versions(table, file, erased, segments.closed_units)? { return Ok(Some(BTreeSet::new())) }", ""),
-            ("whole-row and derived model erases cannot be skipped by an attachment filter",
-             "|| erased.of(table).is_some()", ""),
-            ("whole-row and derived model erases cannot be skipped by an attachment filter",
-             "|| !rtdb_typed::model::typed_table(&table.schema, &table.table)", ""),
+            ("only attachment searches can exclude a file by its unit filter",
+             "file.may_contain_units(closed_units.iter().copied().map(UnitDigest))", "Ok(false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(shell, "exact data page lookup cannot use a unit filter",
+            "let found = content.locate(erased).await?;", (
+                "if !file.may_contain_units(segments.closed_units.iter().copied().map(UnitDigest))? { return Ok(Some(BTreeSet::new())); }\n"
+                "        let found = content.locate(erased).await?;",
+            ))
 
     def test_legacy_redaction_uses_the_authenticated_input_row_address(self):
         shell = "erasure-removal"

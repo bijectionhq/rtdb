@@ -252,7 +252,7 @@ impl PageIndex for RootPages<'_, '_> {
     async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
         if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
         let segments = self.segments;
-        if !may_hold_unit_versions(table, file, erased, segments.closed_units)? { return Ok(Some(BTreeSet::new())) }
+        // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
         let identity = (self.source, table.clone(), key);
@@ -268,16 +268,6 @@ impl PageIndex for RootPages<'_, '_> {
         segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(identity, pages.clone());
         Ok(Some(pages))
     }
-}
-
-/// A typed version target is selected by its attached units. A whole-row erase or a derived model target can reach
-/// versions independently of their attachments, so only the exact typed targets can use the segment's negative proof.
-fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &ErasedSubjects, closed_units: &[[u8; 32]]) -> Result<bool> {
-    if closed_units.is_empty() || erased.of(table).is_some() || !rtdb_typed::model::typed_table(&table.schema, &table.table) {
-        return Ok(true);
-    }
-    file.require_held_unit_evidence(table)?;
-    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {

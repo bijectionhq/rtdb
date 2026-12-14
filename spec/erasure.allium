@@ -21,7 +21,7 @@
 -- A recorded binding opens from its carried issuance proof after loss of the original source suffix.
 -- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
 -- A candidate's filter supplies no exact version or purge receipt evidence.
--- For an exact typed unit erase the storage planner skips data-page lookup when the segment's filter rules out every closed unit.
+-- Once the ledger names exact versions, the storage planner locates them by row and source version.
 -- Whole-row erases and derived model erases keep their own reach rules.
 -- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
 -- Exact version names match only within the common version prefix of the issuer and the file's authenticated source line.
