@@ -2697,14 +2697,32 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{Edit, RowAddress, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, Pool};
     use rtdb_typed::submit::DeadlineMinimumArm;
+
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Invitations(Mutex<Vec<RowDeadlineDue>>);
+
+    impl DueReporter for Invitations {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            self.0.lock().unwrap().push(timer.clone());
+            Box::pin(async { Ok(()) })
+        }
+    }
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let objects = RegisterStore::in_memory();
-    writer.options.row_deadline_store = Some(objects.clone());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let invitations = Arc::new(Invitations::default());
+    writer.options.due_reporter = Some(invitations.clone());
 
     let key = deadline_key(b"seat");
     let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
@@ -2734,6 +2752,10 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     let slots = index.slots(roots, &row).await.unwrap();
     assert_eq!(slots.get("expire"), Some(Slot::Armed(armed)));
     assert_eq!(slots.armed().count(), 1);
+    let sent = invitations.0.lock().unwrap();
+    let [notice] = sent.as_slice() else { panic!("expected one timer notification"); };
+    assert_eq!(notice.event_id, armed.event_id);
+    assert_eq!(notice.at_micros, armed.at_micros);
 }
 
 #[tokio::test]
