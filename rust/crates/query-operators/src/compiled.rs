@@ -5,6 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
 use rtdb_value::{error::Result, logical::LogicalType as L};
 
+use crate::row_batch_policy::RowBatchPolicy;
 use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 
 /// Per-plan cached facts and allocation bound for a prepared query.
@@ -14,19 +15,24 @@ use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 #[derive(Default)]
 pub struct CompiledQuery {
     allocation_bound: OnceLock<usize>,
-    facts: [OnceLock<bool>; 3],
+    projection_has_computation: OnceLock<bool>,
+    row_batches: OnceLock<RowBatchPolicy>,
 }
 
-/// A yes-or-no answer the relation alone decides.
-#[derive(Clone, Copy)]
-pub enum Fact { FillsRowBatches, UsesRowBatchLimit, ProjectionHasComputation }
+
 
 impl CompiledQuery {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn fact(&self, fact: Fact, decide: impl FnOnce() -> bool) -> bool { *self.facts[fact as usize].get_or_init(decide) }
+    pub fn projection_has_computation(&self, decide: impl FnOnce() -> bool) -> bool {
+        *self.projection_has_computation.get_or_init(decide)
+    }
+
+    pub fn row_batches(&self, physical: &PhysicalNode) -> RowBatchPolicy {
+        *self.row_batches.get_or_init(|| RowBatchPolicy::derive(physical))
+    }
 
     pub fn allocation_bound(&self, relation: &Relation) -> Result<usize> {
         if let Some(bound) = self.allocation_bound.get() { return Ok(*bound); }

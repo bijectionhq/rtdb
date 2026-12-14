@@ -346,3 +346,8 @@ pub const WINDOW_SIZE: Code = Code::new(
     "rtdb.query/window-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+pub const APPLY_INPUT: Code = Code::new(
+    "rtdb.query/apply-input",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

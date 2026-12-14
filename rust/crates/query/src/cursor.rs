@@ -16,7 +16,7 @@ use rtdb_value::claim::ClaimFootprint;
 use crate::{QueryBinding, QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
-use rtdb_query_operators::{CompiledQuery, Fact};
+use rtdb_query_operators::CompiledQuery;
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
@@ -276,7 +276,7 @@ impl PreparedQuery {
         let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
         let logical = runtime_schema.schema();
         let memory = &operator.memory;
-        let computed = if self.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(self.relation())) {
+        let computed = if self.compiled.projection_has_computation(|| projection_has_computation(self.relation())) {
             let bytes = self.allocation_bound()?
                 .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
                 .ok_or_else(parameter_projection_size)?;
@@ -430,11 +430,12 @@ impl PreparedQuery {
         let input = owner.run_until_cancelled(cancellation.run_until_cancelled(async {
             match crate::operators::build_columns(Arc::clone(&operators), execution.clone()).await? {
                 Some(input) => {
-                    if fill_row_batches || self.compiled.fact(Fact::FillsRowBatches, || fills_row_batches(operators.relation())) {
+                    let row_batches = self.compiled.row_batches(operators.physical());
+                    if fill_row_batches || row_batches.fill {
                         let input = Box::new(RowBatchedColumns { input, pending: None, context: Arc::clone(&context) });
                         return Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }));
                     }
-                    let limit = if self.compiled.fact(Fact::UsesRowBatchLimit, || uses_row_batch_limit(operators.relation())) {
+                    let limit = if row_batches.limit {
                         context.options.batch_rows
                     } else {
                         usize::MAX
@@ -700,64 +701,6 @@ enum QueryInput {
 }
 
 type TypedOutputPage = dyn FnMut(&Schema, &mut Option<ResultArrowSchema>, &QueryContext) -> Result<Option<FundedBatch>> + Send;
-
-fn uses_row_batch_limit(relation: &Relation) -> bool {
-    use rtdb_plan::{Expr, JoinKind, RelationNode};
-    stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-        let row_batched = match relation.node() {
-            RelationNode::ColumnTable { expr: Expr::Parameter { .. }, .. }
-            | RelationNode::Join { kind: JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single | JoinKind::Semi | JoinKind::Anti, .. } => true,
-            RelationNode::Aggregate { groups, .. } => !groups.is_empty(),
-            RelationNode::Sort { order_by, .. } | RelationNode::SortLimit { order_by, .. } => {
-                order_by.len() > 1 && order_by.iter().any(|key| !matches!(key.expr, Expr::Column { .. }))
-            }
-            RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
-            | RelationNode::Extend { expressions, .. } => expressions.iter().any(|named| {
-                !rtdb_eval::is_compute_expr(&named.expr)
-            }),
-            _ => false,
-        };
-        row_batched || relation.children().into_iter().any(|child| uses_row_batch_limit(child))
-    })
-}
-
-fn fills_row_batches(relation: &Relation) -> bool {
-    use rtdb_plan::{BinaryOp, JoinKind, RelationNode};
-
-    fn direct_join(left: &Relation, right: &Relation, expr: &Expr) -> bool {
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expr {
-            Expr::Binary { op: BinaryOp::And, left: first, right: second } =>
-                direct_join(left, right, first) && direct_join(left, right, second),
-            Expr::Binary { op: BinaryOp::Eq, left: first, right: second } => {
-                let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
-                    (first.as_ref(), second.as_ref()) else { return false; };
-                rtdb_plan::validate_equality_types(a_type, b_type).is_ok()
-                    && ((left.schema().get(*a).is_some() && right.schema().get(*b).is_some())
-                        || (right.schema().get(*a).is_some() && left.schema().get(*b).is_some()))
-            }
-            _ => false,
-        })
-    }
-
-    fn uses_rows(relation: &Relation, nested: bool) -> bool {
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let row_batched = match relation.node() {
-                RelationNode::Values { .. } | RelationNode::Apply { .. } | RelationNode::Mark { .. } | RelationNode::Aggregate { .. } => true,
-                RelationNode::Let { .. } => true,
-                RelationNode::Join { left, right, kind, condition: Some(condition) } if *kind != JoinKind::Cross => nested
-                    || !matches!(left.node(), RelationNode::Scan(_)) || !matches!(right.node(), RelationNode::Scan(_))
-                    || !direct_join(left, right, condition),
-                RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
-                | RelationNode::Extend { input, expressions } => !matches!(input.node(), RelationNode::Scan(_))
-                    && expressions.iter().any(|named| !rtdb_eval::is_compute_expr(&named.expr)),
-                _ => false,
-            };
-            row_batched || relation.children().into_iter().any(|child| uses_rows(child, true))
-        })
-    }
-
-    uses_rows(relation, false)
-}
 
 struct RowBatchedColumns {
     input: rtdb_columnar::BoxBatchCursor,
@@ -1211,9 +1154,9 @@ mod tests {
         let copy = query.recharged(&MemoryBudget::new(1 << 20))?;
         assert!(Arc::ptr_eq(&copy.compiled, &query.compiled));
         assert_eq!(copy.allocation_bound()?, fresh);
-        assert_eq!(copy.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(copy.relation())),
+        assert_eq!(copy.compiled.projection_has_computation(|| projection_has_computation(copy.relation())),
             projection_has_computation(query.relation()));
-        assert_eq!(query.compiled.fact(Fact::ProjectionHasComputation, || !projection_has_computation(query.relation())),
+        assert_eq!(query.compiled.projection_has_computation(|| !projection_has_computation(query.relation())),
             projection_has_computation(query.relation()));
         Ok(())
     }

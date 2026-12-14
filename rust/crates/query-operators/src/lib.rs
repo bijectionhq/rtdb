@@ -1,7 +1,9 @@
 mod compiled;
 mod runtime_schema;
+mod row_batch_policy;
 
-pub use compiled::{CompiledQuery, Fact, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
+pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
+pub use row_batch_policy::RowBatchPolicy;
 pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

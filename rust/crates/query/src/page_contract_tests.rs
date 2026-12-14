@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use super::*;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};

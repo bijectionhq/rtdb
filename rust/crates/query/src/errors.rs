@@ -98,10 +98,6 @@ pub const ANALYSIS_STATE: Code = Code::new(
     "rtdb.query/analysis-state",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const APPLY_INPUT: Code = Code::new(
-    "rtdb.query/apply-input",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const ARTEFACT_SIZE: Code = Code::new(
     "rtdb.query/artefact-size",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -136,10 +132,6 @@ pub const JOIN_KIND: Code = Code::new(
 );
 pub const JOIN_SIZE: Code = Code::new(
     "rtdb.query/join-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const MARK_TYPE: Code = Code::new(
-    "rtdb.query/mark-type",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const MATERIALIZED_BINDING: Code = Code::new(
