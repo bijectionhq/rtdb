@@ -50,7 +50,7 @@ pub fn encode_certified_head(opened: &VerifiedCertificateRead) -> proto::Recover
             database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
             position: cut.basis.position(),
             time_micros: Some(cut.system_time.0),
-        }
+        }),
         writer_epoch: opened.writer_epoch().get(),
         storage_domain: bucket.domain.clone(),
         founder_id: Bytes::copy_from_slice(bucket.founder.as_bytes()),
