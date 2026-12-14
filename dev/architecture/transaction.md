@@ -16,7 +16,9 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 ## Scope and invariants
 
-The SQL authorization relations `pg_user`, `pg_roles` and `pg_auth_members` require both `Read` and `ReadProtected` over all labels on the system database and admission to its attachment.
+SQL syntax admission refuses `GRANT` and `REVOKE` with `Unsupported` before binding or ordering any statement in the batch.
+The query layer refuses `pg_user` and `pg_roles` until it can project the caller's admitted catalog.
+`pg_auth_members` has a fixed empty descriptor and needs no system database or stored membership snapshot.
 The SQL metrics relations return database-labelled timers, gauges and counters only for the session's database.
 
 A client can bind an erasure dependency stamp to an ordered decision.

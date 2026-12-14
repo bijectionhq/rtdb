@@ -54,10 +54,6 @@ pub const MISSING_SQL_ARGS: Code = Code::new(
     "rtdb.resolve/missing-sql-args",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ROLE_MEMBERSHIP_NON_PRIMARY: Code = Code::new(
-    "rtdb.resolve/role-membership-non-primary",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRANSACTION_CANCELLED: Code = Code::new(
     "rtdb.resolve/transaction-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),

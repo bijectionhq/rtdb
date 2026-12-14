@@ -180,9 +180,27 @@ fn insert_records_uses_reference_column_grammar_and_keeps_nested_sources() {
 }
 
 #[test]
-fn table_and_role_declarations_bind_as_ddl() {
-    for sql in ["CREATE TABLE empty_table", "CREATE OR ALTER TABLE empty_table (_id, v)", "GRANT reader TO alice", "REVOKE reader FROM alice"] {
+fn table_declarations_bind_as_ddl() {
+    for sql in ["CREATE TABLE empty_table", "CREATE OR ALTER TABLE empty_table (_id, v)"] {
         assert!(matches!(prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement, Statement::Ddl(_)));
+    }
+}
+
+#[test]
+fn role_edits_are_unsupported_before_any_statement_in_the_batch_can_bind() {
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    for statement in ["GRANT reader TO alice", "REVOKE reader FROM alice"] {
+        for sql in [
+            statement.to_owned(),
+            format!("EXPLAIN {statement}"),
+            format!("PREPARE edit_roles AS {statement}"),
+            format!("INSERT INTO docs (_id) VALUES (1); {statement}"),
+        ] {
+            let error = rtdb_sql::parse_statement_batch(&sql, &memory).err().expect(&sql);
+            assert_eq!(error.code, rtdb_sql::errors::SQL_UNSUPPORTED, "{sql}");
+        }
+        let error = prepare(statement, &Fixture, &PrepareOptions::default()).unwrap_err();
+        assert_eq!(error.code, rtdb_sql::errors::SQL_UNSUPPORTED);
     }
 }
 

@@ -500,8 +500,7 @@ impl<'input> StatementBinder<'_, 'input> {
             }
             ast::Statement::CreateIndex(idx) => self.bind_create_index(idx),
             ast::Statement::DropIndex(idx) => self.bind_drop_index(idx),
-            ast::Statement::Grant(grant) => self.bind_role_grant(&grant.privileges, grant.target.as_ref(), &grant.grantee, false),
-            ast::Statement::Revoke(revoke) => self.bind_role_grant(&revoke.privileges, revoke.target.as_ref(), &revoke.grantee, true),
+            ast::Statement::Grant(_) | ast::Statement::Revoke(_) => Err(crate::parse::role_edits_unsupported()),
             ast::Statement::Explain(explain) => {
                 if !explain.options.is_empty() {
                     return Err(grammar_rejected("An EXPLAIN option other than ANALYZE"));
@@ -683,23 +682,6 @@ impl<'input> StatementBinder<'_, 'input> {
             Some("vector") => Ok(Statement::Ddl(Ddl::DropVectorIndex { name })),
             Some(other) => Err(grammar_rejected(format!("DROP {other} INDEX"))),
         }
-    }
-
-    fn bind_role_grant(
-        &self,
-        privileges: &[ast::Ident],
-        target: Option<&ast::ObjectName>,
-        grantee: &ast::Ident,
-        revoke: bool,
-    ) -> Result<Statement> {
-        if target.is_some() || privileges.len() != 1 {
-            return Err(error("Expected one role and one user"));
-        }
-        Ok(Statement::Ddl(Ddl::GrantRole {
-            role: identifier(&privileges[0]).normalized(),
-            user: identifier(grantee).normalized(),
-            revoke,
-        }))
     }
 
     fn bind_insert_returning(

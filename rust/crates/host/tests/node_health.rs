@@ -6,13 +6,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rtdb_auth::{AuthConfig, AuthUser, AuthUsers, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_host::health::{HealthConfig, HealthDriver};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::node_runtime::NodeServices;
 use tokio_util::sync::CancellationToken;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
@@ -20,13 +19,7 @@ use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp, val
 mod placed;
 use placed::Placed;
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let rows = ["rtdb", "tenant-private", "unattached"].into_iter().map(|name| CatalogMetric::Counter {
@@ -39,7 +32,7 @@ impl CatalogMetrics for CatalogFixtures {
 }
 
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
 }
 
 #[tokio::test]

@@ -11,11 +11,9 @@ use parking_lot::Mutex;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::session::Session;
-use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_query_scan::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -25,13 +23,7 @@ const FRAGMENT_NODE_DOWN: rtdb_value::error::Code = rtdb_value::error::Code::new
 mod placed;
 use placed::{Placed, TestClock};
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 const DATABASE: &str = "shop";
 
@@ -64,7 +56,7 @@ async fn start() -> (Placed, Arc<Loopback>) {
     let options = Placed::options();
     let clock = TestClock::starting_at(1_000_000);
     let fragmenter = Arc::new(Loopback::default());
-    let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
+    let local = rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures));
     let services = NodeServices { scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
     let placed = Placed::start_with(options, services, clock).await;
     placed.attach(DATABASE).await;

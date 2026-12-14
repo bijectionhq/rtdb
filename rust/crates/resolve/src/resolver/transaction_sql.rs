@@ -302,20 +302,6 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
-            Ddl::GrantRole { user, role, revoke } => {
-                if self.reads.context.database != "xtdb" { return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
-                self.reads.context.authorization.check_role_membership(&self.reads.context.database, self.reads.options.user.as_deref())?;
-                use sha2::{Digest, Sha256};
-                let length = i32::try_from(user.len()).map_err(|_| overflow())?;
-                let mut hash = Sha256::new();
-                hash.update(length.to_be_bytes());
-                hash.update(user.as_bytes());
-                hash.update(role.as_bytes());
-                let digest = hash.finalize();
-                let iid = Iid::from_slice(&digest[..16])?;
-                let operation = if revoke { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([("user".into(), Value::Utf8(user)), ("role".into(), Value::Utf8(role))])) };
-                return self.writes.buffer.append(TableRef::new("xt", "role_membership"), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.writes.tx_key().system_time, valid_time: interval(self.writes.tx_key().system_time, Timestamp::MAX)?, operation, recency: None });
-            }
         }
     }
 

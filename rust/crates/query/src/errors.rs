@@ -18,10 +18,6 @@ pub const CATALOG_RUNTIME_UNAVAILABLE: Code = Code::new(
     "rtdb.query/catalog-runtime-unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
-pub const CATALOG_TABLE: Code = Code::new(
-    "rtdb.query/catalog-table",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const CORRUPT_STATISTICS: Code = Code::new(
     "rtdb.query/corrupt-statistics",
     Kind::Fault(FaultKind::Internal),

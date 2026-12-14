@@ -4,19 +4,13 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_auth::{AuthConfig, AuthUser, AuthUsers, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet, Secret};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 struct Fixtures;
-impl TransactionAuthorization for Fixtures { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl AuthUsers for Fixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for Fixtures {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         Ok(CatalogRows::new(vec![
@@ -32,7 +26,7 @@ impl CatalogMetrics for Fixtures {
 
 #[tokio::test]
 async fn health_listener_routes_real_requests_and_joins_idle_connections() {
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures));
     let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
@@ -90,7 +84,7 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
 
 #[tokio::test]
 async fn node_wide_http_metrics_require_control_on_the_system_database() {
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures));
     let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let password = PasswordHash::bcrypt("fixture").unwrap();
@@ -135,7 +129,7 @@ async fn node_wide_http_metrics_require_control_on_the_system_database() {
 
 #[tokio::test]
 async fn wildcard_health_bind_serves_probes_and_omits_operator_routes() {
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures));
     let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let auth = Authenticator::open(

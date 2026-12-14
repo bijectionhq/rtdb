@@ -731,19 +731,6 @@ impl Authenticator {
             _ => Err(Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "Authenticator does not support device authorization")),
         }
     }
-
-    pub fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
-        if database != rtdb_value::names::DEFAULT_DATABASE {
-            return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'rtdb' database.")
-            .with_context("db", database.into()));
-        }
-        if principal.is_some_and(|user| self.is_superuser(user)) {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::NOT_AUTHORIZED, "Only a superuser may GRANT/REVOKE role membership.")
-            .with_context("user", principal.map_or(serde_json::Value::Null, Into::into)))
-        }
-    }
 }
 
 fn decode_chain(raw: &[u8]) -> Result<Chain> {
@@ -753,46 +740,6 @@ fn decode_chain(raw: &[u8]) -> Result<Chain> {
     Chain::decode_cbor(raw)
         .or_else(|_| Chain::decode_base64url(raw))
         .map_err(|_| invalid_capability())
-}
-
-/// Configured user identity exposed to system catalog queries without credentials.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AuthUser {
-    pub name: String,
-    pub superuser: bool,
-}
-
-/// Passive auth directory exposing configured users without credentials.
-pub trait AuthUsers: Send + Sync {
-    fn users(&self) -> Result<rtdb_observe::CatalogRows<AuthUser>>;
-    fn is_superuser(&self, user: &str) -> bool;
-}
-
-impl AuthUsers for Authenticator {
-    fn is_superuser(&self, user: &str) -> bool {
-        Authenticator::is_superuser(self, user)
-    }
-
-    fn users(&self) -> Result<rtdb_observe::CatalogRows<AuthUser>> {
-        let names: Vec<&str> = match &self.authentication {
-            Authentication::UserList { users, .. } => users.keys().map(String::as_str).collect(),
-            _ => vec![ROOT_USERNAME],
-        };
-        let bytes = names.iter().try_fold(
-            names.capacity() * std::mem::size_of::<AuthUser>(),
-            |bytes, name| {
-                bytes.checked_add(name.len()).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::USER_ALLOCATION, "Configured user allocation exceeds addressable memory")
-                })
-            },
-        )?;
-        let reservation = self.memory.reserve(bytes)?;
-        let rows = names
-            .into_iter()
-            .map(|name| AuthUser { name: name.into(), superuser: self.is_superuser(name) })
-            .collect();
-        Ok(rtdb_observe::CatalogRows::new(rows, reservation))
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]

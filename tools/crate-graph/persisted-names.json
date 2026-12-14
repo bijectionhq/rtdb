@@ -390,7 +390,6 @@
    "rtdb.auth/issuer-ca",
    "rtdb.auth/malformed-client-credentials",
    "rtdb.auth/no-matching-rule",
-   "rtdb.auth/not-authorized",
    "rtdb.auth/oidc-configuration",
    "rtdb.auth/oidc-discovery",
    "rtdb.auth/oidc-subject",
@@ -405,7 +404,6 @@
    "rtdb.auth/response-too-large",
    "rtdb.auth/restricted-read-projection",
    "rtdb.auth/unauthenticated",
-   "rtdb.auth/user-allocation",
    "rtdb.auth/user-name",
    "rtdb.auth/workload-grant",
    "rtdb.budget/invalid-log-epoch",
@@ -1158,8 +1156,6 @@
    "rtdb.node/preparation-size",
    "rtdb.node/prepared-session-statement",
    "rtdb.node/present-reservation",
-   "rtdb.node/role-allocation",
-   "rtdb.node/role-schema",
    "rtdb.node/session-allocation",
    "rtdb.node/statement-kind",
    "rtdb.node/submission",
@@ -1291,7 +1287,6 @@
    "rtdb.query/catalog-runtime",
    "rtdb.query/catalog-runtime-unavailable",
    "rtdb.query/catalog-size",
-   "rtdb.query/catalog-table",
    "rtdb.query/column-filter",
    "rtdb.query/column-gather",
    "rtdb.query/column-id",
@@ -1464,7 +1459,6 @@
    "rtdb.resolve/invalid-timestamp-col-type",
    "rtdb.resolve/locality-unkeyed",
    "rtdb.resolve/missing-sql-args",
-   "rtdb.resolve/role-membership-non-primary",
    "rtdb.resolve/transaction-cancelled",
    "rtdb.restore-cold/time",
    "rtdb.s3/domain-key-answer",
@@ -8868,7 +8862,6 @@
    "Ddl::DropOrderedIndex",
    "Ddl::DropSearchIndex",
    "Ddl::DropVectorIndex",
-   "Ddl::GrantRole",
    "DeadlineMinimumArm::Absolute",
    "DeadlineMinimumArm::CommitRelative",
    "DecimalCoeff::Bytes",
@@ -16073,6 +16066,18 @@
     "serde.variant Request::Takeover"
    ],
    "reason": "PC-D37 owner-approved zero-user hard cut retires the private Cell JSON Takeover arm and removes the fallback fence error. Planned transfer uses the existing exact SealHandoff request."
+   },
+   {
+    "names": [
+    "error.code rtdb.auth/not-authorized",
+    "error.code rtdb.auth/user-allocation",
+    "error.code rtdb.node/role-allocation",
+    "error.code rtdb.node/role-schema",
+    "error.code rtdb.query/catalog-table",
+    "error.code rtdb.resolve/role-membership-non-primary",
+    "serde.variant Ddl::GrantRole"
+   ],
+   "reason": "Retire inert SQL role editing and its internal diagnostic codes; role statements refuse before execution and authorization relations no longer read stored membership"
   }
  ]
 }

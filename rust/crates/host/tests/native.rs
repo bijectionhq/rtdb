@@ -15,10 +15,8 @@ use rtdb_session::PreparedSql;
 use rtdb_session::session::QueryBasis;
 use rtdb_session::connection::{ControlExecutionOptions, ControlResult};
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
-use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_columnar::documents::Documents;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, position::{TxBasis, TxId}, value::Value};
@@ -31,16 +29,10 @@ use placed::{Placed, TestClock};
 #[path = "fixtures/authz.rs"]
 mod authz;
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
 }
 /// A placed node with `rtdb` attached.
 async fn placed() -> Placed { Placed::start(local()).await }

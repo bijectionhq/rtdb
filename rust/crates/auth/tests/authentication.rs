@@ -71,10 +71,6 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let principal = auth.verify_password("rtdb", "root-password").await.unwrap();
     assert_eq!(principal.user_id(), Some("rtdb"));
     principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
-    auth.check_role_membership("rtdb", principal.user_id()).unwrap();
-    assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code.name, "rtdb.resolve/role-membership-non-primary");
-    assert_eq!(auth.check_role_membership("rtdb", None).unwrap_err().code.name, "rtdb.auth/not-authorized");
-    assert_eq!(auth.check_role_membership("rtdb", Some("alice")).unwrap_err().code.name, "rtdb.auth/not-authorized");
     let trust = open(AuthConfig::InsecureLocalRoot).await;
     assert!(trust.verify_password("rtdb", "").await.is_err());
     let MethodOutcome::Named(name) = trust.trust_outcome(None, Some("127.0.0.1")).unwrap() else {

@@ -70,7 +70,9 @@
 -- and saves no receipt under the session's logical intent key. An unread transaction may resolve again with
 -- the same key. An observed transaction reports a serialization failure.
 -- System relations describe SQL metadata, storage inventory, authorization, and metrics.
--- Reading pg_user, pg_roles, or pg_auth_members requires Read and ReadProtected over all labels on the system database and admission to its attachment.
+-- SQL GRANT and REVOKE return Unsupported during syntax admission before binding or ordering any statement in the batch.
+-- pg_user and pg_roles return Unsupported until they can be projected through the caller's admitted catalog.
+-- pg_auth_members exposes its fixed empty descriptor and performs no lookup of stored membership or of the system database.
 -- SQL metrics timers, gauges and counters include database-labelled series only for the session's database.
 -- Writer-only operations (version-level erase, adapter submissions) are typed apart from RowEffect and CatalogEffect.
 -- Each branch of a guarded write (then, otherwise) is typed Effects: its CatalogEffects apply before its RowEffects,

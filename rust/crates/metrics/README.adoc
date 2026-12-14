@@ -18,7 +18,7 @@ The node provider exposes its completed flush-cut counter as `rtdb.flush.cuts`.
 It reports compaction jobs from the last successful planner pass.
 
 Submission failures and synchronous abort results increment `tx.error` in the session.
-Internal transaction-result and role-membership queries use unobserved contexts.
+Internal transaction-result queries use unobserved contexts.
 PostgreSQL callbacks count authenticated connections, known-target cancellations and refused sockets.
 Connection gauges observe authenticated registrations and the bounded pending-socket queue.
 `pgwire.tx.latency` measures protocol commit calls, including COPY's implicit batch commits.

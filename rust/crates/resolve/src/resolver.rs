@@ -19,7 +19,6 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
 
@@ -49,7 +48,6 @@ pub struct ResolveContext {
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub cancellation: CancellationToken,
     pub default_tz: String,
-    pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
 }
@@ -232,11 +230,6 @@ mod tests {
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 
-    pub(super) struct NoRoleChecks;
-    impl TransactionAuthorization for NoRoleChecks {
-        fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { panic!("unexpected role check") }
-    }
-
     #[tokio::test]
     async fn mutation_syntax_is_charged_until_the_plan_takes_ownership() {
         let memory = MemoryBudget::new(1 << 24);
@@ -244,7 +237,7 @@ mod tests {
             database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
             side_indexes: Default::default(),
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            cancellation: CancellationToken::new(), default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
         let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -346,7 +339,7 @@ mod tests {
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
         let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
@@ -379,7 +372,7 @@ mod tests {
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             side_indexes: Default::default(), cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };

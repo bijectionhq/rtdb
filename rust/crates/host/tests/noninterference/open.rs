@@ -57,16 +57,22 @@ async fn tenant_membership_requires_proof_of_the_account() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C4: role-membership statements must be refused until they decide authority"]
 async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
     let (config, tls) = pg_tls();
     let running = wire::Running::start(config, Some(PASSWORD)).await;
     let mut writer = pg_startup(&running.server, &tls, MAIN, MAIN).await.ok().expect("root login");
-    for statement in ["GRANT tenant_b TO tenant_a", "REVOKE tenant_b FROM tenant_a"] {
+    for statement in [
+        "GRANT tenant_b TO tenant_a",
+        "REVOKE tenant_b FROM tenant_a",
+        "PREPARE role_edit AS GRANT tenant_b TO tenant_a",
+        "EXPLAIN REVOKE tenant_b FROM tenant_a",
+        "INSERT INTO mixed_roles (_id) VALUES (1); GRANT tenant_b TO tenant_a",
+    ] {
         let response = writer.query(statement).await;
         let error =
             response.iter().find(|frame| frame.0 == b'E').expect("unimplemented role changes must be refused");
         assert_eq!(wire::error_fields(&error.1).0, "0A000");
+        assert!(!wire::tags(&response).contains(&b'C'), "{statement}: {response:?}");
     }
     drop(writer);
     running.stop().await;

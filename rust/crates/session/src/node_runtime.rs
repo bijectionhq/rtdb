@@ -6,7 +6,6 @@ use std::time::Duration;
 use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, AttachmentAt, Reopen};
 use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -20,8 +19,6 @@ mod config;
 mod database;
 mod metrics;
 pub mod registry;
-mod runtime;
-pub use runtime::build_auth_batches;
 
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
@@ -35,9 +32,7 @@ pub struct NodeServices {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn WallClock>,
-    pub catalog_users: Arc<dyn AuthUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
@@ -92,7 +87,7 @@ pub struct Node {
     factory: Arc<DatabaseFactory>,
     placement: Arc<AttachmentPort<Database, HostedServingAttachment>>,
     run: Arc<NodeRun>,
-    pub(crate) runtime: Arc<runtime::RuntimeProviders>,
+    catalog_metrics: Arc<dyn CatalogMetrics>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
     anchor_router: Option<Arc<dyn rtdb_database::transaction::AnchorRouter>>,
@@ -125,7 +120,7 @@ impl Node {
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
-            authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
+            execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(services.side_indexes.without_acceleration()) },
             options });
@@ -134,14 +129,14 @@ impl Node {
         );
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
-        let runtime = Arc::new(runtime::RuntimeProviders { system_database: rtdb_value::names::DEFAULT_DATABASE.into(), users: services.catalog_users, metrics: services.catalog_metrics });
-        let node = Self { factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans, anchor_router: None };
+        let catalog_metrics = services.catalog_metrics;
+        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
 
-    /// The database holding the node's authorization catalog.
-    pub fn system_database(&self) -> &str { &self.runtime.system_database }
+    /// The database used for installation-wide Control grants.
+    pub fn system_database(&self) -> &str { rtdb_value::names::DEFAULT_DATABASE }
 
     /// The attachment lookup port for the node's serving protocols.
     pub fn serving_catalog(&self) -> Arc<dyn rtdb_database::serving::ServingCatalog> { self.catalog().clone() }
@@ -195,13 +190,9 @@ impl Node {
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
         let mut catalog = CatalogSnapshot::new(database, snapshots)?;
-        if let Some(principal) = system_reader {
+        if system_reader.is_some() {
             catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
-                auth: Some(Arc::new(runtime::NodeAuthSystemRelation::new(
-                    self.clone(), Arc::clone(principal),
-                    cancellation.clone(),
-                ))),
-                metrics: Some(Arc::clone(&self.runtime.metrics)),
+                metrics: Some(Arc::clone(&self.catalog_metrics)),
             });
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));

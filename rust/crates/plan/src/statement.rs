@@ -47,7 +47,6 @@ pub enum Ddl {
         #[serde(default)]
         placement: rtdb_value::id::PlacementClass,
     },
-    GrantRole { user: String, role: String, revoke: bool },
     /// `history` is false when the index covers only the current side (fts.allium: SearchIndexDefinition).
     CreateSearchIndex {
         name: String, table: QualifiedTable, columns: Vec<String>,

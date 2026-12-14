@@ -1,9 +1,6 @@
-use async_trait::async_trait;
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::BoxBatchCursor;
 use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
-use crate::{ColumnId, Expr, Scan};
+use crate::{ColumnId, Expr};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
@@ -34,18 +31,6 @@ pub enum PlaceDemand {
     Home,
     /// Lists every partition of the database (`ScanKeys` yields `TableKeys::Unbounded`).
     EveryPlace,
-}
-
-/// Passive port producing batches for a system-relation family.
-#[async_trait]
-pub trait SystemRelation: Send + Sync {
-    async fn open(
-        &self,
-        id: SystemRelationId,
-        scan: &Scan,
-        memory: &Arc<MemoryBudget>,
-        batch_rows: usize,
-    ) -> Result<BoxBatchCursor>;
 }
 
 /// Fixed RTDB provider families in [`SystemCatalog`].

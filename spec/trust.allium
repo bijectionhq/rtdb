@@ -206,6 +206,7 @@ rule RetireTokenKeyGeneration {
 -- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.
 -- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
+-- SQL GRANT and REVOKE confer no authority and refuse as Unsupported.
 -- The host health HTTP listener defaults to loopback when its host is omitted or null.
 -- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.
 -- Reaching a bound health listener establishes startup and liveness, and its shutdown signal ends readiness.

@@ -6,7 +6,6 @@ use rtdb_database::read_files::DatabaseFiles;
 use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -133,7 +132,6 @@ pub struct WriteResolverContext {
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub cancellation: CancellationToken,
     pub default_timezone: String,
-    pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
 }
@@ -148,7 +146,6 @@ pub(crate) struct DatabaseFactory {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
     pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
@@ -166,7 +163,7 @@ impl DatabaseFactory {
             database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             side_indexes: Arc::clone(&self.side_indexes),
-            cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
+            cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
         let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.placed().database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);

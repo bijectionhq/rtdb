@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_observe::CatalogMetrics;
-use rtdb_auth::AuthUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
 struct VectorRouterRecords;
@@ -49,8 +47,8 @@ pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKin
         .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections))
 }
 
-pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
-    NodeServices { transaction_authorization: authorization, clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+pub fn local_services(metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
+    NodeServices { clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_metrics: metrics, execution_observer: None, tracer: None,
         scan_fragmenter: None,
         side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
     }
@@ -73,7 +71,6 @@ pub async fn open_with_memory(
             side_indexes: input.side_indexes,
             cancellation: input.cancellation,
             default_tz: input.default_timezone,
-            authorization: input.authorization,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),

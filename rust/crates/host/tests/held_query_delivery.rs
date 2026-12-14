@@ -11,11 +11,6 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 struct Placed;
-impl rtdb_tx::transaction_api::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl rtdb_auth::AuthUsers for Placed {
-    fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_auth::AuthUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl rtdb_observe::CatalogMetrics for Placed {
     fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
 }
@@ -30,7 +25,7 @@ async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, version
 
 #[tokio::test]
 async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed));
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
@@ -65,7 +60,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use tokio_util::sync::CancellationToken;
 
-    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed));
     let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     tokio::spawn(driver.run());
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

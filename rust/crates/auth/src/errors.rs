@@ -50,10 +50,6 @@ pub const NO_MATCHING_RULE: Code = Code::new(
     "rtdb.auth/no-matching-rule",
     Kind::Forbidden(ForbiddenKind::NoMatchingRule),
 );
-pub const NOT_AUTHORIZED: Code = Code::new(
-    "rtdb.auth/not-authorized",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const OIDC_CONFIGURATION: Code = Code::new(
     "rtdb.auth/oidc-configuration",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -98,15 +94,7 @@ pub(crate) const RESTRICTED_READ_PROJECTION: Code = Code::new(
     "rtdb.auth/restricted-read-projection",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const USER_ALLOCATION: Code = Code::new(
-    "rtdb.auth/user-allocation",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const USER_NAME: Code = Code::new(
     "rtdb.auth/user-name",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const ROLE_MEMBERSHIP_NON_PRIMARY: Code = Code::new(
-    "rtdb.resolve/role-membership-non-primary",
     Kind::Incorrect(IncorrectKind::Invalid),
 );

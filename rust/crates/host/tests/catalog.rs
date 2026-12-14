@@ -3,14 +3,11 @@ use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::PreparedSql;
-use rtdb_auth::{AuthUser, AuthUsers};
-use rtdb_plan::{Scan, SystemRelation, SystemRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
@@ -30,17 +27,12 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));
         catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
-            auth: Some(Arc::clone(&runtime) as Arc<dyn SystemRelation>),
             metrics: Some(runtime),
         });
     }
     QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 struct Runtime(Arc<MemoryBudget>);
-impl AuthUsers for Runtime {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(vec![AuthUser { name: "alice".into(), superuser: false }], self.0.reserve(4096)?)) }
-    fn is_superuser(&self, user: &str) -> bool { user == "rtdb" }
-}
 impl CatalogMetrics for Runtime {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let gauge = |name: &str, database: &str, value| CatalogMetric::Gauge {
@@ -80,33 +72,6 @@ impl CatalogMetrics for Runtime {
         Ok(CatalogRows::new(rows, self.0.reserve(4096)?))
     }
 }
-#[async_trait]
-impl SystemRelation for Runtime {
-    async fn open(
-        &self,
-        id: SystemRelationId,
-        scan: &Scan,
-        memory: &Arc<MemoryBudget>,
-        batch_rows: usize,
-    ) -> Result<rtdb_columnar::BoxBatchCursor> {
-        let memberships = match id {
-            SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(CatalogRows::new(vec![
-                ("alice".into(), "reader".into()),
-                ("rtdb".into(), "alice".into()),
-                ("member\u{ff21}".into(), "role\u{ff21}".into()),
-                ("member\u{10400}".into(), "role\u{10400}".into()),
-            ], self.0.reserve(4096)?)),
-            _ => None,
-        };
-        struct VecCursor(std::vec::IntoIter<rtdb_columnar::ColumnBatch>);
-        #[async_trait]
-        impl rtdb_columnar::BatchCursor for VecCursor {
-            async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { Ok(self.0.next()) }
-        }
-        let batches = rtdb_session::node_runtime::build_auth_batches(id, scan, memory, batch_rows, self, memberships)?;
-        Ok(Box::new(VecCursor(batches.into_iter())))
-    }
-}
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Vec<Vec<Value>> {
     let prepared = PreparedSql::prepare(sql, context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(Arc::clone(context), vec![]).await.unwrap();
@@ -139,18 +104,19 @@ async fn information_schema_npgsql_get_schema_columns_query_joins_type_descripto
 }
 
 #[tokio::test]
-async fn catalog_roles_share_a_namespace_and_sort_login_names_before_granted_roles() {
-    let context = context(true, None);
-    assert_eq!(query(&context, "SELECT rolname, rolsuper, rolcanlogin FROM pg_roles").await, vec![
-        vec![Value::Utf8("alice".into()), Value::Bool(false), Value::Bool(true)],
-        vec![Value::Utf8("member\u{10400}".into()), Value::Bool(false), Value::Bool(true)],
-        vec![Value::Utf8("member\u{ff21}".into()), Value::Bool(false), Value::Bool(true)],
-        vec![Value::Utf8("rtdb".into()), Value::Bool(true), Value::Bool(true)],
-        vec![Value::Utf8("reader".into()), Value::Bool(false), Value::Bool(false)],
-        vec![Value::Utf8("role\u{10400}".into()), Value::Bool(false), Value::Bool(false)],
-        vec![Value::Utf8("role\u{ff21}".into()), Value::Bool(false), Value::Bool(false)],
-    ]);
-    assert_eq!(query(&context, "SELECT passwd IS NULL AS redacted FROM pg_user").await, vec![vec![Value::Bool(true)]]);
+async fn role_catalogs_refuse_before_binding_and_membership_is_empty() {
+    use rtdb_value::error::{Kind, UnsupportedKind};
+
+    for with_runtime in [false, true] {
+        let context = context(with_runtime, None);
+        for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles"] {
+            let error = PreparedSql::prepare(sql, &context, Default::default()).err().expect(sql);
+            assert!(error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+        }
+        let prepared = PreparedSql::prepare("SELECT * FROM pg_auth_members", &context, Default::default()).unwrap();
+        assert_eq!(prepared.prepared_schema().unwrap().len(), 4);
+        assert!(query(&context, "SELECT * FROM pg_auth_members").await.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -171,7 +137,6 @@ async fn sql_timers_and_counters_hide_other_databases() {
 
 #[tokio::test]
 async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_schemas() {
-    let missing = context(false, None);
     let context = context(true, None);
     let gauge = |name: &str, database: &str, value| vec![
         Value::Utf8(name.into()),
@@ -183,9 +148,7 @@ async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_sch
     let prepared = PreparedSql::prepare("SELECT classid, refobjid FROM pg_depend", &context, Default::default()).unwrap();
     assert_eq!(prepared.prepared_schema().unwrap().len(), 2);
     assert!(query(&context, "SELECT * FROM pg_depend").await.is_empty());
-    let prepared = PreparedSql::prepare("SELECT usename FROM pg_user", &missing, Default::default()).unwrap();
-    let mut cursor = prepared.open_query(missing, vec![]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.unwrap_err().code.name, "rtdb.query/catalog-runtime-unavailable");
+
 }
 
 #[tokio::test]

@@ -62,14 +62,6 @@ pub const PRESENT_RESERVATION: Code = Code::new(
     "rtdb.node/present-reservation",
     Kind::Fault(FaultKind::Internal),
 );
-pub const ROLE_ALLOCATION: Code = Code::new(
-    "rtdb.node/role-allocation",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const ROLE_SCHEMA: Code = Code::new(
-    "rtdb.node/role-schema",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const SESSION_ALLOCATION: Code = Code::new(
     "rtdb.node/session-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -93,10 +85,6 @@ pub const TRANSACTION_STATE: Code = Code::new(
 pub const ANCHOR_UNSUPPORTED: Code = Code::new(
     "rtdb.place/anchor-unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
-);
-pub const CATALOG_RUNTIME: Code = Code::new(
-    "rtdb.query/catalog-runtime",
-    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const FRAGMENT_DISPATCH: Code = Code::new(
     "rtdb.query/fragment-dispatch",

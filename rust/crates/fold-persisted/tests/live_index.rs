@@ -317,10 +317,10 @@ fn declared_document_types_do_not_make_written_columns_nullable() {
 fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_generation() {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let before = state.open_snapshot(None);
-    for name in [TableRef::new("xt", "txs"), TableRef::new("xt", "role_membership")] {
-        assert!(before.contains_table(&name));
-        assert!(before.segments(&name).is_empty());
-    }
+    let txs = TableRef::new("xt", "txs");
+    assert!(before.contains_table(&txs));
+    assert!(before.segments(&txs).is_empty());
+    assert!(!before.contains_table(&TableRef::new("xt", "role_membership")));
     assert!(!before.contains_table(&table()));
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();

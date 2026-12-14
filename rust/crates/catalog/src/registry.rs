@@ -487,7 +487,6 @@ impl TableCatalog {
     }
     pub fn with_system_tables(&self) -> Result<Self> {
         self.with_seeded_table(TableRef::new("xt", "txs"), ["_id", "system_time", "committed", "user_metadata", "error"].map(str::to_owned))?
-            .with_seeded_table(TableRef::new("xt", "role_membership"), ["user", "role"].map(str::to_owned))?
             .with_seeded_table(TableRef::new("rtdb", "batches"), ["_id", "pos", "t", "labels"].map(str::to_owned))?
             .with_seeded_table(TableRef::new("rtdb", "receipts"), ["_id"].map(str::to_owned))
     }

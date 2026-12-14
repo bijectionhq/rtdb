@@ -14,9 +14,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_session::session::Session;
 use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::QueryCursor;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_value::object::ObjectName};
 use tokio_util::sync::CancellationToken;
@@ -26,16 +24,10 @@ use uuid::Uuid;
 mod placed;
 use placed::Placed;
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
 }
 
 async fn ids(mut cursor: QueryCursor) -> Vec<i64> {

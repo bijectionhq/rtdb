@@ -10,9 +10,7 @@ use rtdb_effects::WallClock;
 use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
 use rtdb_session::session::AutonomousTxOptions;
-use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_tx::transact::{Cell, Row, RowEffect, ValidTime, ValidTimeBound};
 use rtdb_tx::transaction_api::settlement::Outcome;
@@ -22,13 +20,7 @@ use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields,
 mod placed;
 use placed::{Placed, TestClock};
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 struct Fixture { placed: Placed, session: Session }
 
@@ -37,7 +29,7 @@ impl Fixture {
     /// A node whose clock, and so its system time, starts at `now`.
     async fn open_at(now: i64) -> Self {
         let clock = TestClock::starting_at(now);
-        let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
+        let local = rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
         let session = placed.node.session("rtdb", placed::principal().await).unwrap();
         Self { placed, session }

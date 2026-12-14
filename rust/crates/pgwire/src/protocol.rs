@@ -1798,8 +1798,6 @@ mod tests {
             entropy: Some(rtdb_effects::system::entropy()),
             monotonic: rtdb_effects::system::monotonic(),
             clock: Arc::clone(&wall),
-            transaction_authorization: Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())),
-            catalog_users: auth,
             catalog_metrics: fixtures,
             execution_observer: None,
             tracer: None,
@@ -1817,8 +1815,7 @@ mod tests {
                 side_indexes: input.side_indexes,
                 cancellation: input.cancellation,
                 default_tz: input.default_timezone,
-                authorization: input.authorization,
-                execution_observer: input.execution_observer,
+                    execution_observer: input.execution_observer,
                 tracer: input.tracer,
             })),
         };

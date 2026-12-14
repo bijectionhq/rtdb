@@ -6,7 +6,7 @@ use {rtdb_value::{id::EntityId, position::{TransactionKey, TxId}}, rtdb_tx::tran
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use super::super::{OpenTransaction, ResolveContext, tests::NoRoleChecks};
+use super::super::{OpenTransaction, ResolveContext};
 
 #[derive(Clone, Copy)]
 enum MutationKind { Put, Delete }
@@ -343,7 +343,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
             side_indexes: Default::default(),cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
         let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
@@ -628,7 +628,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
         database: "xtdb".into(), storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
         side_indexes: Default::default(),
-        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
     };
     let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -698,7 +698,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
-        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
     };
     let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
@@ -734,7 +734,7 @@ async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<(
         database: "xtdb".into(),
         storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
-        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(),
         execution_observer: None, tracer: None,
     };
     let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;

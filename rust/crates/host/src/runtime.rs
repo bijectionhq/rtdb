@@ -5,7 +5,6 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_net::{NetAddress, Network, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -162,8 +161,6 @@ impl ServerDriver {
             _ => None,
         };
         let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await?;
-        let authority: Arc<dyn TransactionAuthorization> =
-            Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let HostedOptions {
             flight_peer,
@@ -179,7 +176,7 @@ impl ServerDriver {
             key_home,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
-            ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
+            ..crate::node_assembly::local_services(metrics.clone()) };
         if !config.search.enabled {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));

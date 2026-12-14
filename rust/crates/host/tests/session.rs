@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_format::basis::encode_tx_basis;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::AccessMode;
@@ -18,7 +17,6 @@ use rtdb_tx::SqlArguments;
 use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx::TxOp;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use rtdb_value::{error::{IncorrectKind, Kind, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
@@ -29,16 +27,10 @@ use placed::Placed;
 #[path = "fixtures/authz.rs"]
 mod authz;
 
-struct Authority;
-impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 struct CatalogFixtures;
-impl AuthUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-    fn is_superuser(&self, _: &str) -> bool { false }
-}
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
 }
 
 async fn opened() -> (Placed, Session) {
@@ -51,42 +43,26 @@ fn insert() -> TxOp { TxOp::sql("INSERT INTO docs (_id, value) VALUES (1, 1)".in
 fn read_write() -> TransactionSettings { TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings::default())), ..Default::default() } }
 
 #[tokio::test]
-async fn authorization_relations_require_read_on_the_system_database() {
+async fn unsupported_role_catalogs_are_independent_of_system_database_access() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
+    use rtdb_value::error::UnsupportedKind;
 
     let node = Placed::start(local()).await;
     node.attach("tenant").await;
-    let read = RightSet::only(Right::Read);
-    let protected = RightSet::only(Right::ReadProtected);
-    let full_read = read.union(protected);
-    for (system_grant, allowed) in [
-        (None, false),
-        (Some(PolicyGrant::rights(read)), false),
-        (Some(PolicyGrant::rights(protected)), false),
-        (Some(PolicyGrant::scoped(full_read, Default::default())), false),
-        (Some(PolicyGrant::rights(full_read)), true),
-    ] {
-        let mut grants = BTreeMap::from([("tenant".into(), PolicyGrant::rights(read))]);
-        if let Some(grant) = system_grant {
-            grants.insert("rtdb".into(), grant);
+    let read = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let mut grants = BTreeMap::from([("tenant".into(), PolicyGrant::rights(read))]);
+    for system_read in [false, true] {
+        if system_read {
+            grants.insert("rtdb".into(), PolicyGrant::rights(read));
         }
-        let principal = authz::configured_principal("reader", grants, node.node.memory()).await;
+        let principal = authz::configured_principal("reader", grants.clone(), node.node.memory()).await;
         let mut session = node.node.session("tenant", principal).unwrap();
-        for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles", "SELECT * FROM pg_auth_members"] {
-            let result = match session.query_sql(sql, vec![]).await {
-                Ok(mut cursor) => cursor.next_batch().await.map(|_| ()),
-                Err(error) => Err(error),
-            };
-            if allowed {
-                result.unwrap();
-            } else {
-                assert_eq!(
-                    result.expect_err(sql).code,
-                    rtdb_auth::errors::DATABASE_NOT_GRANTED,
-                    "{sql}",
-                );
-            }
+        for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles"] {
+            let error = session.query_sql(sql, vec![]).await.err().expect(sql);
+            assert!(error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
         }
+        let mut members = session.query_sql("SELECT * FROM pg_auth_members", vec![]).await.unwrap();
+        assert!(members.next_batch().await.unwrap().is_none());
     }
     node.stop().await;
 }

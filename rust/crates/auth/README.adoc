@@ -29,7 +29,7 @@ GRANT and REVOKE require the primary database and a principal recognized as a su
 A site that enforces row visibility checks the configured right with `authorize_scoped` and applies the returned scope.
 A site without a row filter checks the configured right and unrestricted visibility with `authorize_whole`.
 Capability authorization checks the target coordinates with `authorize_capability`.
-Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
+SQL `GRANT` and `REVOKE` return Unsupported.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
 OIDC discovery and issuer-advertised endpoints use the HTTPS External scope supplied by `rtdb-outbound`.

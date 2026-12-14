@@ -82,7 +82,7 @@ impl Running {
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
+        let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
         configure(&mut services);
         let mut options = NodeOptions::default();
         options.execution_memory_bytes = options.execution_memory_bytes.max((isolated_databases as usize + 1) * (64 << 20));

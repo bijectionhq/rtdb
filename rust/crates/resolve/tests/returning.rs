@@ -7,16 +7,10 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::resolution::Resolver as _;
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::{SqlArguments, resolution::ReturnedRows};
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
+use rtdb_value::{timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
-
-struct Authorization;
-impl TransactionAuthorization for Authorization {
-    fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) }
-}
 
 #[tokio::test]
 async fn returning_projects_the_same_rows_that_the_transaction_changes() {
@@ -27,7 +21,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authorization),
+            cancellation: CancellationToken::new(), default_tz: "UTC".into(),
             execution_observer: None, tracer: None,
         };
         let resolver = Arc::new(SqlResolve::new(context.clone()));

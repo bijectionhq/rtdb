@@ -1,15 +1,11 @@
 use std::sync::Arc;
 
 use rtdb_observe::CatalogMetrics;
-use rtdb_auth::AuthUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
 /// Builds the services used by in-process protocol tests on a placed test cell.
 pub fn local_services(
-    transaction_authorization: Arc<dyn TransactionAuthorization>,
-    catalog_users: Arc<dyn AuthUsers>,
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
     NodeServices {
@@ -17,8 +13,6 @@ pub fn local_services(
         entropy: Some(rtdb_effects::system::entropy()),
         monotonic: rtdb_effects::system::monotonic(),
         clock: rtdb_effects::system::wall(),
-        transaction_authorization,
-        catalog_users,
         catalog_metrics,
         execution_observer: None,
         tracer: None,
@@ -39,7 +33,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             side_indexes: input.side_indexes,
             cancellation: input.cancellation,
             default_tz: input.default_timezone,
-            authorization: input.authorization,
             execution_observer: input.execution_observer,
             tracer: input.tracer,
         })),

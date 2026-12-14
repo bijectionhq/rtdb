@@ -271,14 +271,6 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/node_runtime/runtime.rs"
-      ],
-      "require": {
-        "the auth catalog requires unrestricted Read on the admitted system attachment": "impl\\s+SystemRelation\\s+for\\s+NodeAuthSystemRelation\\s*\\{[\\s\\S]*?let\\s+system_name\\s*=\\s*self\\.node\\.system_database\\(\\);\\s*if\\s+self\\.principal\\.reader_scope\\(system_name\\)\\s*!=\\s*ReaderScope::Unrestricted\\s*\\{\\s*return\\s+Err\\(crate::admission::catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let\\s+system_database\\s*=\\s*ServiceAdmission::new\\(self\\.node\\.clone\\(\\)\\)\\.resolve_and_check\\(\\s*\\&self\\.principal,\\s*system_name,\\s*Right::Read,\\s*\\&self\\.cancellation,\\s*\\)\\?;\\s*let\\s+memberships\\s*=\\s*match\\s+id"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-cell/src/lifecycle.rs"
       ],
       "require": {
@@ -331,6 +323,30 @@
       ],
       "require": {
         "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);\\s*if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/context.rs"
+      ],
+      "require": {
+        "the node role roster is refused at both catalog binding entries": "let bytes = if let Some\\(spec\\) = system_catalog\\.lookup\\(table\\) \\{\\s*self\\.require_system_relation\\(spec\\.id\\)\\?;[\\s\\S]+?if !authorization_catalog_is_available\\(id\\) \\{\\s*return Err\\(authorization_catalog_unavailable\\(\\)\\);[\\s\\S]+?if let Some\\(id\\) = binding\\.source\\(\\)\\.system_id\\(\\) \\{\\s*self\\.require_system_relation\\(id\\)\\?;[\\s\\S]+?fn authorization_catalog_is_available\\(id: SystemRelationId\\) -> bool \\{\\s*!matches!\\(id, SystemRelationId::PgUser \\| SystemRelationId::PgRoles\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/catalog_relation.rs"
+      ],
+      "require": {
+        "the compatibility membership relation has fixed empty rows": "\\| SystemRelationId::PgAuthMembers => \\{\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sql/src/parse.rs"
+      ],
+      "require": {
+        "all SQL syntax paths refuse role edits before passing on a parsed batch": "let parsed = parse_tokens_statement\\(slice\\.to_vec\\(\\), &mut budget\\)[^;]+;\\s*reject_role_edits\\(&parsed\\.statement\\)\\?;[\\s\\S]+?ast::Statement::Grant\\(_\\) \\| ast::Statement::Revoke\\(_\\) => Err\\(role_edits_unsupported\\(\\)\\),\\s*ast::Statement::Explain\\(explain\\) => reject_role_edits\\(&explain\\.statement\\),"
       }
     }
   ]

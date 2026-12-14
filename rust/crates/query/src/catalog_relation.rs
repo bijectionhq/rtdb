@@ -28,7 +28,7 @@ use rtdb_lang::pg_catalog::{name_oid, table_oid};
 use rtdb_pg_codec::PgType;
 use rtdb_plan::{
     Scan, TableBinding, SystemCatalog,
-    SystemRelation, SystemRelationFamily, SystemRelationId, system_instant_type,
+    SystemRelationId, system_instant_type,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -41,7 +41,6 @@ use crate::{context::QueryContext, invalid};
 /// Non-capture system-relation providers wired at host assembly.
 #[derive(Clone, Default)]
 pub struct SystemProviders {
-    pub auth: Option<Arc<dyn SystemRelation>>,
     pub metrics: Option<Arc<dyn CatalogMetrics>>,
 }
 
@@ -326,41 +325,8 @@ pub(crate) async fn open_system_scan(
     id: SystemRelationId,
     context: &Arc<QueryContext>,
 ) -> Result<BoxBatchCursor> {
-    context.catalog.require_system_family(id.family())?;
-    match id.family() {
-        SystemRelationFamily::Catalog
-        | SystemRelationFamily::StorageInventory
-        | SystemRelationFamily::Metrics => {
-            Ok(Box::new(CatalogRelationCursor::new(scan.clone(), id, Arc::clone(context))))
-        }
-        SystemRelationFamily::Auth => {
-            let Some(provider) = context.catalog.system_providers.auth.as_ref() else {
-                return Ok(Box::new(UnavailableSystemCursor::new(
-                    crate::errors::CATALOG_RUNTIME_UNAVAILABLE,
-                    "Auth system relation provider was not supplied",
-                )));
-            };
-            provider.open(id, scan, &context.memory, context.options.batch_rows).await
-        }
-    }
-}
-
-struct UnavailableSystemCursor {
-    code: rtdb_value::error::Code,
-    message: &'static str,
-}
-
-impl UnavailableSystemCursor {
-    fn new(code: rtdb_value::error::Code, message: &'static str) -> Self {
-        Self { code, message }
-    }
-}
-
-#[async_trait]
-impl BatchCursor for UnavailableSystemCursor {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        Err(Anomaly::from_code(self.code.clone(), self.message))
-    }
+    context.catalog.require_system_relation(id)?;
+    Ok(Box::new(CatalogRelationCursor::new(scan.clone(), id, Arc::clone(context))))
 }
 
 struct CatalogPages<'a> {
@@ -849,13 +815,10 @@ fn catalog_pages(
             | SystemRelationId::PgSequence
             | SystemRelationId::PgCollation
             | SystemRelationId::PgOpclass
-            | SystemRelationId::PgIndex => {}
+            | SystemRelationId::PgIndex
+            | SystemRelationId::PgAuthMembers => {}
             SystemRelationId::PgUser
-            | SystemRelationId::PgRoles
-            | SystemRelationId::PgAuthMembers => {
-                Err(Anomaly::from_code(crate::errors::CATALOG_TABLE, "System relation dispatched to wrong provider"))?;
-                unreachable!()
-            }
+            | SystemRelationId::PgRoles => Err(crate::context::authorization_catalog_unavailable())?,
         }
 
         if let Some(page) = output.finish()? { yield page; }

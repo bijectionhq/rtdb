@@ -10,7 +10,7 @@ use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDataba
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily};
+use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_delivery::{delivery::PlaintextDelivery, delivery::PlaintextView};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
@@ -354,7 +354,7 @@ impl CatalogSnapshot {
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system_catalog = SystemCatalog::rtdb();
         let system = system_catalog.entries().iter()
-            .filter(|spec| self.permits_system_family(spec.family))
+            .filter(|spec| self.permits_system_family(spec.family) && authorization_catalog_is_available(spec.id))
             .map(|spec| -> (&'a str, &'a str) { spec.name() });
         Ok(stored.chain(system))
     }
@@ -372,7 +372,7 @@ impl CatalogSnapshot {
             .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
         let system_catalog = SystemCatalog::rtdb();
         let bytes = if let Some(spec) = system_catalog.lookup(table) {
-            self.require_system_family(spec.family)?;
+            self.require_system_relation(spec.id)?;
             base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
             let declarations_only = self.declared_schema_only(snapshot, table);
@@ -419,8 +419,11 @@ impl CatalogSnapshot {
         !self.restricts_schema || !matches!(family, SystemRelationFamily::Catalog | SystemRelationFamily::StorageInventory)
     }
 
-    pub(crate) fn require_system_family(&self, family: SystemRelationFamily) -> Result<()> {
-        if self.permits_system_family(family) { return Ok(()); }
+    pub(crate) fn require_system_relation(&self, id: SystemRelationId) -> Result<()> {
+        if !authorization_catalog_is_available(id) {
+            return Err(authorization_catalog_unavailable());
+        }
+        if self.permits_system_family(id.family()) { return Ok(()); }
         Err(Anomaly::from_code(
             rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
             "Catalog and storage inventory system relations require unrestricted row visibility",
@@ -433,7 +436,7 @@ impl CatalogSnapshot {
         let snapshots = self.database(database)?.snapshots();
         let mut binding = TableBinding::new(name, None, Default::default());
         if let Some(id) = binding.source().system_id() {
-            self.require_system_family(id.family())?;
+            self.require_system_relation(id)?;
             return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
         if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
@@ -471,6 +474,17 @@ impl Catalog for CatalogSnapshot {
 
 fn permits_stored_relation(table: &TableRef) -> bool {
     !TableRef::retired_owned_schema(&table.schema) && !rtdb_index::generation::is_router_table(table)
+        && !(table.schema == "xt" && table.table == "role_membership")
+}
+
+fn authorization_catalog_is_available(id: SystemRelationId) -> bool {
+    !matches!(id, SystemRelationId::PgUser | SystemRelationId::PgRoles)
+}
+
+pub(crate) fn authorization_catalog_unavailable() -> Anomaly {
+    use rtdb_value::error::{Kind, UnsupportedKind};
+    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "This authorization catalog is unavailable")
+        .with_context("feature", "authorization-catalog".into())
 }
 
 #[test]

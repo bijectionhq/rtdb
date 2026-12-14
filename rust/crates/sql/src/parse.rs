@@ -450,8 +450,21 @@ pub(super) fn parse_statement_syntax<'input>(
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let parsed = parse_tokens_statement(slice.to_vec(), &mut budget)
         .map_err(|err| parse_error_to_anomaly(err, source.input))?;
+    reject_role_edits(&parsed.statement)?;
     let tree = StatementTree { source, statement: parsed.statement, period_columns };
     Ok(DeferredStatementSyntax { span, tree })
+}
+
+fn reject_role_edits(statement: &ast::Statement) -> Result<()> {
+    match statement {
+        ast::Statement::Grant(_) | ast::Statement::Revoke(_) => Err(role_edits_unsupported()),
+        ast::Statement::Explain(explain) => reject_role_edits(&explain.statement),
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn role_edits_unsupported() -> Anomaly {
+    crate::bind::unsupported("SQL GRANT and REVOKE are unsupported")
 }
 
 fn is_period_or_archive_column(name: &str) -> bool {
