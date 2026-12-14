@@ -232,7 +232,7 @@ impl Provider {
         monotonic: Arc<dyn Monotonic>,
         transport: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
-        let audience = config.audience.filter(|audience| !audience.trim().is_empty())
+        let audience = config.audience.as_ref().filter(|audience| !audience.trim().is_empty()).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
         let OidcTransport { http, wall } =
             transport.ok_or_else(|| Anomaly::from_code(crate::errors::HTTP, "OIDC requires an external HTTP exchange"))?;
@@ -523,7 +523,7 @@ impl Provider {
         let started_at = self.monotonic.now();
         let response = self.post_form(endpoint, body, HttpAuth::None).await?;
         if response.status != 200 {
-            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.authority()))
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.0.authority()))
                 .with_context("status", response.status.into()));
         }
         let interval = match response.body.get("interval") {
