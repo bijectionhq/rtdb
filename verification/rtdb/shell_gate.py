@@ -554,7 +554,8 @@ class ShellTests(unittest.TestCase):
             (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
             (wraps, "bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_be_bytes());",
              ("bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_le_bytes());",)),
-            (wraps, "for namespace in &self.lineage_stamps {", ("for namespace in self.lineage_stamps.iter().rev() {",)),
+            (wraps, "for namespace in &self.lineage_stamps {\n                bytes.extend_from_slice(namespace);",
+             ("for namespace in self.lineage_stamps.iter().rev() {\n                bytes.extend_from_slice(namespace);",)),
             (wraps, "bytes.extend_from_slice(namespace);", ("",)),
             (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
             (unwraps, "usize::from(u16::from_be_bytes(*count))", ("usize::from(u16::from_le_bytes(*count))",)),
@@ -2931,7 +2932,10 @@ class ShellTests(unittest.TestCase):
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,",
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Delete,"),
             ("an exact tombstone keeps the original valid slice and discards the payload",
-             "Some(StoredEvent { operation: StoredOperation::Redacted, ..event })", "Some(event)"),
+             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n"
+             "        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),",
+             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n"
+             "        EventMask::Redact => Some(event),"),
             ("projected histories read needed unit attachments and return the requested projection",
              "let source_columns = with_units.as_deref().or(put_columns);", "let source_columns = put_columns;"),
             ("projected histories read needed unit attachments and return the requested projection",
@@ -4942,7 +4946,6 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "drop-deadline", "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)",
             "self.desk.drop_record(lo_micros, ", ("self.desk.drop_record(0, ",),
-            occurrences=2,
         )
 
     def test_drop_deadlines_state_the_configured_bound(self):
@@ -5961,8 +5964,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "drop records the caller label and admitted writer epoch",
-            "scope_epoch: Some(scope.writer_epoch),",
-            ("scope_epoch: None,",),
+            "req.scope.writer_epoch, req.caller_label.to_vec(),",
+            ("0, req.caller_label.to_vec(),", "req.scope.writer_epoch, Vec::new(),"),
         )
 
     def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):
@@ -6656,8 +6659,8 @@ class ShellTests(unittest.TestCase):
             ("a catalog fork pin carries a root LSN and an exact version on distinct types",
              "pub exact: Option<(Version, Timestamp)>,", "pub exact: Option<(Lsn, Timestamp)>,"),
             ("the retained batch-time port resolves a timestamp to a database version",
-             "async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>;",
-             "async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64>;"),
+             "&head, &storage, BasisHead::Applied(publish.frontier), request,",
+             "&head, &storage, BasisHead::Applied(publish.frontier), BasisRequest::Head,"),
             ("the writer's exact child basis crosses the root opener as a version",
              "pub exact: Option<(Version, Timestamp)>,", "pub exact: Option<(u64, Timestamp)>,"),
             ("replay takes the pin's physical position from the signed fork catalog",
@@ -6843,7 +6846,7 @@ class ShellTests(unittest.TestCase):
              "let floor_pos = verify_restorable_floor(database_id, floor, facts)?;",
              "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
             ("a restore chain read enforces the head evidence scope",
-             "_ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
+             "_ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
              "_ => {}\n            }\n        }\n        history.restore_chain("),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -9814,7 +9817,8 @@ class ShellTests(unittest.TestCase):
             ("protected staged pages form one complete ordered sequence of distinct allocations",
              "    if remaining != 0 {", "    if false {"),
             ("an Abandon retry compares the retained manifest and returns the original release",
-             "if prior.manifest != manifest {", "if false {"),
+             "if prior.manifest != manifest {\n                let kind = Kind::Conflict(ConflictKind::KeyConflict);",
+             "if false {\n                let kind = Kind::Conflict(ConflictKind::KeyConflict);"),
             ("Abandon records its retry evidence in the same root edit that releases the parts",
              "edit.next = edit.next.with_releases(ledger);",
              "edit.next = edit.next.with_releases(None);"),
@@ -11026,7 +11030,7 @@ class ShellTests(unittest.TestCase):
     def test_loss_and_restore_validate_the_exact_annex_before_register_writes(self):
         for law, original, mutant in (
             ("declare loss validates the exact head annex replaced by its CAS",
-             "HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
+             "                HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
              "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
             ("cold restore validates the exact base annex before the register claim",
              "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            let staged = PendingRestore",
@@ -11548,8 +11552,8 @@ class ShellTests(unittest.TestCase):
         final_check = "if self.database.ledger_overtaken(ancestors, &planned).await? {"
         for law, original, replacements in (
             ("one confirmed head supplies the builder view and its planned ledger mark",
-             "Ok((database.head(), database.erasure_reader.mark()))",
-             ("Ok((database.head(), mark_after_build))",)),
+             "Ok((head, database.erasure_reader.mark()))",
+             ("Ok((head, mark_after_build))",)),
             ("the final check reads the whole lineage including declared loss links",
              "let chain = self.chain_of(ancestors).await?;\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",
              ("let chain = [self.options.database];\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",)),
@@ -12574,7 +12578,8 @@ class ShellTests(unittest.TestCase):
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
             ("a restore marker resolves its cap before the batch predecessor",
-             "return Ok(rtdb_history::lineage::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));", ""),
+             "surviving_data_time(self.database.state().transactions.head(), &self.database.buffers, version).await",
+             "Ok(None)"),
             ("the shared restore cap function resolves scoped cut time before awake cap",
              "(cap_micros != i64::MIN).then_some(cap_micros)", "None"),
             ("the shared restore cap function resolves scoped cut time before awake cap",
@@ -12730,13 +12735,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
         for law, original, mutant in (
             ("a cold fork image uses the selected lifecycle",
-             "runtime.lifecycle.fork_image(ForkImageRequest::Cold {", "base.lifecycle.fork_image(ForkImageRequest::Cold {"),
+             "let runtime = opener.runtime(Arc::new(database)).await?;\n                runtime.lifecycle.fork_image(",
+             "let runtime = opener.runtime(Arc::new(database)).await?;\n                base.lifecycle.fork_image("),
         ):
             self.check_rejected_replacements("database-runtime", law, original, (mutant,))
         self.check_forbidden_replacements(
             "database-runtime", "cell does not select a runtime from a placement register",
-            "let runtime = self.open_fork_runtime(&log, observed).await?;",
-            ("if observed.placement_mark().is_none() { return Ok(()); }\n        let runtime = self.open_fork_runtime(&log, observed).await?;",),
+            "let runtime = self.open_fork_runtime(&log, observed).await?;\n        let at = runtime.lifecycle.fork(",
+            ("if observed.placement_mark().is_none() { return Ok(()); }\n        let runtime = self.open_fork_runtime(&log, observed).await?;\n        let at = runtime.lifecycle.fork(",),
         )
         self.check_forbidden_replacements(
             "database-runtime", "runtime contracts expose no downcast or writer core",
@@ -15016,7 +15022,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "fork visibility names the selected cut while keeping the pinned root version (SHARD-v2 R60 P1 §4)",
-            "ForkCap { at: root.version.0, position: cut.basis.position(), system_time: cut.system_time }",
+            "ForkCap { at: root.version.0, position: cut.basis.position(), system_time: effective_cap.unwrap_or(cut.system_time) }",
             ("ForkCap { at: root.version.0, position: root.version.0, system_time: root.time }",),
         )
         self.check_rejected_replacements(
@@ -15215,8 +15221,8 @@ class ShellTests(unittest.TestCase):
         for original, mutant in (
             ("observed.writer_epoch != writer_epoch", "false"),
             (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
-            ("set_annex(&self.db, observed.head.version, encoded)",
-             "set_annex(&self.db, a_previous_version, encoded)"),
+            ("write_annex(observed.head.version, annex)",
+             "write_annex(a_previous_version, annex)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -15581,7 +15587,7 @@ class ShellTests(unittest.TestCase):
              "Effect::Put { .. } | Effect::Delete { .. } => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } => true,"),
             ("a transaction's metadata commits beyond erasure",
-             "if !tx.metadata().is_empty_except_generation_floors() {\n        return true;", "if false {\n        return true;"),
+             "if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {\n        return true;", "if false {\n        return true;"),
             ("erase tallies may pass but puts are commits",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }\n        | Effect::CountGroup { .. } => false,",
              "Effect::EraseIid { .. } | Effect::EraseVersions { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
@@ -15938,7 +15944,7 @@ class ShellTests(unittest.TestCase):
             ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
              "self.heads.await_quiet(db).await?;", ""),
             ("a declared loss checks confirmed operator evidence before sealing",
-             "decide::check_loss_evidence(evidence)?;", ""),
+             "decide::check_loss_evidence(&order.evidence)?;", ""),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
@@ -16004,11 +16010,11 @@ class ShellTests(unittest.TestCase):
              ").await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
              "database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
-             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
-             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
+             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
             ("cursors strictly below the pinned floor expire before reading history",
-             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
-             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
+             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::ErasedDelete,",
              "StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::Delete,"),
@@ -19968,9 +19974,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("typed-busy", law, original, mutants)
         self.check_forbidden_replacements(
             "typed-busy", "an upstream resource refusal becoming watch admission overload",
-            "match error.category() {\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",
-            ("match error.category() {\n        _ if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => watch_bytes_refusal(),"
-             "\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",),
+            "Err(reason) => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),",
+            ("Err(reason) => {\n"
+             "    let reason = match reason {\n"
+             "        Reason::Busy(ref busy) if busy.code == BusyKind::ResourceExhausted.name() => watch_bytes_refusal(),\n"
+             "        reason => reason,\n"
+             "    };\n"
+             "    WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))\n"
+             "}",),
         )
 
 

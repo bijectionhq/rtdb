@@ -5452,3 +5452,11 @@ No shared descriptor source changed in S3E.
 | `version-time` · logical version of the batch that wrote at a time | RETAINED | `batch_written_at` still returns a logical version and retains its LSN substitution control. |
 | `version-time` · latest eligible position, with ties resolved to the later version | MOVED | History bisects the surviving prefix. The inclusive comparison still rejects strict or reversed comparison mutants. The raw lookup and its database wrapper are retired. |
 | `hosted-history-basis` and `floor-raise` · a time-based hold protects the cap inside a refused interval | ADDED | Hold admission, explicit floor clamping and projected floor clamping consume the same observed time map. Controls substitute an undone position or its marker, omit the restore links, or reintroduce raw lookups at the callers. |
+
+## Gate debt · predecessor and retained history controls
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `witnessed-assignment` · witnessed time steps past the pipeline predecessor | STRENGTHENED | Derive the predecessor from the speculative pipeline before combining its time with the durable witness and restore times. The control substitutes the durable cut for the speculative one. |
+| `restorable-floor`, `floor-evidence`, `hold-undone-everywhere` · signed boundary version is checked for undo | STRENGTHENED | Require the undo check to act on a matched restoration by refusing it. The control that filters away every matched restoration now fails each law. |
+| `captured-erasure` · exact tombstones retain their original slice and discard the payload | STRENGTHENED | Bind redaction both in a masked batch write and at the ordinary decoded-event reader. A sibling branch can no longer satisfy the reader's control. |

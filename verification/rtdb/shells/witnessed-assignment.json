@@ -14,7 +14,7 @@
       ],
       "require": {
         "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
-        "a witnessed time steps past the pipeline's predecessor": "\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\s*\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\.max\\(meta\\.last_restore_commit\\(\\)\\)"
+        "a witnessed time steps past the pipeline's predecessor": "fn grant_predecessor_time\\(&self\\) -> Option<Timestamp> \\{\\s*let predecessor = self\\.predecessor\\(\\);\\s*let meta = &self\\.durable\\.head\\(\\)\\.meta;\\s*\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\s*\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\.max\\(meta\\.last_restore_commit\\(\\)\\)"
       }
     },
     {
