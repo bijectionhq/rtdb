@@ -1059,7 +1059,8 @@ mod tests {
         assert_eq!(received.adapter.load(Ordering::SeqCst), 0);
         let Err(refusal) = adapter.open_writer_adapter(&selected, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await
         else { panic!("the recorder always refuses after an opening") };
-        assert_eq!(refusal.code, crate::errors::ADAPTER_RELAY);
+        assert_eq!(refusal.kind, crate::errors::ADAPTER_RELAY.kind);
+        assert_eq!(refusal.message.as_deref(), Some("The test records the opening"));
         assert_eq!(received.adapter.load(Ordering::SeqCst), 1);
 
         assert_eq!(received.framed.load(Ordering::SeqCst), 0);
