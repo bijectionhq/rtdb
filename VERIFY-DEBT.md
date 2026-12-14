@@ -7331,3 +7331,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Unrun ordered binding regressions for a stale proposal paired with a protected label in one carrier or two carriers, and for a protected label in the unused arm.
   `cargo test --locked -p rtdb-tx --lib ordered_binding_`
 - Unrun source mutations for bypassing the selected arm's binding write grants in `test_unit_binding_retirement_mutants` and `test_selected_binding_is_atomic_at_its_owner`.
+
+## Erase B Wave 3 · founder rotation data
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_opening_accepts_the_control_certificate_subject_declared_by_issuance` binds the founder verifier to the declared Control certificate names using independently issued subject URIs.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_trust_` exercises exact historical openings, a removed anchor and an accepted successor while the two running identities retain the original bundle.
+- During qualification, exercise actual Control peers on both sides of rotation and config reload. The committed revision must govern fresh founder checks as soon as the rotation is recorded.

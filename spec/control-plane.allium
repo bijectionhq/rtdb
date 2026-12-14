@@ -32,7 +32,9 @@
 -- Founder verification reads the node, cell and pool from the same Logkeeper subject names as the live Control peer.
 -- Control records anchor rotation by CAS on its current trust revision, with the preceding revision's digest.
 -- Committed founder bodies and exact accepted outcomes use the recorded anchors for their own revisions.
+-- Verification uses the anchor set recorded in the committed trust revision independently of process configuration reload.
 -- Signing fresh founder bodies requires the current recorded anchor set and a Control member identity certified by that set.
+-- The saved signer chain is the exact chain checked by the recorded anchors.
 -- A historical signer check applies only to a committed record and supplies no authority for a fresh caller.
 -- A family member names its founder in its immutable UnitStore birth record.
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.

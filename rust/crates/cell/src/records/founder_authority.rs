@@ -25,13 +25,13 @@ struct SignedFounder {
 
 impl SignedFounder {
     fn sign(value: &FounderAuthority, rotation: &TrustRevision, control: &NodeIdentity) -> Result<Self> {
-        rotation.require_signer(&Cell::new(value.cell().as_str()), control)?;
+        let chain = rotation.require_signer(&Cell::new(value.cell().as_str()), control)?;
         let signer = control.signer();
         let canonical_body = value.canonical_body();
         Ok(Self {
             trust_revision: rotation.revision,
             control_signature: signer.sign(&signing_bytes(&canonical_body, rotation.revision))?,
-            control_certificate_chain: control.chain().iter().map(|der| der.as_ref().to_vec()).collect(),
+            control_certificate_chain: chain.iter().map(|der| der.as_ref().to_vec()).collect(),
             signer_spki: signer.spki(),
             canonical_body,
         })
@@ -95,18 +95,18 @@ impl TrustRevision {
         digest.finalize().into()
     }
 
-    fn require_signer(&self, cell: &Cell, control: &NodeIdentity) -> Result<()> {
+    fn require_signer(&self, cell: &Cell, control: &NodeIdentity) -> Result<Vec<CertificateDer<'static>>> {
         let scope = control.scope();
         if !scope.is_control() || scope.cell.as_str() != cell.as_str() || control.role() != PoolRole::Member {
             return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Founder authority requires the same cell's Control identity"));
         }
-        let mut configured: Vec<_> = control.trust().anchors().iter().map(|root| root.as_ref().to_vec()).collect();
-        configured.sort_unstable();
-        configured.dedup();
-        if configured != self.roots || self.trust()?.historical_client(&control.chain()).is_err() {
-            return Err(integrity("The Control signer does not use the recorded current founder trust roots"));
+        let chain = control.chain();
+        let signer = self.trust()?.historical_client(&chain)
+            .map_err(|_| integrity("The Control signer does not chain to the recorded founder trust roots"))?;
+        if signer.subject() != control.certified().subject() || signer.key != control.key_digest() {
+            return Err(integrity("The recorded founder trust did not certify the Control signing identity"));
         }
-        Ok(())
+        Ok(chain)
     }
 }
 
@@ -423,7 +423,7 @@ mod tests {
 
     use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use rtdb_identity::{NodeSubject, PoolAddress, local::LocalAuthority};
+    use rtdb_identity::{IssuableSubject, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
@@ -437,6 +437,69 @@ mod tests {
         let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
         let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+    }
+
+    #[test]
+    fn founder_opening_accepts_the_control_certificate_subject_declared_by_issuance() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        effects.block_on(async {
+            let ports = effects.effects();
+            let wall = ports.wall();
+            let node = NodeId::new(Uuid::from_u128(1)).unwrap();
+            let subject = NodeSubject::member(node, PoolAddress::control("c1").unwrap());
+            let declared = IssuableSubject::task(subject.clone()).unwrap();
+            assert_eq!(declared.uris(&LogkeeperSubjectCodec).unwrap(), [
+                format!("urn:logkeeper:node:{}", node.as_uuid().hyphenated()),
+                "urn:logkeeper:cell:c1".to_owned(),
+                "urn:logkeeper:pool:control".to_owned(),
+            ]);
+            let issuer = LocalAuthority::new(
+                Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::new("urn:logkeeper:"),
+            ).unwrap();
+            let control = NodeIdentity::obtain(
+                &issuer.caller(subject), issuer.trust(), wall.now().to_system_time().unwrap(),
+            ).await.unwrap();
+            let records = ControlRecords::on(RegisterStore::in_memory());
+            let cell = Cell::new("c1");
+            let founder = Db(Uuid::from_u128(2));
+            let pool = Pool::new("commissioning");
+            records.create_founder_authority(&cell, founder, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
+            assert_eq!(records.founder_authority(&cell, founder).await.unwrap().founder(), *founder.0.as_bytes());
+        });
+    }
+
+    #[test]
+    fn founder_trust_uses_the_committed_rotation_before_configuration_reloads() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        effects.block_on(async {
+            let ports = effects.effects();
+            let wall = ports.wall();
+            let old = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+            let new = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+            let roots = [old.root().clone(), new.root().clone()];
+            let configured = Trust::new(&roots, Arc::new(LogkeeperSubjectCodec)).unwrap();
+            let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
+            let now = wall.now().to_system_time().unwrap();
+            let old_control = NodeIdentity::obtain(&old.caller(subject.clone()), configured.clone(), now).await.unwrap();
+            let new_control = NodeIdentity::obtain(&new.caller(subject), configured, now).await.unwrap();
+            let records = ControlRecords::on(RegisterStore::in_memory());
+            let cell = Cell::new("c1");
+            let pool = Pool::new("commissioning");
+            let [first, second] = [2, 3].map(|id| Db(Uuid::from_u128(id)));
+            records.create_founder_authority(&cell, first, &pool, StaleWorkBound::Undeclared, &old_control).await.unwrap();
+
+            let rotated = records.rotate_founder_trust(
+                &cell, NonZeroU64::MIN, vec![new.root().as_ref().to_vec()], &old_control,
+            ).await.unwrap();
+            assert_eq!(old_control.trust().anchors(), &roots);
+            assert_eq!(new_control.trust().anchors(), &roots);
+            assert!(records.create_founder_authority(&cell, second, &pool, StaleWorkBound::Undeclared, &old_control).await.unwrap_err()
+                .is(&Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)));
+            records.create_founder_authority(&cell, second, &pool, StaleWorkBound::Undeclared, &new_control).await.unwrap();
+            assert_eq!(records.read_founder(&cell, second).await.unwrap().value.authority.trust_revision, rotated);
+            assert_eq!(records.founder_authority(&cell, first).await.unwrap().founder(), *first.0.as_bytes());
+            assert_eq!(records.founder_authority(&cell, second).await.unwrap().founder(), *second.0.as_bytes());
+        });
     }
 
     #[test]

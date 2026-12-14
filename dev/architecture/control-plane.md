@@ -363,6 +363,9 @@ The pool's Admin installation Create uses the same Control dispatcher as genesis
 The peer certificate selects the pool and the original Admin admission supplies the creator and receipt key.
 The birth writer opens the exact founder entry for that pool before writing its first root or keeper head, including on resumed birth claims.
 The founder entry and the linked anchor history use Control-only conditional writes, with read access for pool members.
+After commissioning, the trust register supplies the anchors for both fresh signing and historical openings.
+The recorded rotation governs the next fresh signing check immediately, including while process configuration still carries a different anchor set.
+The signature envelope carries the exact certificate chain checked for that signing operation.
 An anchor rotation commits the new anchor set under the previous recorded set, preserving historical verification for each signed body and original accepted raise.
 An existing keeper head with an absent founder entry is a pre-rule birth and receives the typed undeclared refusal.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
