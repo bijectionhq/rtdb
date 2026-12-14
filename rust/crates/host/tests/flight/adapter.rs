@@ -2064,10 +2064,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     async fn start() -> Running {
-        Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[]).await
-    }
-
-    async fn start_with_census_grants() -> Running {
         use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
         let password = PasswordHash::bcrypt("secret").unwrap();
@@ -2233,7 +2229,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};
         use std::num::{NonZeroU32, NonZeroU64};
 
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
@@ -2870,7 +2866,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask() {
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
