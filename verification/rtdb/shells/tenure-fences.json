@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "the admitted operator passes the same deadline into the rebuild": "Request::RebuildFenceRegisters \\{ namespace, rebuild \\} => \\{\\s*let stamp = self\\.rebuild_fence_registers\\(namespace, rebuild, budget\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
       ],
       "require": {
@@ -22,6 +30,8 @@
         "rust/crates/cell/src/control/fence_recovery.rs"
       ],
       "require": {
+        "the Home census and writer membership read settle within the rebuild deadline": "let keys = self\\.budget\\.run\\(self\\.plane\\.heads\\.keys\\(\\)\\)\\.await[\\s\\S]*?self\\.budget\\.run\\(self\\.plane\\.heads\\.read_key\\(&cell, &key\\)\\)\\.await[\\s\\S]*?let view = budget\\.run\\(Membership::published\\(records, pool\\)\\)\\.await\\.ok_or_else\\(registers_unavailable\\)\\?\\?;",
+        "an expired directory lookup cannot turn into a partial success": "let page = self\\.ask_pool\\(&home\\.pool, home\\.database, request\\)\\.await;\\s*if self\\.budget\\.expired\\(\\) \\{ return Err\\(registers_unavailable\\(\\)\\); \\}\\s*let Ok\\(FenceRecoveryAnswer::Directory",
         "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let answer = self\\.plane\\.dialer\\.request_writer_peer\\(member, request, self\\.budget\\)\\.await\\?;[\\s\\S]*?let key = database\\.hex\\(\\);[\\s\\S]*?let DispatchResolution::Live\\(targets\\) = self\\.plane\\.edge\\.resolve_dispatch\\(pool, &key, self\\.budget\\)\\.await[\\s\\S]*?targets\\.into_iter\\(\\)\\.take\\(CANDIDATES\\)[\\s\\S]*?self\\.ask_member\\(&candidate, &request\\)\\.await[\\s\\S]*?if head\\.head\\.pool != address\\.pool \\|\\| head\\.writer_epoch != home\\.writer_epoch \\{ return Ok\\(None\\); \\}[\\s\\S]*?let HomeWriter::Live\\(member\\) = Membership::resolve_home_writer\\(\\s*self\\.plane\\.desk\\.records\\(\\), self\\.plane\\.desk\\.cell\\(\\), &control_pool, &home\\.pool,\\s*genesis\\.writer, self\\.plane\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? else \\{ return Err\\(registers_unavailable\\(\\)\\) \\};\\s*self\\.ask_member\\(&member, &peer::Request::FenceRecovery\\(request\\)\\)\\.await"
       }
     },

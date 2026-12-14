@@ -7518,6 +7518,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 recovery dispatch freshness.
   Run `cargo test --locked -p rtdb-cell --lib ranked_recovery_peers_hold_the_original_publication_deadline`, `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release` and `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame`.
   Qualify both outbound recovery paths with a delayed TLS handshake at publication and lease equality. The named-writer absence decision owes its own exact-advertisement controls when its authenticated binding is available.
+- pc-d37 recovery observation cutoff.
+  Run `cargo test --locked -p rtdb-cell --lib recovery_membership_reads_spend_the_same_caller_budget`.
+  Qualify a timeout during the Home census, a timeout on an enrollment continuation after a settled first page, and retry under the original rebuild identity.
 - pc-d37 Mover dispatch.
   Run `cargo test --locked -p rtdb-cell --lib legacy_takeover_and_maintenance_frames_require_the_selected_live_writer`.
   Qualify both Mover callers with a substituted same-pool member and equality at the selected lease and publication cutoffs after TLS.

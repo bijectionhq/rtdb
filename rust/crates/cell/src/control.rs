@@ -733,7 +733,7 @@ impl ControlPlane {
                 Ok(authority.into())
             }
             Request::RebuildFenceRegisters { namespace, rebuild } => {
-                let stamp = self.rebuild_fence_registers(namespace, rebuild).await?;
+                let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;
                 let issuer = stamp.issuer();
                 Ok(Reply::FenceRegistersRebuilt { issuer })
             }

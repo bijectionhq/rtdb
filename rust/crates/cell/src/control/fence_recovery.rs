@@ -15,12 +15,15 @@ use crate::membership::{HomeWriter, MemberStatus};
 use super::*;
 
 impl ControlPlane {
-    pub async fn rebuild_fence_registers(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<LineageStamp> {
+    pub(super) async fn rebuild_fence_registers(
+        &self, namespace: FenceNamespace, rebuild: Uuid, budget: DispatchBudget,
+    ) -> Result<LineageStamp> {
+        if budget.expired() { return Err(registers_unavailable()); }
         let store = self.registers().shared().objects();
         let cell = self.desk.cell();
         let lineages = FenceLineages::new(store.clone(), cell.clone());
         let directory = FenceEnrollments::new(store.clone(), cell.clone());
-        let pools = PoolRecovery { plane: self, budget: DispatchBudget::standard() };
+        let pools = PoolRecovery { plane: self, budget };
         FenceRebuilder { lineages: &lineages, directory: &directory, pools: &pools }
             .rebuild_declared_loss(namespace, rebuild).await
     }
@@ -47,11 +50,14 @@ impl PoolRecovery<'_> {
     async fn observed_homes(&self) -> Result<Vec<ObservedHome>> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
         let mut homes = Vec::new();
-        for key in self.plane.heads.keys().await.map_err(rtdb_log::log_error)? {
-            match self.plane.heads.read_key(&cell, &key).await {
+        let keys = self.budget.run(self.plane.heads.keys()).await
+            .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
+        for key in keys {
+            match self.budget.run(self.plane.heads.read_key(&cell, &key)).await.ok_or_else(registers_unavailable)? {
                 Ok((id, observed)) => {
                     let pool = crate::pool_of(&observed.head.pool);
-                    let registered = self.plane.desk.records().log_pool(&pool).await?;
+                    let registered = self.budget.run(self.plane.desk.records().log_pool(&pool)).await
+                        .ok_or_else(registers_unavailable)??;
                     if registered != observed.head.pool { return Err(invalid_record()); }
                     homes.push(ObservedHome { pool, database: DatabaseId::from_log_number(id.0), observed });
                 }
@@ -60,13 +66,6 @@ impl PoolRecovery<'_> {
             }
         }
         Ok(homes)
-    }
-
-    async fn writer_member(&self, pool: &Pool, writer: [u8; 32]) -> Result<MemberStatus> {
-        let view = Membership::published(self.plane.desk.records(), pool).await?;
-        Ok(view.map_or(MemberStatus::Unknown, |view| {
-            view.by_writer_key(writer, crate::wall_millis(self.plane.wall.as_ref()))
-        }))
     }
 
     async fn ask_member(
@@ -152,6 +151,13 @@ impl PoolRecovery<'_> {
     }
 }
 
+async fn writer_member(
+    records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: DispatchBudget,
+) -> Result<MemberStatus> {
+    let view = budget.run(Membership::published(records, pool)).await.ok_or_else(registers_unavailable)??;
+    Ok(view.map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, crate::wall_millis(wall))))
+}
+
 #[async_trait]
 impl FenceRebuildPools for PoolRecovery<'_> {
     async fn homes(&self) -> Result<Vec<FenceHome>> {
@@ -160,9 +166,10 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let cell = self.plane.desk.cell();
         for home in self.observed_homes().await? {
             let Head::Hot { genesis, .. } = &home.observed.head.value else { continue };
-            let route = records.read_route(cell, Db(home.database.uuid())).await?;
+            let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
+                .ok_or_else(registers_unavailable)??;
             if route.is_none_or(|route| route.value.pool != home.pool) { continue; }
-            let presence = match self.writer_member(&home.pool, genesis.writer).await? {
+            let presence = match writer_member(records, &home.pool, genesis.writer, self.plane.wall.as_ref(), self.budget).await? {
                 MemberStatus::Live(_) => FenceHomePresence::Live,
                 MemberStatus::Absent => FenceHomePresence::Absent,
                 MemberStatus::Unknown => FenceHomePresence::Unknown,
@@ -194,8 +201,9 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     ) -> Result<Vec<FenceLedgerListing>> {
         let mut marked = BTreeMap::new();
         for home in self.observed_homes().await? {
-            let address = self.address(&home.pool, home.database).await?;
-            let annex = self.plane.heads.read_annex(&address, &home.observed.head.annex).await.map_err(rtdb_log::log_error)?;
+            let address = self.budget.run(self.address(&home.pool, home.database)).await.ok_or_else(registers_unavailable)??;
+            let annex = self.budget.run(self.plane.heads.read_annex(&address, &home.observed.head.annex)).await
+                .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
             if annex.lineage_stamps.contains(&namespace.0) {
                 marked.insert((home.pool.clone(), home.database), home);
             }
@@ -212,14 +220,17 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let mut entries = Vec::new();
         let records = self.plane.desk.records();
         for home in self.observed_homes().await? {
-            let route = records.read_route(self.plane.desk.cell(), Db(home.database.uuid())).await?;
+            let route = self.budget.run(records.read_route(self.plane.desk.cell(), Db(home.database.uuid()))).await
+                .ok_or_else(registers_unavailable)??;
             if route.is_none_or(|route| route.value.pool != home.pool) || matches!(home.observed.head.value, Head::End { .. }) {
                 continue;
             }
             let mut after = None;
             loop {
                 let request = FenceRecoveryRequest::Directory { database: home.database, namespace, after };
-                let Ok(FenceRecoveryAnswer::Directory { ledgers, next }) = self.ask_pool(&home.pool, home.database, request).await else { break };
+                let page = self.ask_pool(&home.pool, home.database, request).await;
+                if self.budget.expired() { return Err(registers_unavailable()); }
+                let Ok(FenceRecoveryAnswer::Directory { ledgers, next }) = page else { break };
                 if next.is_some_and(|next| Some(&next) != ledgers.last() || after.is_some_and(|after| next <= after)) {
                     return Err(invalid_record());
                 }
@@ -237,5 +248,39 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             Some(FenceRecoveryAnswer::Resumed) | None => Ok(()),
             Some(_) => Err(invalid_record()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+    use tokio::time::Instant;
+
+    #[test]
+    fn recovery_membership_reads_spend_the_same_caller_budget() {
+        let (opened, _) = MemoryBlobStore::new("recovery-membership-deadline")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let delay = Duration::from_secs(2);
+        let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+            process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
+            detail: None, occurrence: Occurrence::Every, fault: CallFault::Delay(delay),
+        })).unwrap();
+        let records = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("recovery")));
+        let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+
+        effects.block_on(async {
+            let start = Instant::now();
+            let deadline = start + Duration::from_secs(3);
+            let budget = DispatchBudget::until(deadline);
+            let pool = Pool::new("membership");
+            let first = writer_member(&records, &pool, [1; 32], wall.as_ref(), budget).await.unwrap();
+            assert!(matches!(first, MemberStatus::Unknown));
+            assert_eq!(Instant::now(), start + delay);
+            let error = writer_member(&records, &pool, [2; 32], wall.as_ref(), budget).await.unwrap_err();
+            assert_eq!(error.code, registers_unavailable().code);
+            assert_eq!(Instant::now(), deadline);
+        });
     }
 }
