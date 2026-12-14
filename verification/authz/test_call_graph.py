@@ -1,6 +1,11 @@
+from contextlib import redirect_stderr
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from call_graph import check
+from call_graph import check, compiled_graph, main
 
 
 def policy():
@@ -88,3 +93,27 @@ class CallGraphTests(unittest.TestCase):
         self.assertIn(("receive", "unresolved:handler::poll"), opened)
         with self.assertRaisesRegex(ValueError, "remove stale OPEN"):
             check(graph(), reviewed)
+
+    def test_mutant_a_detached_test_graph_cannot_qualify_an_artifact(self):
+        with TemporaryDirectory() as work, redirect_stderr(StringIO()):
+            root = Path(work)
+            policy_path = root / "policy.json"
+            policy_path.write_text(json.dumps(policy()))
+            graph_path = root / "fixture.json"
+            graph_path.write_text(json.dumps(graph()))
+            with self.assertRaises(SystemExit) as refused:
+                main([str(policy_path), str(graph_path)])
+            self.assertEqual(refused.exception.code, 2)
+
+    def test_mutant_an_unreviewed_compiled_crate_cannot_hide_its_listener(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
+        with TemporaryDirectory() as work:
+            reports = Path(work)
+            (reports / "extra.json").write_text(json.dumps({
+                "crate": "unreviewed",
+                "features": [],
+                "functions": {"serve": {"exported": True, "owned_args": [], "calls": [], "unresolved": []}},
+            }))
+            with self.assertRaisesRegex(ValueError, "unreviewed workspace crate unreviewed"):
+                compiled_graph(reports, "hosted", reviewed)

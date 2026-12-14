@@ -44,6 +44,7 @@ The cryptographic premises are signature unforgeability over canonical domain-bo
 ## Compiler call-graph coverage
 
 Each qualification profile identifies the actual linked service target and the enabled features of each contributing workspace crate.
+Qualification takes per-crate compiler exports for the profile and requires the policy to account for every workspace crate in the export.
 The MIR export preserves resolved calls, typed owned arguments, callbacks constructed in the function and compiler-reported external symbols.
 The authorization walk starts each listener and separately callable egress entry without inherited authority.
 A call to the decision function does not admit a sibling effect.

@@ -9,6 +9,7 @@ Set `RUSTC_WORKSPACE_WRAPPER` to the compiled wrapper when building the artifact
 
 `call_graph.py POLICY --mir PROFILE DIRECTORY` links the exports for each profile and walks the resulting graph.
 The policy lists exact workspace crate features, the artifact crate, its entrypoints, reviewed authority consumers and terminal effects.
+The profile must account for every workspace crate in that export directory.
 The entrypoint map classifies each listener and each standalone egress or maintenance entry as `client` or `host`.
 Any extra compiled external symbol must also be classified.
 A deferred edge crosses a queue or another ownership handoff and restarts the admission check at its destination.
@@ -17,7 +18,7 @@ A closed dispatch entry asserts that the compiled profile contains every impleme
 Missing arguments, effects, feature profiles and dynamic dispatch evidence fail the gate.
 `--allow-open` reports reviewed exceptions for implementation work and cannot qualify a release.
 
-`test_call_graph.py` has small generated graphs for the named bypass mutations.
+`test_call_graph.py` exercises the checker with generated graphs and checks that its qualification command requires the compiler export.
 The RTDB production policy is still open pending the inventory of installed listeners, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
 The current exporter reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.
 It has not been built or run against an RTDB artifact yet.

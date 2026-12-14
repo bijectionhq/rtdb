@@ -141,7 +141,7 @@ def compiled_graph(directory, profile, policy):
         crate = json.loads(path.read_text())
         name = crate["crate"]
         if name not in crates:
-            continue
+            fail(f"{profile} has compiler output for an unreviewed workspace crate {name}")
         if name in seen or sorted(crate["features"]) != sorted(crates[name]):
             fail(f"{profile} has an ambiguous or differently configured compilation of {name}")
         seen.add(name)
@@ -206,8 +206,7 @@ def compiled_graph(directory, profile, policy):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("policy", type=Path)
-    parser.add_argument("graphs", nargs="*", type=Path)
-    parser.add_argument("--mir", nargs=2, action="append", default=[], metavar=("PROFILE", "DIRECTORY"))
+    parser.add_argument("--mir", nargs=2, action="append", required=True, metavar=("PROFILE", "DIRECTORY"))
     parser.add_argument("--allow-open", action="store_true", help="report known OPEN paths without claiming qualification")
     args = parser.parse_args(argv)
 
@@ -216,12 +215,10 @@ def main(argv=None):
         profiles = set(policy["profiles"])
         unverified = set(profiles)
         failed = False
-        graphs = (json.loads(file.read_text()) for file in args.graphs)
-        compiled = (compiled_graph(Path(directory), profile, policy) for profile, directory in args.mir)
-        for graph in (*graphs, *compiled):
-            profile = graph["profile"]
+        for profile, directory in args.mir:
             if profile not in unverified:
                 fail(f"duplicate or unknown profile {profile}")
+            graph = compiled_graph(Path(directory), profile, policy)
             unverified.remove(profile)
             failures, open_paths = check(graph, policy)
             for name, items in (("FAIL", failures), ("OPEN", open_paths)):
