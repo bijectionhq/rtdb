@@ -780,6 +780,108 @@ fn arrow_comparisons_keep_sql_nan_zero_and_temporal_semantics() {
 }
 
 #[test]
+fn searched_case_batches_short_circuited_boolean_and_arithmetic_operands() {
+    use rtdb_lang::{
+        CastPlan, CastTarget, Kernel, Operand, ScalarId, Selected, Volatility, catalog::*,
+    };
+
+    fn selected_rows(
+        args: &[Operand<'_>],
+        rows: usize,
+        _: &LogicalType,
+        ctx: &EvalContext<'_>,
+    ) -> rtdb_value::error::Result<rtdb_columnar::ChargedColumn> {
+        let [Operand::Column { array, .. }] = args else {
+            panic!("expected an Arrow operand")
+        };
+        assert_eq!(rows, 2);
+        rtdb_columnar::ChargedColumn::built(array.slice(0, rows), ctx.budget)
+    }
+
+    let effects = DeterministicEffects::new(Seed(18), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let id = ScalarId::Extension(ExtensionFnId(44));
+    let catalog = FunctionCatalogBuilder::with_builtins()
+        .add_scalar(FunctionDef {
+            id,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Exact(ScalarType::I64)]),
+                result: ResultRule::SameAsArg(0),
+                kernel: Kernel::Column {
+                    batch: selected_rows,
+                    row: None,
+                },
+                volatility: Volatility::Immutable,
+            }]),
+        })
+        .build()
+        .unwrap();
+    let Selected::Compute {
+        dispatch,
+        result_type,
+    } = catalog
+        .select_scalar(id, std::slice::from_ref(&ty))
+        .unwrap()
+    else {
+        panic!("expected compute");
+    };
+    let x = Expr::column(ColumnId(0), ty.clone());
+    let zero = Expr::Literal(Value::I64(0));
+    let one = Expr::Literal(Value::I64(1));
+    let division = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(12)), x.clone());
+    let guard = Expr::binary(
+        BinaryOp::And,
+        Expr::binary(BinaryOp::Gt, x.clone(), zero.clone()),
+        Expr::binary(
+            BinaryOp::Or,
+            Expr::binary(BinaryOp::Gt, division, zero.clone()),
+            Expr::binary(
+                BinaryOp::Gt,
+                Expr::binary(BinaryOp::Divide, one.clone(), zero.clone()),
+                zero.clone(),
+            ),
+        ),
+    );
+    let take = Expr::Cast {
+        expr: Box::new(Expr::binary(BinaryOp::Add, x.clone(), one)),
+        plan: CastPlan::plan(&ty, &CastTarget::Logical(ty.clone())).unwrap(),
+    };
+    let expr = Expr::Case {
+        branches: vec![(
+            guard,
+            Expr::Call {
+                dispatch,
+                args: vec![take],
+                return_type: result_type,
+            },
+        )],
+        otherwise: Box::new(zero),
+    };
+    let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+    let program = Program::bind(&expr, &schema, &catalog).unwrap();
+    let params = BoundParameters::empty();
+    let batch = batch_with_i64(
+        vec![Value::I64(2), Value::I64(0), Value::I64(3), Value::I64(-1)],
+        &budget,
+    );
+    let result = ProgramRun::new(&program, &catalog, &params)
+        .eval_batch(&batch, &ctx)
+        .unwrap();
+    let result = result
+        .array()
+        .as_any()
+        .downcast_ref::<arrow_array::Int64Array>()
+        .unwrap();
+    assert_eq!(result.values().as_ref(), [3, 0, 4, 0]);
+}
+
+#[test]
 fn bound_operator_keeps_nullable_union_legs_and_deferred_parameter_types() {
     use rtdb_plan::UnaryOp;
     let effects = DeterministicEffects::new(Seed(19), FaultPlan::empty())

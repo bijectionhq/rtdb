@@ -24,6 +24,8 @@
 -- SQL array subscripts index from one; integer JSON access indexes from zero.
 -- Both yield null for an index outside the array.
 -- The selected parameter row never evaluates an unreached expression operand.
+-- A searched CASE evaluates each non-volatile branch only for the rows that reach it, and evaluates its result only for the rows that select it.
+-- A searched CASE that contains a volatile expression evaluates selected operands in input row order.
 
 ---- Casts and arithmetic
 

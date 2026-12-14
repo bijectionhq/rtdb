@@ -4,6 +4,7 @@
 //! When a branch has zero active rows, neither the branch nor any `RunConstSlot` inside it is
 //! evaluated.
 
+use rtdb_lang::Volatility;
 use rtdb_value::logical::LogicalType;
 
 use crate::program::ProgramNode;
@@ -61,6 +62,7 @@ impl Iterator for RowMaskIter<'_> {
 #[derive(Clone, Debug)]
 pub enum SelectionNode {
     Case {
+        volatility: Volatility,
         branches: Vec<(ProgramNode, ProgramNode)>,
         otherwise: Box<ProgramNode>,
         data_type: LogicalType,

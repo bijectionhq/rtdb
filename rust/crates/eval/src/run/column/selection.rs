@@ -142,14 +142,12 @@ impl ProgramRun<'_> {
         let len = mask.len();
         match node {
             SelectionNode::Case {
+                volatility,
                 branches,
                 otherwise,
                 data_type,
             } => {
-                if branches.iter().any(|(condition, value)| {
-                    !order_independent(condition) || !order_independent(value)
-                }) || !order_independent(otherwise)
-                {
+                if volatility.is_volatile() {
                     return evaluate_rows(data_type, len, ctx, {
                         let mut rows = mask.iter();
                         move |_| {
@@ -391,52 +389,6 @@ impl ProgramRun<'_> {
             &expand_boolean(&upper_rows, &upper),
             true,
         )
-    }
-}
-
-fn order_independent(node: &ProgramNode) -> bool {
-    match node {
-        ProgramNode::Lowered(LoweredNode::Literal { .. } | LoweredNode::Column { .. }) => true,
-        ProgramNode::Lowered(LoweredNode::Unary {
-            op:
-                UnaryOp::IsNull
-                | UnaryOp::IsNotNull
-                | UnaryOp::IsUnknown
-                | UnaryOp::IsTrue
-                | UnaryOp::IsFalse,
-            input,
-            ..
-        }) => order_independent(input),
-        ProgramNode::Lowered(LoweredNode::Binary {
-            op, left, right, ..
-        }) if is_comparison(*op) => {
-            let lhs = left
-                .data_type()
-                .legs()
-                .into_iter()
-                .find(|ty| *ty != LogicalType::Null);
-            let rhs = right
-                .data_type()
-                .legs()
-                .into_iter()
-                .find(|ty| *ty != LogicalType::Null);
-            matches!(
-                lhs,
-                Some(LogicalType::Scalar(
-                    ScalarType::I8
-                        | ScalarType::I16
-                        | ScalarType::I32
-                        | ScalarType::I64
-                        | ScalarType::Bool
-                        | ScalarType::Utf8
-                ))
-            ) && lhs == rhs
-                && left.data_type().legs().len() <= 1 + usize::from(left.data_type().nullable())
-                && right.data_type().legs().len() <= 1 + usize::from(right.data_type().nullable())
-                && order_independent(left)
-                && order_independent(right)
-        }
-        _ => false,
     }
 }
 

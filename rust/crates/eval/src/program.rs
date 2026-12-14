@@ -808,6 +808,7 @@ impl<'a> ProgramBinder<'a> {
                 let (ow, owf) = self.bind_node(otherwise)?;
                 facts = facts.combine(owf);
                 let node = ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case {
+                    volatility: facts.volatility,
                     branches: bound_branches,
                     otherwise: Box::new(ow),
                     data_type: expr.data_type(),
