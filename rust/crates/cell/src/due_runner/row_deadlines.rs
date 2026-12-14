@@ -767,7 +767,11 @@ mod tests {
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
             crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 4);
-        let pending_before = pending().await.ok().expect("expected the adopted database's Exact pending page");
+        assert!(pending().await.is_err(), "the adopted head still carries its move fence");
+        for _ in 0..2 {
+            source.mark_moved(db, Some(&orders), to.clone(), &authority).await.unwrap();
+        }
+        let pending_before = pending().await.expect("expected the adopted database's Exact pending page");
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
         assert_eq!(pending_before.rows.into_iter().map(|due| due.row).collect::<Vec<_>>(), earlier);
@@ -778,9 +782,6 @@ mod tests {
         let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
         assert!(old_fire.unwrap());
         assert!(new_fire.unwrap());
-        for _ in 0..2 {
-            source.mark_moved(db, Some(&orders), to.clone(), &authority).await.unwrap();
-        }
         records.release_route_move(&cell_name, &from, db, &relocation).await.unwrap();
         timers.clear(&staged).await.unwrap();
         assert!(!timers.armed(&original).await.unwrap());
