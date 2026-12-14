@@ -995,10 +995,20 @@ async fn unprepared_controls_consume_actual_arguments_independently_of_descripti
 
 #[tokio::test]
 async fn control_bind_distinguishes_an_omitted_oid_from_oid_zero() {
-    let running = Running::start(ServerConfig::default(), None).await;
+    use rtdb_auth::{Method, MethodRule, PolicyGrant};
+
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let authentication = AuthConfig::UserList {
+        users: Default::default(),
+        rules: vec![MethodRule::any(Method::Trust)],
+        grants: [("rtdb".into(), [("rtdb".into(), PolicyGrant::rights(rights))].into())].into(),
+    };
+    let running = Running::start_with(ServerConfig::default(), authentication).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (1)").await), b"CZ");
-    let await_token = rows(&client.query("SHOW await_token").await)[0][0].clone().unwrap();
+    let response = client.query("SHOW await_token").await;
+    assert_eq!(tags(&response), b"TDCZ");
+    let await_token = rows(&response)[0][0].clone().unwrap();
 
     for (sql, value, describes_parameters, completion, ready) in [
         ("BEGIN READ ONLY WITH (TIMEZONE = $1)", b"Europe/Paris".as_slice(), true, b"2CZ".as_slice(), b'T'),
