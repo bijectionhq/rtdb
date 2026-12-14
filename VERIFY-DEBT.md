@@ -752,9 +752,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - PC-D37 awake recovery over a certified quorum fence: `fix(cell): recover a live member's failed handoff only over a certified quorum fence`.
   Run `cargo test --locked -p rtdb-log --lib keeper::tier::tests::a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced_and_writes_nothing` and `cargo test --locked -p rtdb-log --lib keeper::tier::tests::a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here`.
-  Run `cargo test --locked -p rtdb-cell --lib due_runner::node_executor::tests` (`a_certified_quorum_fence_recovers_the_live_members_exact_hot_revision`, `an_unknown_quorum_fence_recovers_nothing_and_leaves_the_due_to_retry`, `a_certificate_for_another_segment_is_corrupted_never_a_basis`, `a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal`).
-  Qualify end to end on a hosted cell: a planned handoff whose source fenced and whose successor frame was lost, with the source still a live member, is recovered by another node's awake due at the exact Hot revision; the same with one keeper unreachable (Unknown, the due retries, no seal); a healthy remote writer (Unknown every round: the due keeps retrying at the escalation ceiling until the head parks or moves); and a writer's own roll racing the recovery (one exact CAS wins).
+  Superseded in the cell by `fix(cell): redirect the awake due to a live writer before any quorum-fence round` (next entry).
   Run the `tenure-fences` source mutation controls for the four new and rebound laws.
+
+- PC-D37 awake live redirect before the quorum fence: `fix(cell): redirect the awake due to a live writer before any quorum-fence round`.
+  Run `cargo test --locked -p rtdb-cell --lib due_runner::node_executor::tests` (`a_live_writer_redirects_and_the_awake_due_is_done_without_a_quorum_round`, `an_unresolved_writer_is_recovered_only_by_proving_its_segment_fence`, `a_not_live_writer_under_a_certified_quorum_fence_is_seated_over_its_exact_revision`, `a_not_live_writer_under_an_unknown_quorum_fence_leaves_the_awake_due_to_retry`, `a_certificate_for_another_segment_is_corrupted_never_a_basis`, `a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal`).
+  Qualify end to end on a hosted cell: a healthy remote writer (live at read start: the awake due redirects and answers Done, and no quorum-fence round is read); a writer whose exact read is Unknown and whose segment a quorum fenced (seated at the exact Hot revision); the same with one keeper unreachable (Unknown round: the due retries, no seal); a settled absence (fenced through the wake as before); and a writer's own roll racing the recovery (one exact CAS wins).
+  Run the `tenure-fences` source mutation controls for the restored live-redirect law and the rebound quorum-fence law.
 
 ## RG-833 certified Cell projection
 

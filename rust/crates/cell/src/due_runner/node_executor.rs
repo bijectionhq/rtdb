@@ -92,11 +92,43 @@ pub struct ConfirmedSegmentFence {
 }
 
 /// What the awake timer does with a `Hot` head another node's writer holds.
+#[derive(Debug, PartialEq, Eq)]
 enum AwakeAct {
     /// Wake under this basis.
     Wake(WakeBasis),
     /// Seat over the exact `Hot` revision whose segment a certified quorum fence confirmed.
     Recover(ConfirmedSegmentFence),
+}
+
+/// What the exact standing read of another node's bound writer settles before any quorum-fence round.
+#[derive(Debug, PartialEq, Eq)]
+enum AwakeStanding {
+    /// The standing alone decides: a writer live at read start redirects, and a settled absence fences.
+    Act(AwakeAct),
+    /// Neither live nor settled absent: only a certified quorum fence of the head's own segment recovers it.
+    ProveFence,
+}
+
+/// The awake step the exact standing of the head's bound writer decides. A writer whose own advertisement lease was
+/// live at read start is reevaluated, so its wake redirects and the due is done without any quorum round. A settled
+/// absence fences over the exact predecessor it names. Anything else leaves recovery to a certified quorum fence.
+fn awake_standing(standing: NamedWriter) -> AwakeStanding {
+    match standing {
+        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),
+        NamedWriter::Absent(absence) => {
+            absence.trace_nomination();
+            AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Absent(absence)))
+        }
+        NamedWriter::Unknown => AwakeStanding::ProveFence,
+    }
+}
+
+/// The awake due's answer to its wake: a redirect to the live writer, a seat or nothing left is done.
+fn woken(outcome: Outcome) -> FireOutcome {
+    match outcome {
+        Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,
+        Outcome::Gone | Outcome::Elsewhere { .. } => FireOutcome::Superseded,
+    }
 }
 
 /// The exact `Hot` revision `subject` names, recoverable once a read-only quorum-fence round of its own segment
@@ -108,7 +140,7 @@ fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> R
         QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {
             tracing::info!(
                 %db, version = subject.version(), segment = %segment.0, end = end.0, chain = ?chain,
-                "A quorum of the live member's segment is fenced; recovering its exact Hot predecessor",
+                "A quorum of the unresolved writer's segment is fenced; recovering its exact Hot predecessor",
             );
             Ok(Some(ConfirmedSegmentFence {
                 database: db,
@@ -573,10 +605,11 @@ impl NodeDueExecutor {
         }
     }
 
-    /// What the awake timer does with `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer is
-    /// fenced only after its exact advertisement, chosen by the genesis's verified writer binding, settles absent. A
-    /// live member's writer is recovered only over a certified quorum fence of its segment (a handoff that fenced it
-    /// and failed). An unresolved writer, or a live one whose fence is unproven, leaves the due to its retry.
+    /// What the awake timer does with `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer
+    /// first takes the exact read of its own advertisement, chosen by the genesis's verified writer binding: live at
+    /// read start redirects, and a settled absence fences. Only a writer neither live nor settled absent (as after a
+    /// handoff that fenced its segment and failed) is recovered, over a certified quorum fence of its segment; an
+    /// unproven fence leaves the due to its retry.
     async fn awake_basis(&self, db: Db) -> Result<Option<AwakeAct>> {
         let Some((_, Place::Writer(_))) = self.acts.heads().locate(db).await? else {
             return Ok(Some(AwakeAct::Wake(WakeBasis::Reevaluate)));
@@ -586,17 +619,15 @@ impl NodeDueExecutor {
         let Some(subject) = HotWriter::bound(&log, &head) else { return Ok(None) };
         let records = self.registers.control_records();
         let deadline = DispatchBudget::standard().deadline();
-        Ok(match Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject.clone(), self.wall.as_ref(), deadline).await {
-            NamedWriter::Absent(absence) => {
-                absence.trace_nomination();
-                Some(AwakeAct::Wake(WakeBasis::Absent(absence)))
-            }
-            NamedWriter::Live => {
+        let standing =
+            Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject.clone(), self.wall.as_ref(), deadline).await;
+        Ok(match awake_standing(standing) {
+            AwakeStanding::Act(act) => Some(act),
+            AwakeStanding::ProveFence => {
                 let Some(segment) = head.value.segment() else { return Ok(None) };
                 let fenced = log.quorum_fence(&segment).await.map_err(log_error)?;
                 certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)
             }
-            NamedWriter::Unknown => None,
         })
     }
 
@@ -857,12 +888,7 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot => match self.awake_basis(db).await? {
                     None => Ok(FireOutcome::NotYet),
-                    Some(AwakeAct::Wake(basis)) => match self.acts.wake(db, basis, SeatKind::Serving).await? {
-                        Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => {
-                            Ok(FireOutcome::Done)
-                        }
-                        Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                    },
+                    Some(AwakeAct::Wake(basis)) => Ok(woken(self.acts.wake(db, basis, SeatKind::Serving).await?)),
                     Some(AwakeAct::Recover(certified)) => match self.acts.handoff(certified.database, certified.predecessor).await {
                         Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
                         Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
@@ -977,7 +1003,7 @@ mod tests {
         assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
     }
 
-    fn live_member_writer(segment: u128) -> (Db, HotWriter) {
+    fn unresolved_writer(segment: u128) -> (Db, HotWriter) {
         let db = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new("c1").unwrap(),
             pool: logkeeper_contract::PoolId::new(
@@ -986,30 +1012,41 @@ mod tests {
             db: logkeeper_contract::DbId(101),
         };
         let subject = HotWriter::named(
-            db, 6, SegmentId(segment), [4; 32], rtdb_store::register::NodeId::new("live-member"),
+            db, 6, SegmentId(segment), [4; 32], rtdb_store::register::NodeId::new("unresolved-writer"),
         );
         (Db(Uuid::from_u128(101)), subject)
     }
 
     #[test]
-    fn a_certified_quorum_fence_recovers_the_live_members_exact_hot_revision() {
-        let (db, subject) = live_member_writer(9);
-        let certified = QuorumFenced::Certified { segment: SegmentId(9), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
-        assert_eq!(
-            certified_predecessor(db, &subject, certified).unwrap(),
-            Some(ConfirmedSegmentFence { database: db, predecessor: Handed { version: 6, last_writer: [4; 32] } }),
-        );
+    fn a_live_writer_redirects_and_the_awake_due_is_done_without_a_quorum_round() {
+        assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)));
+        assert_eq!(woken(Outcome::Redirect { writer: [4; 32] }), FireOutcome::Done);
     }
 
     #[test]
-    fn an_unknown_quorum_fence_recovers_nothing_and_leaves_the_due_to_retry() {
-        let (db, subject) = live_member_writer(9);
+    fn an_unresolved_writer_is_recovered_only_by_proving_its_segment_fence() {
+        assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
+    }
+
+    #[test]
+    fn a_not_live_writer_under_a_certified_quorum_fence_is_seated_over_its_exact_revision() {
+        let (db, subject) = unresolved_writer(9);
+        assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
+        let certified = QuorumFenced::Certified { segment: SegmentId(9), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
+        let Some(recovered) = certified_predecessor(db, &subject, certified).unwrap() else { panic!("a certified fence seats") };
+        assert_eq!(recovered, ConfirmedSegmentFence { database: db, predecessor: Handed { version: 6, last_writer: [4; 32] } });
+    }
+
+    #[test]
+    fn a_not_live_writer_under_an_unknown_quorum_fence_leaves_the_awake_due_to_retry() {
+        let (db, subject) = unresolved_writer(9);
+        assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
         assert_eq!(certified_predecessor(db, &subject, QuorumFenced::Unknown).unwrap(), None);
     }
 
     #[test]
     fn a_certificate_for_another_segment_is_corrupted_never_a_basis() {
-        let (db, subject) = live_member_writer(9);
+        let (db, subject) = unresolved_writer(9);
         let foreign = QuorumFenced::Certified { segment: SegmentId(10), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
         let error = certified_predecessor(db, &subject, foreign).unwrap_err();
         assert_eq!(error, log_error(Refusal::Corrupted));

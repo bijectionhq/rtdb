@@ -24,8 +24,10 @@ A publication or scan negative only triggers that exact read, which samples its 
 A certified miss, a matching lease that ended at or before the read start, or another writer key at that node yields the sealed `WriterAbsence`, naming the database, head version, segment, writer and node.
 A failed, uncertified or late read is `Unknown`, and `Unknown` never nominates a fence.
 A demand wake passes the absence as `WakeBasis::Absent`, which seals only over the exact head version and writer it names; the keeper seal compares the same version.
-The awake timer reevaluates this node's own head and leaves an unresolved writer to its retry.
-When the head's bound writer is still a live member, as after a handoff that fenced its segment and then failed, the timer reads a read-only Logkeeper quorum-fence round of that segment.
+The awake timer reevaluates this node's own head and first takes the exact standing read of another node's bound writer.
+A writer whose own advertisement lease was live at read start is redirected to and the due answers Done, with no quorum-fence round, so a healthy remote writer never holds the due at its escalation ceiling.
+A settled absence fences through the wake as above.
+Only when the standing is neither, as after a handoff that fenced its segment and then failed, does the timer read a read-only Logkeeper quorum-fence round of that segment.
 Only a `Certified` round, whose certificate RTDB verifies again where it uses it, recovers the head: the timer seats over that exact Hot revision and writer, and the certificate's fenced end bounds every committed position of the predecessor.
 An `Unknown` round is neither liveness nor a fence, so the due retries; contradicting fenced positions or a certificate for another segment are the typed `Corrupted` refusal.
 The pool-side `SealAbsent` receiver resolves the same exact read for its observed predecessor before sealing.

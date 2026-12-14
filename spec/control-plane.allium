@@ -421,7 +421,7 @@ rule NamedWriterAbsenceSettled {
     -- The nomination names the database, Hot head version, segment, writer key and node.
     -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
     -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
-    -- The awake timer reevaluates this node's own head and leaves an unresolved writer to its retry; a live writer is recovered only under rule AwakeRecoversCertifiedQuorumFence.
+    -- The awake timer reevaluates this node's own head, redirects to a writer live at read start and answers Done; a writer neither live nor settled absent is recovered only under rule AwakeRecoversCertifiedQuorumFence.
     when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
     requires: binding_verified
         and read.node == predecessor.writer_node
@@ -560,16 +560,33 @@ rule SegmentDueSeatsConfirmedPredecessor {
         seal.predecessor = predecessor
 }
 
+rule AwakeRedirectsToLiveWriter {
+    -- The awake timer takes the exact standing read of another node's bound Hot writer before anything else.
+    -- A writer whose own advertisement lease was live at read start is redirected to, and the due answers Done.
+    -- No quorum-fence round is read and no fence or seal follows, so a healthy remote writer never holds the due at its escalation ceiling.
+    when: AwakeStandingRead(predecessor, standing, due)
+    requires: predecessor.kind == Hot
+        and standing == Live
+
+    ensures:
+        due.redirect = predecessor.writer
+        due.answer = Done
+        due.quorum_rounds = 0
+}
+
 rule AwakeRecoversCertifiedQuorumFence {
-    -- The awake timer may recover a Hot head whose bound writer is still a live member, as when that writer's handoff fenced its segment and then failed.
+    -- The awake timer first takes the exact standing read of the Hot head's bound writer.
+    -- A writer whose own advertisement lease was live at read start is redirected to, and the due answers Done without any quorum-fence round.
+    -- A settled absence fences through rule NamedWriterAbsenceSettled.
+    -- Only a writer neither live nor settled absent, as when its handoff fenced its segment and then failed, may be recovered here.
     -- The only basis is a read-only quorum-fence round of the head's own segment that Logkeeper answers Certified.
     -- The certificate is verified again where it is used, against the segment and the cell's keeper identities, and yields the fenced end E and its chain.
     -- No position of the predecessor above E ever commits, so the recovery seals over that exact Hot revision and its writer; a changed revision refuses the seal.
     -- An Unknown round is never evidence that the writer is live and never a fence: the due retries.
     -- Verified fenced positions that contradict each other, or a certificate for another segment, are the typed Corrupted refusal and recover nothing.
     -- The round fences, repairs and writes nothing.
-    when: AwakeQuorumRecovery(predecessor, member_live, round, certificate, seal)
-    requires: member_live
+    when: AwakeQuorumRecovery(predecessor, standing, round, certificate, seal)
+    requires: standing == Unknown
         and predecessor.kind == Hot
         and round.outcome == Certified
         and certificate.segment == predecessor.segment

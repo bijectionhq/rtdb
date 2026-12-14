@@ -3574,12 +3574,24 @@ class ControlPlaneShellTests(ShellCase):
              "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
              "NamedWriter::Live => WakeBasis::Ordinary,\n            NamedWriter::Unknown => WakeBasis::Reevaluate,"),
             ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
-             "NamedWriter::Unknown => None,", "NamedWriter::Unknown => Some(AwakeAct::Wake(WakeBasis::Reevaluate)),"),
+             "NamedWriter::Unknown => AwakeStanding::ProveFence,",
+             "NamedWriter::Unknown => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
+    def test_awake_redirects_to_a_live_writer_before_any_quorum_fence_round(self):
+        live = "the awake timer redirects to a writer live at read start and answers Done before any quorum-fence round (PC-D37 live redirect)"
+        for original, mutant in (
+            ("NamedWriter::Live => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),",
+             "NamedWriter::Live => AwakeStanding::ProveFence,"),
+            ("Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,",
+             "Outcome::Writing { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,\n        Outcome::Redirect { .. } => FireOutcome::NotYet,"),
+            ("AwakeStanding::Act(act) => Some(act),", "AwakeStanding::Act(_) => None,"),
+        ):
+            self.check_rejected_replacements("tenure-fences", live, original, (mutant,))
+
     def test_awake_recovery_acts_only_on_a_certified_quorum_fence(self):
-        recovered = "the awake timer recovers a live member's writer only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)"
+        recovered = "the awake timer recovers a writer neither live nor settled absent only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)"
         exact = "a certified awake recovery seats only the exact Hot revision it confirmed (PC-D37 quorum fence)"
         verified = "a quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown (PC-D37 quorum fence)"
         for law, original, mutant in (
