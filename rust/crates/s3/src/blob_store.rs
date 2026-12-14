@@ -500,14 +500,6 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     }
 }
 
-fn is_precondition_failed<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
-    matches!(error.raw_response().map(|r| r.status().as_u16()), Some(409 | 412))
-        || matches!(
-            error.as_service_error().and_then(ProvideErrorMetadata::code),
-            Some("PreconditionFailed" | "ConditionalRequestConflict")
-        )
-}
-
 fn decode_checksum_sha256(encoded: Option<&str>) -> Option<[u8; 32]> {
     let decoded = base64::engine::general_purpose::STANDARD.decode(encoded?).ok()?;
     decoded.try_into().ok()
@@ -653,7 +645,7 @@ impl BlobStore for S3BlobStore {
                 .if_match(tag.0).body(ByteStream::from(bytes)).send().await
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
-                Err(error) if sdk_status(&error) == Some(412) => Ok(ReplaceOutcome::Conflict),
+                Err(error) if matches!(sdk_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
                 Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
@@ -671,7 +663,8 @@ impl BlobStore for S3BlobStore {
                 .if_match(tag.0).send().await
             {
                 Ok(_) => Ok(true),
-                Err(error) if matches!(sdk_status(&error), Some(404 | 412)) => Ok(false),
+                Err(error) if sdk_status(&error) == Some(404) => Ok(true),
+                Err(error) if sdk_status(&error) == Some(412) => Ok(false),
                 Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
@@ -1029,7 +1022,8 @@ async fn complete_multipart(
         .await
     {
         Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(key, out.e_tag())?)),
-        Err(error) if is_precondition_failed(&error) => Ok(CreateOutcome::Occupied),
+        Err(error) if sdk_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
+        Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
         Err(error) => Err(map_sdk_error(key, error)),
     }
 }
@@ -1170,13 +1164,16 @@ impl RetentionHolds for S3BlobStore {
         version: &PhysicalObjectVersion,
         retain_until: Timestamp,
     ) -> Result<()> {
-        if version.namespace != self.s3_namespace {
+        let physical = self.physical_key(key)?;
+        if version.namespace != self.s3_namespace
+            || version.key != physical.as_str()
+            || !crate::valid_object_version(version.version.as_bytes())
+        {
             return Err(Error::Remote {
                 key: key.to_string(),
-                message: "version belongs to a different S3 namespace".into(),
+                message: "version does not match this S3 object".into(),
             });
         }
-        let physical = self.physical_key(key)?;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();

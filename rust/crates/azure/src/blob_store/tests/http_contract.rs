@@ -152,7 +152,7 @@ async fn azure_abort_does_not_acknowledge_blocks_left_after_a_conditional_delete
         let (store, _) = fixture_store(&endpoint).await;
         let key = ObjectKey::new("block").unwrap();
         let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
-        assert!(matches!(store.abort(&token).await, Err(Error::Closed(_))));
+        assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

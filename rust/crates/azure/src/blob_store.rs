@@ -105,7 +105,8 @@ impl AzureBlobStore {
         token.verify_namespace(&self.namespace)?;
         let payload: AzureUploadTokenPayload = serde_json::from_slice(token.opaque())
             .map_err(|error| Error::Task(format!("malformed Azure upload token: {error}")))?;
-        if payload.block_ids.is_empty() || payload.block_ids.len() > AZURE_MAX_BLOCKS
+        if (payload.block_ids.is_empty() && payload.size != 0)
+            || payload.block_ids.len() > AZURE_MAX_BLOCKS
             || !payload.block_ids.iter().all(|id| valid_block_id(id))
         {
             return Err(Error::Task("Azure upload token carries invalid block IDs".into()));
@@ -986,7 +987,10 @@ impl BlobStore for AzureBlobStore {
             if store.discard_uncommitted(token.key(), |id| ids.contains(id)).await? {
                 return Ok(());
             }
-            Err(Error::Closed(format!("Azure still reports uncommitted blocks for {}", token.key())))
+            Err(Error::Remote {
+                key: token.key().to_string(),
+                message: format!("Azure still reports uncommitted blocks for {}", token.key()),
+            })
         }).await
     }
 
@@ -1084,9 +1088,6 @@ impl AzureBlobStore {
                     size += filled as u64;
                 }
             }
-        }
-        if ids.is_empty() {
-            ids.push(self.put_block(key, &url, run_id, 0, Bytes::new()).await?);
         }
         Ok((ids, digest.finalize().into(), size))
     }
@@ -1194,11 +1195,11 @@ enum AzureBlockListResponse {
 
 #[derive(Deserialize)]
 struct UncommittedBlockList {
-    #[serde(rename = "UncommittedBlocks")]
+    #[serde(default, rename = "UncommittedBlocks")]
     uncommitted_blocks: UncommittedBlocks,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct UncommittedBlocks {
     #[serde(default, rename = "Block")]
     blocks: Vec<UncommittedBlock>,
@@ -1363,6 +1364,14 @@ impl BlobRetirement for AzureBlobStore {
                             return Err(map_status(key, s, &err_text));
                         }
                     }
+                }
+                if let Some(next_marker) = &next
+                    && (next_marker.is_empty() || continuation.as_ref() == Some(next_marker))
+                {
+                    return Err(Error::Remote {
+                        key: key.to_string(),
+                        message: "Azure version listing did not advance".into(),
+                    });
                 }
                 continuation = next;
                 if continuation.is_none() {

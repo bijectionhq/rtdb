@@ -478,6 +478,13 @@ async fn open_probed(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct GcsObjectRetention {
+    #[serde(default)]
+    retain_until_time: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GcsObjectMeta {
     #[serde(default)]
     name: Option<String>,
@@ -490,7 +497,27 @@ struct GcsObjectMeta {
     #[serde(default)]
     retention_expiration_time: Option<String>,
     #[serde(default)]
+    retention: Option<GcsObjectRetention>,
+    #[serde(default)]
     time_deleted: Option<String>,
+}
+
+impl GcsObjectMeta {
+    fn hold_until(&self) -> Option<Timestamp> {
+        let bucket_until = self
+            .retention_expiration_time
+            .as_deref()
+            .and_then(parse_rfc3339_micros);
+        let object_until = self
+            .retention
+            .as_ref()
+            .and_then(|retention| retention.retain_until_time.as_deref())
+            .and_then(parse_rfc3339_micros);
+        match (bucket_until, object_until) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -1222,11 +1249,7 @@ impl BlobRetirement for GcsBlobStore {
                         continue;
                     }
                     if item.temporary_hold.unwrap_or(false) {
-                        let until = item
-                            .retention_expiration_time
-                            .as_deref()
-                            .and_then(parse_rfc3339_micros)
-                            .unwrap_or(Timestamp::MAX);
+                        let until = item.hold_until().unwrap_or(Timestamp::MAX);
                         latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                         continue;
                     }
@@ -1238,11 +1261,7 @@ impl BlobRetirement for GcsBlobStore {
                     match del.status().as_u16() {
                         200 | 204 | 404 => {}
                         403 => {
-                            if let Some(until) = item
-                                .retention_expiration_time
-                                .as_deref()
-                                .and_then(parse_rfc3339_micros)
-                            {
+                            if let Some(until) = item.hold_until() {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                             } else {
                                 let text = del.text().await.unwrap_or_default();
@@ -1254,6 +1273,14 @@ impl BlobRetirement for GcsBlobStore {
                             return Err(map_status(key, s, &text));
                         }
                     }
+                }
+                if let Some(next_token) = &next
+                    && (next_token.is_empty() || continuation.as_ref() == Some(next_token))
+                {
+                    return Err(Error::Remote {
+                        key: key.to_string(),
+                        message: "GCS version listing did not advance".into(),
+                    });
                 }
                 continuation = next;
                 if continuation.is_none() {

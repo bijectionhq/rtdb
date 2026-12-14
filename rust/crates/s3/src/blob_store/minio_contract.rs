@@ -225,7 +225,6 @@ async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
 
     let bucket = config.bucket;
     let store = S3BlobStore {
-        objects: S3Objects::new(client.clone(), &bucket),
         client,
         prefix: None,
         namespace: NamespaceId::from_probe(format!("s3:{endpoint}:{region}:{bucket}")),
