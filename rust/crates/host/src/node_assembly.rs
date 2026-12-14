@@ -47,8 +47,16 @@ pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKin
         .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections))
 }
 
-pub fn local_services(metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
-    NodeServices { clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_metrics: metrics, execution_observer: None, tracer: None,
+/// The node services of one process, reading time, CPU and entropy through the process's injected `effects`.
+pub fn local_services(effects: &rtdb_effects::Effects, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
+    NodeServices {
+        clock: Arc::clone(effects.wall()),
+        cpu: effects.cpu().cloned(),
+        entropy: Some(Arc::clone(effects.entropy())),
+        monotonic: Arc::clone(effects.monotonic()),
+        catalog_metrics: metrics,
+        execution_observer: None,
+        tracer: None,
         scan_fragmenter: None,
         side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
     }

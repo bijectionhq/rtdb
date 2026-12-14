@@ -32,7 +32,7 @@ impl CatalogMetrics for CatalogFixtures {
 }
 
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures))
 }
 
 #[tokio::test]

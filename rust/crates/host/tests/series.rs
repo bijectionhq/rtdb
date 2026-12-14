@@ -29,7 +29,7 @@ impl Fixture {
     /// A node whose clock, and so its system time, starts at `now`.
     async fn open_at(now: i64) -> Self {
         let clock = TestClock::starting_at(now);
-        let local = rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures));
+        let local = rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
         let session = placed.node.session("rtdb", placed::principal().await).unwrap();
         Self { placed, session }

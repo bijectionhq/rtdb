@@ -32,7 +32,7 @@ mod authz;
 struct CatalogFixtures;
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
+    rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures))
 }
 /// A placed node with `rtdb` attached.
 async fn placed() -> Placed { Placed::start(local()).await }

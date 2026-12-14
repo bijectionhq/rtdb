@@ -7,6 +7,7 @@ pub mod step;
 mod processor;
 mod observed;
 pub mod errors;
+pub use incidents::UNREGISTERED_INCIDENT_TOTAL;
 pub use observed::{ObservedSeries, ObservedTotals};
 pub use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
@@ -88,7 +89,7 @@ impl Registry {
         let now = 0i64;
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
             state: Mutex::new(State { timers: ExecutionTimer::ALL.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
-            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
+            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new(origin)), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
     /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
@@ -197,7 +198,7 @@ impl Registry {
         rows.push(self.gauge("rtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
         let processors = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         rows.push(CatalogMetric::Gauge { name: "system.cpu.count".into(), tags: self.tags(), unit: None, value: processors as f64 });
-        let reading = self.processor.lock().read(processors);
+        let reading = self.processor.lock().read(self.monotonic.now(), processors);
         for (name, value) in [("system.cpu.usage", reading.system_cpu_usage), ("process.cpu.usage", reading.process_cpu_usage), ("system.load.average.1m", reading.load_average)] {
             rows.push(CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: None, value: value.unwrap_or(f64::NAN) });
         }

@@ -1,11 +1,13 @@
 //! Micrometer's `ProcessorMetrics` gauges, read from the operating system rather than a JVM bean.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rtdb_effects::Tick;
 
 /// The previous CPU reading, from which the next one's recent usage is measured.
 pub(crate) struct CpuSampler { previous: Option<CpuSample> }
 #[derive(Clone, Copy)]
-struct CpuSample { at: Instant, process: Duration, system: Option<SystemTicks> }
+struct CpuSample { at: Tick, process: Duration, system: Option<SystemTicks> }
 #[derive(Clone, Copy)]
 struct SystemTicks { busy: u64, total: u64 }
 
@@ -13,15 +15,17 @@ struct SystemTicks { busy: u64, total: u64 }
 pub(crate) struct ProcessorReading { pub system_cpu_usage: Option<f64>, pub process_cpu_usage: Option<f64>, pub load_average: Option<f64> }
 
 impl CpuSampler {
-    pub fn new() -> Self { Self { previous: sample() } }
+    /// `now` is the registry's reading of its injected monotonic clock.
+    pub fn new(now: Tick) -> Self { Self { previous: sample(now) } }
 
     /// Usage since the previous reading, like the JDK's `getCpuLoad` and `getProcessCpuLoad`, normalised over every processor.
-    pub fn read(&mut self, processors: usize) -> ProcessorReading {
-        let current = sample();
+    /// The elapsed interval is measured between the registry's monotonic readings `now`, never the host's own clock.
+    pub fn read(&mut self, now: Tick, processors: usize) -> ProcessorReading {
+        let current = sample(now);
         if self.previous.is_none() { self.previous = current; }
         let (system_cpu_usage, process_cpu_usage) = match (self.previous, current) {
             (Some(previous), Some(current)) if current.at > previous.at => {
-                let wall = current.at.duration_since(previous.at).as_secs_f64() * processors.max(1) as f64;
+                let wall = current.at.saturating_duration_since(previous.at).as_secs_f64() * processors.max(1) as f64;
                 let process = current.process.saturating_sub(previous.process).as_secs_f64() / wall;
                 let system = previous.system.zip(current.system).and_then(|(previous, current)| {
                     let total = current.total.checked_sub(previous.total).filter(|total| *total > 0)?;
@@ -36,8 +40,8 @@ impl CpuSampler {
     }
 }
 
-fn sample() -> Option<CpuSample> {
-    Some(CpuSample { at: Instant::now(), process: process_cpu_time()?, system: system_ticks() })
+fn sample(at: Tick) -> Option<CpuSample> {
+    Some(CpuSample { at, process: process_cpu_time()?, system: system_ticks() })
 }
 
 #[cfg(unix)]
@@ -91,16 +95,31 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn process_usage_is_a_fraction_of_every_processor() {
-        let mut sampler = CpuSampler::new();
-        let started = Instant::now();
+        let monotonic = rtdb_effects::system::monotonic();
+        let started = monotonic.now();
+        let mut sampler = CpuSampler::new(started);
         let mut spin = 0u64;
-        while started.elapsed() < Duration::from_millis(50) { spin = std::hint::black_box(spin.wrapping_add(1)); }
-        let reading = sampler.read(1);
+        while monotonic.now().saturating_duration_since(started) < Duration::from_millis(50) { spin = std::hint::black_box(spin.wrapping_add(1)); }
+        let reading = sampler.read(monotonic.now(), 1);
         let usage = reading.process_cpu_usage.expect("unix reports process CPU time");
         assert!(usage > 0.0 && usage <= 1.0, "{usage}");
         #[cfg(target_os = "linux")]
         assert!(reading.system_cpu_usage.is_some_and(|usage| (0.0..=1.0).contains(&usage)));
         #[cfg(any(target_os = "linux", target_vendor = "apple"))]
         assert!(reading.load_average.is_some_and(|load| load >= 0.0));
+    }
+
+    #[test]
+    fn usage_is_measured_over_the_injected_clock_and_a_still_clock_reports_none() {
+        let origin = rtdb_effects::system::monotonic().now();
+        let mut sampler = CpuSampler::new(origin);
+        let still = sampler.read(origin, 1);
+        assert_eq!((still.system_cpu_usage, still.process_cpu_usage), (None, None));
+        #[cfg(unix)]
+        {
+            let later = origin.checked_add(Duration::from_secs(3600)).unwrap();
+            let usage = sampler.read(later, 1).process_cpu_usage.expect("unix reports process CPU time");
+            assert!((0.0..1.0).contains(&usage), "an hour of injected time dwarfs this test's CPU time: {usage}");
+        }
     }
 }

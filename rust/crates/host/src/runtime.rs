@@ -201,7 +201,7 @@ impl ServerDriver {
             key_home,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
-            ..crate::node_assembly::local_services(metrics.clone()) };
+            ..crate::node_assembly::local_services(&effects, metrics.clone()) };
         if !config.search.enabled {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
