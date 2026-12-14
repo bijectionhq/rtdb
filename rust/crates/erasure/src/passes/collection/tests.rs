@@ -533,6 +533,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
         !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a member with a pending live root registry never enters leaf birth release"
     );
+    assert!(collection.has_registered_root(CHILD).await.unwrap());
 }
 
 #[tokio::test]

@@ -184,6 +184,7 @@ rule CollectRetiredAndStrayArtefacts {
 rule TwoPhaseLeafBirthRelease {
     -- A disposed fork leaf releases its incoming birth reference only after certified disposal with no lineage holds,
     -- no pending registry work, and every still-stored object covered by the birth.
+    -- The release check preserves any remaining root registration for a disposal pass that checks for in-flight fork uploads.
     when: LeafBirthReleased(state, check, parent_id)
     requires: check.certified_disposal
         and not check.has_lineage_holds

@@ -1534,13 +1534,10 @@ impl Reclamation<'_> {
         Timestamp(self.storage.options().wall.now().as_micros().saturating_add(micros(self.storage.options().disposal_pace)))
     }
 
-    /// Deletes the disposed `db_id`'s root register if still present.
+    /// Schedules another disposal pass if the root register is still present.
     async fn disposal_pending(&self, db_id: Uuid) -> Result<Option<Timestamp>> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        if collection.read_root_register(db_id).await?.is_some() {
-            collection.delete_root_register(db_id).await?;
-        }
-        Ok(None)
+        Ok(collection.read_root_register(db_id).await?.map(|_| self.next_disposal_pass()))
     }
 
     async fn has_lineage_holds(&self, database: Uuid) -> Result<bool> {
