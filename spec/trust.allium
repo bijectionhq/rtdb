@@ -225,6 +225,7 @@ rule RetireTokenKeyGeneration {
 -- The configured in-process development owner can match the embedding's fixed local root tenant selector without minting an account credential.
 -- An FFI authentication request with a supplied username and no credential is refused before catalog work.
 -- Opening an FFI session returns the same typed denial for an absent database and a database outside the caller's authority.
+-- The mediation graph starts each compiled C ABI function with no inherited admission, including functions reachable only through the ABI table.
 -- OIDC tenant selectors match the proved issuer and subject exactly.
 -- An account-bound chain uses its proved account for membership, and a key-only chain uses its verified cell and member key.
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.

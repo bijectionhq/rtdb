@@ -197,19 +197,20 @@ def compiled_graph(directory, profile, policy):
     unknown = set(boundaries) - (nodes.keys() | external)
     if unknown:
         fail(f"{profile} has absent effect or authority boundaries: " + ", ".join(sorted(unknown)))
+    if roots & external:
+        fail(f"{profile} has an entrypoint declared as an external leaf")
 
     for symbol in external & nodes.keys():
         fail(f"{symbol} has MIR and cannot be treated as an external leaf")
-    for symbol in external:
-        nodes[symbol] = {"calls": [], "owned_args": [], "constructs": [], "unresolved": []}
-
     implementations = defaultdict(set)
     for symbol, node in nodes.items():
         if "constructs" not in node:
             fail(f"{symbol} is missing compiler constructor evidence")
         if "implements" not in node:
             fail(f"{symbol} is missing compiler trait evidence")
-        if node["exported"]:
+        if type(node.get("c_abi")) is not bool:
+            fail(f"{symbol} is missing compiler C ABI evidence")
+        if node["exported"] or node["c_abi"]:
             roots.add(symbol)
         implemented = node["implements"]
         if implemented:
@@ -219,6 +220,8 @@ def compiled_graph(directory, profile, policy):
                 roots.add(symbol)
     if extra_roots := roots - expected["entrypoints"].keys():
         fail(f"{profile} has unclassified compiled entrypoints: " + ", ".join(sorted(extra_roots)))
+    for symbol in external:
+        nodes[symbol] = {"calls": [], "owned_args": [], "constructs": [], "unresolved": []}
     closed_dispatch = expected.get("closed_dispatch", [])
     for method in closed_dispatch:
         if method in nodes:

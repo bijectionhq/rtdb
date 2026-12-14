@@ -5,6 +5,7 @@
 
 #![feature(rustc_private)]
 
+extern crate rustc_abi;
 extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
@@ -19,6 +20,7 @@ use std::{
     process::ExitCode,
 };
 
+use rustc_abi::ExternAbi;
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::{def::DefKind, def_id::{DefId, LOCAL_CRATE}};
 use rustc_interface::interface::Compiler;
@@ -52,8 +54,8 @@ impl Callbacks for Export {
         for (index, (symbol, node)) in functions.into_iter().enumerate() {
             if index != 0 { out.push_str(",\n"); }
             let implements = node.implements.as_ref().map_or_else(|| "null".to_owned(), |value| quoted(value));
-            write!(out, "{}:{{\"exported\":{},\"implements\":{implements},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"unresolved\":{}}}",
-                quoted(&symbol), node.exported, array(&node.owned_args), array(&node.constructs), array(&node.calls), array(&node.unresolved)).unwrap();
+            write!(out, "{}:{{\"exported\":{},\"c_abi\":{},\"implements\":{implements},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"unresolved\":{}}}",
+                quoted(&symbol), node.exported, node.c_abi, array(&node.owned_args), array(&node.constructs), array(&node.calls), array(&node.unresolved)).unwrap();
         }
         out.push_str("}}\n");
         let stem = format!("{name}-{}", std::process::id());
@@ -65,6 +67,7 @@ impl Callbacks for Export {
 #[derive(Default)]
 struct Node {
     exported: bool,
+    c_abi: bool,
     implements: Option<String>,
     owned_args: BTreeSet<String>,
     constructs: BTreeSet<String>,
@@ -77,6 +80,8 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
     let env = TypingEnv::post_analysis(tcx, definition);
     let mut node = Node {
         exported: tcx.codegen_fn_attrs(definition).contains_extern_indicator(),
+        c_abi: matches!(tcx.def_kind(definition), DefKind::Fn | DefKind::AssocFn)
+            && matches!(tcx.fn_sig(definition).instantiate_identity().skip_binder().abi, ExternAbi::C { .. }),
         implements: tcx.opt_associated_item(definition).and_then(|item| item.trait_item_def_id())
             .map(|item| tcx.def_path_str(item)),
         ..Node::default()

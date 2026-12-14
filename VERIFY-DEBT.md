@@ -6850,6 +6850,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Authorization call graph, written and unrun. Run `python3 -B -m unittest discover -s verification/authz -p test_call_graph.py` and compile and exercise the MIR wrapper on each reviewed deployment profile.
   Confirm that a reachable feature-enabled alternate Permit constructor, a client call to the host mint, and a report missing constructor evidence each refuse qualification.
   Confirm that a public probe reaching a protected read or sink refuses qualification and that the process-only probe can release its public response.
+  Confirm that the compiler exports `c_abi` for the private `rtdb_ffi` function-table callbacks, and run `test_mutant_a_function_table_callback_escapes_the_profile_inventory`.
 - Explicit query scope construction, written and unrun. Run `cargo test --locked -p rtdb-query a_detached_query_keeps_its_supplied_reader_scope`, the hosted noninterference harness and scoped decision tests, and `ShellTests.test_sql_queries_filter_and_decisions_refuse_unreadable_versions`.
 - Managed authority-cut custody, written and unrun. Run `cargo test --locked -p rtdb-deploy the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_control` and the controls in `ShellTests.test_authority_cut_mutants`.
 - Bound session reopen parity, written and unrun. Run `cargo test --locked -p rtdb-database placement_tests`, the host `session` and `wire` regressions for a same-writer reopen, and `ShellTests.test_bound_reopen_admission_mutants`.

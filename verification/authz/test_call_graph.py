@@ -151,7 +151,7 @@ class CallGraphTests(unittest.TestCase):
         reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
         nodes = graph()["functions"]
         for node in nodes.values():
-            node.update(exported=False, owned_args=[node["consumes"]] if "consumes" in node else [],
+            node.update(exported=False, c_abi=False, owned_args=[node["consumes"]] if "consumes" in node else [],
                         implements=None, unresolved=[])
         for implemented in (
             "rtdb_cell::peer::Handler::handle",
@@ -163,7 +163,7 @@ class CallGraphTests(unittest.TestCase):
         ):
             with self.subTest(implemented=implemented), TemporaryDirectory() as work:
                 nodes["extra_listener"] = {
-                    "exported": False, "implements": implemented, "owned_args": [],
+                    "exported": False, "c_abi": False, "implements": implemented, "owned_args": [],
                     "constructs": [], "calls": ["read_store"], "unresolved": [],
                 }
                 reports = Path(work)
@@ -181,6 +181,40 @@ class CallGraphTests(unittest.TestCase):
                     self.assertEqual(failures[("read_store", "unmediated-read")], ("extra_listener", "read_store"))
                 finally:
                     del entrypoints["extra_listener"]
+
+    def test_mutant_a_function_table_callback_escapes_the_profile_inventory(self):
+        reviewed = policy()
+        profile = reviewed["profiles"]["hosted"]
+        profile["crate_features"] = {"rtdb": ["hosted"]}
+        profile["external_leaves"] = ["write_c_output"]
+        profile["boundaries"]["write_c_output"] = {"effect": "release"}
+        nodes = graph()["functions"]
+        for node in nodes.values():
+            node.update(exported=False, c_abi=False, implements=None, unresolved=[],
+                        owned_args=[node["consumes"]] if "consumes" in node else [])
+        nodes["cursor_schema"] = {"exported": False, "implements": None, "owned_args": [],
+                                  "constructs": [], "calls": ["write_c_output"], "unresolved": []}
+        with TemporaryDirectory() as work:
+            reports = Path(work)
+            report = reports / "hosted.json"
+            crate = {"crate": "rtdb", "features": ["hosted"], "functions": nodes}
+            report.write_text(json.dumps(crate))
+            with self.assertRaisesRegex(ValueError, "cursor_schema is missing compiler C ABI evidence"):
+                compiled_graph(reports, "hosted", reviewed)
+
+            nodes["cursor_schema"]["c_abi"] = True
+            report.write_text(json.dumps(crate))
+            with self.assertRaisesRegex(ValueError, "unclassified compiled entrypoints: cursor_schema"):
+                compiled_graph(reports, "hosted", reviewed)
+
+            profile["entrypoints"]["cursor_schema"] = "client"
+            failures, opened = check(compiled_graph(reports, "hosted", reviewed), reviewed)
+            self.assertEqual(opened, {})
+            self.assertEqual(failures[("write_c_output", "unmediated-release")], ("cursor_schema", "write_c_output"))
+
+            profile["entrypoints"]["write_c_output"] = "client"
+            with self.assertRaisesRegex(ValueError, "entrypoint declared as an external leaf"):
+                compiled_graph(reports, "hosted", reviewed)
 
     def test_indirect_edge_needs_an_exact_open_path(self):
         compiled = graph()
