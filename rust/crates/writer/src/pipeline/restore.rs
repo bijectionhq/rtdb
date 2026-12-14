@@ -1234,7 +1234,8 @@ impl ForkHistory<'_> {
         }
         let segment = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)?
             .ok_or_else(birth_evidence_missing)?;
-        SealedBirth::from_batch(log.frame_batch(&segment, at).await?)
+        let batch = log.retained_frame_batch(&segment, at).await?.ok_or_else(birth_evidence_missing)?;
+        SealedBirth::from_batch(batch)
     }
 
     /// Resolves an administrative TIME on the same surviving version line used by reads and forks.

@@ -176,6 +176,24 @@ fn invalid() -> Anomaly {
     Anomaly::from_code(crate::errors::RECORD_OPENING, "Invalid committed log frame opening")
 }
 
+enum FrameBatchError {
+    Keeper(logkeeper_contract::Refusal),
+    Opening(Anomaly),
+}
+
+impl From<Anomaly> for FrameBatchError {
+    fn from(error: Anomaly) -> Self { Self::Opening(error) }
+}
+
+impl FrameBatchError {
+    fn anomaly(self) -> Anomaly {
+        match self {
+            Self::Keeper(refusal) => crate::log_anomaly(refusal),
+            Self::Opening(error) => error,
+        }
+    }
+}
+
 impl crate::DatabaseLog {
     pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         use logkeeper_contract::{Predecessor, Refusal, RootBasis};
@@ -254,19 +272,35 @@ impl crate::DatabaseLog {
     }
 
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<crate::sealed_frame::SealedFrames> {
+        self.open_frame_batch(segment, at).await.map_err(FrameBatchError::anomaly)
+    }
+
+    /// Reads the original frame batch while the segment still retains it.
+    pub async fn retained_frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<Option<crate::sealed_frame::SealedFrames>> {
+        use logkeeper_contract::Refusal;
+        match self.open_frame_batch(segment, at).await {
+            Ok(batch) => Ok(Some(batch)),
+            Err(FrameBatchError::Keeper(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured)) => Ok(None),
+            Err(error) => Err(error.anomaly()),
+        }
+    }
+
+    async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn)
+        -> std::result::Result<crate::sealed_frame::SealedFrames, FrameBatchError>
+    {
         use crate::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
-        let batch = self.segments.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
+        let batch = self.segments.plain_batch(segment, at).await.map_err(FrameBatchError::Keeper)?;
         let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);
         let mut openings = Vec::new();
         while next <= batch.seal.last {
             let page = self.segments.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
-                .await.map_err(crate::log_anomaly)?;
-            if page.records.is_empty() { return Err(invalid()); }
+                .await.map_err(FrameBatchError::Keeper)?;
+            if page.records.is_empty() { return Err(invalid().into()); }
             for (position, record) in page.records {
-                if position != next { return Err(invalid()); }
+                if position != next { return Err(invalid().into()); }
                 let opening = StoredFrame::decode(&record.bytes)?.opening;
-                if opening.commitment()? != record.plain_commit { return Err(invalid()); }
+                if opening.commitment()? != record.plain_commit { return Err(invalid().into()); }
                 openings.push(opening);
                 if next == batch.seal.last { break; }
                 next.0 += 1;
@@ -275,7 +309,7 @@ impl crate::DatabaseLog {
             if next == batch.seal.last && openings.len() as u64 == expected { break; }
         }
         let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal) };
-        SealedFrames::open(witness, openings)
+        Ok(SealedFrames::open(witness, openings)?)
     }
 }
 

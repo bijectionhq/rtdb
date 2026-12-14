@@ -40,6 +40,8 @@
 -- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
 -- Birth publication retains the first bound across retries and after the parent's fork edge closes.
 -- A parent record without a bound cannot serve as timed birth evidence.
+-- If the recorded birth has no archived copy, restore can use the original signed batch while the log retains it.
+-- A definitively retired original leaves the birth evidence missing.
 -- An embedded read, fork or restore opens its version through History on one admitted in-memory prefix.
 -- The result carries the admitted database and version, its recorded time when present and the retained entry it covers.
 -- The exact opening refuses versions strictly below the version floor or strictly inside a restore link.
