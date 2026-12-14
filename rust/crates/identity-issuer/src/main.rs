@@ -26,7 +26,9 @@
 //!
 //! Each issuance reads current membership for a member-account caller and the create-only binding for a data pool.
 
-use std::{process::ExitCode, time::SystemTime};
+use std::{process::ExitCode, sync::Arc, time::Duration};
+
+use rtdb_effects::WallClock;
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_value::cell_account::AccountId;
@@ -37,6 +39,18 @@ mod pool_domains;
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+const INVOCATION_POLL_TIMEOUT: Duration = Duration::from_secs(300);
+
+fn runtime_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(RESPONSE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -45,8 +59,15 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let runtime = format!("http://{api}/{RUNTIME_API_VERSION}/runtime");
-    let http = reqwest::Client::new();
-    let (issuance, ca) = match configure().await {
+    let http = match runtime_client() {
+        Ok(http) => http,
+        Err(error) => {
+            eprintln!("Could not configure the Lambda runtime API client: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let wall = rtdb_effects::system::wall();
+    let (issuance, ca) = match configure(Arc::clone(&wall)).await {
         Ok(configured) => configured,
         Err(message) => {
             eprintln!("{message}");
@@ -59,7 +80,10 @@ async fn main() -> ExitCode {
         }
     };
     loop {
-        let next = match http.get(format!("{runtime}/invocation/next")).send().await {
+        let next = match http.get(format!("{runtime}/invocation/next"))
+            .timeout(INVOCATION_POLL_TIMEOUT)
+            .send().await.and_then(reqwest::Response::error_for_status)
+        {
             Ok(next) => next,
             Err(error) => {
                 eprintln!("The Lambda runtime API is unreachable: {error}");
@@ -75,31 +99,33 @@ async fn main() -> ExitCode {
             eprintln!("The Lambda runtime API sent an invocation without a request id");
             return ExitCode::FAILURE;
         };
-        let event = match next.bytes().await.map(|body| serde_json::from_slice::<serde_json::Value>(&body)) {
-            Ok(Ok(event)) => event,
-            _ => {
-                let _ = http
-                    .post(format!("{runtime}/invocation/{id}/error"))
-                    .json(&serde_json::json!({ "errorType": "Event", "errorMessage": "The event is not JSON" }))
-                    .send()
-                    .await;
-                continue;
-            }
+        let event = match tokio::time::timeout(RESPONSE_TIMEOUT, next.bytes()).await {
+            Ok(Ok(body)) => serde_json::from_slice::<serde_json::Value>(&body).ok(),
+            _ => None,
+        };
+        let Some(event) = event else {
+            let _ = http
+                .post(format!("{runtime}/invocation/{id}/error"))
+                .json(&serde_json::json!({ "errorType": "Event", "errorMessage": "The event could not be read as JSON" }))
+                .send()
+                .await;
+            continue;
         };
         // Refusals are function URL responses (403 or 503), not invocation errors.
-        let response = handle(&issuance, &ca, &event, SystemTime::now()).await;
+        let response = handle(&issuance, &ca, &event, wall.now()).await;
         if let Err(error) = http
             .post(format!("{runtime}/invocation/{id}/response"))
             .json(&response)
             .send()
             .await
+            .and_then(reqwest::Response::error_for_status)
         {
             eprintln!("Could not post the response for {id}: {error}");
         }
     }
 }
 
-async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
+async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let account = AccountId::parse(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
     let bucket = variable("RTDB_ISSUER_REGISTERS_BUCKET")?;
@@ -112,7 +138,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     }
     use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
     use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
-    use std::{env::VarError, sync::Arc};
+    use std::env::VarError;
 
     let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
@@ -139,7 +165,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
             let region = config.region().ok_or("The keeper issuer requires an AWS region")?.as_ref().to_owned();
             let credentials = config.credentials_provider().ok_or("The keeper issuer requires AWS credentials")?;
             let placement = Ec2KeeperPlacement::new(http.infrastructure_client(), credentials, region.clone(), account,
-                endpoint, rtdb_effects::system::wall());
+                endpoint, wall);
             attestation = attestation.with_keepers(role, region, Arc::new(placement));
         }
         (Err(VarError::NotPresent), Err(VarError::NotPresent)) => {}
