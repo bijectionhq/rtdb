@@ -1326,6 +1326,9 @@ mod pool_desk {
             let caller = CallerScope::Control { principal: order.principal.clone() };
             let now = rtdb_effects::system::wall().now().as_millis();
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
+                founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
+                    stale_work_bound_micros: request.stale_work_bound_micros,
+                },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
                 planned: request.database, class: request.class, census: request.census, custody_edep: request.custody_edep,
                 audience: request.audience,

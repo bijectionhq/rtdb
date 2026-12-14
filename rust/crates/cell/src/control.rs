@@ -30,7 +30,7 @@ use crate::decide::{LossEvidence, check_window};
 use crate::lifecycle::extension::unsupported;
 use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
 use crate::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
+    ActDispatcher, AllowAuthorized, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
 };
 use crate::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
@@ -119,6 +119,7 @@ impl InstallationCreate {
         let audience = TenantSelectors::provision(self.actor.clone(), None)?;
         let caller = CallerScope::Pool { principal, pool: pool.clone() };
         let request = LifecycleRequest::Create {
+            founder: FounderProvision::Declare { stale_work_bound_micros: None },
             name: self.name,
             pool,
             history_window: None,
@@ -245,7 +246,7 @@ impl ActDispatcher for ControlDispatcher {
         if targets.is_empty() {
             return Err(dispatch_unavailable());
         }
-        if matches!(&act, LifecycleAct::Create { .. }) {
+        if let LifecycleAct::Create { name, access, claim, .. } = &act {
             let control = self.dialer.identity();
             let cell = Cell::new(control.scope().cell.as_str());
             let records = self.registers.control_records();
@@ -253,13 +254,23 @@ impl ActDispatcher for ControlDispatcher {
             if named.as_ref().is_some_and(NamedRecord::inherits_founder) {
                 return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "A family member cannot be commissioned as a founder"));
             }
-            let initial_bound = match named.and_then(|birth| birth.provisioned) {
-                Some(birth) if &birth.pool == pool => match birth.stale_work_bound_micros {
-                    Some(micros) => StaleWorkBound::Declared(micros),
-                    None => StaleWorkBound::Undeclared,
-                },
-                Some(_) => return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN,
-                    "The founder birth belongs to a different commissioning pool")),
+            let bound_micros = match claim {
+                IdClaim::Genesis => {
+                    let declaration = GenesisDatabase::require_pending(&records, &cell, pool, name, db, access).await?;
+                    if named.as_ref().is_some_and(|birth| !GenesisDatabase::matches_birth(name, access, birth)) {
+                        return Err(declaration.conflict());
+                    }
+                    declaration.stale_work_bound_micros
+                }
+                IdClaim::First | IdClaim::Again => {
+                    let provision = named.and_then(|birth| birth.provisioned).filter(|birth| &birth.pool == pool)
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN,
+                            "Create requires the founder's exact birth reservation in its commissioning pool"))?;
+                    provision.stale_work_bound_micros
+                }
+            };
+            let initial_bound = match bound_micros {
+                Some(micros) => StaleWorkBound::Declared(micros),
                 None => StaleWorkBound::Undeclared,
             };
             match records.open_founder_birth(&cell, db, pool).await {
@@ -591,7 +602,7 @@ impl ControlPlane {
         else {
             return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
         };
-        let pool = reserved.pool;
+        let pool = reserved.pool.clone();
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
         crate::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
@@ -601,6 +612,7 @@ impl ControlPlane {
         }
         let caller = CallerScope::Control { principal: order.principal.clone() };
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
+            founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
         }).await
@@ -906,7 +918,7 @@ impl ControlPlane {
                 let issuer = stamp.issuer();
                 Ok(Reply::FenceRegistersRebuilt { issuer })
             }
-            Request::Create { name, pool, window_secs, tenant_grants } => {
+            Request::Create { name, pool, window_secs, stale_work_bound_micros, tenant_grants } => {
                 peer::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
                 asked_window(self.desk.policy(), window_secs)?;
@@ -919,6 +931,7 @@ impl ControlPlane {
                         &key,
                         now,
                         LifecycleRequest::Create {
+                            founder: FounderProvision::Declare { stale_work_bound_micros },
                             custody_edep: None,
                             name: db_name,
                             pool,

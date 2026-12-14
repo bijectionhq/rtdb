@@ -322,6 +322,37 @@ impl LifecycleDesk {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
+            if let LifecycleRequest::Create { founder, planned, name, class, audience, .. } = request_ref {
+                let owner = crate::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
+                let provision = match founder {
+                    FounderProvision::Declare { stale_work_bound_micros } => {
+                        let provision = crate::records::Provisioned {
+                            owner,
+                            request: rtdb_value::ordered_hex::hex_bytes(&fingerprint),
+                            pool: pool_ref.clone(),
+                            stale_work_bound_micros: *stale_work_bound_micros,
+                        };
+                        let birth = crate::records::NamedRecord {
+                            class: *class,
+                            birth_access: Some(TenantAccess::restricted(audience.clone())),
+                            provisioned: Some(provision.clone()),
+                            ..crate::records::NamedRecord::new(name.as_str())
+                        };
+                        self.records.create_named(&self.cell, *planned, &birth).await?;
+                        provision
+                    }
+                    FounderProvision::Reserved(provision) if provision.owner == owner && &provision.pool == pool_ref => {
+                        provision.clone()
+                    }
+                    FounderProvision::Reserved(_) => return Err(Anomaly::from_code(
+                        crate::errors::CLAIMED_ID_TAKEN, "The founder reservation belongs to a different birth",
+                    )),
+                };
+                let birth = self.records.named(&self.cell, *planned).await?;
+                if birth.as_ref().and_then(|birth| birth.value.provisioned.as_ref()) != Some(&provision) {
+                    return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
+                }
+            }
 
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, .. } = request_ref {

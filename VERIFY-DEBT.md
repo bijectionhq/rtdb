@@ -7788,3 +7788,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence`.
 - Qualify a fence that settles after the caller cutoff. A source turn obtained within budget retains custody through fence settlement, and an expired dispatch releases no successor frame.
 - Run `cargo test --locked -p rtdb-host --features hosted --test cell an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame`. The existing planned handoff regression now invokes Mover over the real peer listener.
+
+## Erase B Wave 3 · founder bounds on operator and genesis births
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib operator_create_accepts_an_initial_stale_work_bound`, `cargo test --locked -p rtdb-cell --lib a_create_claims_its_id_on_its_receipts_first_dispatch_only` and `cargo test --locked -p rtdb-cell --lib genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database`, `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` and `cargo test --locked -p rtdb-deploy --lib a_control_config_carries_the_exact_genesis_database_id_name_and_pool`.
+- Run the Terraform cell fixture `commissioned_databases_publish_the_ids_and_routes_passed_to_control` and the founder-authority and route-journal mutation controls in the final phase.

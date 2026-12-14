@@ -943,9 +943,10 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
       { role = "index_worker", pool_class = "cell" },
       { role = "index_worker", pool_class = "installation" },
       {
-        role       = "maintenance"
-        pool_class = "cell"
-        creator    = "maintenance-owner"
+        role                    = "maintenance"
+        pool_class              = "cell"
+        creator                 = "maintenance-owner"
+        stale_work_bound_micros = 2592000000000
         tenant_grants = [{
           kind       = "capability_key"
           cell       = "production"
@@ -976,10 +977,11 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
       ])).process.control.genesisDatabases) == toset([
       for database in values(output.genesis_databases) :
       merge({
-        databaseId = database.database_id
-        name       = database.name
-        pool       = database.pool
-        access     = { state = "granted", principals = [database.name == "genesis.cell.maintenance" ? "maintenance-owner" : "rtdb"] }
+        databaseId           = database.database_id
+        name                 = database.name
+        pool                 = database.pool
+        access               = { state = "granted", principals = [database.name == "genesis.cell.maintenance" ? "maintenance-owner" : "rtdb"] }
+        staleWorkBoundMicros = database.name == "genesis.cell.maintenance" ? 2592000000000 : null
         }, database.name == "genesis.cell.maintenance" ? {
         tenantGrants = [{
           kind       = "capability_key"

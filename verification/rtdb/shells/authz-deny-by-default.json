@@ -325,7 +325,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "create retry identity binds the typed audience": "(?s)Self::Create \\{ history_window, planned, class, census, audience, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
+        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, census, audience, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
       }
     },
     {

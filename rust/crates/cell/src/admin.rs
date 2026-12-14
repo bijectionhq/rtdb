@@ -24,6 +24,8 @@ pub enum Request {
         pool: Pool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stale_work_bound_micros: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
         tenant_grants: Option<TenantSelectors>,
     },
@@ -208,11 +210,21 @@ mod tests {
         assert_eq!(request, Request::RestorePoints { name: "orders".into() });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
         let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), window_secs: None, tenant_grants: None });
+        assert_eq!(request, Request::Create {
+            name: "x".into(), pool: Pool::new("p"), window_secs: None, stale_work_bound_micros: None, tenant_grants: None,
+        });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn operator_create_accepts_an_initial_stale_work_bound() {
+        let wire = r#"{"operation":"create","name":"orders","pool":"p","stale_work_bound_micros":2592000000000}"#;
+        let request: Request = serde_json::from_str(wire).unwrap();
+        assert!(matches!(request, Request::Create { stale_work_bound_micros: Some(2_592_000_000_000), .. }));
+        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
     }
 
     #[test]

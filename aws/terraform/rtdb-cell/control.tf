@@ -34,10 +34,11 @@ locals {
         assignmentRoot = one(data.aws_kms_public_key.assignment).public_key
       }, length(local.genesis_databases) == 0 ? {} : {
         genesisDatabases = [for key, database in local.genesis_databases : merge({
-          databaseId = database.database_id
-          name       = database.name
-          pool       = database.pool
-          access     = { state = "granted", principals = [local.genesis_declarations[key].creator] }
+          databaseId           = database.database_id
+          name                 = database.name
+          pool                 = database.pool
+          access               = { state = "granted", principals = [local.genesis_declarations[key].creator] }
+          staleWorkBoundMicros = local.genesis_declarations[key].stale_work_bound_micros
           }, local.genesis_declarations[key].tenant_grants == null ? {} : {
           tenantGrants = [for selector in local.genesis_declarations[key].tenant_grants : {
             for field, value in selector : field => value if value != null

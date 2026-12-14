@@ -134,6 +134,7 @@ pub enum DropScope {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleRequest {
     Create {
+        founder: FounderProvision,
         custody_edep: Option<u64>,
         name: DatabaseName,
         pool: Pool,
@@ -393,7 +394,7 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { history_window, planned, class, census, audience, .. } => {
+            Self::Create { founder, history_window, planned, class, census, audience, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
@@ -402,6 +403,16 @@ impl LifecycleRequest {
                 }]);
                 json(&mut h, census)?;
                 json(&mut h, audience)?;
+                match founder {
+                    FounderProvision::Declare { stale_work_bound_micros } => {
+                        h.update([0]);
+                        json(&mut h, stale_work_bound_micros)?;
+                    }
+                    FounderProvision::Reserved(provision) => {
+                        h.update([1]);
+                        json(&mut h, provision)?;
+                    }
+                }
             }
             Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
@@ -532,6 +543,13 @@ impl LifecycleRequest {
         }
         Ok(h.finalize().into())
     }
+}
+
+/// The ordinary Create either declares its founder bound at receipt admission or presents its exact existing reservation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FounderProvision {
+    Declare { stale_work_bound_micros: Option<u64> },
+    Reserved(crate::records::Provisioned),
 }
 
 /// Whether a create's planned id is claimed by this dispatch: the first dispatch of a receipt claims it, and is

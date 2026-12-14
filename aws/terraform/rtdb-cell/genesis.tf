@@ -7,11 +7,12 @@ locals {
 
   genesis_declarations = {
     for database in toset(var.genesis_databases) : "${database.role}/${database.pool_class}" => {
-      state_key     = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
-      name          = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
-      pool          = lookup(var.genesis_pools, database.pool_class, null)
-      creator       = database.creator
-      tenant_grants = database.tenant_grants
+      state_key               = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
+      name                    = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
+      pool                    = lookup(var.genesis_pools, database.pool_class, null)
+      creator                 = database.creator
+      stale_work_bound_micros = database.stale_work_bound_micros
+      tenant_grants           = database.tenant_grants
     } if try(database.role != null && contains(keys(local.genesis_namespaces), database.pool_class), false)
   }
 

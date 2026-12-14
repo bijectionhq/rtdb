@@ -969,6 +969,9 @@ impl ControlRecords {
             if current.value.birth_access != record.birth_access {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth tenant access is immutable"));
             }
+            if current.value.provisioned != record.provisioned {
+                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The founder birth reservation is immutable"));
+            }
             if current.value.ordering != record.ordering {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth ordering provision is immutable"));
             }

@@ -222,9 +222,10 @@ variable "genesis_pools" {
 variable "genesis_databases" {
   description = "One genesis data database per configured role and pool class. The control process creates it in that class's initial pool and grants attachment access to its creator."
   type = list(object({
-    role       = string
-    pool_class = string
-    creator    = optional(string, "rtdb")
+    role                   = string
+    pool_class             = string
+    creator                = optional(string, "rtdb")
+    stale_work_bound_micros = optional(number)
     tenant_grants = optional(list(object({
       kind       = string
       realm      = optional(string)
@@ -236,6 +237,14 @@ variable "genesis_databases" {
   }))
   default  = []
   nullable = false
+  validation {
+    condition = alltrue([for database in var.genesis_databases : database.stale_work_bound_micros == null ? true : (
+      database.stale_work_bound_micros == floor(database.stale_work_bound_micros) &&
+      database.stale_work_bound_micros >= 0 &&
+      database.stale_work_bound_micros <= 18446744073709551615
+    )])
+    error_message = "A declared stale_work_bound_micros must be an unsigned 64-bit integer."
+  }
   validation {
     condition = alltrue([for database in var.genesis_databases : database.tenant_grants == null ? true :
       length(database.tenant_grants) > 0 && alltrue([for selector in database.tenant_grants :

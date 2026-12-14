@@ -394,7 +394,8 @@ Pool readers can discover control replicas through a read grant on the reserved 
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
 The Terraform cell root keeps one UUID per declared role and pool class in its state and receives the initial pool names from the caller.
-Each name pins its exact deployment-supplied UUID, initial data pool and creator access in a permanent cell-admin declaration.
+Each name pins its exact deployment-supplied UUID, initial data pool, creator access and initial stale-work bound in a permanent cell-admin declaration.
+An authorized operator Create records the requested bound, or an explicit absence, in its exact founder birth reservation before dispatch.
 The pool's Admin installation Create uses the same Control dispatcher as genesis and tenant Create.
 The peer certificate selects the pool and the original Admin admission supplies the creator and receipt key.
 The birth writer opens the exact founder entry for that pool before writing its first root or keeper head, including on resumed birth claims.

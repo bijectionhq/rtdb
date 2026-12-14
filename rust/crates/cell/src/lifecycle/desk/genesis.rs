@@ -34,6 +34,7 @@ pub struct GenesisDatabase {
     pub database_id: Db,
     pub pool: Pool,
     pub access: GenesisCreator,
+    pub stale_work_bound_micros: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
     pub tenant_grants: Option<TenantSelectors>,
 }

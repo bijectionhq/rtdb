@@ -17,10 +17,10 @@
 -- Control derives the restricted founder audience from the current actor whose canonical identity owns the supplied receipt key.
 -- Control claims the same current actor again before releasing the outcome.
 -- A pool desk cannot dispatch or forward Create.
--- An authorized Create may declare its initial stale-work bound in the immutable database birth reservation.
+-- An authorized Create, including one submitted through operator JSON, declares its initial stale-work bound in the immutable database birth reservation.
 -- The reservation binds the bound to the exact admitted Create request and its commissioning pool.
 -- Control signs that initial bound at revision one before dispatching the birth.
--- Omission commissions an undeclared founder at the same revision.
+-- An omitted bound explicitly commissions a signed founder entry with an absent bound at the same revision.
 -- A repeated Create verifies the same founder entry and commission pool.
 -- A repeated Create preserves later raises, and a request that changes the reserved birth bound cannot reuse the reservation.
 -- The birth writer requires an authenticated committed founder entry for the database and commissioning pool before executing any Create claim.
@@ -947,7 +947,9 @@ rule CommissionGenesisDatabase {
     -- In the Terraform cell module, the caller supplies the initial pool of each release pool class, cell or installation.
     -- Each distinct role and class pair gets a UUID retained in Terraform state under its fixed namespace, and that namespace also fixes its commissioned database name.
     -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
-    -- The declaration pins the id, initial pool and creator permanently and survives ordinary receipt expiry, drop and disposal.
+    -- The declaration pins the id, initial pool, creator and initial stale-work bound permanently and survives ordinary receipt expiry, drop and disposal.
+    -- Terraform passes the initial bound or an explicit null to Control.
+    -- Control opens the pending declaration to commission the signed founder entry before dispatch.
     -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.
     -- The create-only birth binding records the creator and any declared tenant selectors before the name or route can publish.
     -- The checked pending declaration's exact audience must match the birth on replay.

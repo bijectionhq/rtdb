@@ -251,6 +251,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 name: DatabaseName::parse("occupied").unwrap(),
                 database_id: target_database,
                 pool: Pool::new("pool-a"),
+                stale_work_bound_micros: None,
                 tenant_grants: None,
             }],
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
@@ -1112,6 +1113,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let name = rtdb_auth::ROOT_USERNAME;
     let pool = Pool::new("pool-a");
     let id = Db(uuid::Uuid::from_u128(101));
+    let initial_bound = 2_592_000_000_000;
     let control = |database_id| ProcessSpec {
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
@@ -1123,6 +1125,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 name: DatabaseName::parse(name).unwrap(),
                 database_id,
                 pool: pool.clone(),
+                stale_work_bound_micros: Some(initial_bound),
                 tenant_grants: Some(rtdb_value::tenant::TenantSelectors::try_from(std::collections::BTreeSet::from([
                     rtdb_value::tenant::TenantSelector::CapabilityKey {
                         cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
@@ -1152,7 +1155,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!((route.database, &route.pool), (id, &pool));
     let declaration = records.founder_authority(&cell, id).await.unwrap();
     assert_eq!(declaration.founder(), *id.0.as_bytes());
-    assert_eq!(declaration.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
+    assert_eq!(declaration.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Declared(initial_bound));
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
@@ -1225,6 +1228,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
 
     let request = serde_json::from_str(r#"{
         "operation":"create","name":"ledger","pool":"pool-a",
+        "stale_work_bound_micros":30,
         "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel"}]
     }"#).unwrap();
     let Reply::Created { db: ledger, .. } = operator.request_admin(&address, request).await.unwrap()
@@ -1234,7 +1238,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let revision = std::num::NonZeroU64::MIN;
     let read = Request::ReadStaleWorkBound { founder: ledger };
     assert_eq!(operator.request_admin(&address, read.clone()).await.unwrap(),
-        Reply::StaleWorkBound { founder: ledger, revision, bound_micros: None });
+        Reply::StaleWorkBound { founder: ledger, revision, bound_micros: Some(30) });
     let now = media.effects.wall().now().as_millis();
     let mut retry_key = [1; 32];
     retry_key[..8].copy_from_slice(&now.to_be_bytes());
@@ -1261,6 +1265,8 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
         else { panic!("expected the other database") };
     assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
+    assert_eq!(operator.request_admin(&address, Request::ReadStaleWorkBound { founder: db }).await.unwrap(),
+        Reply::StaleWorkBound { founder: db, revision, bound_micros: None });
 
     let client_address = serving.client.as_ref().unwrap();
     let (_, _, tls) = hosted_cell_client(&media, client_address, pool.as_str()).await;
