@@ -2423,7 +2423,8 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let wrong_grant = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["other"]).await, writer_epoch: None };
     assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
 
-    let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
+    let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
+    let authorized = BoundHeads { heads: fixture.heads.clone(), principal: public, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
     let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
     let every_place = proto::SealedChangesRequest {
@@ -2453,7 +2454,8 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
 
     let fixture = Fixture::new();
     let db = fixture.create("sealed", 9).await;
-    let bound = fixture.heads.clone().bind(reader(&["sealed"]).await, None);
+    let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
+    let bound = fixture.heads.clone().bind(public, None);
     let component = |table: &str| Component {
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         places: vec![Bytes::from_static(b"home")],
