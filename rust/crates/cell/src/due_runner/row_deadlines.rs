@@ -324,7 +324,7 @@ mod tests {
             self.inner.get(key)
         }
         fn put_if<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, RegisterResult<Tag>> {
-            if (key.starts_with("head/") && self.fail_publication.load(Ordering::SeqCst))
+            if (key.starts_with(logkeeper::locator::HEAD_ROOT) && self.fail_publication.load(Ordering::SeqCst))
                 || self.fail_adoption.as_ref().is_some_and(|(destination, fail)| {
                     fail.load(Ordering::SeqCst) && rtdb_log::scoped_head::decode_head_record(&value)
                         .is_some_and(|record| record.db.pool == *destination)

@@ -847,7 +847,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
     let ColdRoot::Fork(ForkRoot { parent: from, cut, .. }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
     assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
-    let head_keys: Vec<String> = logkeeper_proto::Bucket::list(cell.head_objects(), "head/").await.unwrap().into_iter().filter(|key| names(key)).collect();
+    let head_keys: Vec<String> = logkeeper_proto::Bucket::list(cell.head_objects(), logkeeper::locator::HEAD_ROOT).await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
     let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
