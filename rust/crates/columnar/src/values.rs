@@ -469,17 +469,19 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
         return Ok(if matches!(kind, ListKind::List) { Value::List(packed) } else { Value::FixedSizeList(packed) });
     }
     if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
-        && let Some(span) = numeric_list_span(child_field, values.as_ref(), 0..values.len(), element)
-        && let Some(list) = repack_numeric_list(&span, false)
+        && packable_list_children(child_field, values.as_ref())
     {
-        return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
-    }
-    if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
-        && from_field(child_field).ok().as_ref() == Some(element)
-        && numeric_aliases_agree(child_field, values.as_ref(), 0..values.len(), element) == Some(true)
-        && let Some(list) = repack_scalar_list(child_field, values.as_ref(), 0..values.len(), false, || Ok(()))?
-    {
-        return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
+        if let Some(span) = numeric_list_span(child_field, values.as_ref(), 0..values.len(), element)
+            && let Some(list) = repack_numeric_list(&span, false)
+        {
+            return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
+        }
+        if from_field(child_field).ok().as_ref() == Some(element)
+            && numeric_aliases_agree(child_field, values.as_ref(), 0..values.len(), element) == Some(true)
+            && let Some(list) = repack_scalar_list(child_field, values.as_ref(), 0..values.len(), false, || Ok(()))?
+        {
+            return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
+        }
     }
     let values = (0..values.len()).map(|index| read_typed(element, child_field, values.as_ref(), index)).collect::<Result<Vec<_>>>()?;
     match kind {
@@ -503,6 +505,26 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
             Ok(Value::Map { entries, sorted: *sorted })
         }
     }
+}
+
+// Packing can preserve scalar children and nulls, but never a present nested value.
+fn packable_list_children(field: &Field, array: &dyn Array) -> bool {
+    fn has_nested_leaf(ty: &DataType) -> bool {
+        match ty {
+            DataType::Union(fields, UnionMode::Dense) => fields.iter().any(|(_, field)| has_nested_leaf(field.data_type())),
+            DataType::RunEndEncoded(_, field) => has_nested_leaf(field.data_type()),
+            _ => ty.is_nested(),
+        }
+    }
+
+    let ty = field.data_type();
+    if !has_nested_leaf(ty) { return true; }
+    matches!(ty, DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..))
+        && (0..array.len()).all(|row| {
+            (crate::ArrowCell { field, array, row }).physical().is_ok_and(|cell| {
+                !cell.field.data_type().is_nested() || cell.array.is_null(cell.row)
+            })
+        })
 }
 
 pub(crate) fn numeric_list_span<'a>(
