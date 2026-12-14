@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_plan::{ColumnId, Expr, Relation, RelationNode, ScalarId, Scan, TemporalFilter};
 use rtdb_text::{
     Analyzer, query::Query,
-    score::{Corpus, Scorer, Statistics},
+    score::Scorer,
     spec::SearchSpec,
 };
 use rtdb_index::{
@@ -20,6 +20,7 @@ use rtdb_index::{
 };
 use rtdb_value::{
     error::{Anomaly, Result},
+    id::TableRef,
     index_key::{ordered_bytes, ordered_place, prefix_range, split_ordered_place},
     labels::RowAccess,
     time::TemporalBounds,
@@ -198,7 +199,7 @@ async fn bind(
         sources.push(CorpusSource { owner, bounds, held, admitted: None });
     }
     if hidden {
-        return Ok((Scorer::new(query, Statistics::Corpus(&Corpus::default())), TextStatisticsFootprint::default()));
+        return Ok((Scorer::new(query, std::iter::empty(), &epochs::TextStatistics::default()), TextStatisticsFootprint::default()));
     }
 
     let mut terms: BTreeSet<String> = query.literal_terms().filter(|(_, scoring)| *scoring)
@@ -297,7 +298,7 @@ async fn bind(
                             }
                         }
                     }
-                    accumulate(&mut totals, stats);
+                    totals.accumulate(stats);
                 }
             }
         }
@@ -305,25 +306,18 @@ async fn bind(
             for source in &sources {
                 let section = source.read();
                 let exact = exact_statistics(execution, source, &section, &terms)?;
-                accumulate(&mut totals, exact);
+                totals.accumulate(exact);
             }
         }
     }
     for source in &sources { source.owner.require_pinned(table)?; }
-    let count = |count| u64::try_from(count).map_err(|_| section_missing(table));
-    let corpus = Corpus {
-        documents: count(totals.documents)?,
-        tokens: count(totals.length)?,
-        frequencies: terms.into_iter().zip(totals.frequencies)
-            .map(|(term, frequency)| Ok((term, count(frequency)?))).collect::<Result<_>>()?,
-    };
-    Ok((Scorer::new(query, Statistics::Corpus(&corpus)), footprint))
+    Ok((bind_corpus(query, terms, &totals, table)?, footprint))
 }
 
-fn accumulate(total: &mut epochs::TextStatistics, part: epochs::TextStatistics) {
-    total.documents += part.documents;
-    total.length += part.length;
-    for (count, local) in total.frequencies.iter_mut().zip(part.frequencies) { *count += local; }
+fn bind_corpus(query: Query, terms: BTreeSet<String>, totals: &epochs::TextStatistics, table: &TableRef) -> Result<Scorer> {
+    let counts = [totals.documents, totals.length].into_iter().chain(totals.frequencies.iter().copied());
+    if counts.into_iter().any(|count| u64::try_from(count).is_err()) { return Err(section_missing(table)); }
+    Ok(Scorer::new(query, terms, totals))
 }
 
 fn exact_statistics(
@@ -406,4 +400,24 @@ fn select_epochs(
         images.push(local);
     }
     Ok(Some(images))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scorer_binds_sorted_corpus_frequencies_to_query_order() -> Result<()> {
+        let totals = epochs::TextStatistics { documents: 73, length: 1095, frequencies: vec![69, 7] };
+        let table = TableRef::new("public", "docs");
+        let scorer = bind_corpus(Query::parse("rare common")?, ["common".into(), "rare".into()].into(), &totals, &table)?;
+        let expected = Scorer::for_postings(&epochs::TextStatistics {
+            frequencies: vec![7, 69], ..totals.clone()
+        }, [true, true]);
+        assert_eq!(scorer.bm25_text("rare rare common").to_bits(), expected.score(&[2, 1], 3).to_bits());
+        assert!(bind_corpus(Query::parse("rare")?, ["rare".into()].into(), &epochs::TextStatistics {
+            length: i128::from(u64::MAX) + 1, ..totals
+        }, &table).is_err());
+        Ok(())
+    }
 }

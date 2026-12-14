@@ -352,13 +352,13 @@ async fn search_scores_share_the_admitted_corpus_across_ordered_and_residual_pla
 }
 
 fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens: u64, frequencies: [(&str, u64); N]) -> f64 {
-    let corpus = rtdb_text::score::Corpus {
-        documents,
-        tokens,
-        frequencies: frequencies.into_iter().map(|(term, count)| (term.to_owned(), count)).collect(),
+    let corpus = rtdb_text::score::stability::TextStatistics {
+        documents: i128::from(documents),
+        length: i128::from(tokens),
+        frequencies: frequencies.iter().map(|&(_, count)| i128::from(count)).collect(),
     };
     rtdb_text::score::Scorer::new(
-        rtdb_text::query::Query::parse(query).unwrap(), rtdb_text::score::Statistics::Corpus(&corpus),
+        rtdb_text::query::Query::parse(query).unwrap(), frequencies.map(|(term, _)| term.to_owned()), &corpus,
     ).bm25_text(body)
 }
 

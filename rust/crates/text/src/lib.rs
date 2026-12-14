@@ -9,8 +9,6 @@ pub mod spec;
 
 use std::borrow::Cow;
 use std::fmt::Write;
-#[cfg(feature = "arrow")]
-use arrow_array::{StringArray, builder::StringBuilder};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -161,19 +159,6 @@ impl Analyzer {
         tokens
     }
 
-    #[cfg(feature = "arrow")]
-    pub fn append_tokens(self, text: &str, builder: &mut StringBuilder) {
-        self.tokenize(text, builder);
-    }
-
-    #[cfg(feature = "arrow")]
-    /// Analyzes a document into an Arrow string vector in token order.
-    pub fn analyze(self, text: &str) -> StringArray {
-        let mut tokens = StringBuilder::new();
-        self.append_tokens(text, &mut tokens);
-        tokens.finish()
-    }
-
     pub fn count_tokens(self, text: &str) -> TokenCount {
         let mut count = TokenCount::new();
         self.tokenize(text, &mut count);
@@ -250,11 +235,6 @@ trait TokenOutput: Write {
     fn end_token(&mut self);
 }
 
-#[cfg(feature = "arrow")]
-impl TokenOutput for &mut StringBuilder {
-    fn end_token(&mut self) { self.append_value(""); }
-}
-
 struct TokenVisitor<F> {
     token: String,
     visit: F,
@@ -277,46 +257,18 @@ impl<F: FnMut(&str)> TokenOutput for TokenVisitor<F> {
 #[derive(Clone, Copy)]
 pub struct TokenCount {
     len: usize,
-    #[cfg(feature = "arrow")]
-    bytes: usize,
-    #[cfg(feature = "arrow")]
-    byte_capacity: usize,
 }
 
 impl TokenCount {
-    fn new() -> Self {
-        Self {
-            len: 0,
-            #[cfg(feature = "arrow")]
-            bytes: 0,
-            #[cfg(feature = "arrow")]
-            byte_capacity: 1024,
-        }
-    }
+    fn new() -> Self { Self { len: 0 } }
 
     pub fn len(self) -> usize { self.len }
 
     pub fn is_empty(self) -> bool { self.len == 0 }
-
-    // Scalar evaluation charges the capacity of the Arrow token vector it used to build.
-    #[cfg(feature = "arrow")]
-    pub fn arrow_bytes(self) -> usize {
-        let offsets = if self.len < 1025 { 1025 } else { (self.len / 1025 + 1).next_power_of_two() * 1025 };
-        std::mem::size_of::<StringArray>() + offsets * std::mem::size_of::<i32>() + self.byte_capacity
-    }
 }
 
 impl Write for TokenCount {
-    fn write_str(&mut self, _text: &str) -> std::fmt::Result {
-        #[cfg(feature = "arrow")]
-        {
-            self.bytes += _text.len();
-            if self.bytes > self.byte_capacity {
-                self.byte_capacity = self.bytes.max(self.byte_capacity * 2);
-            }
-        }
-        Ok(())
-    }
+    fn write_str(&mut self, _text: &str) -> std::fmt::Result { Ok(()) }
 }
 
 impl TokenOutput for &mut TokenCount {
@@ -347,8 +299,6 @@ mod tests {
     use super::*;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
-    #[cfg(feature = "arrow")]
-    fn append_tokens(text: &str, builder: &mut StringBuilder) { Analyzer::Simple.append_tokens(text, builder) }
 
     fn analyzed(name: &str, text: &str) -> Vec<String> { Analyzer::parse(name).unwrap().tokens(text) }
 
@@ -429,14 +379,6 @@ mod tests {
             expected.push(token);
         }
         assert_eq!(tokens(&input), expected);
-        #[cfg(feature = "arrow")]
-        {
-            let mut builder = StringBuilder::new();
-            builder.append_value("before");
-            append_tokens(&input, &mut builder);
-            append_tokens("AFTER", &mut builder);
-            let array = builder.finish();
-            assert!(array.iter().flatten().eq(["before"].into_iter().chain(expected.iter().map(String::as_str)).chain(["after"])));
-        }
+        assert_eq!(Analyzer::Simple.count_tokens(&input).len(), expected.len());
     }
 }

@@ -2,21 +2,6 @@
 //! The window bound uses each term's maximum frequency and the minimum stored document length.
 //! See verification/smt/rank-bound.smt2 and spec/search.allium.
 
-use std::collections::BTreeMap;
-
-/// Corpus statistics for BM25 scoring.
-///
-/// Indexed reads use statistics from their admitted corpus.
-#[derive(Clone, Copy, Debug)]
-pub enum Statistics<'a> {
-    Unit,
-    Corpus(&'a Corpus),
-}
-
-/// Statistics of the documents a score is relative to.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Corpus { pub documents: u64, pub tokens: u64, pub frequencies: BTreeMap<String, u64> }
-
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
@@ -67,35 +52,12 @@ pub struct Weights {
 }
 
 impl Weights {
-    pub fn new(terms: &[String], statistics: Statistics<'_>) -> Self {
-        let corpus = match statistics {
-            Statistics::Unit => None,
-            Statistics::Corpus(corpus) => Some(corpus),
-        };
-        let average = corpus.filter(|corpus| corpus.documents > 0 && corpus.tokens > 0)
-            .map(|corpus| corpus.tokens as f64 / corpus.documents as f64);
-        let idfs = terms.iter().map(|term| {
-            corpus.map_or(1.0, |corpus| {
-                if corpus.documents == 0 { return 0.0; }
-                let frequency = corpus.frequencies.get(term).copied().unwrap_or_default();
-                idf(i128::from(corpus.documents), i128::from(frequency))
-            })
-        }).collect();
+    pub(super) fn new(average: Option<f64>, idfs: Vec<f64>) -> Self {
         Self { average, idfs }
-    }
-
-    pub fn exclude(&mut self, term: usize) {
-        self.idfs[term] = 0.0;
     }
 
     pub fn score_with_idf(&self, idf: f64, frequency: u32, length: u32) -> f64 {
         contribution(idf, self.average, frequency, length)
-    }
-
-    pub fn uses_length_normalization(&self) -> bool { self.average.is_some() }
-
-    pub fn uses_unit_term_scores(&self) -> bool {
-        self.average.is_none() && self.idfs.iter().all(|&idf| idf == 1.0)
     }
 
     /// The document's score from its stored length and frequencies in query-term order.
@@ -136,8 +98,6 @@ mod tests {
         assert!(idf(128, 129) > 0.0);
     }
 
-    fn terms(names: &[&str]) -> Vec<String> { names.iter().map(|name| (*name).to_owned()).collect() }
-
     #[test]
     fn stored_lengths_are_exact_up_to_forty_and_round_down_beyond() {
         assert_eq!((stored_length(0), stored_length(1), stored_length(40)), (0, 1, 40));
@@ -164,11 +124,4 @@ mod tests {
         assert!(scoring.score(&[1], 1) < 0.0);
     }
 
-    #[test]
-    fn an_empty_corpus_admits_zero_weight_even_with_a_published_frequency() {
-        let corpus = Corpus { documents: 0, tokens: 0, frequencies: BTreeMap::from([("term".into(), 1)]) };
-        let scoring = Weights::new(&terms(&["term"]), Statistics::Corpus(&corpus));
-        assert!(scoring.admits_ranking());
-        assert_eq!(scoring.score(&[1], 1), 0.0);
-    }
 }

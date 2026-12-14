@@ -5359,7 +5359,6 @@ dependencies = [
 name = "rtdb-text"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
  "rtdb-value",
  "rust-stemmers",
  "serde",

@@ -11,7 +11,7 @@ use rtdb_value::{
 };
 use rtdb_text::{
     query::Query,
-    score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
+    score::{Scorer, stability::{TextCandidate, TextStability, TextStatistics}},
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -39,7 +39,7 @@ struct StagedDocument<'r> {
 /// One corpus for every place's scoring phase, including admitted staged additions exactly once.
 pub struct TextCorpus<'r> {
     statistics: TextStatistics,
-    idfs: Vec<Option<f64>>,
+    scorer: Scorer<()>,
     added: Vec<StagedDocument<'r>>,
 }
 
@@ -334,11 +334,7 @@ impl<'a> TextRead<'a> {
         &self, parts: impl IntoIterator<Item = TextStatistics>, additions: impl Iterator<Item = &'r Row>, column: &str,
     ) -> TextCorpus<'r> {
         let mut statistics = TextStatistics { documents: 0, length: 0, frequencies: vec![0; self.terms.len()] };
-        for part in parts {
-            statistics.documents += part.documents;
-            statistics.length += part.length;
-            for (combined, local) in statistics.frequencies.iter_mut().zip(part.frequencies) { *combined += local; }
-        }
+        for part in parts { statistics.accumulate(part); }
         let added = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
             let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
             let (length, document_terms) = analyze_document(self.query.analyzer(), document);
@@ -351,17 +347,15 @@ impl<'a> TextRead<'a> {
             }).collect();
             StagedDocument { row, length, terms, matched: self.matches_row(row, column) }
         }).collect();
-        let idfs = self.terms.iter().enumerate().map(|(index, term)| {
-            if term.scoring { statistics.idf(index) } else { None }
-        }).collect();
-        TextCorpus { statistics, idfs, added }
+        let scorer = Scorer::for_postings(&statistics, self.terms.iter().map(|term| term.scoring));
+        TextCorpus { statistics, scorer, added }
     }
 
     /// Score stored postings from the same pinned place against the combined corpus.
     pub fn score<'r>(
         &self, source: &impl RankedSectionSource, corpus: &TextCorpus<'r>, staged: &Staged, partition: usize,
     ) -> Result<Vec<Hit<'r>>> {
-        let average = corpus.statistics.average();
+        let has_documents = corpus.statistics.documents > 0;
         let prefix = ordered_place(source.place());
         let read = source.sections();
         let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, ValidSlice), (f64, TextCandidate)>::new();
@@ -376,7 +370,7 @@ impl<'a> TextRead<'a> {
                 scores.insert((id, place, entry.version, slice), (0.0, TextCandidate { length, frequencies: Vec::new() }));
             }
         }
-        for (index, (term, &idf)) in self.terms.iter().zip(&corpus.idfs).enumerate() {
+        for (index, term) in self.terms.iter().enumerate() {
             let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
             for entry in read.scan_valid_slices(&range, self.window, self.now) {
                 let Posting { place, id, frequency, length, fields } = posting(entry)?;
@@ -385,8 +379,8 @@ impl<'a> TextRead<'a> {
                 let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_posting)?;
                 let (score, candidate) = scores.entry((id, place, entry.version, slice))
                     .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
-                if let Some(idf) = idf {
-                    *score += contribution(idf, Some(average), frequency, length);
+                if has_documents && term.scoring {
+                    *score += corpus.scorer.term_score(index, frequency, length);
                     candidate.frequencies.push((index, frequency));
                 }
             }
@@ -398,13 +392,13 @@ impl<'a> TextRead<'a> {
 
     /// Add scored staged documents once and order all hits for paging and the stability witness.
     pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> RankedText<'r> {
-        let average = corpus.statistics.average();
+        let has_documents = corpus.statistics.documents > 0;
         hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, mut terms, matched }| {
             if !matched || !self.covered.matches_row(row) { return None; }
             let mut score = 0.0;
             terms.retain(|&(index, frequency)| {
-                let Some(idf) = corpus.idfs[index] else { return false; };
-                score += contribution(idf, Some(average), frequency, length);
+                if !has_documents || !self.terms[index].scoring { return false; }
+                score += corpus.scorer.term_score(index, frequency, length);
                 true
             });
             Some(Hit {

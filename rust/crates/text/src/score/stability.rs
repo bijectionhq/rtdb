@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::weights::{contribution, idf};
 
-/// Exact signed corpus totals. Frequencies follow the read's query term order.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Corpus totals for scoring or an exact stability witness, with frequencies in the read's term order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextStatistics {
     pub documents: i128,
     pub length: i128,
@@ -22,9 +22,14 @@ impl TextStatistics {
         if self.documents == 0 { 0.0 } else { self.length as f64 / self.documents as f64 }
     }
 
-    pub fn idf(&self, term: usize) -> Option<f64> {
-        let frequency = self.frequencies[term];
-        (self.documents > 0).then(|| idf(self.documents, frequency))
+    pub(super) fn term_idf(&self, frequency: i128) -> f64 {
+        if self.documents > 0 { idf(self.documents, frequency) } else { 0.0 }
+    }
+
+    pub fn accumulate(&mut self, part: Self) {
+        self.documents += part.documents;
+        self.length += part.length;
+        for (total, local) in self.frequencies.iter_mut().zip(part.frequencies) { *total += local; }
     }
 }
 

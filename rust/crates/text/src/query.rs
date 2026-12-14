@@ -104,42 +104,12 @@ impl Query {
         frequencies
     }
 
-    /// Match using the sorted positions of each analyzed operand, in query-term order.
-    /// The caller supplies an empty slice for an absent operand.
-    pub fn matches_positioned<'a>(&self, positions: impl Fn(usize) -> &'a [u32]) -> bool {
-        let Some(expr) = &self.syntax.expr else { return false; };
-        let mut frequencies = [0; syntax::MAX_CLAUSES];
-        for (term, frequency) in frequencies.iter_mut().take(self.terms().len()).enumerate() {
-            *frequency = u32::from(!positions(term).is_empty());
-        }
-        let mut found = [false; syntax::MAX_CLAUSES];
-        for (phrase, matched) in self.phrases().iter().zip(&mut found) {
-            let (first, rest) = phrase.split_first().expect("parsed phrases have at least two terms");
-            *matched = positions(*first).iter().any(|&start| {
-                rest.iter().enumerate().all(|(offset, &term)| {
-                    start.checked_add((offset + 1) as u32)
-                        .is_some_and(|expected| positions(term).binary_search(&expected).is_ok())
-                })
-            });
-        }
-        expr.matches(&frequencies, &found)
-    }
-
     pub fn matches_text(&self, text: &str) -> bool {
         self.matches_document(|visit| self.analyzer.visit_tokens(text, visit))
     }
 
     pub fn matches(&self, document: &[String]) -> bool {
         self.matches_document(|visit| document.iter().for_each(|token| visit(token)))
-    }
-
-    #[cfg(feature = "arrow")]
-    pub fn matches_arrow(&self, document: &arrow_array::StringArray) -> bool {
-        self.matches_document(|visit| {
-            for token in document.iter() {
-                visit(token.unwrap_or_default());
-            }
-        })
     }
 
     fn matches_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str))) -> bool {
@@ -170,31 +140,8 @@ impl Query {
 mod tests {
     use super::*;
     use crate::MAX_TOKEN_BYTES;
-    #[cfg(feature = "arrow")]
-    use arrow_array::Array;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
-    #[cfg(feature = "arrow")]
-    fn analyze(text: &str) -> StringArray { Analyzer::Simple.analyze(text) }
-
-    #[cfg(feature = "arrow")]
-    #[test]
-    fn fts_arrow_streaming_match_preserves_tokens() {
-        let query = Query::parse(r#"paid "a a b" "a b" ος"#).unwrap();
-        let cases = [
-            String::new(), "paid a a a b ΟΣ".into(), "paid a b a ΟΣ".into(),
-            format!("paid a a b ΟΣ {}", "é".repeat(MAX_TOKEN_BYTES)),
-            "x ".repeat(1024), "x ".repeat(1025), "x ".repeat(4096),
-        ];
-        for text in cases {
-            let arrow = analyze(&text);
-            let count = Analyzer::Simple.count_tokens(&text);
-            assert_eq!(count.len(), arrow.len());
-            assert_eq!(count.arrow_bytes(), arrow.get_array_memory_size());
-            assert_eq!(query.matches_text(&text), query.matches_arrow(&arrow));
-        }
-    }
-
     #[test]
     fn every_analyzer_matches_stemmed_and_folded_queries() {
         for name in Analyzer::names() {
@@ -219,20 +166,6 @@ mod tests {
         assert!(query.matches(&tokens("The invoice is overdue")));
         assert!(!query.matches(&tokens("The invoice is paid")));
         assert!(!Query::parse("!!").unwrap().matches(&tokens("anything")));
-    }
-
-    #[test]
-    fn posting_positions_and_analyzed_rows_agree_on_phrases() {
-        let query = Query::parse(r#""red red fox" OR dog AND NOT paid"#).unwrap();
-        for document in ["red red fox", "red fox red", "dog", "dog paid", "red red fox paid", "fox"] {
-            let mut offsets = vec![Vec::new(); query.terms().len()];
-            for (position, token) in tokens(document).iter().enumerate() {
-                if let Some(term) = query.exact_operand(token) {
-                    offsets[term].push(position as u32);
-                }
-            }
-            assert_eq!(query.matches_positioned(|term| &offsets[term]), query.matches_text(document), "{document}");
-        }
     }
 
     #[test]

@@ -11292,7 +11292,7 @@ class ShellTests(unittest.TestCase):
              'Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in &sources {',
              ('Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in sources.iter().take(1) {',)),
             ("an inadmissible place discards the published corpus and uses the exact pinned sections",
-             'accumulate(&mut totals, exact);', ('drop(exact);',)),
+             'totals.accumulate(exact);', ('drop(exact);',)),
             ("the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly",
              "let system_limit = database.partition_system_limit(owner, table);",
              ("let system_limit = Some(owner.read().head().cut().system_time);",)),
