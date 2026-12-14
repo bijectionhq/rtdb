@@ -409,7 +409,7 @@ mod tests {
     fn ordered_claim_payload_round_trips_literal_and_parameter() {
         let lit = OrderedClaimPayload::Predicate {
             op: ClaimOp::GtEq,
-            bound: Fixed<Atom>::Literal(Atom::Integer(42)),
+            bound: Fixed::Literal(Atom::Integer(42)),
         };
         assert_eq!(OrderedClaimPayload::decode(&lit.encode()).unwrap(), lit);
 
