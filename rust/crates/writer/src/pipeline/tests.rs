@@ -603,6 +603,8 @@ async fn a_disposed_child_cannot_be_forked() {
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    settled_disposal(&cell, CHILD).await;
+    assert!(!cell.storage.disposed(CHILD).await.unwrap(), "disposal removed its temporary tombstone");
     assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap_err().code.name, "rtdb/fork-child-disposed");
 }
 

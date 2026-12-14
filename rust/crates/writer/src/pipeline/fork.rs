@@ -353,7 +353,8 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
+            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref());
+            if records.disposal_admitted(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
@@ -392,7 +393,7 @@ impl Forks<'_> {
         for child in children {
             let store = self.database.store.as_ref();
             let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
-            if records.is_disposed(child).await? || records.has_registered_root(child).await? {
+            if records.disposal_admitted(child).await? || records.has_registered_root(child).await? {
                 rtdb_unit_store::crypt::lineage::close_edge(store, self.database.options.database, child).await?;
                 let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),

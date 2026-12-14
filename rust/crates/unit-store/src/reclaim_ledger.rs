@@ -1507,6 +1507,13 @@ impl<'a> CollectionRecords<'a> {
         Ok(!self.tombstones(database).await?.is_empty())
     }
 
+    /// Whether this database identity has been admitted for disposal, including after its tombstone is gone.
+    pub async fn disposal_admitted(&self, database: Uuid) -> Result<bool> {
+        // Completion is prepared before the last tombstone is deleted and remains durable afterward.
+        Ok(self.is_disposed(database).await?
+            || self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?.is_some())
+    }
+
     /// Deletes the specific observed tombstone key.
     pub async fn delete_tombstone(&self, tombstone: Tombstone) -> Result<()> {
         delete_missing_ok(self.store, &tombstone.key).await
