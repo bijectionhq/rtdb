@@ -109,6 +109,11 @@ struct ControlDispatcher {
 impl ActDispatcher for ControlDispatcher {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
+        if matches!(&act, LifecycleAct::Create { .. }) {
+            let control = self.dialer.identity();
+            let cell = Cell::new(control.scope().cell.as_str());
+            self.registers.control_records().create_founder_authority(&cell, db, pool, control).await?;
+        }
         let key = db.to_string();
         let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
         if targets.is_empty() {
@@ -359,7 +364,6 @@ impl ControlPlane {
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
         crate::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
-        records.create_founder_authority(cell, db, &pool, self.dialer.identity()).await?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;

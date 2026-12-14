@@ -1039,7 +1039,10 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
         }),
     };
 
-    let (control_handle, control_driver) = assemble(control(id), media.control_providers().await.unwrap()).await.unwrap();
+    let control_providers = media.control_providers().await.unwrap();
+    let Providers::Control(control_media) = &control_providers else { unreachable!() };
+    let trust = control_media.identity.trust().clone();
+    let (control_handle, control_driver) = assemble(control(id), control_providers).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     let cache = tempfile::tempdir().unwrap();
     let mut node = node_spec(&media, cache.path());
@@ -1054,6 +1057,9 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
     let route = records.read_named_route(&cell, name).await.unwrap().unwrap().value;
     assert_eq!((route.database, &route.pool), (id, &pool));
+    let declaration = records.founder_authority(&cell, id, &trust).await.unwrap();
+    assert_eq!(declaration.founder(), *id.0.as_bytes());
+    assert_eq!(declaration.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
@@ -1076,6 +1082,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let run = tokio::spawn(driver.run());
     tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap();
     assert_eq!(records.read_named_route(&cell, name).await.unwrap().unwrap().value, route);
+    assert_eq!(records.founder_authority(&cell, id, &trust).await.unwrap(), declaration);
     handle.shutdown();
     run.await.unwrap().unwrap();
 
@@ -1086,6 +1093,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(error.code, rtdb_cell::errors::GENESIS_DATABASE_CONFLICT);
     assert_eq!(run.await.unwrap().unwrap_err().code, error.code);
     assert!(records.named(&cell, other).await.unwrap().is_none());
+    assert!(records.founder_authority(&cell, other, &trust).await.is_err());
     node_handle.shutdown();
     node_run.await.unwrap().unwrap();
 }

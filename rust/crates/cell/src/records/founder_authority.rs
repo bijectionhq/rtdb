@@ -126,7 +126,8 @@ impl ControlRecords {
         Ok(())
     }
 
-    pub(crate) async fn founder_authority(&self, cell: &Cell, db: Db, trust: &Trust) -> Result<FounderAuthority> {
+    /// Opens a committed founder entry under the cell's configured regional trust.
+    pub async fn founder_authority(&self, cell: &Cell, db: Db, trust: &Trust) -> Result<FounderAuthority> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         let record = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?;

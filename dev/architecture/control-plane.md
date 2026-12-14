@@ -8,6 +8,8 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 The in-process founder raise first checks the Control caller and ownership of the retry key.
+The Control dispatcher creates the signed founder entry before sending Create to the owning pool.
+Genesis commissioning, operator creates and granted creates all use that dispatcher.
 Founder reads and retained successful decisions verify the stored signature under a same-cell Control member certificate anchored in the configured regional trust.
 The historical certificate check applies to records already committed to the Control register and allows those records to outlive the signing credential.
 The family policy read resolves the member's founder from its immutable UnitStore birth record and opens that founder's current signed declaration.

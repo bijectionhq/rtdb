@@ -35,6 +35,14 @@
       "require": {
         "Founder settlement requires current Control authority for the founder and ownership of the retry key": "(?s)async fn raise_stale_work_bound.*?if !matches!\\(caller, CallerScope::Control \\{ \\.\\. \\}\\) \\|\\| receipt\\.principal != caller\\.principal\\(\\)\\s*\\|\\| !self\\.authorizer\\.admits\\(caller\\.principal\\(\\), LifecycleTarget::Database\\(founder\\), LifecycleVerb::RaiseStaleWorkBound\\)\\.await\\?\\s*\\{.*?ACCESS_DENIED.*?self\\.records\\.raise_stale_work_bound"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Hosted Create installs the founder authority before sending the lifecycle act": "(?s)impl ActDispatcher for ControlDispatcher.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{.*?create_founder_authority\\(&cell, db, pool, control\\)\\.await\\?;\\s*\\}.*?let request = peer::Request::Act\\(act\\);"
+      }
     }
   ]
 }

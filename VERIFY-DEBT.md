@@ -7131,3 +7131,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Extended and unrun: `cargo test --locked -p rtdb-fold-persisted --lib a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix`.
 - At qualification, run `cargo test --locked -p rtdb-fold-persisted --lib a_partially_indexed_live_segment_repairs_before_the_read_nets_it`.
 - Written and unrun: the rebound `section-coverage` mutations for inclusive source boundaries, shared coverage and repair selection, and missing overlay evidence.
+## Erase B Wave 3 · founder declaration commissioning
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` asserts the selected birth has its signed undeclared bound, an exact commissioning replay keeps the declaration, and a conflicting identity has none.
+- Rerun the founder-authority commissioning source mutation in the final phase.
