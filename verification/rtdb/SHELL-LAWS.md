@@ -66,7 +66,7 @@ Each rule is classified as:
 
 ## 1. Commit `ec352c5cfc` (`refactor(writer): retire multi/sequencer.rs and replace with direct WriteGrant`) — RESTORED (owner ruling 2026-12-07 21:12, "(a) Keep SHARD-v1")
 
-`ec352c5cfc` was reverted as a restoration onto current `origin/main` in lane `shard-restore`: `rust/crates/writer/src/multi/sequencer.rs`, `Speculation::grant`, and `Speculation.sequencer` are restored; 22 of the 23 rules removed from `verification/rtdb/shells/funded-clock-range.json` are **MOVED BACK** at full strength with `shell_gate.py` mutation tests (plus `Speculation::grant_witnessed` retained). Rule 19 (`Record::Refuse` terminal rollback) remains **GONE BY DESIGN** because the two-record timed-write protocol (`Record::{Settle, Refuse}`) was deleted in `9d2d9492d5`.
+`ec352c5cfc` was reverted as a restoration onto current `origin/main` in lane `shard-restore`: `rust/crates/writer/src/pipeline/sequencer.rs`, `Speculation::grant`, and `Speculation.sequencer` are restored; 22 of the 23 rules removed from `verification/rtdb/shells/funded-clock-range.json` are **MOVED BACK** at full strength with `shell_gate.py` mutation tests (plus `Speculation::grant_witnessed` retained). Rule 19 (`Record::Refuse` terminal rollback) remains **GONE BY DESIGN** because the two-record timed-write protocol (`Record::{Settle, Refuse}`) was deleted in `9d2d9492d5`.
 
 ### All 23 rules from `ec352c5cfc` (`verification/rtdb/shells/funded-clock-range.json`)
 
@@ -127,8 +127,6 @@ All 46 shard-runtime shell rules that had been classified `GONE BY DESIGN` below
 
 | # | Prior file | Rule | Classification | Binding / Citation |
 | --- | --- | --- | --- | --- |
-| 1 | `fold-persisted/src/pages/pages/shards.rs` | `a shard root serves an exact read at v only if it covers no version above v` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages/shards.rs` + `shell_gate.py`. |
-| 2 | `fold-persisted/src/pages/pages/shards.rs` | `exact_read_root picks the newest candidate by frontier and position among those serving v` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages/shards.rs`. |
 | 3 | `fold-persisted/src/pages/pages.rs` | `an image records its frontier only where it differs from its position, and reads the position otherwise` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages.rs` + `shell_gate.py`. |
 | 4 | `fold-persisted/src/pages/pages.rs` | `a catalog's frontier is its image's at the root's own position` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages.rs`. |
 | 5 | `fold-persisted/src/pages/pages.rs` | `a catalog records its frontier in its image` | **RESTORED** | Restored in `shard-image.json` at `rust/crates/fold-persisted/src/catalog/pages.rs`. |

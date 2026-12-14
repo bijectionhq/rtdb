@@ -5,8 +5,8 @@
         "rust/crates/shard/src/test_support.rs",
         "rust/crates/shard/src/multi/tests.rs",
         "rust/crates/shard/src/multi/tests/**/*.rs",
-        "rust/crates/shard/src/owner/tests.rs",
-        "rust/crates/shard/src/owner/tests/**/*.rs",
+        "rust/crates/writer/src/pipeline/tests/differential.rs",
+        "rust/crates/writer/src/pipeline/tests/differential/**/*.rs",
         "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "paths": [
