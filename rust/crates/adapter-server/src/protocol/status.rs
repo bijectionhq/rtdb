@@ -548,7 +548,7 @@ pub(crate) fn unknown_transport_status(message: impl Into<String>, effect: Refus
 }
 
 pub(crate) fn has_terminal_status(headers: &http::HeaderMap) -> bool {
-    Status::from_header_map(headers).is_some()
+    headers.contains_key("grpc-status")
 }
 
 pub fn cancelled_status(effect: RefusalEffect) -> Status {
