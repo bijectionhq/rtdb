@@ -253,29 +253,9 @@ pub fn decimal_coefficient_fits(precision: u8, coefficient: i128) -> bool {
     (1..=38).contains(&precision) && coefficient.unsigned_abs() < 10_u128.pow(u32::from(precision))
 }
 
-pub const FLOAT_NAN_ORDER: u64 = u64::MAX;
-
-pub fn float_order(value: f64) -> u64 {
-    const SIGN: u64 = 1 << 63;
-    if value.is_nan() {
-        return FLOAT_NAN_ORDER;
-    }
-    let bits = value.to_bits();
-    if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
-}
-
-pub fn float_from_order(ordered: u64) -> f64 {
-    const SIGN: u64 = 1 << 63;
-    if ordered == FLOAT_NAN_ORDER {
-        return f64::NAN;
-    }
-    let bits = if ordered & SIGN != 0 {
-        ordered ^ SIGN
-    } else {
-        !ordered
-    };
-    f64::from_bits(bits)
-}
+pub use rtdb_value::float_order::{
+    F64_NAN_KEY as FLOAT_NAN_ORDER, f64_from_key as float_from_order, f64_key as float_order,
+};
 
 pub fn arrow<T: 'static>(array: &dyn Array) -> Result<&T> {
     array

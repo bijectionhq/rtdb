@@ -76,16 +76,7 @@ impl PartialOrd for TotalF64 {
 
 impl Ord for TotalF64 {
     fn cmp(&self, other: &Self) -> Ordering {
-        match (self.0.is_nan(), other.0.is_nan()) {
-            (true, true) => Ordering::Equal,
-            (true, false) => Ordering::Greater,
-            (false, true) => Ordering::Less,
-            (false, false) => {
-                let a = if self.0 == 0.0 { 0.0 } else { self.0 };
-                let b = if other.0 == 0.0 { 0.0 } else { other.0 };
-                a.total_cmp(&b)
-            }
-        }
+        crate::float_order::cmp_f64(self.0, other.0)
     }
 }
 

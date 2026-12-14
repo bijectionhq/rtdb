@@ -307,16 +307,7 @@ impl Value {
 
 fn size_overflow() -> Anomaly { Anomaly::from_code(crate::errors::VALUE_SIZE_OVERFLOW, "Retained value memory exceeds usize") }
 
-pub fn float_order(left: f64, right: f64) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-
-    match (left.is_nan(), right.is_nan()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) => left.total_cmp(&right),
-    }
-}
+pub use crate::float_order::cmp_f64 as float_order;
 
 #[cfg(test)]
 mod tests {
