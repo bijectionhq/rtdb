@@ -308,6 +308,43 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     drop(writer);
 }
 
+#[tokio::test(start_paused = true)]
+async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
+    use crate::{database_scope::ResumeSeat, scoped_head::RecordedCut};
+    use logkeeper_contract::Lsn;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(75));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let mut hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+
+    for cycle in 0u8..32 {
+        let segment = hot.value.segment().unwrap();
+        let fence = log.maintenance.fence(&segment).await.unwrap();
+        let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
+        let park = Next::Park { root: Bytes::from_static(b"root"), through, chain, last_masking: Lsn(0) };
+        let parked = log.seal_parked(hot.version, park, RecordedCut::default()).await.unwrap();
+        assert_eq!(registers.preparation_counts(&log.db).await, (hot.version.0, 1));
+
+        let cold = log.observe_head().await.unwrap();
+        assert_eq!(cold.head, parked);
+        log.begin_resume(&cold, Bytes::copy_from_slice(&[cycle])).await.unwrap();
+        let selected = log.observe_head().await.unwrap();
+        let ResumeSeat::Installed { head, writer } = log.resume_seat_at(&selected).await.unwrap()
+            else { panic!("expected a new seat"); };
+        assert_eq!(registers.preparation_counts(&log.db).await, (selected.head.version.0, 1));
+        assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
+        let installed = log.observe_head().await.unwrap();
+        hot = log.complete_resume(&installed, Bytes::copy_from_slice(&[cycle])).await.unwrap();
+        drop(writer);
+    }
+}
+
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {
     rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),

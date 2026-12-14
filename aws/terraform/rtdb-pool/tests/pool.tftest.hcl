@@ -176,9 +176,9 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   assert {
     condition = (
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Resource) ==
-      toset(["${var.cell.registers_arn}/head/main/*"]) &&
+      toset(["${var.cell.registers_arn}/head/main/*", "${var.cell.registers_arn}/head-annex/main/*"]) &&
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Resource) ==
-      toset(["${var.cell.registers_arn}/head/main/*"]) &&
+      toset(["${var.cell.registers_arn}/head/main/*", "${var.cell.registers_arn}/head-annex/main/*"]) &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
     )

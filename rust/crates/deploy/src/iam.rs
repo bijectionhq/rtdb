@@ -19,7 +19,7 @@
 use rtdb_blob::REGISTER_SPACE_PREFIX;
 use rtdb_cell::records::ControlFamily;
 use rtdb_identity::accounts::CELL_ACCOUNTS;
-use rtdb_log::scoped_head::HeadCensus;
+use rtdb_log::scoped_head::{HEAD_ANNEX_PREFIX, HeadCensus};
 use rtdb_store::register::{GrantClass, ScopeKind};
 use serde_json::{Map, Value, json};
 
@@ -178,8 +178,10 @@ pub enum Resource {
     Scoped { kind: ScopeKind, reach: Reach, tail: String },
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
+    AllHeadAnnexes,
     /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
+    DomainHeadAnnexes,
     /// Logkeeper's keeper hints `hint/<cell>/*`.
     Hints,
 }
@@ -279,7 +281,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
     if matches!(principal, Principal::Node | Principal::Follower) {
         statements.push(Statement::allow(
             format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"],
-            vec![Resource::DomainHeads, Resource::Hints], None,
+            vec![Resource::DomainHeads, Resource::DomainHeadAnnexes, Resource::Hints], None,
         ));
         let every = |kind, reach| Resource::Scoped { kind, reach, tail: "*".into() };
         statements.push(Statement::allow(
@@ -291,7 +293,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
     }
     if principal == Principal::Node {
         statements.push(Statement::allow(
-            "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads], Some(Condition::CreateOnly),
+            "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly),
         ));
         statements.push(head_swap());
     }
@@ -315,6 +317,10 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             vec![Resource::AllHeadObjects], None,
         ));
         statements.push(Statement::allow(
+            "ControlTerminalHeadAnnex".into(), vec!["s3:GetObject"],
+            vec![Resource::AllHeadAnnexes], None,
+        ));
+        statements.push(Statement::allow(
             "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
                 Resource::Root(HeadCensus::PREFIX),
@@ -335,7 +341,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
 
 fn head_swap() -> Statement {
     Statement::allow(
-        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads], Some(Condition::CompareAndSwap),
+        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CompareAndSwap),
     )
 }
 
@@ -394,7 +400,7 @@ pub fn bucket_statements() -> Vec<Statement> {
     let revocations = cell_fence_family(ControlFamily::TerminalPrincipalRevocation);
     vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
-        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects], Condition::Unconditional),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
         Statement::deny("DenyForeignTerminalPrincipalRevocationWrites", vec!["s3:PutObject"], vec![revocations.clone()], Condition::OutsideControl),
@@ -521,6 +527,8 @@ impl Resource {
                 scopes.into_iter().map(|scope| format!("{REGISTER_SPACE_PREFIX}/rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
             }
             Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],
+            Self::AllHeadAnnexes => vec![format!("{HEAD_ANNEX_PREFIX}*")],
+            Self::DomainHeadAnnexes => vec![format!("{HEAD_ANNEX_PREFIX}{}/*", facts.domain)],
             Self::DomainHeads => vec![format!("head/{}/*", facts.domain)],
             Self::Hints => vec![format!("hint/{}/*", facts.cell)],
         }
@@ -618,6 +626,8 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
         Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/cell/${{cell}}/{}", literal(tail))),
         Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/domain/${{domain}}/{}", literal(tail))),
         Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),
+        Resource::AllHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}*")),
+        Resource::DomainHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}${{domain}}/*")),
         Resource::DomainHeads => one("head/${domain}/*".into()),
         Resource::Hints => one("hint/${cell}/*".into()),
     }

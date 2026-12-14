@@ -435,7 +435,7 @@
         "rust/crates/log/src/scoped_head/annex_records.rs"
       ],
       "require": {
-        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*self\\.put_immutable\\(&key, Bytes::copy_from_slice\\(&control\\.digest\\)\\)\\.await.*?async fn require_prepared_resume\\(.*?self\\.prepared_resume\\(envelope, control\\)\\.await\\?.*?async fn prepared_resume\\(.*?let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*let Some\\(\\(bytes, _\\)\\) = self\\.store\\.get\\(&key\\)\\.await\\?.*?if bytes\\.as_ref\\(\\) != control\\.digest\\.as_slice\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*self\\.prepare_seal_record\\(envelope\\.db\\(\\), envelope\\.expected\\(\\), envelope\\.digest\\(\\), &control\\.digest\\)\\.await.*?async fn require_prepared_resume\\(.*?self\\.prepared_resume\\(envelope, control\\)\\.await\\?.*?async fn prepared_resume\\(.*?records\\.get\\(envelope\\.expected\\(\\), envelope\\.digest\\(\\)\\).*?if bytes != control\\.digest\\.as_slice\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
       }
     }
   ]

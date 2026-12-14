@@ -108,6 +108,10 @@ value SegmentGenesis {
 -- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
 -- While the installed Resume remains the latest logical seal, its exact seal retry replays the original Hot outcome without issuing another writer capability.
 -- A fresh Resume seat against a Hot head receives the typed Resume refusal.
+-- Park and Resume preparation records are immutable within the database's tagged preparation object.
+-- The exact predecessor of a published seal authorizes removal of preparations at strictly smaller versions through a conditional write of that object.
+-- A pending restore permits retirement only from its published base until the working head is exposed.
+-- Fence recovery lists only head objects and opens annex records by address.
 
 value BatchSeal {
     segment: SegmentId

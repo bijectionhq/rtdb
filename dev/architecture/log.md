@@ -26,10 +26,13 @@ Legacy AZ-name rosters cannot be opened as hosted segments or validated from arc
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
 A lost CAS reads back the head and returns its refusal, allowing an ordinary caller to reprepare only after checking an annex-only move on the same logical seal.
-RTDB stages the Park cut create-only in the database's keeper annex namespace, with an address bound to the predecessor, root, position, chain and annex.
+RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain and annex.
 The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
 Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
 The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.
+The preparation object's compare-and-swap removes entries whose version is strictly before the predecessor of a published seal and advances its retirement watermark.
+A private restore uses its published base for this bound until it exposes its working head.
+The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.
 The fenced-cut judge reports a definite validation failure as `RegisterError::Refused` before publishing the replacement.
 Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code and detail after the first refused put.
 An authenticated frame with a retired critical opening returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to the existing `rtdb/frame-extension-unsupported` anomaly.

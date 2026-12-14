@@ -1,5 +1,7 @@
 //! Immutable bytes reached by a keeper head annex.
 
+use std::collections::BTreeMap;
+
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -7,16 +9,47 @@ use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
 
 const NEUTRAL: &[u8] = b"rtdb/annex-neutral/v1\0";
 
+/// Evidence and preparation objects are outside the head census prefix.
+pub const HEAD_ANNEX_PREFIX: &str = "head-annex/";
+
+fn annex_prefix(db: &DbRef) -> String {
+    let head = head_key(db);
+    format!("{}{}", HEAD_ANNEX_PREFIX, &head[HeadCensus::PREFIX.len()..])
+}
+
 pub fn control_record_key(db: &DbRef, digest: Digest32) -> String {
-    format!("{}/annex/{}", head_key(db), rtdb_value::ordered_hex::hex_bytes(&digest))
+    format!("{}/{}", annex_prefix(db), rtdb_value::ordered_hex::hex_bytes(&digest))
+}
+
+fn preparations_key(db: &DbRef) -> String {
+    format!("{}/seal-preparations", annex_prefix(db))
+}
+
+/// Each immutable preparation is addressed by predecessor and digest within the database's tagged object.
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+struct SealPreparations {
+    retired_before: u64,
+    drafts: BTreeMap<u64, BTreeMap<String, Vec<u8>>>,
+}
+
+impl SealPreparations {
+    fn retire(&mut self, predecessor: HeadVersion) -> bool {
+        if predecessor.0 <= self.retired_before { return false; }
+        self.drafts = self.drafts.split_off(&predecessor.0);
+        self.retired_before = predecessor.0;
+        true
+    }
+
+    fn get(&self, predecessor: HeadVersion, digest: Digest32) -> Option<&[u8]> {
+        self.drafts.get(&predecessor.0)?.get(&rtdb_value::ordered_hex::hex_bytes(&digest)).map(Vec::as_slice)
+    }
 }
 
 /// The cut's address binds the exact head revision, root, position, chain and committed annex.
-fn parked_cut_key(db: &DbRef, expected: HeadVersion, root: Bytes, through: Lsn, chain: Digest32, annex: &Bytes) -> String {
+fn parked_cut_digest(db: &DbRef, expected: HeadVersion, root: Bytes, through: Lsn, chain: Digest32, annex: &Bytes) -> Digest32 {
     // The keeper may raise the masking mark when it certifies the cut. The cut is independent of that mark.
     let cut = Next::Park { root, through, chain, last_masking: Lsn(0) };
-    let digest = SealEnvelope::new(db, expected, cut).with_annex(annex.clone()).digest();
-    control_record_key(db, digest)
+    SealEnvelope::new(db, expected, cut).with_annex(annex.clone()).digest()
 }
 
 /// Opens the exact content-addressed body selected by a head.
@@ -49,24 +82,85 @@ impl ScopedHeadRegisters {
         Ok(digest)
     }
 
+    #[cfg(test)]
+    pub(crate) async fn preparation_counts(&self, db: &DbRef) -> (u64, usize) {
+        let (records, _) = self.read_preparations(&preparations_key(db)).await.unwrap();
+        (records.retired_before, records.drafts.values().map(BTreeMap::len).sum())
+    }
+
+    async fn read_preparations(&self, key: &str) -> Result<(SealPreparations, Condition), RegisterError> {
+        let Some((bytes, tag)) = self.store.get(key).await? else {
+            return Ok((SealPreparations::default(), Condition::Absent));
+        };
+        let records = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
+        Ok((records, Condition::Matches(tag)))
+    }
+
+    async fn update_preparations(
+        &self, db: &DbRef, update: impl Fn(&mut SealPreparations) -> Result<bool, RegisterError>,
+    ) -> Result<(), RegisterError> {
+        let key = preparations_key(db);
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
+            let (mut records, condition) = self.read_preparations(&key).await?;
+            if !update(&mut records)? { return Ok(()); }
+            let bytes = serde_json::to_vec(&records).map_err(|_| malformed())?;
+            match self.commit_head(&key, bytes.into(), condition).await {
+                Ok(_) => return Ok(()),
+                Err(RegisterError::Lost) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(RegisterError::Busy)
+    }
+
+    async fn prepare_seal_record(
+        &self, db: &DbRef, predecessor: HeadVersion, digest: Digest32, body: &[u8],
+    ) -> Result<(), RegisterError> {
+        let published = match self.store.get(&head_key(db)).await? {
+            None => HeadVersion(0),
+            Some((bytes, _)) => {
+                let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |restore| restore.base);
+                let (_, _, _, _, last_seal) = decode(base).ok_or_else(malformed)?;
+                HeadVersion(last_seal.0.checked_sub(1).ok_or_else(malformed)?)
+            }
+        };
+        let digest = rtdb_value::ordered_hex::hex_bytes(&digest);
+        self.update_preparations(db, |records| {
+            let retired = records.retire(published);
+            if predecessor.0 < records.retired_before { return Err(RegisterError::Lost); }
+            let drafts = records.drafts.entry(predecessor.0).or_default();
+            if let Some(record) = drafts.get(&digest) {
+                if record.as_slice() != body { return Err(malformed()); }
+                return Ok(retired);
+            }
+            drafts.insert(digest.clone(), body.to_vec());
+            Ok(true)
+        }).await
+    }
+
+    /// The published seal's exact predecessor bounds retirement even when a private restore can still roll back.
+    pub(super) async fn retire_seal_preparations(&self, db: &DbRef, predecessor: HeadVersion) {
+        let _ = self.update_preparations(db, |records| Ok(records.retire(predecessor))).await;
+    }
+
     pub(crate) async fn prepare_park_cut(&self, envelope: &SealEnvelope, cut: RecordedCut) -> ReadResult<()> {
         let (Next::Park { root, through, chain, .. }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
             return Err(Refusal::InvalidBasis);
         };
         let cut = if *through == Lsn(0) { RecordedCut::default() } else { cut };
         if cut.pending.is_some() { return Err(Refusal::InvalidBasis); }
-        let key = parked_cut_key(envelope.db(), envelope.expected(), root.clone(), *through, *chain, annex);
+        let digest = parked_cut_digest(envelope.db(), envelope.expected(), root.clone(), *through, *chain, annex);
         let mut bytes = Vec::new();
         encode_cut(&mut bytes, cut);
-        self.put_immutable(&key, bytes.into()).await.map_err(read_error)
+        self.prepare_seal_record(envelope.db(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
     pub(super) async fn open_park_cut(
         &self, db: &DbRef, expected: HeadVersion, image: &logkeeper_contract::ColdImage, annex: &Bytes,
     ) -> Result<RecordedCut, RegisterError> {
-        let key = parked_cut_key(db, expected, image.root.clone(), image.cut.through, image.cut.chain, annex);
-        let (bytes, _) = self.store.get(&key).await?.ok_or(RegisterError::Ambiguous)?;
-        let mut body = bytes.as_ref();
+        let digest = parked_cut_digest(db, expected, image.root.clone(), image.cut.through, image.cut.chain, annex);
+        let (records, _) = self.read_preparations(&preparations_key(db)).await?;
+        let mut body = records.get(expected, digest).ok_or(RegisterError::Ambiguous)?;
         let cut = decode_cut(&mut body).ok_or_else(malformed)?;
         if !body.is_empty() || cut.pending.is_some() || (image.cut.through == Lsn(0) && cut != RecordedCut::default()) {
             return Err(malformed());
@@ -76,8 +170,7 @@ impl ScopedHeadRegisters {
 
     pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: ControlDigest) -> Result<(), RegisterError> {
         self.open_control(envelope.db(), control).await?;
-        let key = control_record_key(envelope.db(), envelope.digest());
-        self.put_immutable(&key, Bytes::copy_from_slice(&control.digest)).await
+        self.prepare_seal_record(envelope.db(), envelope.expected(), envelope.digest(), &control.digest).await
     }
 
     pub(super) async fn require_prepared_resume(
@@ -89,9 +182,9 @@ impl ScopedHeadRegisters {
     pub(crate) async fn prepared_resume(
         &self, envelope: &SealEnvelope, control: ControlDigest,
     ) -> Result<bool, RegisterError> {
-        let key = control_record_key(envelope.db(), envelope.digest());
-        let Some((bytes, _)) = self.store.get(&key).await? else { return Ok(false); };
-        if bytes.as_ref() != control.digest.as_slice() { return Err(malformed()); }
+        let (records, _) = self.read_preparations(&preparations_key(envelope.db())).await?;
+        let Some(bytes) = records.get(envelope.expected(), envelope.digest()) else { return Ok(false); };
+        if bytes != control.digest.as_slice() { return Err(malformed()); }
         Ok(true)
     }
 

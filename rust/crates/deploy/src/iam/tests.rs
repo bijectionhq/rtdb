@@ -174,7 +174,7 @@ fn the_bucket_denies_every_unconditional_register_or_head_put() {
     assert_eq!(deny["Effect"], json!("Deny"));
     assert_eq!(deny["Principal"], json!("*"));
     assert_eq!(strings(&deny["Action"]), ["s3:PutObject"]);
-    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*")]);
+    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*"), format!("{REGISTERS}/head-annex/*")]);
     assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
 }
 
@@ -343,10 +343,15 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let node = section(Some("p1"), "node");
     let read = statement(&node, "NodeKeeperHeadsAndHints");
     assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
-    assert_eq!(strings(&read["Resource"]), [format!("{REGISTERS}/head/d1/*"), format!("{REGISTERS}/hint/c1/*")]);
+    assert_eq!(strings(&read["Resource"]), [format!("{REGISTERS}/head/d1/*"), format!("{REGISTERS}/head-annex/d1/*"), format!("{REGISTERS}/hint/c1/*")]);
 
-    for (domain, expected) in [("d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]), ("d2", vec![])] {
-        let key = format!("{REGISTERS}/head/{domain}/db");
+    for (namespace, domain, expected) in [
+        ("head", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
+        ("head", "d2", vec![]),
+        ("head-annex", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
+        ("head-annex", "d2", vec![]),
+    ] {
+        let key = format!("{REGISTERS}/{namespace}/{domain}/db");
         let writes = node.iter().filter(|statement| {
             statement["Effect"] == "Allow"
                 && strings(&statement["Action"]).iter().any(|action| action == "s3:*" || action == "s3:PutObject" || action.starts_with("s3:Delete"))
@@ -443,6 +448,12 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
     let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
     assert_eq!(pattern, format!("{REGISTERS}/{}*", HeadCensus::PREFIX));
     assert!(covers(&pattern, &format!("{REGISTERS}/{key}")));
+    let evidence = rtdb_log::scoped_head::control_record_key(&address, [0; 32]);
+    assert!(!evidence.starts_with(HeadCensus::PREFIX));
+    let annex = statement(&control, "ControlTerminalHeadAnnex");
+    assert_eq!(strings(&annex["Action"]), ["s3:GetObject"]);
+    assert_eq!(strings(&annex["Resource"]), [format!("{REGISTERS}/head-annex/*")]);
+    assert!(covers(&format!("{REGISTERS}/head-annex/*"), &format!("{REGISTERS}/{evidence}")));
 }
 
 #[test]

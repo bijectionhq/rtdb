@@ -468,9 +468,12 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   assert {
     condition = length(local.member_heads.node) == 6 && length(local.member_heads.follower) == 2 && alltrue([
       for statement in local.member_register_policy :
-      toset(statement.Resource) == toset([
-        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : "${local.registers_arn}/head/${var.node_pools[pool]}/*"
-      ]) &&
+      toset(statement.Resource) == toset(flatten([
+        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
+          "${local.registers_arn}/head/${var.node_pools[pool]}/*",
+          "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*",
+        ]
+      ])) &&
       length(distinct([for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[pool]])) == 1 &&
       statement.Condition.Null["s3:if-match"] == "false" &&
       statement.Condition.StringEquals["aws:PrincipalOrgID"] == local.member_org

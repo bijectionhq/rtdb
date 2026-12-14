@@ -1,5 +1,5 @@
 mod annex_records;
-pub use annex_records::{checked_control_body, control_record_key};
+pub use annex_records::{HEAD_ANNEX_PREFIX, checked_control_body, control_record_key};
 
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -409,11 +409,7 @@ impl HeadCensus {
     }
 
     pub async fn keys(&self) -> Result<Vec<String>, Refusal> {
-        let mut keys = self.bucket.list(Self::PREFIX).await.map_err(read_error)?;
-        keys.retain(|key| !key.rsplit_once("/annex/").is_some_and(|(head, digest)| {
-            head.split('/').count() == 4 && digest.len() == 64
-        }));
-        Ok(keys)
+        self.bucket.list(Self::PREFIX).await.map_err(read_error)
     }
 
     pub async fn read_key(&self, cell: &logkeeper_contract::CellId, key: &str) -> ReadResult<(logkeeper_contract::DbId, HeadObservation)> {
@@ -956,6 +952,7 @@ impl ScopedHeadRegisters {
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
             Condition::Matches(tag),
         ).await.map_err(read_error).map_err(crate::log_error)?;
+        self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
         Ok(())
     }
 
@@ -984,6 +981,7 @@ impl ScopedHeadRegisters {
         let birth = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
         self.write_head(&key, encode_with_birth(pending.predecessor_epoch, cut, raw, birth, last_seal),
             Condition::Matches(tag)).await.map_err(read_error)?;
+        self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
         Ok(())
     }
 
@@ -1584,12 +1582,17 @@ impl ScopedHeadRegisters {
                 false
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
-            if resumed || prepared.is_some()
+            let tag = if resumed || prepared.is_some()
                 && before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
             {
-                return self.commit_head(key, encoded, condition).await;
+                self.commit_head(key, encoded, condition).await?
+            } else {
+                self.write_head(key, encoded, condition).await?
+            };
+            if let Some((predecessor, ..)) = before {
+                self.retire_seal_preparations(&next.db, predecessor.version).await;
             }
-            self.write_head(key, encoded, condition).await
+            Ok(tag)
         })
     }
 }

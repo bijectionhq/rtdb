@@ -13,7 +13,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads\\],\\ Some\\(Condition::CompareAndSwap\\)"
+        "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainHeadAnnexes\\],\\ Some\\(Condition::CompareAndSwap\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads\\],\\ Some\\(Condition::CreateOnly\\)"
+        "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainHeadAnnexes\\],\\ Some\\(Condition::CreateOnly\\)"
       }
     },
     {

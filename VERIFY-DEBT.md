@@ -7061,3 +7061,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal`.
 - Qualify replay across a lost keeper reply, Resume completion, and simultaneous seat attempts through Cell.
+
+## PC-D18 Wave 3 · bounded keeper preparation and census
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib many_park_resume_cycles_retain_only_the_current_seal_preparation` and `cargo test --locked -p rtdb-log --lib prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
+- Rerun the affected deploy IAM render and Terraform policy fixtures; verify retirement under a lost tag, ambiguous write reply and cancellation of private Restore.
