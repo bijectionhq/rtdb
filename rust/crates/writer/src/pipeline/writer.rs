@@ -2479,7 +2479,7 @@ mod waiting_tests {
         use rtdb_typed::{
             filter::{Predicate, ValidSelect},
             model::TableName,
-            reservation::{AfterConflict, DecidingConflict, Footprint, Limits, Ticket, Turn},
+            reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Ticket, Turn},
             submit::Evidence,
         };
         use rtdb_value::coord::{DatabaseId, LogId};
@@ -2488,9 +2488,11 @@ mod waiting_tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
-        writer.local_turns().set_limits(Limits {
-            outstanding: NonZeroU32::new(4).unwrap(), attempt_lease_micros: NonZeroU64::new(1000).unwrap(),
-        });
+        let lease = NonZeroU64::new(1_000).unwrap();
+        writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+            attempt_lease_micros: lease,
+            stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: lease },
+        }));
         let head = writer.head();
         let basis = head.cut().basis;
         let predicate = Predicate {
@@ -2501,7 +2503,7 @@ mod waiting_tests {
             database: basis.database_id(), principal: [3; 32], scope: [1; 32],
             incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
         }, vec![Footprint::Predicate(predicate)]);
-        let deadline = Timestamp(head.cut().system_time.0 + 500);
+        let deadline = Timestamp(writer.reservation_now().0 + 500);
         let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
 
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
