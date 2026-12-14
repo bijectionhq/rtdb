@@ -1,6 +1,5 @@
 -- allium: 3
--- Trust subsystem: generic issuer, credential validation, Principal rights, capability proofs,
--- protected-read token authority, and key-custody scoping.
+-- The trust subsystem owns credential validation, principal rights, capability proofs, and signing custody scoping.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
 -- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.
 -- The revocation is independent of credential expiry and grant-root rotation.
@@ -14,105 +13,115 @@
 
 use "./history.allium" as history
 
-value PrincipalId {
+enum Right {
+    read
+    write
+    handoff_writer
+    read_footprint
+    read_protected
+    span
+    retire_pool
+}
+
+value RootCeiling {
+    coverage: String
+    rights: Set<Right>
+}
+
+value GrantRoot {
+    id: String
+    version: Integer
+    ceiling: RootCeiling
+    rule: RootRule
+}
+
+value RootSet {
+    cell: String
+    version: Integer
+    roots: Set<GrantRoot>
+}
+
+value PoolSigner {
+    pool: String
+    version: Integer
+    public_key: String
+}
+
+value PoolRoots {
+    cell_roots: RootSet
+    pool: String
+    signer: PoolSigner?
+    fresh_until: Integer
+}
+
+value RootRef {
+    kind: String
+    operator_id: String?
+    pool: String?
+}
+
+value Chain {
+    cell: String
+    root: RootRef
+    root_version: Integer
+    delegations: List<CapabilityLink>
+    leaf: CapabilityLink
+}
+
+value AccountIdentity {
+    issuer: String?
     subject: String
 }
 
-value PoolId {
-    name: String
-}
-
-enum Right {
-    read_data
-    write_data
-    read_heads
-    read_footprint
-    admin_lifecycle
-    retire_pool
-    admin_erasure
-}
-
-value LabelScope {
-    labels: Set<String>
-    unscoped: Boolean
-}
-
-value CapabilityToken {
-    principal: PrincipalId
-    pool: PoolId
-    database: history/DatabaseId?
-    rights: Set<Right>
-    scope: LabelScope
-    expires_at_micros: Integer
-    key_generation: Integer
-}
-
-entity TrustAuthority {
-    trusted_issuers: Set<String>
-    active_token_gen: Integer
-    retired_token_gens: Set<Integer>
-    revoked_principals: Set<PrincipalId>
-
-    invariant ActiveTokenGenNotRetired {
-        not retired_token_gens.contains(active_token_gen)
-    }
-}
-
-entity AuthorizedAction {
+entity Principal {
     -- Qualification checks that each reachable Permit constructor is approved for the active deployment profile and entrypoint origin.
     -- Client paths cannot construct host maintenance authority.
     -- Public health and discovery paths reach only public release and facts from their public source.
-    token: CapabilityToken
-    required_right: Right
-    target_pool: PoolId
-    target_database: history/DatabaseId?
+    authority: String
+    account: AccountIdentity?
+    account_proved: Boolean
+    chain: Chain?
+    admitting_pool: String?
     admitted: Boolean
 }
 
 ---- Rules
 
-rule AdmitAuthorizedAction {
-    -- Every operation requires a non-revoked principal, matching pool and database scope, unretired token generation, unexpired deadline, and the required right.
-    when: ActionAdmitted(authority, action, now_micros)
-    requires: not authority.revoked_principals.contains(action.token.principal)
-        and not authority.retired_token_gens.contains(action.token.key_generation)
-        and now_micros < action.token.expires_at_micros
-        and action.token.pool == action.target_pool
-        and (action.token.database == null or action.token.database == action.target_database)
-        and action.token.rights.contains(action.required_right)
+rule ChainUsesTheInstalledRoot {
+    -- A pool observes its cell's root set and its own public signer slot.
+    -- The root set version increases on publication and each definition records the set version that installed it.
+    -- A removed or replaced definition cannot admit an older chain under its former version.
+    -- The first link satisfies the installed root rule and ceiling.
+    -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
+    when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
+    requires: chain.cell == roots.cell_roots.cell and monotonic_now < roots.fresh_until
+    requires: chain.leaf.subject_key == connection.proved_key and now < chain.leaf.expires_at
+    requires: (chain.root.kind == "operator" and roots.cell_roots.roots.any(root =>
+        root.id == chain.root.operator_id and root.version == chain.root_version))
+        or (chain.root.kind == "pool_signer" and chain.root.pool == roots.pool
+            and roots.signer != null and roots.signer.version == chain.root_version)
 
     ensures:
-        action.admitted = true
+        chain.admitted = true
 }
 
-rule RefuseUnauthorizedOrExpiredAction {
-    when: ActionAdmitted(authority, action, now_micros)
-    requires: authority.revoked_principals.contains(action.token.principal)
-        or authority.retired_token_gens.contains(action.token.key_generation)
-        or now_micros >= action.token.expires_at_micros
-        or action.token.pool != action.target_pool
-        or not action.token.rights.contains(action.required_right)
+rule ConfiguredLoginSelectsAccountGrants {
+    -- A configured principal receives the grants of the named or proved account for the requested database.
+    -- The exact database grant takes precedence over its wildcard.
+    when: ConfiguredLoginAdmitted(principal, account)
+    requires: principal.authority == "configured" and principal.account == account and principal.chain == null
 
     ensures:
-        action.admitted = false
+        principal.admitted = true
 }
 
-rule RotateTokenKeyGeneration {
-    -- New sealed tokens use the latest published generation; retired generations refuse with erased-under-view.
-    when: TokenKeyRotated(authority, next_gen)
-    requires: next_gen > authority.active_token_gen
-
-    ensures:
-        authority.active_token_gen = next_gen
-}
-
-rule RetireTokenKeyGeneration {
-    when: TokenKeyRetired(authority, old_gen)
-    requires: old_gen < authority.active_token_gen
-
-    ensures:
-        authority.retired_token_gens = authority.retired_token_gens.add(old_gen)
-}
+-- One observation reads the cell set and signer slot together and advances the monitor's register positions.
+-- A refresh requested by admission and a scheduled backstop use the same register read.
+-- A notification can raise the minimum acceptable versions and stale the old observation.
+-- Reads that fail or time out leave the monitor stale until a successful observation reaches the required versions.
+-- A follower publishes verification material before opening a matching signer in custody.
+-- The register read and signer opening share a one-second deadline.
+-- Signing requires a signer opened from custody whose public slot still agrees with a fresh observation.
 
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
 -- External grants admit outbound HTTP and HTTPS origins according to the configured egress policy and refuse instance metadata.
@@ -128,10 +137,6 @@ rule RetireTokenKeyGeneration {
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
--- Server composition binds the selected OTLP and Azure Monitor exports to separate exact endpoints and connection pools before either exporter starts.
--- Each exporter can POST its own content type to its bound endpoint with fixed response and exchange bounds.
--- HTTPS uses the configured anchors and endpoint hostname, while an explicitly selected HTTP development endpoint has its own plaintext grant.
--- Neither export grant admits instance metadata or follows redirects.
 -- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
 -- The AWS issuer admits a keeper through the cell's configured EC2 instance role and uses the instance ID from the IAM-authenticated role session.
 -- A keeper's signed CSR carries exactly one urn:logkeeper:zone:<id>, read from IMDS placement/availability-zone-id.
@@ -246,23 +251,12 @@ rule RetireTokenKeyGeneration {
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.
 -- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
 -- SQL GRANT and REVOKE confer no authority and refuse as Unsupported.
--- The host health HTTP listener defaults to loopback when its host is omitted or null.
--- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.
--- Reaching a bound health listener establishes startup and liveness, and its shutdown signal ends readiness.
--- Status, bodies, headers and request work depend only on public listener state, even when the private default attachment fails or is absent.
--- The host serves metrics and system operations only through a loopback-bound health listener to known loopback peers.
--- Each such request proves a configured account using the client authentication rules for Password or Client Credentials.
--- A Prometheus reply includes a database-labelled series only when the caller has Read over all labels and the current attachment admits the caller.
--- A Prometheus reply includes a series with an empty or absent database label only when the caller has Control on the system database.
 -- Control is a configured whole-database right independent of data rights.
 -- The password-authenticated single-root account has Control, and other configured accounts require an explicit all-label Control grant.
--- FinishBlock requires exactly one named database, Control, and admission to that attachment before requesting any flush.
--- Unknown and inaccessible FinishBlock targets yield the same public refusal.
 
 rule OidcConfersOnlyConfiguredAccess {
     -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.
     -- The configured issuer supplies the trust anchors used on every exchange.
-    -- The AWS issuer's separate ACM PCA connection uses an exact Infrastructure grant and its own pinned HTTPS trust anchors.
     -- OIDC startup requires a nonempty configured audience, and each login and renewal requires a matching UserInfo `aud`.
     -- An access token response requires a positive, representable `expires_in` in seconds.
     -- Validity ends at equality with the monotonic token-request start plus `expires_in`, without any extension for clock skew.
@@ -287,6 +281,11 @@ enum Access {
 
 value CapabilityLink {
     root_id: String
+    root_version: Integer
+    coverage: String
+    subject_key: String?
+    delegate_key: String?
+    expires_at: Integer
     rights: Set<Right>
     access: Set<Access>?
     signer_keys: Set<String>
@@ -425,7 +424,6 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Typed and native visibility declarations use the same catalog admission; a table establishes a stable visibility column before it has rows.
 -- Omitting visibility from a later typed definition keeps its existing declaration.
 -- Typed read definitions report the catalog visibility at their read cut.
--- The kernel's sys.held is governed by its intrinsic _place at every cut, including for a held copy at an empty place.
 -- A missing, empty, or invalid label on a governed table does not make its row public.
 -- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
 -- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
@@ -601,14 +599,18 @@ rule PoolSignerIsThePoolsOwn {
 }
 
 rule ChainNeedsNoLoginRule {
-    -- A capability chain is authority, not a login: on pgwire (`rtdb.capability_chain`) and Flight SQL (`x-rtdb-capability-chain`) it is admitted under the node's trust roots against the key the connection proved, whether or not `authn` has a rule matching the connection.
-    -- With no matching rule, or a rule that only names an account, the principal is key-only; a matched rule whose method proves an account makes that account the chain's bearer, and a matched rule whose method fails refuses the connection.
+    -- A chain is admitted under the node's trust roots against the connection key on pgwire, gRPC and Flight SQL even without a matching authentication rule.
+    -- With no matching rule or a name-only rule, the principal is key-only.
+    -- A matched rule whose method proves an account makes the account the chain's bearer.
+    -- A matched rule whose method fails refuses the connection.
     -- A node whose `authn` has no users and no rules therefore admits exactly the chains of its cell's registered roots and its own pool's signer, and nothing else.
     when: ChainLoginRequested(connection, chain, rule)
     requires: connection.proved_key != null and chain.leaf.subject_key == connection.proved_key and (chain.root in connection.node.cell.roots or chain.root == connection.node.pool.signer)
 
     ensures:
         connection.principal.authority = "capability"
+        connection.principal.chain = chain
+        connection.principal.admitting_pool = connection.node.pool
 }
 
 rule NodeIdentityRenewsBeforeTheCaLimit {
@@ -626,16 +628,16 @@ rule NodeIdentityRenewsBeforeTheCaLimit {
 
 ---- Invariants
 
-invariant FootprintRightGrantsNoRowAccess {
-    -- Amendment 2: footprint metering uses read_footprint alone and never implies read_data.
-    for action in AuthorizedAction:
-        (action.admitted and action.required_right == read_data)
-            implies action.token.rights.contains(read_data)
+invariant AdmittedCapabilityPrincipalHasAChain {
+    for principal in Principal:
+        (principal.admitted and principal.authority == "capability")
+            implies principal.chain != null and principal.admitting_pool != null
 }
 
-invariant ScopedCredentialEnforcesScope {
-    for action in AuthorizedAction:
-        action.admitted implies (action.token.scope.unscoped or action.token.scope.labels.non_empty)
+invariant AdmittedConfiguredPrincipalHasAnAccount {
+    for principal in Principal:
+        (principal.admitted and principal.authority == "configured")
+            implies principal.account != null and principal.chain == null
 }
 
 -- R79 §3.6: SPAN occupies bit 5 of the rights set.

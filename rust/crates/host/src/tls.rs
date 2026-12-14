@@ -105,7 +105,7 @@ fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
 mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-    use rtdb_cell::grant_roots::{GrantRoots, GrantRotations, GrantSource};
+    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use crate::due_signing::DueSigningCustody;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
@@ -137,8 +137,7 @@ mod grant_rotation_tests {
         let node = || async {
             let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone()), home());
             let monitor = follower.freshness();
-            let rotations = GrantRotations::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone());
-            drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
+            drop(tokio::spawn(follower.follow(cancellation.clone())));
             monitor.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(1), async {
                 while monitor.signer().is_none() {

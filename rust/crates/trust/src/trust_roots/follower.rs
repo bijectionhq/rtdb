@@ -5,7 +5,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use super::{READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
-use crate::capability::{RootRegisterRead, RootRotationFeed, RootVersions, SignerCustody};
+use crate::capability::{RootRegisterRead, SignerCustody};
 
 pub struct TrustRootFollower<R, C> {
     cached: Arc<TrustRootFreshness>,
@@ -23,13 +23,6 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
         Arc::clone(&self.cached)
     }
 
-    async fn refresh(&self) -> Result<()> {
-        let started = self.monotonic.now();
-        let roots = self.read.current().await?;
-        self.cached.install(roots, started);
-        Ok(())
-    }
-
     async fn open_signer(&self) -> Result<()> {
         if self.cached.signer().is_some() {
             return Ok(());
@@ -39,105 +32,81 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
         self.cached.install_signer(signer)
     }
 
-    pub async fn follow(self, rotations: impl RootRotationFeed, cancellation: CancellationToken) {
+    pub async fn follow(self, cancellation: CancellationToken) {
         let step = ROOT_SET_REFRESH / 2;
         let mut next_backstop = self.monotonic.now();
-        let mut cursor = RootVersions::default();
         loop {
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.cached.refresh_requested.notified() => (),
-                _ = self.monotonic.sleep_until(next_backstop) => {
-                    next_backstop = self.monotonic.now().saturating_add(step);
-                }
-            };
-            let event = {
-                let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    event = rotations.after(cursor) => Ok(event),
-                    _ = self.monotonic.sleep_until(deadline) => Err(()),
-                }
-            };
-            let rotation = match event {
-                Ok(Ok(rotation)) => rotation,
-                Ok(Err(error)) => {
-                    self.cached.mark_stale();
-                    tracing::debug!(code = %error.code.name, "trust_root_feed_failed");
-                    None
-                }
-                Err(()) => {
-                    self.cached.mark_stale();
-                    tracing::debug!(code = "timeout", "trust_root_feed_failed");
-                    None
-                }
-            };
-            if let Some(versions) = rotation {
-                self.cached.observe_rotation(versions);
+                _ = self.monotonic.sleep_until(next_backstop) => (),
             }
-            let read = {
-                let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    read = self.refresh() => Ok(read),
-                    _ = self.monotonic.sleep_until(deadline) => Err(()),
-                }
-            };
-            match read {
-                Ok(Ok(())) => {
-                    if let Some(versions) = rotation.filter(|versions| self.cached.versions().reach(*versions)) {
-                        cursor = versions;
-                        tracing::debug!(cell = versions.cell, signer = versions.signer, "trust_root_rotation_observed");
-                    }
-                    let open = {
-                        let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
-                        tokio::select! {
-                            _ = cancellation.cancelled() => return,
-                            open = self.open_signer() => Ok(open),
-                            _ = self.monotonic.sleep_until(deadline) => Err(()),
-                        }
-                    };
-                    match open {
-                        Ok(Ok(())) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
-                        Ok(Err(error)) => tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable"),
-                        Err(()) => tracing::debug!(code = "timeout", "trust_root_signer_unavailable"),
-                    }
-                }
-                Ok(Err(error)) => {
-                    self.cached.mark_stale();
-                    tracing::debug!(code = %error.code.name, "trust_root_read_failed");
-                }
-                Err(()) => {
-                    self.cached.mark_stale();
-                    tracing::debug!(code = "timeout", "trust_root_read_failed");
+            // A refresh request during custody opening starts a new register read immediately.
+            loop {
+                let started = self.monotonic.now();
+                next_backstop = started.saturating_add(step);
+                if !self.refresh(started, &cancellation).await {
+                    break;
                 }
             }
         }
+    }
+
+    /// Returns true if another refresh was requested while opening the signer.
+    async fn refresh(&self, started: rtdb_effects::Tick, cancellation: &CancellationToken) -> bool {
+        let deadline = started.saturating_add(READ_TIMEOUT);
+        let roots = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return false,
+            read = self.read.current() => match read {
+                Ok(roots) => roots,
+                Err(error) => {
+                    self.cached.mark_stale();
+                    tracing::debug!(code = %error.code.name, "trust_root_read_failed");
+                    return false;
+                }
+            },
+            _ = self.monotonic.sleep_until(deadline) => {
+                self.cached.mark_stale();
+                tracing::debug!(code = "timeout", "trust_root_read_failed");
+                return false;
+            }
+        };
+        // The installed snapshot's versions are the cursor, regardless of what prompted the read.
+        self.cached.install(roots, started);
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => (),
+            _ = self.cached.refresh_requested.notified() => return true,
+            open = self.open_signer() => match open {
+                Ok(()) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
+                Err(error) => tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable"),
+            },
+            _ = self.monotonic.sleep_until(deadline) => {
+                tracing::debug!(code = "timeout", "trust_root_signer_unavailable");
+            }
+        }
+        false
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::{future::pending, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
     use rtdb_effects::{WallTime, deterministic::{DeterministicEffects, FaultPlan, Seed}};
     use rtdb_value::{names::{CellName, PoolName}, timestamp::Timestamp};
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::capability::{AccessTarget, LabelCoverage, PoolRoots, PoolSigner, RootSet};
+    use crate::capability::{AccessTarget, LabelCoverage, PoolRoots, PoolSigner, RootSet, RootVersions};
     use crate::rights::Right;
 
     struct Register(PoolRoots);
 
     impl RootRegisterRead for Register {
         async fn current(&self) -> Result<PoolRoots> { Ok(self.0.clone()) }
-    }
-
-    struct Rotations;
-
-    impl RootRotationFeed for Rotations {
-        async fn after(&self, _: RootVersions) -> Result<Option<RootVersions>> { Ok(None) }
     }
 
     struct Custody {
@@ -156,6 +125,102 @@ mod tests {
         }
     }
 
+    struct DelayedRegister {
+        clock: Arc<dyn Monotonic>,
+        current: Mutex<PoolRoots>,
+        reads: AtomicUsize,
+        delay: Duration,
+    }
+
+    impl RootRegisterRead for Arc<DelayedRegister> {
+        async fn current(&self) -> Result<PoolRoots> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.clock.sleep(self.delay).await;
+            Ok(self.current.lock().unwrap().clone())
+        }
+    }
+
+    struct PendingCustody(Arc<Semaphore>);
+
+    impl SignerCustody for PendingCustody {
+        async fn stage(&self, _: u64) -> Result<PoolSigner> {
+            panic!("the follower cannot stage a signer");
+        }
+
+        async fn open(&self, _: u64) -> Result<PoolSigner> {
+            struct Opening<'a>(&'a Semaphore);
+            impl Drop for Opening<'_> {
+                fn drop(&mut self) { self.0.add_permits(1); }
+            }
+            let _opening = Opening(&self.0);
+            pending().await
+        }
+    }
+
+    fn roots(version: u64) -> PoolRoots {
+        PoolRoots::new(
+            CellName::try_from("cell".to_owned()).unwrap(),
+            PoolName::try_from("pool".to_owned()).unwrap(),
+            RootSet::genesis(),
+            Some(PoolSigner::new(version, &[1; 32]).slot()),
+        )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_register_read_publishes_the_cursor_and_custody_uses_the_remaining_budget() {
+        let clock = rtdb_effects::system::monotonic();
+        let registers = Arc::new(DelayedRegister {
+            clock: Arc::clone(&clock), current: Mutex::new(roots(1)), reads: AtomicUsize::new(0),
+            delay: Duration::from_millis(750),
+        });
+        let expired = Arc::new(Semaphore::new(0));
+        let follower = TrustRootFollower::new(Arc::clone(&clock), Arc::clone(&registers), PendingCustody(Arc::clone(&expired)));
+        let monitor = follower.freshness();
+        let cancellation = CancellationToken::new();
+        let started = clock.now();
+        let task = tokio::spawn(follower.follow(cancellation.clone()));
+
+        let first = RootVersions { cell: 0, signer: 1 };
+        monitor.for_version(first).await.unwrap();
+        assert_eq!(monitor.versions(), first);
+        assert_eq!(registers.reads.load(Ordering::SeqCst), 1);
+        assert!(monitor.signer().is_none());
+
+        expired.acquire().await.unwrap().forget();
+        assert!(clock.now() - started < READ_TIMEOUT + Duration::from_millis(100));
+        assert!(monitor.observed().is_ok());
+
+        *registers.current.lock().unwrap() = roots(2);
+        let second = RootVersions { cell: 0, signer: 2 };
+        monitor.for_version(second).await.unwrap();
+        assert_eq!(monitor.versions(), second);
+        assert_eq!(registers.reads.load(Ordering::SeqCst), 2);
+
+        cancellation.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_register_read_past_the_deadline_cannot_publish_roots() {
+        let clock = rtdb_effects::system::monotonic();
+        let registers = Arc::new(DelayedRegister {
+            clock: Arc::clone(&clock), current: Mutex::new(roots(1)), reads: AtomicUsize::new(0),
+            delay: READ_TIMEOUT * 2,
+        });
+        let follower = TrustRootFollower::new(clock, Arc::clone(&registers), PendingCustody(Arc::new(Semaphore::new(0))));
+        let monitor = follower.freshness();
+        let cancellation = CancellationToken::new();
+        let task = tokio::spawn(follower.follow(cancellation.clone()));
+
+        assert!(monitor.for_version(RootVersions { cell: 0, signer: 1 }).await.is_err());
+        assert_eq!(monitor.versions(), RootVersions::default());
+        assert!(monitor.observed().is_err());
+        assert_eq!(registers.reads.load(Ordering::SeqCst), 1);
+
+        cancellation.cancel();
+        task.await.unwrap();
+    }
+
     #[test]
     fn followers_publish_roots_before_custody_and_requests_sign_only_from_the_observation() {
         let det = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
@@ -172,7 +237,7 @@ mod tests {
             let follower = TrustRootFollower::new(Arc::clone(&monotonic), Register(current), custody);
             let monitor = follower.freshness();
             let cancellation = CancellationToken::new();
-            let task = tokio::spawn(follower.follow(Rotations, cancellation.clone()));
+            let task = tokio::spawn(follower.follow(cancellation.clone()));
 
             monitor.for_version(RootVersions { cell: 0, signer: 1 }).await.unwrap();
             let admitted = monitor.admit(&chain, subject_key, now).unwrap();

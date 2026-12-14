@@ -677,7 +677,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
     let key_home = Arc::clone(&domain.storage.key_home);
-    let ((server, server_driver), (heads, databases, roots, rotations, demand_registration)) =
+    let ((server, server_driver), (heads, databases, roots, demand_registration)) =
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
@@ -705,7 +705,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 let demand_registration = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
                 let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
                 let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-                let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
                 let seal_history = rtdb_cell::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
@@ -735,7 +734,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                     control_lifecycle: Some(control_lifecycle), key_home: Some(key_home),
                     recovery_coverage: settings.recovery_coverage, ..Default::default()
                 };
-                Ok((placed, (heads, databases, roots, rotations, demand_registration)))
+                Ok((placed, (heads, databases, roots, demand_registration)))
             },
         )).await?;
     let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
@@ -760,7 +759,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();
-        driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
+        driver.spawn(async move { roots.follow(cancellation).await; Ok(()) });
     }
     {
         let routes = heads.route_view_follower();

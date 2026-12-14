@@ -329,8 +329,7 @@ impl Fixture {
         ), &rtdb_history::frame_facts::AlignedFacts, CellHeadsCollaborators {
             pool_watch: Some(watch), ..collaborators
         });
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
-        drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
+        drop(tokio::spawn(follower.follow(CancellationToken::new())));
         Self { memory, keepers, head_registers, logs, destination, log, scoped_heads, changing, feed, registers, heads, roots }
     }
 

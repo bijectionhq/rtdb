@@ -1632,7 +1632,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_cell::{
         control::{ControlHandler, ControlLifecycleClient, ControlPlane},
-        grant_roots::{GrantRotations, GrantSource},
+        grant_roots::GrantSource,
         peer::{self, Dialer},
         records::{ControlRecords, MemberRecord, MemberRole},
     };
@@ -1726,10 +1726,9 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let mut serving_pools = Vec::new();
     for pool in [source_pool, Pool::new("pool-b")] {
         let source = GrantSource::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell.clone(), pool.clone());
-        let rotations = GrantRotations::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell.clone(), pool.clone());
         let follower = TrustRootFollower::new(Arc::clone(effects.monotonic()), source, NoPoolSigner);
         let observation = follower.freshness();
-        let task = tokio::spawn(follower.follow(rotations, cancellation.clone()));
+        let task = tokio::spawn(follower.follow(cancellation.clone()));
         observation.for_version(RootVersions { cell: 1, signer: 0 }).await.unwrap();
         serving_pools.push((pool, observation, task));
     }

@@ -32,11 +32,6 @@ pub trait RootRegisterRead: Send + Sync {
     fn current(&self) -> impl Future<Output = Result<PoolRoots>> + Send;
 }
 
-/// The versions the registers hold, when they are past `position`.
-pub trait RootRotationFeed: Send + Sync {
-    fn after(&self, position: RootVersions) -> impl Future<Output = Result<Option<RootVersions>>> + Send;
-}
-
 pub trait SignerCustody: Send + Sync {
     fn stage(&self, version: u64) -> impl Future<Output = Result<PoolSigner>> + Send;
     fn open(&self, version: u64) -> impl Future<Output = Result<PoolSigner>> + Send;

@@ -142,7 +142,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-    let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), cell.clone(), pool.clone());
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
     ), runtime.frame_facts(), CellHeadsCollaborators {
@@ -207,7 +206,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();
-        driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
+        driver.spawn(async move { roots.follow(cancellation).await; Ok(()) });
     }
     {
         let routes = heads.route_view_follower();

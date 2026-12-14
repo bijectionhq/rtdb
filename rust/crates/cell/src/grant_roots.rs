@@ -10,7 +10,7 @@ use crate::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,
     admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootRotationFeed, RootSet, RootTransition, RootVersions, SignerCustody},
+    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootTransition, SignerCustody},
     rotation::Rotation,
 };
 use rtdb_value::{
@@ -231,36 +231,11 @@ impl RootRegisterRead for GrantSource {
     }
 }
 
-/// The versions the cell's grant root register and one pool's signer register hold.
-pub struct GrantRotations {
-    registers: Registers,
-    cell: Cell,
-    pool: Pool,
-}
-
-impl GrantRotations {
-    pub fn new(registers: Registers, cell: Cell, pool: Pool) -> Self {
-        Self { registers, cell, pool }
-    }
-}
-
-impl RootRotationFeed for GrantRotations {
-    async fn after(&self, position: RootVersions) -> Result<Option<RootVersions>> {
-        let registers = GrantRootRegisters::new(self.registers.objects());
-        let (roots, signer) = tokio::try_join!(registers.current(&self.cell), registers.signer(&self.pool))?;
-        let versions = RootVersions {
-            cell: roots.map_or(0, |held| held.value.version()),
-            signer: signer.map_or(0, |held| held.value.version()),
-        };
-        Ok((!position.reach(versions)).then_some(versions))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_trust::{
-        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootRule, RootTransition, RootVersions},
         rights::{Right, RightSet},
     };
     use rtdb_crypto::signed::Signed;
@@ -286,7 +261,6 @@ mod tests {
     async fn operator_edits_publish_only_registration_widening_and_removal() {
         let grants = GrantRoots::in_memory();
         let pool = Pool::new("pool");
-        let rotations = GrantRotations::new(grants.registers.clone(), grants.cell.clone(), pool.clone());
         let database_id = [8; 16];
         let custodian = RootId::try_from("custodian".to_owned()).unwrap();
 
@@ -330,8 +304,7 @@ mod tests {
         assert_eq!(held.version(), 3);
         assert!(held.roots().is_empty());
         assert_eq!(grants.signer(&pool).await.unwrap(), Some(slot));
-        assert_eq!(rotations.after(RootVersions::default()).await.unwrap(), Some(RootVersions { cell: 3, signer: 1 }));
-        assert_eq!(rotations.after(RootVersions { cell: 3, signer: 1 }).await.unwrap(), None);
+        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 3, signer: 1 });
     }
 
     #[tokio::test]
@@ -408,7 +381,6 @@ mod tests {
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version() {
         let grants = GrantRoots::in_memory();
-        let rotations = GrantRotations::new(grants.registers.clone(), grants.cell.clone(), Pool::new("pool"));
         let register = |name: &str| RootTransition::Register {
             id: RootId::try_from(name.to_owned()).unwrap(),
             ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
@@ -416,11 +388,11 @@ mod tests {
         };
         let (one, other) = tokio::join!(grants.apply(1, register("root")), grants.apply(1, register("root")));
         assert_ne!(one.is_ok(), other.is_ok());
-        assert_eq!(rotations.after(RootVersions::default()).await.unwrap(), Some(RootVersions { cell: 1, signer: 0 }));
+        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 1, signer: 0 });
         assert_eq!(grants.current().await.unwrap().unwrap().version(), 1);
         assert!(grants.apply(3, register("other")).await.is_err());
         grants.apply(2, RootTransition::Remove { id: RootId::try_from("root".to_owned()).unwrap() }).await.unwrap();
-        assert_eq!(rotations.after(RootVersions { cell: 1, signer: 0 }).await.unwrap(), Some(RootVersions { cell: 2, signer: 0 }));
+        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 2, signer: 0 });
         assert!(grants.current().await.unwrap().unwrap().roots().is_empty());
     }
 
@@ -428,7 +400,6 @@ mod tests {
     async fn pool_signer_rotation_refuses_old_chains_in_its_pool_and_leaves_other_pools_alone() {
         let grants = GrantRoots::in_memory();
         let pool = Pool::new("pool");
-        let rotations = GrantRotations::new(grants.registers.clone(), grants.cell.clone(), pool.clone());
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
         let first = PoolSigner::new(1, &[1; 32]);
@@ -436,14 +407,14 @@ mod tests {
         let (db, subject_key, now) = ([1; 16], [2; 32], Timestamp(1));
         let old = first.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
         grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
-        let versions = rotations.after(RootVersions::default()).await.unwrap().unwrap();
-        assert_eq!(versions, RootVersions { cell: 0, signer: 1 });
-        assert!(old.verify(&source(&grants, "pool").current().await.unwrap(), subject_key, now).is_ok());
+        let before = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(before.versions(), RootVersions { cell: 0, signer: 1 });
+        assert!(old.verify(&before, subject_key, now).is_ok());
         assert!(old.verify(&source(&grants, "other").current().await.unwrap(), subject_key, now).is_err());
 
         grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
-        assert_eq!(rotations.after(versions).await.unwrap(), Some(RootVersions { cell: 0, signer: 2 }));
         let after = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(after.versions(), RootVersions { cell: 0, signer: 2 });
         assert!(old.verify(&after, subject_key, now).is_err());
         let fresh = second.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
         assert!(fresh.verify(&after, subject_key, now).is_ok());
