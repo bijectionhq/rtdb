@@ -285,7 +285,7 @@ impl ChangeFeedPort for FeedPort {
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
         call.interest_scope().await?;
-        let scope = call.principal.reader_scope(call.database.name());
+        let scope = call.reader_scope();
         let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
         Ok(Admission { authority: call, scope, lapses_at })
     }

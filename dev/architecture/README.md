@@ -283,7 +283,7 @@ It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for
 Session gets placement, read admission and ordered submission from `rtdb-database`.
 
 **Allowed dependencies.** `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`) and `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
-`rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-auth` for authorization, and `rtdb-database` for placed serving.
+`rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-auth` for verified credentials and Trust's bound capability decisions, and `rtdb-database` for placed serving.
 Its direct contracts may include transaction requests, resolution and receipts from `rtdb-tx`, claim and lineage-key types from `rtdb-keys`, and log evidence from `rtdb-log`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 

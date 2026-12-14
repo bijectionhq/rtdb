@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use rtdb_trust::{
+    authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
     rights::{Right, RightSet},
 };

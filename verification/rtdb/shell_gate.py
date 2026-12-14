@@ -754,14 +754,14 @@ class ShellTests(unittest.TestCase):
              "    access: AttachmentAccess,",
              ("    access: parking_lot::RwLock<AttachmentAccess>,",)),
             ("Data binding takes the capability target from the exact attachment",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?;",
-             ("capability.authorize_database(capability.pool().as_str(), attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?;",)),
+             "Some(capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?)",
+             ("Some(capability.authorize_database(capability.pool().as_str(), attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?)",)),
             ("database capability admission requires its verifying pool, exact birth and all rights",
-             "let target = AccessTarget::Database { id, birth_key, labels: self.label_coverage() };",
+             "let target = AccessTarget::Database { id, birth_key, labels };",
              ("let target = AccessTarget::Pool;",)),
             ("database capability admission requires its verifying pool, exact birth and all rights",
-             "if !needed.is_subset_of(rights) {",
-             ("if needed.is_empty() {",)),
+             "capability.coverage().admits(target), rights.bits(), needed.bits(),",
+             ("capability.coverage().admits(target), rights.bits(), 0,",)),
             ("an interest proves exact capability coverage and passes the tenant check before obtaining reader scope",
              "call.interest_scope().await?;",
              ("",)),
@@ -1976,6 +1976,20 @@ class ShellTests(unittest.TestCase):
             ),
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
+
+    def test_bound_capability_use_mutants(self):
+        for law, original, mutant in (
+            ("root positions compare only for the same target chain and observation source",
+             "same_target && same_source && self.chain_digest == capability.chain_digest(),",
+             "same_target && self.chain_digest == capability.chain_digest(),"),
+            ("root positions compare only for the same target chain and observation source",
+             "&& self.target.id == id && self.target.birth_key.as_slice() == birth_key;",
+             "&& self.target.id == id;"),
+            ("session attachment checks advance the original capability decision",
+             "permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))?;",
+             "capability.check(WallTime::from_micros(ports.node.now().0))?;"),
+        ):
+            self.check_rejected_replacements("capability-use", law, original, (mutant,))
 
     def test_exact_replica_admission_mutants(self):
         for law, original, mutant in (
@@ -13881,7 +13895,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "capability.check(now).map_err(|error| refusal_of(&error))?;",
+            "permit.advance(capability, pool, attachment.database_id(), birth_key, self.wall.now())\n                .map_err(|error| refusal_of(&error))?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -15107,8 +15121,8 @@ class ShellTests(unittest.TestCase):
              ("principal.receipt_namespace_for(database.database_id(), &[], coverage)",
               "principal.receipt_namespace_for(database.database_id(), birth_key, &LabelCoverage::All)")),
             ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
-             "if reader_scope == ReaderScope::PublicOnly {",
-             ("if right == Right::Read && reader_scope == ReaderScope::PublicOnly {",)),
+             "if *authority.reader_scope() == ReaderScope::PublicOnly {",
+             ("if right == Right::Read && *authority.reader_scope() == ReaderScope::PublicOnly {",)),
             ("anchored-receipts", "labelled admission treats an unavailable birth key as retryable",
              "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                        \"The database's authenticated birth key is unavailable\"",
              ("rtdb_auth::errors::CAPABILITY,\n                        \"The database's authenticated birth key is unavailable\"",)),
@@ -15829,7 +15843,8 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("versions: observed.versions(), root_version, fresh_until", "versions: self.roots.versions(), root_version, fresh_until"),
             ("let current = observed.root_version(root);", "let current = Some(version);"),
-            ("root_version == version && now < self.expires_at()", "root_version == version && now <= self.expires_at()"),
+            ("authorization::decision::root_live(root_version, version, now.as_micros(), self.leaf.expires_at.0)",
+             "authorization::decision::root_live(root_version, version, now.as_micros(), i64::MAX)"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 

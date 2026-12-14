@@ -36,6 +36,7 @@ use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
+use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
@@ -213,6 +214,7 @@ pub(crate) struct Call<D> {
     pub(crate) monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     database: D,
+    capability_scope: Option<Authorized<DatabaseTarget>>,
     pub(crate) principal: Arc<Principal>,
     pub(crate) cancellation: CancellationToken,
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
@@ -253,7 +255,8 @@ impl Call<()> {
         cancellation: CancellationToken, writer_epoch: Option<u64>,
     ) -> Self {
         Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader: None,
+            monotonic, wall, database: (), capability_scope: None, principal, cancellation, writer_epoch,
+            descendant_reader: None,
             #[cfg(test)]
             captured: None,
         }
@@ -267,19 +270,21 @@ impl Call<()> {
 
     pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
-            monotonic, wall, database: (), principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, descendant_reader,
             #[cfg(test)]
             captured,
         } = self;
-        if let Some(capability) = principal.capability() {
+        let capability_scope = if let Some(capability) = principal.capability() {
             let attachment = database.serving();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
                 Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
             })?;
-            capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?;
-        }
+            Some(capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?)
+        } else {
+            None
+        };
         Ok(Call {
-            monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, descendant_reader,
             #[cfg(test)]
             captured,
         })
@@ -320,6 +325,13 @@ impl<D: Serves> Call<D> {
     /// The placed database the call drives.
     pub(super) fn attachment(&self) -> &HostedDatabase { self.database.serving() }
 
+    pub(super) fn reader_scope(&self) -> ReaderScope {
+        match &self.capability_scope {
+            Some(permit) => permit.reader_scope().clone(),
+            None => self.principal.reader_scope(self.database.database_name()),
+        }
+    }
+
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     pub(crate) async fn bound_scope(&self) -> Outcome<()> {
         self.scope_at(self.writer_epoch).await
@@ -342,7 +354,12 @@ impl<D: Serves> Call<D> {
             .await
             .map_err(|error| refusal_of(&error))?;
         if let Some(capability) = self.principal.capability() {
-            capability.check(now).map_err(|error| refusal_of(&error))?;
+            let unavailable = || Reason::Unauthorized(Default::default());
+            let permit = self.capability_scope.as_ref().ok_or_else(unavailable)?;
+            let attachment = self.attachment();
+            let (pool, birth_key) = attachment.capability_scope().ok_or_else(unavailable)?;
+            permit.advance(capability, pool, attachment.database_id(), birth_key, self.wall.now())
+                .map_err(|error| refusal_of(&error))?;
         }
         Ok(())
     }
@@ -401,7 +418,7 @@ impl ReadCall {
         self.admit_describe()?;
         self.bound_scope().await?;
         let until = self.monotonic.now().saturating_add(wait);
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let database = self.attachment();
         let mut applied = database.watch_applied().await;
         loop {
@@ -442,7 +459,7 @@ impl ReadCall {
     }
 
     pub(crate) async fn lookup_reaction_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
         self.attachment().lookup_reaction_layout(id, submit_principal(&self.principal)).await
     }
@@ -450,7 +467,7 @@ impl ReadCall {
     pub(crate) async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>, Anomaly> {
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
         self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
     }
@@ -458,7 +475,7 @@ impl ReadCall {
     pub(crate) async fn named_global_changes(
         &self, keys: &std::collections::BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>,
     ) -> Result<(rtdb_typed::submit::global_changes::Page, rtdb_database::read_progress::AppliedProgress), Anomaly> {
-        self.attachment().named_global_changes(keys, after, &self.principal.reader_scope(self.database.name())).await
+        self.attachment().named_global_changes(keys, after, &self.reader_scope()).await
     }
 
     pub(crate) async fn global_generations(
@@ -466,7 +483,7 @@ impl ReadCall {
     ) -> Outcome<proto::ReadGlobalGenerationsReply> {
         self.bound_scope().await?;
         let database = self.database_id();
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
         let (read, delivery) = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
@@ -505,7 +522,7 @@ impl ReadCall {
         self.admit_census_footprint()?;
         self.admit_every_place(true)?;
         self.bound_scope().await?;
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let hold = pin_id.map(|id| principal_pin_name(&self.principal, id));
         let request = rtdb_typed::place_census::Request { table, start, limit, hold };
         let page = self.attachment().place_census(request, &scope, &self.cancellation, report).await
@@ -574,7 +591,7 @@ impl ReadCall {
             None => AdapterReadEvidence::None,
         };
         let until = self.monotonic.now().saturating_add(request.wait);
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
         let ((read, view), speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
@@ -937,7 +954,7 @@ impl WriteCall {
         let mut submit = transaction.bind(writer.db_log);
         submit.resolve_literal_unions();
         if !self.principal.is_capability() && (submit.erases() || submit.explicitly_raises_generation_floor()) {
-            rtdb_auth::require_unrestricted_read(&self.principal.reader_scope(self.database.name()))
+            rtdb_auth::require_unrestricted_read(&self.reader_scope())
                 .map_err(|error| refusal_of(&error))?;
         }
         let turn = order.turn?;
@@ -1002,7 +1019,7 @@ impl WriteCall {
             .ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
         let position = receipt.basis.position();
         let attachment = self.attachment();
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let evidence = attachment.read_tokens().open_reservation_conflict(
             &conflict, principal, &scope, incarnation, position..=position,
         ).await.map_err(|error| refusal_of(&error))?;
@@ -1032,7 +1049,7 @@ impl WriteCall {
         let attachment = self.attachment();
         let head = attachment.adapter_witness_head().await.ok()?;
         let incarnation = head.reservation_incarnation(receipt.basis)?;
-        let scope = self.principal.reader_scope(self.database.name());
+        let scope = self.reader_scope();
         let attempt = Sha256::new_with_prefix(b"rtdb.reservation/conflicting-attempt/v1\0").chain_update(principal).chain_update(retry_key).finalize().into();
         let evidence = DecidingConflict {
             database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,

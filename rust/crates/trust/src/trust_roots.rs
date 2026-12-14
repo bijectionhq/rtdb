@@ -11,6 +11,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::{
     access::{Access, AccessVerb},
+    authorization::{self, Authorized, DatabaseTarget},
     capability::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolRoots, PoolSigner, PoolSignerSlot,
         RootRef, RootVersions,
@@ -255,6 +256,10 @@ impl CapabilityRootObservation<'_> {
 }
 
 impl AdmittedCapability {
+    pub(crate) fn root_source(&self) -> &Arc<TrustRootFreshness> {
+        &self.roots
+    }
+
     pub fn leaf(&self) -> &Leaf {
         &self.leaf
     }
@@ -348,7 +353,9 @@ impl AdmittedCapability {
         let version = self.leaf.root_version;
         let (observed, fresh_until) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
         let current = observed.root_version(root);
-        let Some(root_version) = current.filter(|&root_version| root_version == version && now < self.expires_at()) else {
+        let Some(root_version) = current.filter(|&root_version| {
+            authorization::decision::root_live(root_version, version, now.as_micros(), self.leaf.expires_at.0)
+        }) else {
             return Err(root.refused(invalid_grant(), version, current));
         };
         Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), root_version, fresh_until })
@@ -369,16 +376,8 @@ impl AdmittedCapability {
     /// Admits the exact database birth in its current logical pool under the verified chain.
     pub fn authorize_database(
         &self, pool: &str, id: [u8; 16], birth_key: &[u8], needed: RightSet, now: WallTime,
-    ) -> Result<rtdb_value::labels::ReaderScope> {
-        if self.pool.as_str() != pool || id == [0; 16] || birth_key.is_empty() || needed.is_empty() {
-            return Err(invalid_grant());
-        }
-        let target = AccessTarget::Database { id, birth_key, labels: self.label_coverage() };
-        let rights = self.rights_on(target, now)?;
-        if !needed.is_subset_of(rights) {
-            return Err(invalid_grant());
-        }
-        Ok(self.label_coverage().reader_scope(rights))
+    ) -> Result<Authorized<DatabaseTarget>> {
+        authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, needed)
     }
 }
 
@@ -397,7 +396,7 @@ pub fn unavailable() -> Anomaly {
     Anomaly::from_code(crate::errors::GRANT_ROOTS, "The cell's grant roots or the pool's signer are unavailable")
 }
 
-fn invalid_grant() -> Anomaly {
+pub(crate) fn invalid_grant() -> Anomaly {
     Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The capability cannot be admitted under the observed roots")
 }
 
@@ -464,6 +463,34 @@ mod tests {
         }
         assert!(capability.authorize_database("pool", [1; 16], &[0], right.with(Right::RetirePool), now).is_err());
         assert!(capability.authorize_database("pool", [1; 16], &[0], right, capability.expires_at()).is_err());
+    }
+
+    #[test]
+    fn a_bound_database_decision_advances_only_for_the_original_live_use() {
+        let det = DeterministicEffects::new(Seed(36), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let (roots, capability) = cached(Arc::clone(&monotonic));
+        let now = WallTime::from_micros(1);
+        let right = RightSet::only(Right::Read);
+        let permit = capability.authorize_database("pool", [1; 16], &[0], right, now).unwrap();
+        let renewed = permit.advance(&capability, "pool", [1; 16], &[0], now).unwrap();
+        assert_eq!(renewed.reader_scope(), permit.reader_scope());
+        assert_eq!(renewed.fresh_until(), permit.fresh_until());
+        assert!(permit.advance(&capability, "pool", [1; 16], &[1], now).is_err());
+        assert!(permit.advance(&capability, "pool", [1; 16], &[0], capability.expires_at()).is_err());
+
+        let issuer = PoolSigner::new(1, &[1; 32]);
+        let foreign = issuer.issue(&cell(), &pool(), [1; 16], vec![0], [3; 32], Timestamp(1)).unwrap();
+        let foreign = roots.admit(&foreign, [3; 32], now).unwrap();
+        assert!(permit.advance(&foreign, "pool", [1; 16], &[0], now).is_err());
+        let (_, other_source) = cached(Arc::clone(&monotonic));
+        assert_eq!(other_source.chain_digest(), capability.chain_digest());
+        assert!(permit.advance(&other_source, "pool", [1; 16], &[0], now).is_err());
+
+        roots.observe_rotation(RootVersions { cell: 0, signer: 2 });
+        assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
+        roots.install(signed_by(&PoolSigner::new(2, &[2; 32])), monotonic.now());
+        assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
     }
 
     #[test]

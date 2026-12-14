@@ -149,6 +149,9 @@ rule RetireTokenKeyGeneration {
 -- Exact replica enrollment binds the cell, logical pool, database birth and publication audience with the installation and replica instance.
 -- The native read port's pool and birth key must equal the enrollment before the port opens a read or a token.
 -- Exact replica admission intersects the enrolled audience with the configured grant or the capability's exact cell, logical pool, database birth and Read right.
+-- An exact database capability decision binds the verified chain, target pool, database and birth, required rights, projection and the sampled root positions.
+-- Re-admitting the same decision requires the same target, chain and root observation source, fresh roots, and current positions at least as high as each corresponding admitted position.
+-- The current root version must equal the signed root version and the wall time must strictly precede the leaf expiry.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.

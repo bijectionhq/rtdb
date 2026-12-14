@@ -1,0 +1,192 @@
+{
+  "summary": "Exact database capability admission and stream-local root advancement, with strict leaf expiry.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::authorize": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::advance": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::root_live": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::laws::foreign_pool_refuses": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::missing_or_uncovered_birth_refuses": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::one_bit_of_a_compound_demand_is_insufficient": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::deny_rollback_even_during_an_unrelated_advance": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs"
+  },
+  "controls": {
+    "use_foreign_pool": {
+      "defect": "A database in a different pool is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    exact_birth && covered && required != 0 && granted & required == required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_empty_birth": {
+      "defect": "An empty birth identifier can be admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && covered && required != 0 && granted & required == required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_birth_coverage": {
+      "defect": "A different exact birth can be admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && exact_birth && required != 0 && granted & required == required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_empty_demand": {
+      "defect": "An empty right set can be admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && exact_birth && covered && granted & required == required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_only_one_right": {
+      "defect": "One bit can satisfy a compound rights demand.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && exact_birth && covered && required != 0 && granted & required != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_a_different_use": {
+      "defect": "A different chain or target can reuse a previous decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "same_use && observed.0 >= accepted.0",
+          "replace": "observed.0 >= accepted.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_after_cell_rollback": {
+      "defect": "A newer signer register hides a rollback of the cell register.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "observed.0 >= accepted.0 && observed.1 >= accepted.1",
+          "replace": "observed.1 >= accepted.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_after_signer_rollback": {
+      "defect": "A newer cell register hides a rollback of the signer register.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "observed.0 >= accepted.0 && observed.1 >= accepted.1",
+          "replace": "observed.0 >= accepted.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_superseded_root": {
+      "defect": "An otherwise live leaf uses a superseded root version.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "current == issued && expires_at > now",
+          "replace": "current >= issued && expires_at > now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "root_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_at_expiry": {
+      "defect": "The leaf is still accepted at its exact expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "current == issued && expires_at > now",
+          "replace": "current == issued && expires_at >= now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "root_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{LabelCoverage, Principal, Right, RightSet};
+use rtdb_auth::{Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_value::{labels::ReaderScope, names::{CellName, PoolName}};
 use crate::{
@@ -21,8 +21,22 @@ use crate::{
 
 pub struct Admitted<'a> {
     ports: Ports<'a>,
-    reader_scope: ReaderScope,
+    authority: DatabaseAdmission,
     coordinates: ReadCoordinates,
+}
+
+pub(crate) enum DatabaseAdmission {
+    Configured(ReaderScope),
+    Capability(Authorized<DatabaseTarget>),
+}
+
+impl DatabaseAdmission {
+    fn reader_scope(&self) -> &ReaderScope {
+        match self {
+            Self::Configured(scope) => scope,
+            Self::Capability(permit) => permit.reader_scope(),
+        }
+    }
 }
 
 struct Ports<'a> {
@@ -71,7 +85,7 @@ impl ServiceAdmission {
     ) -> Result<Admitted<'a>> {
         let node = &self.node;
         let principal = &caller.principal;
-        let reader_scope = authorize_principal(principal, database, right, node.now())?;
+        let authority = authorize_principal(principal, database, right, node.now())?;
         let coverage = principal.labels_on(database.name());
         let receipt_namespace = match coverage {
             LabelCoverage::All => principal.receipt_namespace(),
@@ -87,13 +101,13 @@ impl ServiceAdmission {
             LabelCoverage::All => ReadCoordinates::Main { receipt_namespace },
             LabelCoverage::Only(labels) => {
                 let mut labels = labels.clone();
-                if reader_scope == ReaderScope::PublicOnly {
+                if *authority.reader_scope() == ReaderScope::PublicOnly {
                     labels.read.clear();
                 }
                 ReadCoordinates::Projected(ServingScope { labels, receipt_namespace, hold: None })
             }
         };
-        let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, reader_scope, coordinates };
+        let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, coordinates };
         admitted.check_still_attached()?;
         Ok(admitted)
     }
@@ -114,7 +128,7 @@ impl ServiceAdmission {
             capability.authorize_database(
                 target.pool.as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),
-            ).map_err(|_| catalog_not_admitted())
+            ).map(Authorized::into_reader_scope).map_err(|_| catalog_not_admitted())
         } else {
             principal.authorize_scoped(&target.database, Right::Read).map_err(|_| catalog_not_admitted())
         }
@@ -162,12 +176,13 @@ pub(crate) fn authorize_principal(
     database: &Database,
     right: Right,
     now: Timestamp,
-) -> Result<ReaderScope> {
+) -> Result<DatabaseAdmission> {
     if let Some(capability) = principal.capability() {
         let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
         capability.authorize_database(pool, database.database_id(), birth_key, RightSet::only(right), WallTime::from_micros(now.0))
+            .map(DatabaseAdmission::Capability)
     } else {
-        principal.authorize_scoped(database.name(), right)
+        principal.authorize_scoped(database.name(), right).map(DatabaseAdmission::Configured)
     }
 }
 
@@ -190,6 +205,10 @@ pub fn check_attachment(
 }
 
 impl Admitted<'_> {
+    pub fn reader_scope(&self) -> &ReaderScope {
+        self.authority.reader_scope()
+    }
+
     pub fn scope(&self) -> Option<&ServingScope> {
         match &self.coordinates {
             ReadCoordinates::Projected(scope) => Some(scope),
@@ -199,7 +218,14 @@ impl Admitted<'_> {
 
     pub fn check_still_attached(&self) -> Result<()> {
         let ports = &self.ports;
-        check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)
+        check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
+        if let DatabaseAdmission::Capability(permit) = &self.authority {
+            let capability = ports.principal.capability().ok_or_else(catalog_not_admitted)?;
+            let attachment = ports.database.serving().placed();
+            let (pool, birth_key) = attachment.capability_scope().ok_or_else(catalog_not_admitted)?;
+            permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))?;
+        }
+        Ok(())
     }
 
     /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
@@ -211,7 +237,7 @@ impl Admitted<'_> {
         match &self.coordinates {
             ReadCoordinates::Main { .. } => {
                 let mut admitted = query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await?;
-                admitted.reader_scope = self.reader_scope.clone();
+                admitted.reader_scope = self.reader_scope().clone();
                 Ok(admitted)
             }
             ReadCoordinates::Projected(scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
@@ -245,7 +271,7 @@ impl Admitted<'_> {
                     .await
                     .ok_or_else(interrupted)??;
                 self.check_still_attached()?;
-                feed.changes_with_delivery(change, context, &self.reader_scope, cancellation).await?
+                feed.changes_with_delivery(change, context, self.reader_scope(), cancellation).await?
             }
             ReadCoordinates::Projected(scope) => {
                 cancellation

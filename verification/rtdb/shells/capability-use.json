@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/trust/src/authorization.rs"],
+      "require": {
+        "root positions compare only for the same target chain and observation source": "let same_target = self\\.target\\.cell == \\*capability\\.cell\\(\\) && self\\.target\\.pool\\.as_str\\(\\) == pool\\s*&& self\\.target\\.id == id && self\\.target\\.birth_key\\.as_slice\\(\\) == birth_key;\\s*let same_source = Arc::ptr_eq\\(&self\\.roots, capability\\.root_source\\(\\)\\);\\s*if !decision::advance\\(\\s*same_target && same_source && self\\.chain_digest == capability\\.chain_digest\\(\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/admission.rs"],
+      "require": {
+        "session attachment checks advance the original capability decision": "pub fn check_still_attached\\(&self\\)[\\s\\S]+?check_attachment\\(ports\\.principal, ports\\.database, ports\\.node, ports\\.cancellation\\)\\?;[\\s\\S]+?if let DatabaseAdmission::Capability\\(permit\\) = &self\\.authority \\{[\\s\\S]+?permit\\.advance\\(capability, pool, ports\\.database\\.database_id\\(\\), birth_key, WallTime::from_micros\\(ports\\.node\\.now\\(\\)\\.0\\)\\)"
+      }
+    }
+  ]
+}

@@ -50,6 +50,10 @@ An account-bound chain matches its proved account.
 The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
 Trust checks database capability uses against the attachment's exact birth key, database id and logical pool, with all requested rights required together.
 Session admission and Data binding use that same check.
+Trust constructs a non-cloneable capability decision bound to the exact database target and required rights.
+Data and Session retain the bound decision and re-admit the same use before subsequent protected phases, with root positions covering the original observation.
+This capability decision currently covers root registers and credential expiry.
+The terminal Control snapshot and ordered predecessor evidence remain separate cutover work.
 Exact-replica enrollment provides the authenticated cell, logical pool, database birth and immutable publication audience.
 Native compares the enrollment with the read attachment's database id, birth key and logical pool before opening a read.
 Session checks the publication audience for every exact replica reader, and a chain requires the enrolled cell as well as the shared exact database check.
