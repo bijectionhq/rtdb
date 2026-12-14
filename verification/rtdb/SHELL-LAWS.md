@@ -5971,3 +5971,9 @@ The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` 
 | `derived-read-footprint`: membership interval and whole-commit total comparisons. | MOVED to `rtdb-index-witness`, which now reaches `rtdb_index::{derive,total}` across the crate boundary. | Existing mutants re-pointed. |
 | `partials-sum` R57: a head's text share is the exact sum of its partials. | MOVED to `rtdb_text_epochs::epochs::sum_partials`. | Existing mutants re-pointed. |
 | `typed-busy`: adapter local anomaly status uses the shared typed renderer. | Strengthened. The law now also binds `status_from_verb_anomaly`, which `8fce8f38ca` added beside `status_from_anomaly`. | One mutant per function substitutes a connection overload. |
+
+## Gate debt 2: writer submit probe
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `unit-binding-retirement` AD2: Submit propagates a failed probe without retrying the decision. | MOVED to the `let`-chain over `after_refusal` in the reshaped writer loop. | The mutant turns a failed probe into a retry. |

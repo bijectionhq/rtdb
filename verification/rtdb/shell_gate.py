@@ -7045,8 +7045,8 @@ class ShellTests(unittest.TestCase):
              "            ok => ok,\n"
              "        }.map_err(anomaly)?;"),
             ("AD2 Submit propagates a failed probe without retrying the decision",
-             "match probes.after_refusal(receipt).await? {",
-             "match probes.after_refusal(receipt).await.unwrap_or(ProbeProgress::Retry) {"),
+             "&& let ProbeProgress::Retry = probes.after_refusal(receipt).await?",
+             "&& let ProbeProgress::Retry = probes.after_refusal(receipt).await.unwrap_or(ProbeProgress::Retry)"),
             ("AD2 Publish propagates a failed probe without retrying the decision",
              "match probes.after_refusal(&receipt).await? {",
              "match probes.after_refusal(&receipt).await.unwrap_or(ProbeProgress::Retry) {"),
