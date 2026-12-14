@@ -853,7 +853,6 @@ mod tests {
         ).unwrap();
         let effects = det.effects();
         let monotonic = Arc::clone(effects.monotonic());
-        let wall = Arc::clone(effects.wall());
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
         use rtdb_standing::{Service, Standing, SuspensionCut, SuspensionId};
@@ -880,7 +879,7 @@ mod tests {
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
         let raw = Arc::new(logkeeper::MemoryRegisters::new());
-        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
@@ -889,7 +888,6 @@ mod tests {
         let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
-        let _ = wall;
         let db = Db(Uuid::from_u128(27));
         let log = pool_log.database(db.0);
 
