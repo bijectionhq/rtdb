@@ -265,6 +265,13 @@ enum ResolutionKind {
     refused
 }
 
+enum WindowFit {
+    -- Where a granted instant sits against the submission's admitted window [not_before, before).
+    early
+    inside
+    late
+}
+
 enum GuardKind {
     unchanged
     absent
@@ -342,6 +349,7 @@ entity WriterState {
 
     invariant DerivationWorkWithinCapacity {
         -- BoundedResources: in-flight derivation work never exceeds configured capacity.
+        -- AdmitDerivationWork keeps it: a derived publication offered to a full queue is handed back to its caller unqueued.
         derivation_in_flight <= max_derivation_work
     }
 
@@ -358,10 +366,13 @@ rule AdmitGuardedWrite {
     -- Generic guard admission evaluates Unchanged (against read.QueryClaim) and Absent at the exact order point.
     -- Typed Unchanged and witnessed guards separate committed changes from basis images by version, including changes with the basis's system time.
     -- A row expiry remains a comparison against the evaluation time.
-    when: WriteDecided(writer, retry_key, guards, resolution, not_before_micros, floor_version)
+    -- The sequencer grants the commit instant and judges it against the admitted window once (TimeWindowFilledAtGrant): the decision never picks it.
+    -- Only a grant inside the window decides the write; an early or late grant returns its typed window verdict and takes no position.
+    when: WriteDecided(writer, retry_key, guards, resolution, not_before_micros, window_fit, floor_version)
     requires: writer.active
         and not writer.seat.fenced
         and not writer.receipts.contains(retry_key)
+        and window_fit == inside
         and writer.witnessed_lo_micros >= not_before_micros
         and (for g in guards: g.since == null or g.since.value >= floor_version.value)
         and (resolution.kind == accepted implies resolution.writes_count >= 0)
@@ -517,6 +528,63 @@ rule ReactionToSegmentFenced {
         writer.active = false
         writer.staged_rows = []
         writer.staged_bytes = 0
+}
+
+rule AdmitDerivationWork {
+    -- A flush cut's derived publication waits for its upload in a bounded queue between append groups.
+    when: DerivedPublicationOffered(writer)
+    requires: writer.derivation_in_flight < writer.max_derivation_work
+    ensures:
+        writer.derivation_in_flight = writer.derivation_in_flight + 1
+}
+
+entity FenceClaimAdmission {
+    -- One custody claim the writer judges against a fence enrollment.
+    enrollment_folded: Boolean
+    home_ordered_open_enrollment: Boolean
+    drain_since_observation: Boolean
+    admitted: Boolean
+
+    invariant AClaimNeedsItsEnrollmentFoldedAndOrdered {
+        -- A claim stays Pending until the ordered fence update its enrollment names has folded and the Home ordered the replacement tags read for this open.
+        -- A drain closes custody and invalidates every observation issued before it.
+        admitted implies enrollment_folded and home_ordered_open_enrollment and not drain_since_observation
+    }
+}
+
+entity RowExpiryTurn {
+    -- One automatic expiry turn of the single owner.
+    nominated: Integer
+    witnessed_micros: Integer
+    latest_nominated_deadline_micros: Integer
+
+    invariant AnExpiryTurnIsBoundedAndWitnessed {
+        -- The owner nominates at most 64 expiries per turn from the committed deadline order, none past witnessed time.
+        nominated <= 64 and (nominated == 0 or latest_nominated_deadline_micros <= witnessed_micros)
+    }
+}
+
+entity HoldFenceWait {
+    -- One wait of the writer on a family hold fence or stream settlement.
+    waited_micros: Integer
+    bound_micros: Integer
+    on_monotonic_clock: Boolean
+
+    invariant AHoldWaitIsBoundedOnTheInjectedClock {
+        -- Restore-party and stream-settlement waits run on the writer's injected monotonic clock and end in a typed refusal at their bound.
+        on_monotonic_clock and waited_micros <= bound_micros
+    }
+}
+
+entity Reordering {
+    -- One submission's waits before it is ordered again after a binding replan, a reservation deferral or a descendant probe.
+    waited_micros: Integer
+    deadline_micros: Integer
+    probe_rounds: Integer
+
+    invariant ReorderingIsBounded {
+        waited_micros <= deadline_micros and probe_rounds <= 8
+    }
 }
 
 ---- Invariants
