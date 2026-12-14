@@ -27,7 +27,7 @@
         "rust/crates/catalog/src/publish_record.rs"
       ],
       "require": {
-        "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+derivations\\.iter\\(\\)\\.flat_map\\(Derivation::artefacts\\)\\.any\\(\\|\\(_,\\s*file\\)\\|\\s*file\\.is_unit_set\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(invalid_publication\\(\\\"A unit set is written with its file, never by a derived publication\\\"\\)\\);"
+        "a unit set is written with its file, never added to a live file by a derived publication (K11)": "if\\s+record\\.kind\\(\\)\\s*!=\\s*crate::derived::entity_history::DESCRIPTOR\\.id\\.as_str\\(\\)"
       }
     },
     {
@@ -52,7 +52,7 @@
       ],
       "require": {
         "a flushed file writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(store,\\ names\\.next\\(\\),\\ \\&evidence\\.set\\)\\.await\\?;",
-        "a flushed descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
+        "a flushed descriptor names its unit set (K11)": "unit_count:\\s*unit_set\\.as_ref\\(\\)\\.map\\(\\|\\_\\|\\s*evidence\\.set\\.len\\(\\)\\s*as\\s*u64\\),\\s*unit_set,"
       }
     },
     {
@@ -61,7 +61,7 @@
       ],
       "require": {
         "a compaction output writes its exact unit set beside it (K11)": "rtdb_catalog::put_unit_set\\(\\&self\\.store,\\ names\\.next\\(\\),\\ \\&unit_set\\)\\.await\\?;",
-        "a compaction descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
+        "a compaction descriptor names its unit set (K11)": "unit_set,\\s*unit_count,"
       }
     },
     {

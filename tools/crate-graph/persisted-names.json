@@ -3,13 +3,13 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:6083a136446765b26004b3db9f388d72f95084bb55feda87cee4be8a6e6bc405",
+   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
   "rtdb.fold.CensusFoldSnapshot": {
@@ -56,7 +56,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.EdepHeadRestore": {
@@ -68,7 +68,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
@@ -92,7 +92,7 @@
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:6083a136446765b26004b3db9f388d72f95084bb55feda87cee4be8a6e6bc405",
+   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.GenerationFloors": {
@@ -116,13 +116,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -158,7 +158,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -194,19 +194,19 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:6083a136446765b26004b3db9f388d72f95084bb55feda87cee4be8a6e6bc405",
+   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:6820d2691e6b75cb0d272d645b155c76e6208a76b17bbc8e2241ed45cc12154b",
+   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:6083a136446765b26004b3db9f388d72f95084bb55feda87cee4be8a6e6bc405",
+   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.RowAddressHistory": {
@@ -224,7 +224,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:fff4f6c5e70b6c308c17cd7f6024234a7526115cf28ee973aed824abb6cfb1df",
+   "schema_id": "proto:7075a2b68dc704c38cd23e627b43d837c307c862723bb1155ee67ce54cbf72a7",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -236,7 +236,7 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:6083a136446765b26004b3db9f388d72f95084bb55feda87cee4be8a6e6bc405",
+   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.StagingRoot": {
@@ -254,7 +254,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:fff4f6c5e70b6c308c17cd7f6024234a7526115cf28ee973aed824abb6cfb1df",
+   "schema_id": "proto:7075a2b68dc704c38cd23e627b43d837c307c862723bb1155ee67ce54cbf72a7",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TextEpochsSnapshot": {
@@ -284,7 +284,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:d78b650e3528a2dbcf1f36cce3ed92d1472b8b34c75099afb7bc886c9d5490f4",
+   "schema_id": "proto:56ef3f7999730835a32840216197c1a119c6b9d67c3582d85402c2e33b333c62",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -410,8 +410,8 @@
    "rtdb.auth/unauthenticated",
    "rtdb.auth/user-name",
    "rtdb.auth/workload-grant",
-   "rtdb.budget/invalid-log-epoch",
    "rtdb.blob/ack-lost",
+   "rtdb.budget/invalid-log-epoch",
    "rtdb.budget/invalid-log-offset",
    "rtdb.catalog/absorbed-sketches",
    "rtdb.catalog/corrupt-page",
@@ -1975,6 +1975,7 @@
    "rtdb/query-flushed-position",
    "rtdb/range-seek-unresident",
    "rtdb/range-work-unresident",
+   "rtdb/rank-bound",
    "rtdb/read-set-cut",
    "rtdb/read-set-miss",
    "rtdb/receipt-decoding",
@@ -2128,6 +2129,7 @@
    "final-retirement/",
    "head-annex/",
    "head/",
+   "held-answer-floor/",
    "held-answers/",
    "hint/",
    "intents/",
@@ -2328,7 +2330,6 @@
    "rtdb.fold.RunEndWidthKind",
    "rtdb.fold.StagingRelease.Disposition",
    "rtdb.fold.TimeUnitKind",
-   "rtdb.fold.catalog.TrieState",
    "rtdb.format.cols.Date.Unit",
    "rtdb.format.cols.Interval.Unit",
    "rtdb.format.cols.TimeUnit",
@@ -4124,6 +4125,15 @@
    "rtdb.data.v1.ReadPage.register_version=7",
    "rtdb.data.v1.ReadPage.speculative=11",
    "rtdb.data.v1.ReadPage.work=10",
+   "rtdb.data.v1.ReadRecoveryCertificateReply.certificate=1",
+   "rtdb.data.v1.ReadRecoveryCertificateReply.no_recovery_certificate=2",
+   "rtdb.data.v1.ReadRecoveryCertificateReply.recovery_certificate_integrity=4",
+   "rtdb.data.v1.ReadRecoveryCertificateReply.recovery_certificate_unavailable=3",
+   "rtdb.data.v1.ReadRecoveryCertificateReply.refusal=5",
+   "rtdb.data.v1.ReadRecoveryCertificateRequest.challenge=4",
+   "rtdb.data.v1.ReadRecoveryCertificateRequest.database=2",
+   "rtdb.data.v1.ReadRecoveryCertificateRequest.database_id=1",
+   "rtdb.data.v1.ReadRecoveryCertificateRequest.expected_writer_epoch=3",
    "rtdb.data.v1.ReadReply.database_id=100",
    "rtdb.data.v1.ReadReply.page=1",
    "rtdb.data.v1.ReadReply.refusal=2",
@@ -4148,6 +4158,29 @@
    "rtdb.data.v1.ReadSelectionBindings.TableBinding.table=1",
    "rtdb.data.v1.ReadSelectionBindings.queries=1",
    "rtdb.data.v1.ReadSelectionBindings.seal=2",
+   "rtdb.data.v1.RecoveryCertificateRead.certified_head=2",
+   "rtdb.data.v1.RecoveryCertificateRead.checked_family_head=3",
+   "rtdb.data.v1.RecoveryCertificateRead.route_generation=5",
+   "rtdb.data.v1.RecoveryCertificateRead.seal=6",
+   "rtdb.data.v1.RecoveryCertificateRead.sealed_certificate=1",
+   "rtdb.data.v1.RecoveryCertificateRead.witnessed_now_micros=4",
+   "rtdb.data.v1.RecoveryCertificateRegionalKey.generation=2",
+   "rtdb.data.v1.RecoveryCertificateRegionalKey.region=1",
+   "rtdb.data.v1.RecoveryCertifiedHead.bucket_end_micros=8",
+   "rtdb.data.v1.RecoveryCertifiedHead.bucket_expires_at_micros=9",
+   "rtdb.data.v1.RecoveryCertifiedHead.bucket_start_micros=7",
+   "rtdb.data.v1.RecoveryCertifiedHead.certified_family_head=12",
+   "rtdb.data.v1.RecoveryCertifiedHead.covered_log_position=13",
+   "rtdb.data.v1.RecoveryCertifiedHead.cut=1",
+   "rtdb.data.v1.RecoveryCertifiedHead.escrow_generation=11",
+   "rtdb.data.v1.RecoveryCertifiedHead.format_epoch=6",
+   "rtdb.data.v1.RecoveryCertifiedHead.founder_id=4",
+   "rtdb.data.v1.RecoveryCertifiedHead.regional_keys=10",
+   "rtdb.data.v1.RecoveryCertifiedHead.retention_class=5",
+   "rtdb.data.v1.RecoveryCertifiedHead.storage_domain=3",
+   "rtdb.data.v1.RecoveryCertifiedHead.writer_epoch=2",
+   "rtdb.data.v1.RecoveryFamilyHead.digest=2",
+   "rtdb.data.v1.RecoveryFamilyHead.revision=1",
    "rtdb.data.v1.Refusal.AssertFailed.dedicated_turn=4",
    "rtdb.data.v1.Refusal.AssertFailed.guard_index=1",
    "rtdb.data.v1.Refusal.BackupErased.erase_at=1",
@@ -4312,8 +4345,8 @@
    "rtdb.data.v1.Refusal.fork_attach_selected=53",
    "rtdb.data.v1.Refusal.fork_discard_selected=54",
    "rtdb.data.v1.Refusal.fork_never_admitted=50",
-   "rtdb.data.v1.Refusal.founder_undeclared=152",
    "rtdb.data.v1.Refusal.founder_authority_integrity=153",
+   "rtdb.data.v1.Refusal.founder_undeclared=152",
    "rtdb.data.v1.Refusal.fusion_image_conflict=138",
    "rtdb.data.v1.Refusal.generation_below_floor=97",
    "rtdb.data.v1.Refusal.generation_ended=86",
@@ -5285,6 +5318,7 @@
    "rtdb.fold.TxBatch.record=3",
    "rtdb.fold.UnionType.legs=1",
    "rtdb.fold.catalog.Publication.Derivation.artefacts=2",
+   "rtdb.fold.catalog.Publication.Derivation.index_backfill=3",
    "rtdb.fold.catalog.Publication.Derivation.trie=1",
    "rtdb.fold.catalog.Publication.DerivedFile.metadata=2",
    "rtdb.fold.catalog.Publication.DerivedFile.object=1",
@@ -5296,13 +5330,24 @@
    "rtdb.fold.catalog.Publication.DerivedRetirement.version=3",
    "rtdb.fold.catalog.Publication.File.artefacts=7",
    "rtdb.fold.catalog.Publication.File.data=1",
+   "rtdb.fold.catalog.Publication.File.index_backfills=12",
    "rtdb.fold.catalog.Publication.File.metadata=2",
    "rtdb.fold.catalog.Publication.File.pair_sha256=3",
    "rtdb.fold.catalog.Publication.File.run_index=6",
    "rtdb.fold.catalog.Publication.File.sections=8",
    "rtdb.fold.catalog.Publication.File.summary=5",
    "rtdb.fold.catalog.Publication.File.trie_key=4",
+   "rtdb.fold.catalog.Publication.File.unit_count=11",
    "rtdb.fold.catalog.Publication.File.unit_filter=9",
+   "rtdb.fold.catalog.Publication.File.unit_set=10",
+   "rtdb.fold.catalog.Publication.IndexBackfill.failure=4",
+   "rtdb.fold.catalog.Publication.IndexBackfill.generation=2",
+   "rtdb.fold.catalog.Publication.IndexBackfill.identity=1",
+   "rtdb.fold.catalog.Publication.IndexBackfill.planned=5",
+   "rtdb.fold.catalog.Publication.IndexBackfill.runs=3",
+   "rtdb.fold.catalog.Publication.IndexBuildFailure.error_code=2",
+   "rtdb.fold.catalog.Publication.IndexBuildFailure.marker=1",
+   "rtdb.fold.catalog.Publication.IndexRuns.objects=1",
    "rtdb.fold.catalog.Publication.IndexSection.generation=2",
    "rtdb.fold.catalog.Publication.IndexSection.identity=1",
    "rtdb.fold.catalog.Publication.IndexSection.object=3",
@@ -5345,15 +5390,6 @@
    "rtdb.fold.catalog.Publication.retirements=9",
    "rtdb.fold.catalog.Publication.table_oid=11",
    "rtdb.fold.catalog.Publication.tail=4",
-   "rtdb.fold.catalog.TrieDetails.artefacts=1000",
-   "rtdb.fold.catalog.TrieDetails.data_file_size=3",
-   "rtdb.fold.catalog.TrieDetails.garbage_as_of=6",
-   "rtdb.fold.catalog.TrieDetails.metadata_file_size=1003",
-   "rtdb.fold.catalog.TrieDetails.run_index=1004",
-   "rtdb.fold.catalog.TrieDetails.table_name=1",
-   "rtdb.fold.catalog.TrieDetails.trie_key=2",
-   "rtdb.fold.catalog.TrieDetails.trie_metadata=4",
-   "rtdb.fold.catalog.TrieDetails.trie_state=5",
    "rtdb.format.basis.MessageIds.message_ids=1",
    "rtdb.format.basis.SystemTime.instant=1",
    "rtdb.format.basis.SystemTimes.system_times=1",
@@ -6186,6 +6222,7 @@
    "rtdb.tx.SubmitFrame.Writes.condition_adds=7",
    "rtdb.tx.SubmitFrame.Writes.erasures=5",
    "rtdb.tx.SubmitFrame.Writes.fit_denials=8",
+   "rtdb.tx.SubmitFrame.Writes.reaction_only=9",
    "rtdb.tx.SubmitFrame.Writes.row_deadlines=4",
    "rtdb.tx.SubmitFrame.Writes.writes=2",
    "rtdb.tx.SubmitFrame.capacity_refused=14",
@@ -6906,6 +6943,8 @@
    "rtdb.data.v1.Empty",
    "rtdb.data.v1.Enrollment",
    "rtdb.data.v1.ErasePending",
+   "rtdb.data.v1.ErasePending.ReplicaUnavailable",
+   "rtdb.data.v1.ErasePending.UnavailableRegion",
    "rtdb.data.v1.EraseScope",
    "rtdb.data.v1.EraseStatusReply",
    "rtdb.data.v1.EraseStatusRequest",
@@ -7104,12 +7143,18 @@
    "rtdb.data.v1.ReadIndexReply",
    "rtdb.data.v1.ReadIndexRequest",
    "rtdb.data.v1.ReadPage",
+   "rtdb.data.v1.ReadRecoveryCertificateReply",
+   "rtdb.data.v1.ReadRecoveryCertificateRequest",
    "rtdb.data.v1.ReadReply",
    "rtdb.data.v1.ReadRequest",
    "rtdb.data.v1.ReadSelectionBindings",
    "rtdb.data.v1.ReadSelectionBindings.QueryBinding",
    "rtdb.data.v1.ReadSelectionBindings.RowCell",
    "rtdb.data.v1.ReadSelectionBindings.TableBinding",
+   "rtdb.data.v1.RecoveryCertificateRead",
+   "rtdb.data.v1.RecoveryCertificateRegionalKey",
+   "rtdb.data.v1.RecoveryCertifiedHead",
+   "rtdb.data.v1.RecoveryFamilyHead",
    "rtdb.data.v1.Refusal",
    "rtdb.data.v1.Refusal.AssertFailed",
    "rtdb.data.v1.Refusal.BackupErased",
@@ -7421,6 +7466,9 @@
    "rtdb.fold.catalog.Publication.DerivedFile",
    "rtdb.fold.catalog.Publication.DerivedRetirement",
    "rtdb.fold.catalog.Publication.File",
+   "rtdb.fold.catalog.Publication.IndexBackfill",
+   "rtdb.fold.catalog.Publication.IndexBuildFailure",
+   "rtdb.fold.catalog.Publication.IndexRuns",
    "rtdb.fold.catalog.Publication.IndexSection",
    "rtdb.fold.catalog.Publication.ObjectName",
    "rtdb.fold.catalog.Publication.OverlaidPage",
@@ -7432,7 +7480,6 @@
    "rtdb.fold.catalog.Publication.SealedUnder",
    "rtdb.fold.catalog.Publication.Summary",
    "rtdb.fold.catalog.Publication.Tail",
-   "rtdb.fold.catalog.TrieDetails",
    "rtdb.format.basis.MessageIds",
    "rtdb.format.basis.SystemTime",
    "rtdb.format.basis.SystemTimes",
@@ -7527,6 +7574,7 @@
    "rtdb.tx.CountedGroup",
    "rtdb.tx.Cut",
    "rtdb.tx.DateValue",
+   "rtdb.tx.DatedUnitAdmission",
    "rtdb.tx.DeadlineEdit",
    "rtdb.tx.DeadlineEdit.Move",
    "rtdb.tx.DeadlineEdit.MoveAtCommit",
@@ -7850,6 +7898,7 @@
    "rtdb.data.v1.Data.ReadFences",
    "rtdb.data.v1.Data.ReadGlobalGenerations",
    "rtdb.data.v1.Data.ReadIndex",
+   "rtdb.data.v1.Data.ReadRecoveryCertificate",
    "rtdb.data.v1.Data.ReleaseFeedPin",
    "rtdb.data.v1.Data.RestorableFloors",
    "rtdb.data.v1.Data.RetainedFloor",
@@ -8234,9 +8283,6 @@
    "rtdb.fold.TimeUnitKind.TIME_UNIT_NANOSECOND=4",
    "rtdb.fold.TimeUnitKind.TIME_UNIT_SECOND=1",
    "rtdb.fold.TimeUnitKind.TIME_UNIT_UNSPECIFIED=0",
-   "rtdb.fold.catalog.TrieState.GARBAGE=2",
-   "rtdb.fold.catalog.TrieState.LIVE=1",
-   "rtdb.fold.catalog.TrieState.NASCENT=0",
    "rtdb.format.cols.Date.Unit.DAY=0",
    "rtdb.format.cols.Date.Unit.MILLI=1",
    "rtdb.format.cols.Interval.Unit.DAY_TIME=1",
@@ -8413,7 +8459,10 @@
    "EnumerationResults.NextMarker",
    "Items.item",
    "Lineage.placed_ever",
-   "OwnerOpen.shard"
+   "OwnerOpen.shard",
+   "UncommittedBlock.Name",
+   "UncommittedBlockList.UncommittedBlocks",
+   "UncommittedBlocks.Block"
   ],
   "serde.rename": [
    "Cut=Basis",
@@ -8664,6 +8713,7 @@
    "ArtefactOwner::Group",
    "ArtefactOwner::Pack",
    "ArtefactOwner::Trie",
+   "AzureBlockListResponse::BlockList",
    "AzureChildResponse::EnumerationResults",
    "AzureCredentials::managedIdentity",
    "AzureCredentials::tokenFile",
@@ -8917,6 +8967,7 @@
    "Coverage::cell",
    "Coverage::database",
    "Coverage::key_ranges",
+   "Cut::Exact",
    "Cut::Snapshot",
    "Cut::Visible",
    "CutState::active",
@@ -9064,6 +9115,9 @@
    "EffectDispatch::Single",
    "EffectId::Builtin",
    "EffectId::Extension",
+   "EnrollmentCutover::Complete",
+   "EnrollmentCutover::IndexedThrough",
+   "EnrollmentCutover::Scanning",
    "EntityId::Binary",
    "EntityId::Integer",
    "EntityId::Keyword",
@@ -9305,6 +9359,7 @@
    "IncorrectKind::key-column-changed",
    "IncorrectKind::limit-exceeded",
    "IncorrectKind::member-ipv4",
+   "IncorrectKind::not-a-founder",
    "IncorrectKind::not-disposed",
    "IncorrectKind::not-ended",
    "IncorrectKind::numeric-value-out-of-range",
@@ -16175,9 +16230,9 @@
     "serde.variant Request::Takeover"
    ],
    "reason": "PC-D37 owner-approved zero-user hard cut retires the private Cell JSON Takeover arm and removes the fallback fence error. Planned transfer uses the existing exact SealHandoff request."
-   },
-   {
-    "names": [
+  },
+  {
+   "names": [
     "error.code rtdb.auth/not-authorized",
     "error.code rtdb.auth/user-allocation",
     "error.code rtdb.node/role-allocation",
@@ -16213,6 +16268,25 @@
     "serde.variant TlsMethod::trust"
    ],
    "reason": "Listener admission now uses the configured Method directly. The issuer CA error code had no callers."
+  },
+  {
+   "names": [
+    "proto.enum rtdb.fold.catalog.TrieState",
+    "proto.field rtdb.fold.catalog.TrieDetails.artefacts=1000",
+    "proto.field rtdb.fold.catalog.TrieDetails.data_file_size=3",
+    "proto.field rtdb.fold.catalog.TrieDetails.garbage_as_of=6",
+    "proto.field rtdb.fold.catalog.TrieDetails.metadata_file_size=1003",
+    "proto.field rtdb.fold.catalog.TrieDetails.run_index=1004",
+    "proto.field rtdb.fold.catalog.TrieDetails.table_name=1",
+    "proto.field rtdb.fold.catalog.TrieDetails.trie_key=2",
+    "proto.field rtdb.fold.catalog.TrieDetails.trie_metadata=4",
+    "proto.field rtdb.fold.catalog.TrieDetails.trie_state=5",
+    "proto.message rtdb.fold.catalog.TrieDetails",
+    "proto.value rtdb.fold.catalog.TrieState.GARBAGE=2",
+    "proto.value rtdb.fold.catalog.TrieState.LIVE=1",
+    "proto.value rtdb.fold.catalog.TrieState.NASCENT=0"
+   ],
+   "reason": "Retire unused rtdb.fold.catalog.TrieDetails and TrieState protobufs"
   }
  ]
 }

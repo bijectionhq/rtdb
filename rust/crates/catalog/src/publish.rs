@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn a_stale_live_entry_cannot_overrule_its_recorded_removal() {
         let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
-        catalog.edit_leaf_of(&name(1), |leaf| {
+        catalog.leaves.edit(&name(1), |leaf| {
             leaf.life.get_mut(&name(1)).unwrap().removed = Some(Version(7));
         });
         let replacement = record(compact(7, &[1], 2));

@@ -71,7 +71,7 @@
         "rust/crates/catalog/src/publish.rs"
       ],
       "require": {
-        "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)": "leaf\\.live\\.insert\\(name,\\s*file\\.clone\\(\\)\\);"
+        "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)": "next\\.leaves\\.admit\\(file\\.clone\\(\\),"
       }
     },
     {

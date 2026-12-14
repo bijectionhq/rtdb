@@ -7,8 +7,8 @@
       "require": {
         "a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)": "let\\s+contributed\\s*=\\s*owned_cells\\(listing\\.owned_of\\(&name\\),\\s*&span\\)\\.intersect\\(share\\);",
         "a name two listings of a birth hold is read at the union of their cells (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(held\\)\\s*=\\s*cells\\.get_mut\\(&name\\)\\s*\\{\\s*\\*held\\s*=\\s*held\\.union\\(&contributed\\);",
-        "a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)": "leaf\\.life\\.insert\\(name,\\s*Life\\s*\\{\\s*removed:\\s*None,\\s*\\.\\.life\\s*\\}\\);",
-        "a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*normalized\\(read,\\s*&span\\)\\s*\\{\\s*next\\.edit_leaf_of\\(&name,\\s*\\|leaf\\|\\s*\\{\\s*leaf\\.masks\\.insert\\(name,\\s*OwnedCells\\s*\\{\\s*owned:\\s*Some\\(owned\\),\\s*mask_at:\\s*basis\\s*\\}\\);"
+        "a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)": "next\\.leaves\\.admit\\(file\\.clone\\(\\),\\s*Life\\s*\\{\\s*removed:\\s*None,\\s*\\.\\.life\\s*\\}\\);",
+        "a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*normalized\\(read,\\s*&span\\)\\s*\\{\\s*next\\.leaves\\.edit\\(&name,\\s*\\|leaf\\|\\s*\\{\\s*leaf\\.masks\\.insert\\(name,\\s*OwnedCells\\s*\\{\\s*owned:\\s*Some\\(owned\\),\\s*mask_at:\\s*basis\\s*\\}\\);"
       }
     },
     {
