@@ -19,7 +19,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{GlobalRef, Guard, HistoryWindow, Mutation, Refusal, global_changes},
+    submit::{DeadlineMinimumArm, GlobalRef, Guard, HistoryWindow, Instant, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::GenerationUnit};
 
@@ -183,6 +183,16 @@ pub struct Receipt {
     pub position: u64,
     pub digest: [u8; 32],
     pub adds: Vec<i64>,
+    pub time: Option<Timestamp>,
+    pub deadlines: Vec<RowDeadlineEdited>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExpectedDeadline {
+    pub mutation_ordinal: u32,
+    pub address: RowDeadlineAddress,
+    pub when: Instant,
+    pub minimum_arm: Option<DeadlineMinimumArm>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -248,6 +258,7 @@ pub enum Expected {
         mark: Mark,
         adds: Vec<i64>,
     },
+    Armed { mark: Mark, deadlines: Vec<ExpectedDeadline> },
     Replay(Mark),
     Validated,
     Refused(Refusal),
@@ -350,6 +361,27 @@ impl Observations {
             (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
                 assert_ne!(receipt.digest, [0; 32]);
                 assert_eq!(&receipt.adds, adds);
+                assert!(self.receipts.insert(*mark, receipt).is_none());
+            }
+            (Decision::Applied(receipt), Expected::Armed { mark, deadlines }) => {
+                assert_ne!(receipt.digest, [0; 32]);
+                assert!(receipt.adds.is_empty());
+                let time = receipt.time.expect("an ordered arming has an assigned time");
+                assert_eq!(receipt.deadlines.len(), deadlines.len());
+                let mut events = BTreeSet::new();
+                for (edit, expected) in receipt.deadlines.iter().zip(deadlines) {
+                    assert_eq!(edit.mutation_ordinal, expected.mutation_ordinal);
+                    assert_eq!(edit.address, expected.address);
+                    assert_eq!(edit.minimum_arm, expected.minimum_arm);
+                    let armed = edit.armed.expect("expected an armed deadline");
+                    let when = match expected.when {
+                        Instant::At(at) => at,
+                        Instant::CommitTime { plus_micros } => time.0.saturating_add(plus_micros),
+                    };
+                    assert_eq!(armed.at_micros, when);
+                    assert!(!armed.event_id.is_nil());
+                    assert!(events.insert(armed.event_id));
+                }
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
             (Decision::Applied(receipt), Expected::Replay(mark)) => {

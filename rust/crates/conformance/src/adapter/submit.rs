@@ -2,7 +2,7 @@ use futures::stream;
 use rtdb_adapter_api::{data::v1 as wire, typed};
 use rtdb_typed::{
     model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit, SubmitSite, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, DeadlineMinimumArm, Key, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, Submit, SubmitSite, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -12,6 +12,32 @@ use tonic::Status;
 
 use super::{Adapter, Reason, status_reason};
 use crate::{Batch, Decision, Receipt, Result};
+
+fn deadline_edited(edit: wire::RowDeadlineEdited) -> Result<RowDeadlineEdited> {
+    use rtdb_history::row_deadline::Armed;
+    use wire::row_deadline_edited::{MinimumArm, Outcome};
+
+    let address = edit.address.ok_or("deadline edit lacks its address")?;
+    let address = RowDeadlineAddress {
+        key: Key { table: typed::table(address.table.as_ref())?.table_ref(), bytes: address.row_key },
+        role: address.purpose,
+    };
+    let armed = match edit.outcome.ok_or("deadline edit lacks its outcome")? {
+        Outcome::Armed(armed) if armed.event_id == armed.edit_generation => Some(Armed {
+            at_micros: armed.at_micros,
+            event_id: uuid::Uuid::from_slice(&armed.event_id)?,
+        }),
+        Outcome::Armed(_) => return Err("deadline edit generation disagrees with its event".into()),
+        Outcome::Cancelled(_) => None,
+    };
+    let minimum_arm = match edit.minimum_arm.map(MinimumArm::try_from).transpose()? {
+        Some(MinimumArm::Absolute) if armed.is_some() => Some(DeadlineMinimumArm::Absolute),
+        Some(MinimumArm::CommitRelative) if armed.is_some() => Some(DeadlineMinimumArm::CommitRelative),
+        Some(_) => return Err("deadline receipt carries an invalid minimum arm".into()),
+        None => None,
+    };
+    Ok(RowDeadlineEdited { mutation_ordinal: edit.mutation_ordinal, address, armed, minimum_arm })
+}
 
 pub(super) enum SubmitTerminal {
     RefusalStatus(Status),
@@ -119,6 +145,7 @@ impl Adapter {
                     }
                     for fence in &applied.fences { typed::fences::state(fence)?; }
                     let position = cut.position;
+                    let time = cut.time_micros.map(Timestamp);
                     if let Some(previous) =
                         self.receipts.insert(position, (cut.clone(), seal.clone()))
                     {
@@ -138,6 +165,8 @@ impl Adapter {
                     Decision::Applied(Receipt {
                         position,
                         digest: applied.batch_digest.as_ref().try_into()?,
+                        time,
+                        deadlines: applied.row_deadlines.into_iter().map(deadline_edited).collect::<Result<_>>()?,
                         adds: applied
                             .adds
                             .into_iter()

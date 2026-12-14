@@ -79,10 +79,13 @@ impl Runner for Memory {
                     head,
                     batch_digest,
                     adds,
+                    row_deadlines,
                     ..
                 }) => Decision::Applied(Receipt {
                     position: head.cut.through.0,
                     digest: batch_digest,
+                    time: head.time,
+                    deadlines: row_deadlines,
                     adds: adds.into_iter().map(|add| add.effective_delta).collect(),
                 }),
                 Ok(Evidence::Validated { .. }) => Decision::Validated,

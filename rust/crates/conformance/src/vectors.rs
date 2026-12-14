@@ -17,14 +17,14 @@ use rtdb_typed::{
     query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, Capacity,
-        CapacityDisclosure, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
 };
 use rtdb_value::{place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 use crate::{
-    Batch, Change, Check, Coverage, Database, Due, Expected, Mark, Operation, ReadAnswer, Stage, Vector,
+    Batch, Change, Check, Coverage, Database, Due, Expected, ExpectedDeadline, Mark, Operation, ReadAnswer, Stage, Vector,
 };
 
 const HERE: &[u8] = b"tenant\0here";
@@ -41,6 +41,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     let mut vectors = f.evolution();
     vectors.extend(f.lifecycle());
     vectors.push(f.activation());
+    vectors.push(f.deadline_terms());
     vectors.push(f.place_closure());
     vectors.push(f.literal_destinations());
     vectors.push(f.indexed_destinations());
@@ -1171,6 +1172,40 @@ impl Fixture {
                 generations("advanced", "advanced"),
                 update(3, "initial", Expected::Refused(Refusal::GlobalChangedAt { guard: 1 })),
                 update(4, "advanced", Expected::Applied { mark: "updated", adds: vec![] }),
+            ],
+        }
+    }
+
+    fn deadline_terms(&self) -> Vector {
+        let def = self.def("deadline_terms");
+        let relative = 60_000_000;
+        let minimum = 70_000_000;
+        let first = |role: &str| RowDeadlineAddress {
+            key: Key { table: def.table.table_ref(), bytes: Bytes::from(row_key(HERE, &[1])) },
+            role: role.to_owned(),
+        };
+        let terms = [
+            (first("relative"), Edit::SetAtCommit { plus_micros: relative }, Instant::CommitTime { plus_micros: relative }, None),
+            (first("earlier"), Edit::SetMinimum { at_micros: i64::MAX, plus_micros: minimum },
+                Instant::CommitTime { plus_micros: minimum }, Some(DeadlineMinimumArm::CommitRelative)),
+            (first("absolute"), Edit::SetMinimum { at_micros: 1, plus_micros: minimum },
+                Instant::At(1), Some(DeadlineMinimumArm::Absolute)),
+        ];
+        let mut writes = vec![put(&def, row(HERE, 1, "with deadlines"))];
+        let mut deadlines = Vec::new();
+        for (index, (address, edit, when, minimum_arm)) in terms.into_iter().enumerate() {
+            writes.push(Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit }));
+            deadlines.push(ExpectedDeadline { mutation_ordinal: index as u32 + 1, address, when, minimum_arm });
+        }
+        let batch = self.batch(2, writes);
+        Vector {
+            name: "row deadlines settle against the assigned commit time and replay the selected minimum",
+            features: &["typed.row-deadline-commit-time", "typed.row-deadline-minimum"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                submit(batch.clone(), Expected::Armed { mark: "armed", deadlines }),
+                applied(self.batch(3, vec![put(&def, row(HERE, 2, "later"))]), "later"),
+                submit(batch, Expected::Replay("armed")),
             ],
         }
     }
