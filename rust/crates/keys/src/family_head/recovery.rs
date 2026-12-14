@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use async_trait::async_trait;
 use rtdb_crypto::{PublicKey, Signer};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -12,6 +12,8 @@ use zeroize::Zeroizing;
 
 use crate::{DataKey, Generation, StorageDomain, aead, errors::{KEY_HOME, KEY_HOME_FAULT}};
 use super::{FamilyHead, FamilyHeader, HeadIdentity};
+
+pub mod membership;
 
 const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v1\0";
 const BUCKET: &[u8] = b"rtdb.recovery-bucket/v1\0";
@@ -196,6 +198,8 @@ pub struct Certificate {
 
 /// A keeper-authenticated writer signing key at its position interval.
 pub struct Tenure {
+    pub domain: StorageDomain,
+    pub database: Uuid,
     pub epoch: NonZeroU64,
     pub start: u64,
     pub end: u64,
@@ -204,7 +208,8 @@ pub struct Tenure {
 
 impl Tenure {
     fn covers(&self, body: &CertificateBody) -> bool {
-        self.epoch == body.writer_epoch && self.start <= body.through && body.through < self.end
+        self.domain.as_str() == body.bucket.domain.as_str() && self.database == body.bucket.database
+            && self.epoch == body.writer_epoch && self.start <= body.through && body.through < self.end
     }
 }
 
@@ -261,8 +266,11 @@ fn open_certificate(
     _active: &RecoveryActivation, expected: &Bucket, window: Window, tenure: &Tenure,
     witnessed_now: Timestamp, key: &DataKey, locator: &str, sealed: &[u8],
 ) -> Result<CertificateBody> {
-    if witnessed_now == Timestamp::MIN || witnessed_now >= expected.expires_at {
-        return Err(Anomaly::from_code(KEY_HOME, "The recovery bucket is outside its witnessed lifetime"));
+    if witnessed_now == Timestamp::MIN {
+        return Err(Anomaly::from_code(KEY_HOME, "Recovery requires a witnessed admission time"));
+    }
+    if witnessed_now >= expected.expires_at {
+        return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
     }
     let opened = aead::open(key, &expected.aad(locator)?, sealed)?;
     let bytes = opened.strip_prefix(CERTIFICATE).ok_or_else(invalid_bucket)?;
@@ -354,7 +362,7 @@ impl Window {
 
 impl FamilyHead {
     fn require_bucket_family(&self, bucket: &Bucket) -> Result<()> {
-        if self.family.domain.as_str() != bucket.domain || self.family.founder != bucket.founder {
+        if self.family.domain.as_str() != bucket.domain.as_str() || self.family.founder != bucket.founder {
             return Err(fault("Recovery bucket belongs to another family or storage domain"));
         }
         Ok(())
@@ -463,7 +471,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     for _ in 0..16 {
         let live = authority.eligible_bucket(request.bucket).await?;
         if request.through < live.signed_restorable_floor {
-            return Err(Anomaly::from_code(KEY_HOME, "Recovery request precedes the signed restorable floor"));
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
+            ));
         }
         let tenure = authority.tenure(request.bucket, request.writer_epoch).await?;
         let sealed = custody.read_sealed(request.bucket, request.region, request.certificate_locator).await?;
@@ -488,7 +498,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
                 for effect in &state.retired_effects {
                     if !image.certified_basis_covers_retirement(*effect)? {
                         return Err(Anomaly::from_code(
-                            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(),
+                            Kind::NotFound(NotFoundKind::CutRetired).code(),
                             "A retired family effect is absent from the certified recovery basis",
                         ));
                     }

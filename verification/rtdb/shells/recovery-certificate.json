@@ -9,6 +9,15 @@
         "the original issuer chain and later closures precede exact restore exposure": "(?s)let chain = family\\.recovery_chain\\(body.certified\\)\\.await\\?;.*?authority\\.committed_state\\(header\\)\\.await\\?;.*?!image\\.certified_basis_covers_retirement\\(\\*effect\\)\\?.*?apply_closures\\(authority, &mut image, &mut marks, state.issuer_marks\\)\\.await\\?;.*?authority\\.register_exposure\\(request.bucket, request.through, observed, request.member\\)\\.await\\?.*?Exposure::HeadChanged => continue",
         "unavailable regional evidence never settles replica": "(?s)!bucket.escrow_irreversibly_expired \\|\\| !bucket.other_issued_material_settled.*?RegionalSettlement::UnavailableSince.*?if unavailable.is_empty\\(\\) \\{ Self::Settled \\} else \\{ Self::UnavailableRegions\\(unavailable\\) \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/family_head/recovery/membership.rs"
+      ],
+      "require": {
+        "disk loss requires a fresh voter and fences the original identity": "(?s)if replacement\\.is_nil\\(\\) \\|\\| self\\.retired\\.contains\\(&replacement\\).*?self\\.voters\\.iter\\(\\)\\.any\\(\\|voter\\| voter\\.id == replacement\\).*?recovered\\.id = replacement;\\s*next\\.retired\\.insert\\(lost\\);",
+        "membership retries settle the original successor at a quorum-confirmed revision": "(?s)let live = membership\\.read_index\\(\\)\\.await\\?;.*?let successor = previous\\.replacement\\(lost, replacement\\)\\?;.*?membership\\.compare_and_replace\\(&previous, &successor\\)\\.await;.*?let observed = membership\\.read_index\\(\\)\\.await\\?;.*?let committed = membership\\.committed_at\\(successor\\.revision\\(\\)\\)\\.await\\?;\\s*if committed != successor"
+      }
     }
   ]
 }

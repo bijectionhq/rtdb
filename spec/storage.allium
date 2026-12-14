@@ -17,6 +17,9 @@
 -- Recovery opens the certified family revision from the witness and follows its committed chain to a fresh quorum-confirmed tip.
 -- The restore verifies each issuer chain interval and applies its closures before the exact family revision registers exposure.
 -- An uncovered retirement refuses recovery, and a competing family advance requires a fresh admission.
+-- A witness voter that loses its durable state rejoins through a committed membership replacement with a fresh identity.
+-- The original replacement revision settles an ambiguous membership reply even after the quorum advances again.
+-- The old identity is fenced before its replacement may vote.
 
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

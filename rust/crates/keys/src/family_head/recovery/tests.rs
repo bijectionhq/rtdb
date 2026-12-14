@@ -54,6 +54,37 @@ fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
 }
 
 #[test]
+fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
+    let bucket = bucket();
+    let mut body = CertificateBody {
+        writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(19),
+        base: object("base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] }, bucket,
+    };
+    let mut tenure = Tenure {
+        domain: StorageDomain::new("test").unwrap(), database: body.bucket.database,
+        epoch: NonZeroU64::MIN, start: 7, end: 8,
+        signer: PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, &[4; 32]).unwrap(),
+    };
+    assert!(tenure.covers(&body));
+    body.through = 8;
+    assert!(!tenure.covers(&body));
+    body.through = 7;
+    tenure.database = Uuid::from_u128(17);
+    assert!(!tenure.covers(&body));
+    tenure.database = body.bucket.database;
+    tenure.domain = StorageDomain::new("other").unwrap();
+    assert!(!tenure.covers(&body));
+
+    let active = RecoveryActivation(());
+    let key = DataKey::new([7; 32]);
+    let expired = open_certificate(
+        &active, &body.bucket, window(), &tenure, body.bucket.expires_at, &key, "certificate", &[],
+    ).unwrap_err();
+    assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+}
+
+#[test]
 fn recovery_object_copies_are_bound_to_the_exact_bucket_and_locator() {
     let active = RecoveryActivation(());
     let key = DataKey::new([7; 32]);

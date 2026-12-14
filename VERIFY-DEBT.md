@@ -7414,3 +7414,13 @@ Rust regressions and the new static mutation control are written and remain unru
 - E2 runtime wiring still needs that witness provider, create-only regional family-material and bucket adapters, durable shipping registrations and destruction and issuance journals, keeper-derived tenure and time, and the PC-D1 checked image installer with exact registration CAS and original outcome lookup. Qualify per-class independent current-image restart, the recovery window, restore through later closures, and worst-case physical key and issuance destruction in both regions. An unavailable region has no finite Replica settlement bound.
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery` and `cargo test --locked -p rtdb-keys --lib recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum`.
 - E4 also waits for E1/E2, the checked PC-D11 manifest and original Publish custody, PC-D13 exact append results and tenure fences, PC-D14 checked floor and Logkeeper effect-only repin, a ruling on the surviving K9-D seal authority, and the joint Bijection repin and old-worker fence. Retain the existing D1 and R97 checks through that cut.
+
+## Erase B Wave 3 · pending Replica transport
+
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-server --lib adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_its_receipt` checks the outage names and timestamps stay on the Pending arm.
+- Run the hosted regional purge outage and restoration cases after the qualified shipment and destruction journals are mounted. Verify that every physical Replica copy stays owed and that no Purged receipt can be archived during the typed outage.
+
+## Erase B Wave 3 · lost witness identity
+
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib disk_loss_rejects_reused_voter_ids_and_recovers_the_original_membership_change`.
+- Mount membership through the qualified consensus journal and verify old-ID fencing, durable retention of the retired identities, ambiguity after membership change, replacement under quorum loss, and independence of the three regions in final-phase fault tests.
