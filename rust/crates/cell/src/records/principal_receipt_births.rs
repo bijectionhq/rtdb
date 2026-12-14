@@ -1,5 +1,6 @@
 //! Control resolves a full key in its authenticated actor's namespace before first admission.
 
+use rtdb_trust::actor::{Purpose, digest};
 use rtdb_value::{error::{Anomaly, Result}, names::CellName, ordered_hex::hex_bytes, tenant::TenantSelector};
 use serde::{Deserialize, Serialize};
 
@@ -49,8 +50,16 @@ impl ReceiptBirthOwner {
             return Err(not_admitted());
         }
         rtdb_tx::ledger::RetryKey::validate_client(&self.issued_key)?;
-        let owner = rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::ReceiptOwner, &self.actor);
+        let owner = digest(Purpose::ReceiptOwner, &self.actor);
         ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(&owner), &hex_bytes(&self.issued_key)])
+    }
+
+    async fn claim<T>(&self, control: &ControlRecords, cell: &Cell, prepared: Result<T>) -> Result<T> {
+        let actor = digest(Purpose::TerminalRevocation, &self.actor);
+        control.claim_with_terminal_revocations(cell, |snapshot| {
+            if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
+            prepared
+        }).await.map_err(Anomaly::with_prior_use_unknown)
     }
 }
 
@@ -68,32 +77,39 @@ impl ControlRecords {
 
     pub(crate) async fn receipt_birth(&self, cell: &Cell, owner: &ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
         let key = owner.key(cell)?;
-        read_birth(&self.receipt_births(), &key, owner).await
+        owner.claim(self, cell, Ok(())).await?;
+        let prepared = read_birth(&self.receipt_births(), &key, owner).await;
+        owner.claim(self, cell, prepared).await
     }
 
     pub(crate) async fn bind_receipt_birth(
         &self, cell: &Cell, owner: ReceiptBirthOwner, birth: ReceiptBirth, pool: &Pool,
     ) -> Result<ReceiptBirth> {
         let key = owner.key(cell)?;
+        owner.claim(self, cell, Ok(())).await?;
         let register = self.receipt_births();
-        if let Some(original) = read_birth(&register, &key, &owner).await? {
-            return Ok(original);
-        }
+        let prepared = async {
+            if let Some(original) = read_birth(&register, &key, &owner).await? {
+                return Ok(original);
+            }
 
-        let realm = CellName::try_from(cell.as_str().to_owned())?;
-        let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
-        if !birth.valid() || birth.feed_key != binding.birth.feed_key
-            || !binding.access.admits(owner.actor.member_in(&realm))
-            || !self.read_route(cell, birth.database).await?.is_some_and(|route| route.value.pool == *pool)
-        {
-            return Err(not_admitted());
-        }
+            let realm = CellName::try_from(cell.as_str().to_owned())?;
+            let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
+            if !birth.valid() || birth.feed_key != binding.birth.feed_key
+                || !binding.access.admits(owner.actor.member_in(&realm))
+                || !self.read_route(cell, birth.database).await?.is_some_and(|route| route.value.pool == *pool)
+            {
+                return Err(not_admitted());
+            }
 
-        let row = ReceiptBirthRow { owner, birth };
-        match register.create(&key, &row).await.map_err(Anomaly::with_prior_use_unknown)? {
-            CasOutcome::Applied(_) => Ok(row.birth),
-            CasOutcome::Conflict => read_birth(&register, &key, &row.owner).await?.ok_or_else(unknown_birth),
-        }
+            owner.claim(self, cell, Ok(())).await?;
+            let row = ReceiptBirthRow { owner: owner.clone(), birth };
+            match register.create(&key, &row).await.map_err(Anomaly::with_prior_use_unknown)? {
+                CasOutcome::Applied(_) => Ok(row.birth),
+                CasOutcome::Conflict => read_birth(&register, &key, &owner).await?.ok_or_else(unknown_birth),
+            }
+        }.await;
+        owner.claim(self, cell, prepared).await
     }
 }
 
@@ -189,5 +205,31 @@ mod tests {
         let absent = records.bind_receipt_birth(&cell, owner("basil", 1), unavailable, &pool).await.unwrap_err();
         assert_eq!((hidden.code, hidden.message), (absent.code, absent.message));
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_revoked_actor_cannot_claim_a_prepared_receipt_birth_or_miss() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let holder = owner("ada", 1);
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        records.bind_receipt_birth(&cell, holder.clone(), original.clone(), &pool).await.unwrap();
+        let prepared = records.receipt_birth(&cell, &holder).await.unwrap();
+        assert_eq!(prepared.as_ref(), Some(&original));
+        let absent = owner("ada", 2);
+        assert_eq!(records.receipt_birth(&cell, &absent).await.unwrap(), None);
+
+        records.revoke_principal(&cell, digest(Purpose::TerminalRevocation, &holder.actor)).await.unwrap();
+        let withheld = holder.claim(&records, &cell, Ok(prepared)).await.unwrap_err();
+        let withheld_miss = absent.claim(&records, &cell, Ok(None::<ReceiptBirth>)).await.unwrap_err();
+        for error in [withheld, withheld_miss] {
+            assert_eq!(error.code, crate::errors::ACCESS_DENIED);
+            assert!(error.prior_use_unknown());
+        }
+        assert!(records.bind_receipt_birth(&cell, absent, original, &pool).await.unwrap_err().prior_use_unknown());
+        assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
+        let key = holder.key(&cell).unwrap();
+        assert!(read_birth(&records.receipt_births(), &key, &holder).await.unwrap().is_some());
     }
 }

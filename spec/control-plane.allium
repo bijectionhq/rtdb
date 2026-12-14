@@ -72,6 +72,9 @@
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
 -- Control's internal receipt birth directory opens only the authenticated actor's own full retry key.
+-- Directory lookup and binding require the exact actor to be current under Control's complete accepted terminal observation.
+-- Control claims a prepared directory answer, including absence, under that observation lock before returning it.
+-- Revocation or an incomplete observation leaves prior use unknown and preserves an existing binding.
 -- A lookup performs no creation and does not consult the request's current name.
 -- On first creation Control verifies the exact birth key, immutable tenant audience and certified caller pool.
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
