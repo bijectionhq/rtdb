@@ -254,6 +254,25 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         "a provisioned zone root the store answers absent fails the refresh, never reads as an empty zone");
 }
 
+#[tokio::test]
+async fn a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_reading_empty() {
+    let objects = keyhome::MemoryKeyBucket::new("logkeeper");
+    let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
+    let served = hint(1, "euw1-az1", now + 60_000, &["[2001:db8::1]:5448"]);
+    provision_zone(&objects, "cell", &served.zone).await.unwrap();
+    index_hint(&objects, "cell", &served, now, &mut NamedBuckets::default()).await.unwrap();
+
+    let directory = directory_over(Arc::new(objects), ["euw1-az1", "euw1-az2"].map(str::to_owned));
+    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
+    let (cell, own) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+    let tier = rtdb_log::keeper::LogTier::new(
+        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell, own,
+        LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
+    ).unwrap();
+    assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted));
+}
+
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let store = Arc::new(logkeeper::MemoryRegisters::new());
     let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());

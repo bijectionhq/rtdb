@@ -662,7 +662,8 @@ fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &set));
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &absent));
     }
-    let hint = |cell| format!("{REGISTERS}/{}", logkeeper::locator::hint_object_key(cell, logkeeper_contract::KeeperId(1)));
+    let zone = logkeeper_contract::Zone::new("euw1-az1").unwrap();
+    let hint = |cell| format!("{REGISTERS}/{}", logkeeper::locator::hint_members_key(cell, &zone, logkeeper_proto::HintBucket::ROOT));
     assert!(s3_allowed(&node, "s3:GetObject", &hint("c1"), &tls));
     assert!(!s3_allowed(&node, "s3:GetObject", &hint("c12"), &tls));
 }

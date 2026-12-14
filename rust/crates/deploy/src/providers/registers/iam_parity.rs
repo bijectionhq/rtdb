@@ -70,7 +70,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let db = fixture_db();
     let head = head_key(&db);
     let annex = control_record_key(&db, [0; 32]);
-    let hint = logkeeper::locator::hint_object_key("c1", KeeperId(1));
+    let hint = zone_root("c1");
     let enrollments = ControlFamily::FenceEnrollment.declaration();
     let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
     let requests = capture(&db, &annex, &hint, enrollment.as_str(), REGION).await;
@@ -145,7 +145,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
 async fn the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket() {
     let db = fixture_db();
     let annex = control_record_key(&db, [0; 32]);
-    let hint = logkeeper::locator::hint_object_key("c1", KeeperId(1));
+    let hint = zone_root("c1");
     let enrollment = ControlFamily::FenceEnrollment.declaration().key("c1", &["ns", "ledger", "database"]).unwrap();
     let ambient_region = "eu-west-1";
     let requests = capture(&db, &annex, &hint, enrollment.as_str(), ambient_region).await;
@@ -160,6 +160,11 @@ async fn the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the
     for request in logkeeper_requests {
         request.assert_signing_region(ambient_region);
     }
+}
+
+/// The zone trie root a node's refresh reads first; a member lookup reads no keeper presence.
+fn zone_root(cell: &str) -> String {
+    logkeeper::locator::hint_members_key(cell, &logkeeper_contract::Zone::new("euw1-az1").unwrap(), logkeeper_proto::HintBucket::ROOT)
 }
 
 async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_region: &str) -> Vec<SignedRequest> {

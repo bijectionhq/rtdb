@@ -18,6 +18,9 @@ A destination node pulls a move with one conditional swap.
 A Hot move fences and installs its successor, and a checkpointed move parks at the source before the destination rehomes the Cold image.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
+The directory walks each configured zone's `logkeeper/hint-bucket/v2` trie only through children a parent names, and caches those splits in a `TrieCache`.
+A missing, denied or undecodable named bucket fails the whole refresh; the node keeps the placement it last read.
+Member lookup reads only the walk to the keeper's leaf, never its presence object.
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
 The keeper derives its placement, hint zone and genesis admission from the same certificate.
 A writer signs the canonical Logkeeper binding with the node identity its keeper port presents.

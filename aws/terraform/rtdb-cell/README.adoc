@@ -192,6 +192,8 @@ The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
 The release manifest records that module's upstream Logkeeper commit alongside the keeper image and pins the effective fleet source through the cell module tree.
 The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
 Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.
+Each zone's keepers provision its hint trie root before their first round, so every zone in `keepers.zones` must run keepers.
+A node refresh fails, and keeps its last placement, while any configured zone's root is missing or still in the retired v1 hint format; each keeper rewrites a v1 root as v2 on its first round.
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
