@@ -58,7 +58,7 @@ use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, Place, Reseal};
-use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPosition};
+use crate::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use crate::records::{
@@ -329,8 +329,14 @@ impl Seats {
     /// Pass E's pure `derive` over `db`'s committed state: the seated writer's folded head when it is held here,
     /// else the newest root a reader loads. A database that moved out owes nothing in the pool it left.
     pub async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
-        if let Disposition::Ended(EndDisposition::Moved) = disposition {
-            return Ok(DueSet::empty());
+        match disposition {
+            Disposition::Ended(EndDisposition::Moved) => return Ok(DueSet::empty()),
+            // Lifecycle announces disposal in the cover report before End is selected. The
+            // disposal executor checks the selected End and any retention hold before collecting.
+            Disposition::Ended(EndDisposition::Dropped) => {
+                return Ok(DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]));
+            }
+            Disposition::Serving | Disposition::Parked => {}
         }
         if let Some(serving) = self.held(db) {
             return Ok(serving.writer().due_report(disposition).await?.1);
