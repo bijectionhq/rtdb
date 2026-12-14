@@ -386,8 +386,7 @@ pub async fn open_adapter_answer(
     let handle = AnswerHandle::from_bytes(&address)?;
     let recipe = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
     let held = answers.redeem(handle).await?;
-    let body_handle = AnswerHandle::from_body(handle.position, &held);
-    rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(body_handle, &held, &recipe)
+    rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
 }
 
 /// Open only the guards needed by the ordered round, or every submitted guard for eager admission.

@@ -1,5 +1,13 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Recorded-answer address and cut
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Guard and count redemption authenticate and open the retained body named by the handle. | Strengthened to pass the original handle to the shared body opener. | `answer-guard.json` binds the hosted count and ordered guard callers to the authenticated handle. Mutants reconstruct an address from the returned bytes. |
+| Both live custody routes bind the dependency to its captured cut and admitted recipe or membership. | MOVED to `RecordedBody::open` for the common address and position checks. | `answer-guard.json` binds both hosted and embedded callers and preserves the recipe, erase and membership checks. Mutants bypass either opener or drop the address, position, recipe, erase or membership check. |
+| Held aggregate state stays in its authenticated recipe until after the erasure check. | MOVED to the shared body opener for recorded position. | `derived-read-footprint.json` checks the same recipe digest, erase-before-restore sequence and recipe-free refusal of live aggregates. Its recipe and membership mutants follow the moved checks. |
+
 ## Native Changes source completion
 
 | Prior law | Disposition | Binding and mutation controls |

@@ -51,6 +51,17 @@ struct RecordedBody {
 }
 
 impl RecordedBody {
+    fn open(handle: AnswerHandle, body: &[u8]) -> Result<(Self, RecordedKind)> {
+        if AnswerHandle::from_body(handle.position, body) != handle {
+            return Err(AnswerReadToken::invalid());
+        }
+        let (held, kind) = decode_recorded_body(body)?;
+        if held.witness.cut().basis.position() != handle.position {
+            return Err(AnswerReadToken::invalid());
+        }
+        Ok((held, kind))
+    }
+
     fn reads_held_images(&self) -> bool {
         self.witness.selection().table.is_legal_hold()
             || self.witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
@@ -585,20 +596,20 @@ impl RecordedAnswer {
         Ok((handle, bytes, recipe))
     }
 
-    /// The body stored directly by a single log, or reassembled from a placed set.
+    /// Recognizes the envelope of a stored answer body.
     pub fn is_recorded_body(body: &[u8]) -> bool {
         let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
     pub fn open_recorded(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
-        if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
+        if recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
-        let (held, kind) = decode_recorded_body(body)?;
+        let (held, kind) = RecordedBody::open(handle, body)?;
         let aggregate_page = kind == RecordedKind::AggregatePage;
         let signed_vector = kind == RecordedKind::SignedVector;
-        if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe) {
+        if held.recipe != recipe_digest(recipe) {
             return Err(AnswerReadToken::invalid());
         }
         let encoding = witness_encoding().with_limit(AnswerRecipeToken::MAX_BYTES as u64);
@@ -642,24 +653,20 @@ impl RecordedAnswer {
 
     /// Validates the live dependency after its custody and optional recipe have been authenticated.
     pub fn open_live_witness(
-        position: u64, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+        handle: AnswerHandle, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
         match recipe {
-            Some(recipe) => {
-                let body_handle = AnswerHandle::from_body(position, body);
-                Self::open_recorded(body_handle, body, recipe)?.into_live_witness(check_erasure)
-            }
-            None => Ok((Self::open_held_membership_witness(position, body, check_erasure)?, None)),
+            Some(recipe) => Self::open_recorded(handle, body, recipe)?.into_live_witness(check_erasure),
+            None => Ok((Self::open_held_membership_witness(handle, body, check_erasure)?, None)),
         }
     }
 
     /// An indexed PlaceSet can register its committed ranges directly from its handle.
-    pub fn open_held_membership_witness(
-        position: u64, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+    fn open_held_membership_witness(
+        handle: AnswerHandle, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        let (held, kind) = decode_recorded_body(body)?;
-        if kind == RecordedKind::LiveAggregate || held.witness.cut().basis.position() != position
-            || held.witness.footprint().memberships().next().is_none()
+        let (held, kind) = RecordedBody::open(handle, body)?;
+        if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()
         {
             return Err(AnswerReadToken::invalid());
         }
@@ -768,6 +775,44 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 mod tests {
     use super::*;
     use rtdb_value::coord::Cut;
+
+    #[test]
+    fn a_recorded_answer_opens_only_under_its_original_address_and_cut() {
+        use rtdb_index::witness::MembershipRange;
+        use rtdb_value::key_range::KeyRange;
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
+        let selection = WitnessSelection {
+            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(),
+            families: BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let query = Query {
+            predicate: selection.predicate(), shape: Shape::Count, staged: Default::default(), section_after: None,
+        };
+        let footprint = DerivedFootprint::place_selection().with_membership(MembershipRange {
+            section: SectionKey { table: TableRef::new("app", "registry"), identity: [2; 32], generation: 1 },
+            range: KeyRange::new(vec![1], Some(vec![2])).unwrap(),
+            place: b"registry".to_vec(), family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
+        });
+        let answer = RecordedAnswer {
+            witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selection, footprint, cut.system_time),
+            query, digest: [1; 32], spans_places: false, erasure: AnswerErasure::default(),
+            aggregate_page: false, signed_vector: false, live_summary: None,
+        };
+        let (handle, body, recipe) = answer.record_parts().unwrap();
+        assert_eq!(RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap(), answer);
+        for supplied_recipe in [Some(recipe.as_slice()), None] {
+            assert_eq!(RecordedAnswer::open_live_witness(handle, &body, supplied_recipe, |_| Ok(())).unwrap().0.cut(), cut);
+            for presented in [
+                AnswerHandle::from_body(handle.position, b"other body"),
+                AnswerHandle::from_body(handle.position + 1, &body),
+            ] {
+                let invalid = AnswerReadToken::invalid().code;
+                assert_eq!(RecordedAnswer::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
+                assert_eq!(RecordedAnswer::open_live_witness(presented, &body, supplied_recipe, |_| Ok(())).unwrap_err().code, invalid);
+            }
+        }
+    }
 
     #[test]
     fn a_fused_guard_rechecks_only_staged_inputs_live_at_capture() {

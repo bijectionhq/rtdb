@@ -16,6 +16,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - pc-d24 Flight input and shared checked IPC buffer layout.
   Run `cargo test --locked -p rtdb-grpc --lib arrow::`, `cargo test --locked -p rtdb-format --lib ipc::`, `cargo test --locked -p rtdb-pgwire --lib copy::`, and `cargo test --locked -p rtdb-flight-sql --lib upload`.
   Qualify exact and mismatched LZ4 lengths, phase-specific resource refusals, Flight upload framing and delta dictionary rollback with prior pages retained.
+- pc-d16 shared recorded-answer address validation.
+  Run `cargo test --locked -p rtdb-typed --lib a_recorded_answer_opens_only_under_its_original_address_and_cut` and the `answer-guard` and `derived-read-footprint` mutation controls for address, position, recipe and membership.
 
 - pc-d24 COPY stream and file structural preflight.
   Run `cargo test --locked -p rtdb-pgwire --lib copy::` and `cargo test --locked -p rtdb-format --lib arrow_stream_retries_interrupted_message_prefix_reads`.

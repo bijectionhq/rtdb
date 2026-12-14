@@ -341,6 +341,7 @@ entity TypedRead {
     -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
     -- A Changes interest may present the held answer of a committed indexed PlaceSet read.
     -- A Changes interest may also present a committed answer's handle with its authenticated recipe.
+    -- Hosted and embedded redemption match the exact stored body and its recorded cut against the authenticated handle before using its dependencies.
     -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
     -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
     -- Hosted and embedded registration open the same authenticated retained dependency and project the same positioned row selection.

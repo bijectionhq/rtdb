@@ -778,7 +778,7 @@ impl MemoryDatabase {
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
         let check_erasure = |erasure: &AnswerErasure| erasure.check(|unit| erased.contains(unit), |_, _| false);
         let (witness, filter) = RecordedAnswer::open_live_witness(
-            handle.position, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
+            handle, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
         )?;
         self.admit_witness_interest(WitnessInterest::new(witness, filter, positioned), scope)
     }

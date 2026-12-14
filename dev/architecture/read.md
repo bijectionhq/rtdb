@@ -369,6 +369,7 @@ A handle renewal preserves the effective scope bound by its witnesses.
 `Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
 `Interest.held_answer_with_recipe` accepts a committed answer's handle and matching `Answer.answer_recipe` under `typed.held-answer-interest-recipe`.
 Registration authenticates the recipe against the held answer and opens the retained dependency directly under the feed memory budget.
+The recorded body validates the original handle against both its bytes and recorded position before registration, count redemption, or ordered guard evaluation can use it.
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
 The embedded engine registers inline positioned witnesses and held answers through its memory ports.
 Both engines open the same held dependency, project the same captured rows, and defer invalidation until the positioned cursor drains those rows through the observation.

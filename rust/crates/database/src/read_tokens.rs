@@ -164,7 +164,7 @@ impl ReadTokens {
             charge.grow_to(charge.bytes().saturating_add(recipe.len().saturating_mul(4)))?;
         }
         let (witness, filter) = RecordedAnswer::open_live_witness(
-            handle.position, &body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
+            handle, &body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
         )?;
         witness.check_context(*self.database_id.as_bytes(), head.incarnation(), scope)?;
         Ok((witness, filter))
@@ -178,7 +178,7 @@ impl ReadTokens {
         let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.answer_recipe).await?;
         let retained = self.answers.redeem(handle).await?;
         budget.charge(retained.len().saturating_mul(4) as u64)?;
-        RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)
+        RecordedAnswer::open_recorded(handle, &retained, &recipe)
     }
 
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
