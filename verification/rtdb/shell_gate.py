@@ -8061,7 +8061,8 @@ class ShellTests(unittest.TestCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;", ""),
+             "deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;\n            if !lineage::lineage",
+             "if !lineage::lineage"),
             ("the child retains the tombstone's parent through unlink and collection",
              "{\n                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));\n            }\n        }\n        if tombstone.ending()", "{}\n        }\n        if tombstone.ending()"),
             ("a child tombstone stays while the parent names the child",
@@ -8141,13 +8142,13 @@ class ShellTests(unittest.TestCase):
         retired = "match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {"
         disposed = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
         alias = "if family.reader(db, &named, ReachReaders::Any).await?.is_some() {"
-        current = "if included && evidence.member_reaches(member, key)? {"
+        current = "if let Some(roots) = roots && evidence.roots_reach(roots, key)? {"
         for law, original, replacement in (
             ("retirement refreshes roots and checks other readers before deleting", retired, "match RemovalDecision::Delete {"),
             ("the disposal sweep rechecks all readers and its tombstone before deleting", disposed, "match RemovalDecision::Delete {"),
             ("puncture checks reach for an alias to the same keyring entry", alias, "if false {"),
             ("reclaim propagates errors from both current reach and the birth graph", current,
-             current.replace("member_reaches(member, key)?", "member_reaches(member, key).unwrap_or(false)")),
+             current.replace("roots_reach(roots, key)?", "roots_reach(roots, key).unwrap_or(false)")),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
@@ -16019,7 +16020,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
             ("reclaim propagates errors from both current reach and the birth graph",
-             "        if !evidence.member_roots.contains_key(&member) {\n            return Err(MissingEvidence::MemberRoots(member));\n        }\n", ""),
+             "ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),",
+             "ReachReaders::OtherThan(excluded) if member == excluded => None,"),
             ("rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold",
              "previous_index.is_some_and(|previous| previous <= idx)", "previous_index == Some(idx)"),
         ):
@@ -18275,8 +18277,8 @@ class ShellTests(unittest.TestCase):
 
         pure_reach_law = "pure reach aborts on missing member roots, root objects, or birth catalog evidence"
         for original, replacement in (
-            ("let roots = self.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;",
-             "let Some(roots) = self.member_roots.get(&member) else { return Ok(false); };"),
+            ("let all_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;",
+             "let Some(all_roots) = evidence.member_roots.get(&member) else { return Ok(None); };"),
             ("let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;",
              "let Some(objs) = self.root_objects.get(root) else { continue; };"),
             ("let objs = self.birth_historical_objects.get(&root).ok_or(MissingEvidence::BirthHistoricalObjects(root))?;",
