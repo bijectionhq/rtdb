@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/bulk.rs"
+        "rust/crates/erase-ledger/src/bulk.rs"
       ],
       "require": {
         "LF1 a digest lookup opens a single indexed page": "let\\s+page\\s+=\\s+self\\.read_page\\(store,\\s+range,\\s+page_count\\(set,\\s+at\\)\\)\\.await\\?;\\s+Ok\\(page\\.binary_search\\(digest\\)\\.is_ok\\(\\)\\)"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "LF1 fresh closure checks scan candidate bulk pages or exact ordinary digests": "let\\s+closed\\s+=\\s+if\\s+let\\s+Some\\(bulk\\)\\s+=\\s+entry\\.bulk_closure\\s+\\{\\s+pages\\.intersects\\(\\&self\\.store,\\s+bulk\\.set,\\s+units\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+entry\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s+units\\.contains\\(unit\\)\\)\\s+\\};"

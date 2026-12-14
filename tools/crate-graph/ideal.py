@@ -18,7 +18,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history index java-regex observe pg-codec seal sql-syntax text typed value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
-    'Index': 'cow-tree fold-core fold-persisted row-deadlines',
+    'Index': 'cow-tree erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
@@ -54,7 +54,8 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
-    'fold-persisted': 'fold-core cow-tree row-deadlines',
+    'erase-ledger': 'fold-core',
+    'fold-persisted': 'fold-core cow-tree erase-ledger row-deadlines',
     'row-deadlines': 'cow-tree fold-core',
     'identity': 'store tls',
     'identity-aws': 'blob identity net outbound store',
@@ -101,10 +102,12 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 FORBIDDEN = {
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
+    ('rtdb-flight-sql', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-native-api', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
@@ -113,6 +116,7 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-cow-tree'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-erase-ledger'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-row-deadlines'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',

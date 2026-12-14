@@ -323,7 +323,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         return Err(super::super::extension::retired_layout());
     }
     if format != PAGE_FORMAT {
-        return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
+        return Err(Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
     }
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;

@@ -228,7 +228,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub\\s+units:\\s+Vec<\\[u8;\\s+32\\]>,[\\s\\S]*?let\\s+units\\s+=\\s+units\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\.into_iter\\(\\)\\.collect\\(\\);[\\s\\S]*?ciborium::into_writer\\(\\&Entry\\s+\\{\\s+tables,\\s+t_e,\\s+erase_by,\\s+scope,\\s+inflight_micros,\\s+units,\\s+resolves,\\s+kept_totals,\\s+purged_generations,\\s+custody_edep,\\s+bulk_closure:\\s+None,\\s+\\},\\s+\\&mut\\s+bytes\\)\\.map_err\\(corrupt\\)\\?;",

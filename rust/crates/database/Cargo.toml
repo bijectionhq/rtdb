@@ -19,6 +19,7 @@ rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
+rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true

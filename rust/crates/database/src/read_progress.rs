@@ -240,7 +240,7 @@ impl Missed {
 pub(crate) async fn check_erased_since(
     writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
-    use rtdb_fold_persisted::ledger::retirement;
+    use rtdb_erase_ledger::retirement;
     let site = writes.erase_site().await?;
     retirement::require_basis(&site.store, &site.domain, site.database, basis.position).await?;
     for ancestor in head.meta.ancestors() {

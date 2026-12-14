@@ -3,6 +3,7 @@
 use std::sync::{Arc, RwLock};
 
 use logkeeper_contract::Lsn;
+use rtdb_erase_ledger::erase_ledger::ExactMasking;
 use rtdb_log::FreshProbe;
 use rtdb_value::{error::Result, coord::Cut as Basis};
 
@@ -23,12 +24,6 @@ pub struct ExactMirrorView {
     pub committed_lsn: Lsn,
     pub probe: FreshProbe,
     masking: Option<Arc<dyn ExactMasking>>,
-}
-
-/// Supplies fresh masking evidence for the ledger marks captured with a verified head.
-#[async_trait::async_trait]
-pub trait ExactMasking: Send + Sync {
-    async fn ledgers_unchanged(&self) -> Result<bool>;
 }
 
 impl ExactMirrorView {

@@ -2573,7 +2573,7 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
 async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
     use rtdb_typed::purge::ErasureState;
-    use rtdb_fold_persisted::ledger::erase_ledger;
+    use rtdb_erase_ledger::erase_ledger;
     use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 
     let cell = Cell::new();

@@ -46,6 +46,7 @@ logkeeper-testkit.workspace = true
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-fold-core.workspace = true
+rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true

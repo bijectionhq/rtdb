@@ -43,6 +43,7 @@ rtdb-edge = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
 rtdb-net.workspace = true
 rtdb-fold-core = { workspace = true, optional = true }
+rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-adapter-api = { workspace = true, optional = true }

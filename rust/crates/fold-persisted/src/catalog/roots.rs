@@ -175,7 +175,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
-            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == crate::errors::FORMAT_UNSUPPORTED => error,
+            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
@@ -407,7 +407,7 @@ mod tests {
         let mut inventory = codec.inventory()?;
         crate::history::test_admission::register_retired_family(&mut inventory)?;
         let refusal = head.catalog().with_head_image_with(&placed, codec, &inventory).err().unwrap();
-        assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(refusal.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 
@@ -440,7 +440,7 @@ mod tests {
 
         let admitted = crate::history::test_admission::admit_retired_family(&head.meta)?;
         let refusal = catalogs.checkpoint(head.catalog(), &admitted).err().unwrap();
-        assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(refusal.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         Ok(())
     }
 

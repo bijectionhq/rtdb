@@ -6,7 +6,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+        "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "note": "REDESIGNED under Child-only units rev 2 §2.4 and SHARD-v2 §5. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
@@ -20,7 +20,7 @@
         "rust/crates/cell/src/erasure_bridge.rs"
       ],
       "require": {
-        "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+        "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
       }
     },
     {
@@ -28,7 +28,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
-        "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+        "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
       }
     }
   ]

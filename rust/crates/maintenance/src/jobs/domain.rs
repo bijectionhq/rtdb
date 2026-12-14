@@ -17,7 +17,7 @@ use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::me
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, roots::FollowedSuccessors};
 use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_erase_ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;

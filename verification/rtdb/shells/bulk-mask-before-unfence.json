@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "BK1 publish every digest page before the mark that admits it": "keys\\.extend\\(objects\\.keys\\(units,\\s+bulk\\.set\\)\\.await\\?\\);"

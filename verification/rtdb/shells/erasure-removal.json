@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\ self\\.erase_by\\);"

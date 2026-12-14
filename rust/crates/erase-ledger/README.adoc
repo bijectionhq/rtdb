@@ -1,0 +1,3 @@
+= rtdb-erase-ledger
+
+Owns durable erase ledger entries, masking marks, the purge archive and bulk closures.

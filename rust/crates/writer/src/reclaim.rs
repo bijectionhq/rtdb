@@ -20,7 +20,7 @@ pub enum DisposalProgress {
 /// admitted needs its pass.
 #[async_trait::async_trait]
 pub trait WriterReclaim: Send + Sync {
-    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows>;
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
 
     fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
 
@@ -50,7 +50,7 @@ pub trait WriterReclaim: Send + Sync {
 /// through. Each call names the opener, through which collection opens a parked database to read its floor.
 #[async_trait::async_trait]
 pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
-    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
 
     fn retires_erase_ledger(&self) -> bool { self.erase_retirement_windows().is_some() }
 

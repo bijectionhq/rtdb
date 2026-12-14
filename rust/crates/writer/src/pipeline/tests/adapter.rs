@@ -3911,8 +3911,8 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let deadline = rtdb_history::erasure_time::legal_erase_by_bound(receipt.system_time, root.options.legal_erasure_bound);
     assert_eq!(receipt.erasure, Some(deadline));
-    let entry = rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
-    let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
+    let entry = rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
+    let entry = rtdb_erase_ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
     assert!(entry.tables.is_empty());
     assert_eq!(entry.erase_by, deadline);
     assert_eq!(entry.units, vec![rtdb_value::unit_digest::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
@@ -3921,12 +3921,12 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
 
 /// The position of the newest entry of `database`'s erase ledger.
 async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
-    *rtdb_fold_persisted::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
+    *rtdb_erase_ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
 }
 
 /// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
 async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
-    rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+    rtdb_erase_ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
 }
 
 #[tokio::test]
@@ -3970,7 +3970,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
 
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
-    let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    let entry = rtdb_erase_ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
     assert_eq!(entry.resolves, vec![(*DATABASE.as_bytes(), position)]);
     assert_eq!(entry.units, vec![rtdb_value::unit_digest::UnitDigest::of(UNIT).0]);
     for rows in [adapter_rows(&fork).await, adapter_rows_at(&fork, written).await] {
@@ -4162,7 +4162,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
-    assert!(rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
+    assert!(rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
     assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
     lease.state = HoldLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
     assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
@@ -4425,7 +4425,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
         async move {
             let mut resolved = Vec::new();
             for member in [CHILD, OTHER] {
-                let at = rtdb_fold_persisted::ledger::erase_ledger::resolution(store.as_ref(), &domain, member, DATABASE, position).await?;
+                let at = rtdb_erase_ledger::erase_ledger::resolution(store.as_ref(), &domain, member, DATABASE, position).await?;
                 resolved.push((member, at));
             }
             Ok::<_, rtdb_value::error::Anomaly>(resolved)

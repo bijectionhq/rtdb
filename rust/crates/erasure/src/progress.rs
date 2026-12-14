@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_erase_ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};

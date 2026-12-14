@@ -216,19 +216,19 @@ pub struct EraseSite {
     /// How many of the database's erases may wait for their erase job before another is refused.
     pub erase_backlog: usize,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
-    masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+    masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
 }
 
 /// An erase whose ledger entry is covered by its issuer's publication boundary.
-pub struct CommittedErase(rtdb_fold_persisted::ledger::erase_ledger::Entry);
+pub struct CommittedErase(rtdb_erase_ledger::erase_ledger::Entry);
 
 impl CommittedErase {
-    pub fn into_entry(self) -> rtdb_fold_persisted::ledger::erase_ledger::Entry { self.0 }
+    pub fn into_entry(self) -> rtdb_erase_ledger::erase_ledger::Entry { self.0 }
 }
 
 impl EraseSite {
-    pub fn purge_archive(&self) -> Option<rtdb_fold_persisted::ledger::purge_archive::PurgeArchive<'_>> {
+    pub fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {
         self.masking_marks.as_ref().map(|marks| marks.purge_archive())
     }
 
@@ -243,7 +243,7 @@ impl EraseSite {
     pub async fn committed_entry(&self, issuer: uuid::Uuid, position: u64) -> Result<Option<CommittedErase>> {
         let entry = match &self.masking_marks {
             Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,
-            None => rtdb_fold_persisted::ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,
+            None => rtdb_erase_ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,
         }?;
         Ok(entry.map(CommittedErase))
     }

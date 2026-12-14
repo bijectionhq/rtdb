@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/bulk.rs"
+        "rust/crates/erase-ledger/src/bulk.rs"
       ],
       "require": {
         "BK1 open only a candidate bulk page and verify its hit": "if\\s+candidates\\(\\)\\.next\\(\\)\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let page = self\\.read_page\\(store, range, page_count\\(set, at\\)\\)\\.await\\?;\\s+if\\s+candidates\\(\\)\\.any\\(\\|unit\\|\\s+page\\.binary_search\\(unit\\)\\.is_ok\\(\\)\\)"

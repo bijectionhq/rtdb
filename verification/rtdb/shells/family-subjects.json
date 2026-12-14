@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+        "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
         "The retirement authority requires readiness and both declared producers": "check_erase_retirement\\(true\\)\\?;\\s+if\\s+!producers\\.contains\\(\"typed\\.family\\-subject\\-scan\"\\)\\s+\\|\\|\\s+!producers\\.contains\\(\"typed\\.unit\\-binding\\-adoption\"\\)"
@@ -65,7 +65,7 @@
         "rust/crates/cell/src/erasure_bridge.rs"
       ],
       "require": {
-        "The domain collector setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
+        "The domain collector setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
       }
     },
     {
@@ -73,7 +73,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
-        "The erasure storage setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
+        "The erasure storage setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
       }
     },
     {

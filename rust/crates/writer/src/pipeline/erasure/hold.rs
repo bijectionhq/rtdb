@@ -4,9 +4,9 @@ use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Refusal};
+use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{Admission, roots::Catalogs},
-    ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
     durable_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot},
 };
 use rtdb_log::{
@@ -573,7 +573,7 @@ impl HoldMarks for AncestorLedgers {
     async fn mark(&self, ancestor: Uuid) -> Result<Option<u64>> {
         match &self.marks {
             Some(marks) => Ok(marks.read(ancestor).await?.erase),
-            None => Ok(rtdb_fold_persisted::ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, &[ancestor]).await?
+            None => Ok(rtdb_erase_ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, &[ancestor]).await?
                 .newest(ancestor.into_bytes())),
         }
     }

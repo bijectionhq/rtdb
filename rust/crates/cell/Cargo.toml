@@ -21,6 +21,7 @@ rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true
+rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-format.workspace = true

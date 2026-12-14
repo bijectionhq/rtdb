@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::ledger::erase_ledger::ErasureReader;
+use rtdb_erase_ledger::erase_ledger::ErasureReader;
 use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -72,7 +72,7 @@ impl ErasureWork<'_> {
         let mut failed = None;
         for issuer in chain {
             let ran = async {
-                let newest = rtdb_fold_persisted::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
+                let newest = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
                 if rtdb_reclaim::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
                     let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
                     self.database.options.reclaim.run_erasures(&time, issuer).await?;
@@ -93,13 +93,13 @@ impl ErasureWork<'_> {
     /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
     /// An ancestor's masking reaches it within [`rtdb_unit_store::keyrings::L_KEY`].
     pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Leased).await
+        self.refresh_ledgers_reading(rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await
     }
 
     /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
     /// item's pass read, so that no object written holds a version an acknowledged erase hides.
     pub async fn refresh_ledgers_now(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh).await
+        self.refresh_ledgers_reading(rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
     /// Holds the fork family's closure before a write decision: re-reads afresh the masking mark of every other
@@ -154,7 +154,7 @@ impl ErasureWork<'_> {
             "This database has not yet resolved an erase by unit its fork family's root issued"))
     }
 
-    async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
+    async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks) -> Result<()> {
         self.refresh_stream_masks(ancestor_marks).await?;
         // The shards' flushes mask their files under what was read here (SHARD-v1 §8).
         self.database.publish_exact_mirror();
@@ -162,7 +162,7 @@ impl ErasureWork<'_> {
     }
 
     pub(super) async fn refresh_stream_masks(
-        &mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks,
+        &mut self, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks,
     ) -> Result<()> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
@@ -274,7 +274,7 @@ impl ErasureView<'_> {
         let chain = self.database.chain_of(ancestors).await?;
         self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes,
-            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
+            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
         ).await
     }
 
@@ -307,7 +307,7 @@ impl ErasureView<'_> {
     /// Every mask publication runs in its own `Publishing` instance gating every unit (§2.10-H.16.1, HG6): the
     /// instance is added, every stream of the issuer's subtree settles for it, the mask publishes and its mark is
     /// verified, and only then is the instance removed. A stopped publisher's instance is resumed by the next one.
-    pub async fn publish_mask(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
+    pub async fn publish_mask(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
         let store = self.database.store.as_ref();
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
@@ -323,7 +323,7 @@ impl ErasureView<'_> {
     }
 
     /// The database's one erase ledger for its installed writer.
-    pub fn ledger(&self) -> rtdb_fold_persisted::ledger::erase_ledger::EraseLedger {
+    pub fn ledger(&self) -> rtdb_erase_ledger::erase_ledger::EraseLedger {
         self.database.erase_ledger()
     }
 
@@ -339,7 +339,7 @@ impl ErasureView<'_> {
         use crate::due::AfterErase;
         let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
         let issuer = self.database.options.database;
-        let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(
+        let entry = rtdb_erase_ledger::erase_ledger::entry(
             self.database.store.as_ref(), &self.database.options.domain, issuer, position,
         ).await?;
         let model_table = rtdb_tx::typed::routers::router_models_table();
@@ -351,17 +351,17 @@ impl ErasureView<'_> {
 
     /// The entry the erase at `position` owes, derived from the committed record this writer folded, written through
     /// the database's one ledger writer.
-    async fn write_ledger_entry(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<()> {
+    async fn write_ledger_entry(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<()> {
         let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
+            return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         let publication = self.database.flush_read().publications()?.publication();
-        ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
+        ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
             resolves: owed.resolves(), scope,
             inflight: self.database.options.erase_inflight,
@@ -382,7 +382,7 @@ impl ErasureView<'_> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         // A timed erase's receipt follows its record by one position.
         for at in [position, position.saturating_sub(1)] {
-            if let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, domain, database, at).await? {
+            if let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, at).await? {
                 return entry.inflight();
             }
         }

@@ -1,10 +1,8 @@
 use std::collections::BTreeSet;
 
 use logkeeper_contract::{DbId, RootBasis};
-use rtdb_fold_persisted::{
-    ledger::{erase_ledger, retirement},
-    durable_roots::{self, ColdRoot},
-};
+use rtdb_erase_ledger::{erase_ledger, retirement};
+use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_log::DatabaseLog;
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};

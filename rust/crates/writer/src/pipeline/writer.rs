@@ -333,7 +333,7 @@ struct PublishedSnapshot {
     decision: DecisionSnapshot,
     seat: rtdb_log::segment_log::SeatedLog,
     admission: super::WriterAdmission,
-    erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    erasures: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     domain_objects: Arc<rtdb_unit_store::unit_store::UnitStore>,
     erase_ledger_bytes: u64,
 }
@@ -698,7 +698,7 @@ impl WriterHandle {
         ).await?;
         let masks = snapshot.erasures.refresh(
             &chain, snapshot.erase_ledger_bytes,
-            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
+            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
         ).await?;
         let snapshot = self.live_snapshot(generation)?;
         Self::check_snapshot_scope(&snapshot, epoch, pool).await?;
@@ -1578,7 +1578,7 @@ impl Writes<'_> {
     }
 
     async fn require_router_purge(&self, erased_at: Version, model: rtdb_value::id::Iid) -> Result<()> {
-        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_erase_ledger::erase_ledger;
         let database = self.database.options.database;
         let domain = &self.database.options.domain;
         let store = self.database.store.as_ref();
@@ -1635,7 +1635,7 @@ impl Writes<'_> {
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         if self.database.ledger_overtaken(ancestors, planned).await? {
-            return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
+            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let (_, receipts) = self.commit_one(authority, write).await?;
         receipt_for(receipts, position, &key.key)

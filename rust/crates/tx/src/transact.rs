@@ -195,7 +195,7 @@ pub struct AdapterSubmission {
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
-    pub(crate) binding_retirement: Option<rtdb_fold_persisted::ledger::retirement::RetirementWindows>,
+    pub(crate) binding_retirement: Option<rtdb_erase_ledger::retirement::RetirementWindows>,
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
@@ -597,7 +597,7 @@ impl GuardedWrite {
         }
     }
 
-    pub fn with_binding_retirement(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::RetirementWindows>) -> Self {
+    pub fn with_binding_retirement(mut self, windows: Option<rtdb_erase_ledger::retirement::RetirementWindows>) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.binding_retirement = windows;
         }

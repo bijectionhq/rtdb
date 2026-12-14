@@ -208,9 +208,9 @@ impl NodePoolDueWork {
 
 /// The router models the erase at `position` of `issuer` names, none where its entry names no router model.
 async fn erased_models(
-    opener: &rtdb_writer::DatabaseOpener, issuer: Db, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
+    opener: &rtdb_writer::DatabaseOpener, issuer: Db, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry,
 ) -> Result<std::collections::BTreeSet<rtdb_value::id::Iid>> {
-    use rtdb_fold_persisted::ledger::erase_ledger;
+    use rtdb_erase_ledger::erase_ledger;
     let model_table = rtdb_tx::typed::routers::router_models_table();
     if !entry.tables.iter().any(|(table, _)| *table == model_table) { return Ok(Default::default()); }
     let (_, subjects) = erase_ledger::subjects(opener.store().as_ref(), opener.domain_name(), issuer.0, position).await?;
@@ -270,7 +270,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         require_base_erase_follow_up(issuer, after)?;
         use rtdb_erasure::progress::EraseProgressRecords;
-        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_erase_ledger::erase_ledger;
 
         let opener = self.databases.opener();
         let store = opener.store();
@@ -290,7 +290,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
         use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
-        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_erase_ledger::erase_ledger;
         use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
         use rtdb_value::coord::Version;
 

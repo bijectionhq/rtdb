@@ -1879,7 +1879,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     cell.marks.failing.store(true, Ordering::SeqCst);
     assert!(writer.apply_transaction(&erase(4, 2)).await.is_err());
     let pending = writer.state().transactions.owed_notice().unwrap().at().0;
-    let [entries, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(cell.storage.domain_name(), DATABASE);
+    let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), DATABASE);
     let key = rtdb_blob::key::ObjectKey::new(format!("{entries}/{pending:016x}")).unwrap();
     let seal = cell.storage.units().seal_of(&key).await.unwrap();
     let published = cell.keyrings.recorded_objects(seal.ring()).await.unwrap().unwrap();

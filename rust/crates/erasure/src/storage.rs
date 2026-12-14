@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
-use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks};
+use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
@@ -69,7 +69,7 @@ pub struct ErasureStorage {
     units: UnitStore,
     reclaim_registers: Registers,
     masking_marks: Option<MaskingMarks>,
-    retirement_windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>,
+    retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
@@ -132,16 +132,16 @@ impl ErasureStorage {
         self
     }
 
-    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {
         self.retirement_windows = windows;
         self
     }
 
-    pub(crate) fn retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement> {
+    pub(crate) fn retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::EnabledRetirement> {
         self.retirement_windows
     }
 
-    pub(crate) fn purge_archive(&self) -> Option<rtdb_fold_persisted::ledger::purge_archive::PurgeArchive<'_>> {
+    pub(crate) fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {
         self.masking_marks.as_ref().map(MaskingMarks::purge_archive)
     }
 

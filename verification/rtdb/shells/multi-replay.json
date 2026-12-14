@@ -134,7 +134,7 @@
         "rust/crates/fold-persisted/src/catalog/extension.rs"
       ],
       "require": {
-        "unadmitted placed catalog references return the typed format refusal": "fn missing_admission\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,"
+        "unadmitted placed catalog references return the typed format refusal": "fn missing_admission\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED,"
       }
     },
     {

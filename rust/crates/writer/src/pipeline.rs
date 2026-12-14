@@ -106,7 +106,7 @@ pub struct WriterOptions {
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
@@ -134,7 +134,7 @@ pub struct WriterOptions {
     pub successors: Arc<dyn rtdb_maintenance::jobs::SuccessorSource>,
     /// Where the writer advances the database's masking mark, which its descendants read in place of its ledgers;
     /// `None` leaves them listing the ledgers on every read.
-    pub masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+    pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::opener::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
@@ -303,7 +303,7 @@ pub struct WriterCore {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     applied: tokio::sync::watch::Sender<Lsn>,
     /// The highest restorable floor position this writer raised its head to, which a change feed waits on (wave 46
     /// R6): every floor raise of an awake database is this writer's.
@@ -324,7 +324,7 @@ impl WriterCore {
 
     pub fn catalogs(&self) -> &Catalogs { &self.catalogs }
 
-    pub fn erasure_reader(&self) -> &Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader> {
+    pub fn erasure_reader(&self) -> &Arc<rtdb_erase_ledger::erase_ledger::ErasureReader> {
         &self.erasure_reader
     }
 
@@ -353,7 +353,7 @@ impl WriterCore {
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let seat = seat::WriterState::unseated(&options);
-        let erasure_reader = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::ErasureReader::new(
+        let erasure_reader = Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
             Arc::clone(&store),
             options.domain.clone(),
             options.database,
@@ -803,7 +803,7 @@ impl WriterCore {
     /// `planned`, so that a job planned against `planned` may carry versions that entry erases into a new object.
     pub async fn ledger_overtaken(&self, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         let chain = self.chain_of(ancestors).await?;
-        rtdb_fold_persisted::ledger::erase_ledger::overtaken(self.options.domain_objects.as_ref(), &self.options.domain, &chain, planned).await
+        rtdb_erase_ledger::erase_ledger::overtaken(self.options.domain_objects.as_ref(), &self.options.domain, &chain, planned).await
     }
 
     /// Reads this database's durable census read fence, if a census fence reader is attached.

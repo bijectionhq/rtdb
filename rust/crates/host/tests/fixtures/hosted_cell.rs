@@ -113,7 +113,7 @@ impl HostedCell {
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
-        let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+        let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );

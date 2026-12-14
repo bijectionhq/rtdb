@@ -38,7 +38,7 @@ use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
 use super::collector::Collector;
 use crate::storage::ErasureStorage;
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_erase_ledger::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;

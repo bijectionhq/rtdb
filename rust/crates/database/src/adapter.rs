@@ -48,7 +48,7 @@ enum Settlement {
 /// Read what the erase at `position` of the site's database owes (SHARD-v2 R53, R5c).
 /// A durable staging hold has its own outcome, and all other owed work leaves the receipt pending.
 async fn settled(
-    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
+    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry,
 ) -> Result<Settlement> {
     let Some(units) = entry.ordinary_purge_units() else { return Ok(Settlement::Pending) };
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
@@ -65,10 +65,10 @@ async fn settled(
     if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled() {
         return Ok(Settlement::Pending);
     }
-    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(
         site.store.as_ref(), &site.domain, site.database, position,
     ).await?;
-    let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest(site.database, units, &subjects);
+    let family_mask_digest = rtdb_erase_ledger::erase_ledger::family_mask_digest(site.database, units, &subjects);
     if !evidence.audited_masks.contains(&family_mask_digest) {
         return Ok(Settlement::Pending);
     }
@@ -123,7 +123,7 @@ pub async fn purge_landed(site: &rtdb_writer::EraseSite, position: u64) -> Resul
 }
 
 async fn retired_erase(site: &rtdb_writer::EraseSite, position: u64) -> Result<Option<rtdb_typed::purge::ErasureState>> {
-    use rtdb_fold_persisted::ledger::retirement;
+    use rtdb_erase_ledger::retirement;
     use rtdb_typed::purge::{ErasureState, Retirement};
     let Some(retired) = retirement::at(&site.store, &site.domain, site.database, position).await? else {
         return Ok(None);
@@ -280,7 +280,7 @@ impl DatabaseHandle {
             return Ok(retired);
         }
         match Self::live_erase_status(site.clone(), erased, head, held).await {
-            Err(error) if error.code == rtdb_fold_persisted::errors::ERASE_RETIRED => {
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
                 retired_erase(&site, position).await?.ok_or(error)
             }
             outcome => outcome,
@@ -327,7 +327,7 @@ impl DatabaseHandle {
             }),
         }.evidence();
         if let Some(archive) = site.purge_archive() {
-            use rtdb_fold_persisted::ledger::purge_archive::ArchivedPurge;
+            use rtdb_erase_ledger::purge_archive::ArchivedPurge;
             let receipt = ArchivedPurge { erased, observed, target, erase_by, evidence: evidence.clone() };
             if receipt.is_settled() {
                 archive.archive(site.database, position, receipt).await?;
@@ -343,12 +343,12 @@ impl DatabaseHandle {
 /// anything. Read from durable records alone: the issuer's committed ledger entries at and after the erase, and their progress
 /// records. Only a later erase that closes every unit this one closes is read, since only its rewrite can discharge this one.
 async fn family_receipt(
-    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &EraseEvidence,
+    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry, evidence: &EraseEvidence,
 ) -> Result<std::result::Result<(FamilyReceipt, Vec<(u64, EraseEvidence)>), Owed>> {
     use rtdb_erasure::receipt::{Position, settle};
     let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();
     let mut read: BTreeMap<u64, (BTreeSet<[u8; 32]>, EraseEvidence)> = BTreeMap::new();
-    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(site.store.as_ref(), &site.domain, site.database).await?;
+    let listed = rtdb_erase_ledger::erase_ledger::listed(site.store.as_ref(), &site.domain, site.database).await?;
     for later in listed.into_iter().filter(|later| *later > position) {
         let Some(committed) = site.committed_entry(site.database, later).await? else { continue };
         let closes: BTreeSet<[u8; 32]> = committed.into_entry().units.into_iter().collect();
@@ -378,7 +378,7 @@ impl MemberPurge {
     async fn read(site: &rtdb_writer::EraseSite, issuer: Uuid, position: u64, progress: EraseEvidence) -> Result<Self> {
         let mut logs = BTreeMap::new();
         for &database in progress.covered.keys() {
-            let unlogged = rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(site.store.as_ref(), &site.domain, issuer, database).await?;
+            let unlogged = rtdb_erase_ledger::erase_ledger::unlogged_punctures(site.store.as_ref(), &site.domain, issuer, database).await?;
             logs.insert(database, !unlogged.contains(position));
         }
         let landings_judged = progress.landings_judged();
@@ -417,11 +417,11 @@ impl MemberPurge {
 
 async fn retired_routers(
     site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, position: u64,
-    entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence,
+    entry: &rtdb_erase_ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence,
 ) -> Result<Option<std::collections::BTreeSet<RouterRetirement>>> {
     let models = rtdb_tx::typed::routers::router_models_table();
     if !entry.tables.iter().any(|(table, _)| *table == models) { return Ok(Some(Default::default())); }
-    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(site.store.as_ref(), &site.domain, issuer, position).await?;
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(site.store.as_ref(), &site.domain, issuer, position).await?;
     let models = subjects.reach(&models).unwrap_or_default();
     Ok(evidence.retired_routers(*issuer.as_bytes(), rtdb_value::coord::Version(position), models.into_keys()))
 }

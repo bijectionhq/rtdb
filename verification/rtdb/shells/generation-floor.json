@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "the committed erase ledger restores the purged generations": "erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s*erased\\.close_generations\\(&self\\.purged_generations\\);"

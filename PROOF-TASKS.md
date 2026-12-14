@@ -4889,7 +4889,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger,retirement}.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/shard/src/multi/writer/fold_set.rs`
+- files: `rust/crates/erase-ledger/src/{bulk,erase_ledger,retirement}.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/shard/src/multi/writer/fold_set.rs`
 - obligation: a marked bulk entry masks all of its digest pages including held exclusions across log rewinds, refuses later attachments, and remains live under ordinary retirement.
 - maps-to: `spec/erasure.allium` family read, BK1 and BK2, SHARD-v2 R52 and K2/K3.
 - mutation-controls: advance before publishing page keys, omit the bulk set at the marker check, skip held units in admission, and retire against the empty ordinary unit list.
@@ -4949,7 +4949,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/erase-ledger/src/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`
 - obligation: the common mark reaches a scoped erase after the complete set has been published for each historical anchor owner, independent of later placement changes; a lookup using a held anchor row opens only its publisher's page and uses its captured mark.
 - maps-to: `spec/erasure.allium` R100, K7/K8 and the partition lookup subset of PL1/LF1.
 - mutation-controls: use today's anchor owner, publish one partition, rename the old address, ignore the captured mark, or fold the whole partition during a per-unit lookup.
@@ -5084,7 +5084,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/fold-persisted/src/ledger/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/owner/home/log.rs`
+- files: `rust/crates/erase-ledger/src/{bulk,erase_ledger}.rs`, `rust/crates/shard/src/owner/home/log.rs`
 - obligation: The fenced append's digest-batch decision agrees with the full family closure at the same captured publication boundary. A candidate page is opened at most once per batch, and an exclusion affects resolution only.
 - maps-to: R106 BK1, SHARD-v2 §5.1 K3 and K9, `bulk-mask-refuses-write`.
 - mutation-controls: skip the point check or treat a filter hit as exact membership.
@@ -5101,7 +5101,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R106 bulk purge selector separation
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`, `rust/crates/erasure/src/passes/erasure{.rs,/audit.rs}`, `rust/crates/database/src/adapter.rs`
+- files: `rust/crates/erase-ledger/src/erase_ledger.rs`, `rust/crates/erasure/src/passes/erasure{.rs,/audit.rs}`, `rust/crates/database/src/adapter.rs`
 - obligation: Ordinary purge progress, archival and retirement cannot derive empty-selector evidence from a bulk entry, and the pass still handles later per-unit erases.
 - maps-to: R106 BK2, SHARD-v2 §5.1 K11, `bulk-retire-after-resolution`.
 - mutation-controls: treat the bulk entry as an ordinary empty unit selector or issue a receipt without page evidence.
@@ -5118,7 +5118,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### Home masking mark and closure admission
 
 - Status: verification owed after K11 E3's removal of the per-publisher mark.
-- Files: `rust/crates/fold-persisted/src/ledger/{erase_ledger,masking_mark}.rs`.
+- Files: `rust/crates/erase-ledger/src/{erase_ledger,masking_mark}.rs`.
 - Obligation: Acknowledgement follows exact key publication and readback of the monotone Home mark. A fresh closure query visits only the committed prefix and checks exact ordinary unit digests or authenticated candidate bulk pages. A retired or malformed format cannot supply a mark or a negative answer.
 - Source laws: `placed-erase-receipt`, `ledger-partition-follows-place` and `lazy-mask-per-unit`.
 - Mutation controls: Skip key publication, replace the observed mark with the supplied mark, or ignore a matching bulk page.
@@ -5127,7 +5127,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`, `rust/crates/shard/src/owner/home/log.rs`
+- files: `rust/crates/erase-ledger/src/erase_ledger.rs`, `rust/crates/shard/src/owner/home/log.rs`
 - obligation: A fenced append's point query is equivalent to membership in the captured scoped closure. The selected publisher contains the full unit set and a missing candidate page fails closed.
 - maps-to: R100 LF1 and X18′, SHARD-v2 §5.1 K7–K9, `lazy-mask-per-unit`.
 - mutation-controls: use the ordinary unit list instead of the selected publisher's verified digest page.
@@ -5143,7 +5143,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R100 moving anchor point lookup
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
+- files: `rust/crates/erase-ledger/src/erase_ledger.rs`
 - obligation: Look up a closed anchor solely at the owner of its cell at the issuer's placement read mark, then open a marked publisher of the historical closure. A split or merge can change the lookup owner without changing the publisher.
 - maps-to: R100 PL1/LF1, SHARD-v2 §5.1 K7 and K13, `lazy-mask-per-unit`.
 - mutation-controls: route the anchor lookup before the placement read mark or use its current owner as the historical publisher.
@@ -6282,7 +6282,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`, `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
+- files: `rust/crates/tx/src/transact/entry.rs`, `rust/crates/shard/src/multi/sharded/publication.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/writer/src/multi/erasure/scoped.rs`, `rust/crates/erase-ledger/src/erase_ledger.rs`
 - obligation: Preserve the admitted dependency through Publish and the Xact commit and terminal. A durable scoped erase publishes the join of every admitted report, even one containing no rows, before the masking mark.
 - maps-to: R123 §10.x, SHARD-v2 R56 K7–K8, `edep-publish-scoped-cover`
 - mutation-controls: Omit the Publish stamp, drop an empty owner's stamp, take only one report, or accept a share stamp that differs from its ordered request.

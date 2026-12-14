@@ -5,7 +5,7 @@
 use rtdb_value::coord::TerminalCut;
 
 use rtdb_cell::seat::maintenance::DatabaseMaintenance;
-use rtdb_fold_persisted::ledger::erase_ledger::{self, Entry};
+use rtdb_erase_ledger::erase_ledger::{self, Entry};
 use rtdb_store::register::Db;
 use rtdb_writer::{Narrowing, SeatGrant, WriterAdmission, WriterHandle};
 use uuid::Uuid;

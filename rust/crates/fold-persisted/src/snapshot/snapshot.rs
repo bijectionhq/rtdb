@@ -48,11 +48,11 @@ struct VisibleState {
     memos: SnapshotMemos,
 }
 
-/// A passive [`crate::ledger::erase_ledger::ErasureReader`] bound to a captured ledger mark, which a snapshot carries
+/// A passive [`rtdb_erase_ledger::erase_ledger::ErasureReader`] bound to a captured ledger mark, which a snapshot carries
 /// without printing.
 #[derive(Clone)]
 struct RemaskHandle {
-    reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+    reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     ledgers: rtdb_fold_core::erasure::LedgerMark,
     limit: u64,
 }
@@ -201,7 +201,7 @@ impl Snapshot {
     /// `ledgers`.
     pub fn with_erasure_reader(
         mut self,
-        reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+        reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
         limit: u64,
     ) -> Self {

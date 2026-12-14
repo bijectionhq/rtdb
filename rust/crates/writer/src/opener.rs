@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks;
+use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_store::register::{Cell, Db, RegisterStore};
@@ -271,7 +271,7 @@ impl DatabaseOpener {
 
     /// Reads the skew allowance in force and any larger allowance a member's lineage used.
     pub async fn member_read_skew(&self, member: Uuid) -> Result<Option<Duration>> {
-        use rtdb_fold_persisted::ledger::retirement;
+        use rtdb_erase_ledger::retirement;
         use rtdb_unit_store::crypt::lineage;
 
         let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
@@ -340,7 +340,7 @@ impl DatabaseOpener {
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
-        rtdb_fold_persisted::ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
+        rtdb_erase_ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = WriterOptions {
             head_extension: self.head_codec(),
@@ -502,7 +502,7 @@ impl DatabaseOpener {
 /// which collection reads a parked database's floor.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
-    fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
         self.reclaim.erase_retirement_windows()
     }
 
@@ -549,10 +549,8 @@ fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, 
 mod tests {
     use super::*;
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
-    use rtdb_fold_persisted::{
-        catalog::{Successors, roots::FollowedSuccessors},
-        ledger::retirement::{EnabledRetirement, Windows},
-    };
+    use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
+    use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
 
     struct Retiring(EnabledRetirement);
 

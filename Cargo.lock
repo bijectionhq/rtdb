@@ -3966,6 +3966,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -4107,6 +4108,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -4272,6 +4274,7 @@ dependencies = [
  "parking_lot",
  "rtdb-budget",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -4386,6 +4389,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-erase-ledger"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "ciborium",
+ "rtdb-blob",
+ "rtdb-fold-core",
+ "rtdb-index",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-seal",
+ "rtdb-store",
+ "rtdb-typed",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-erasure"
 version = "0.1.0"
 dependencies = [
@@ -4401,6 +4428,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4547,6 +4575,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-cow-tree",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-geometry",
@@ -4730,6 +4759,7 @@ dependencies = [
  "rtdb-edge",
  "rtdb-effects",
  "rtdb-embedded",
+ "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-eval",
  "rtdb-flight-sql",
@@ -4992,6 +5022,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5181,6 +5212,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5695,6 +5727,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5842,6 +5875,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cow-tree",
  "rtdb-effects",
+ "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",

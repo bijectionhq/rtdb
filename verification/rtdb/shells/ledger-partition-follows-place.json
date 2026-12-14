@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/masking_mark.rs"
+        "rust/crates/erase-ledger/src/masking_mark.rs"
       ],
       "require": {
         "the Home mask register rejects unknown fields and joins the observed mark monotonically": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+MaskingMark\\s+\\{[\\s\\S]*?let\\s+observed\\s+=\\s+read::<MaskingMark>\\(self\\.store,\\s+\\&key\\)\\.await\\?;[\\s\\S]*?let\\s+joined\\s+=\\s+observed\\.as_ref\\(\\)\\.map_or\\(to,\\s+\\|observed\\|\\s+observed\\.value\\.joined\\(to\\)\\);[\\s\\S]*?if\\s+cas\\(self\\.store,\\s+\\&key,\\s+observed\\.as_ref\\(\\)\\.map\\(\\|observed\\|\\s+\\&observed\\.tag\\),\\s+\\&joined\\)\\.await\\?\\.applied\\(\\)\\.is_some\\(\\)"

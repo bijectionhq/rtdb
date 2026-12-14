@@ -81,8 +81,8 @@ impl EraseRetirementSettings {
         Ok(Self { witness_window, decision_lease, skew, producers })
     }
 
-    pub(crate) fn authorize(&self) -> Result<rtdb_fold_persisted::ledger::retirement::EnabledRetirement> {
-        use rtdb_fold_persisted::ledger::retirement::{EnabledRetirement, Windows};
+    pub(crate) fn authorize(&self) -> Result<rtdb_erase_ledger::retirement::EnabledRetirement> {
+        use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
         EnabledRetirement::authorize(Windows {
             witness: self.witness_window, decision: self.decision_lease, skew: self.skew,
         }, &self.producers)
@@ -113,7 +113,7 @@ impl DomainSettings {
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         let erase_retirement = fields.take_nullable("eraseRetirement");
-        rtdb_fold_persisted::ledger::retirement::check_erase_retirement(erase_retirement.is_some())?;
+        rtdb_erase_ledger::retirement::check_erase_retirement(erase_retirement.is_some())?;
         let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
         if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
         fields.finish()?;
@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
         for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption"] {
             let refused = configured(producers).unwrap_err();
-            assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refused.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         }
         let configuration = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
         let authority = configuration.domain_storage.erase_retirement.unwrap().authorize().unwrap();

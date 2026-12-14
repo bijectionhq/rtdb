@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "R103 only an admitted ledger entry contributes its stamp": "(?s)erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\),\\s+subjects\\);.*?if\\s+let\\s+Some\\(dependency\\)\\s+=\\s+self\\.custody_edep\\s+\\{.*?erased\\.record_custody_edep\\(\\*issuer\\.as_bytes\\(\\),\\s+position,\\s+dependency\\);"

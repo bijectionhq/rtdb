@@ -228,7 +228,7 @@ impl HeadState {
     /// This head, whose reads ask `reader` once for what a missing key's explanation may have missed past `ledgers`.
     pub fn with_erasure_reader(
         &self,
-        reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+        reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
         limit: u64,
     ) -> Self {

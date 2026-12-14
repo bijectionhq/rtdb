@@ -777,9 +777,15 @@ impl EraseLedger {
 
     /// Fresh evidence that no ledger of the captured chain has advanced, independent of any ancestor mark lease.
     /// Without masking marks, every ledger is listed again.
-    pub fn exact_masking(&self, mark: LedgerMark) -> Arc<dyn crate::exact_mirror::ExactMasking> {
+    pub fn exact_masking(&self, mark: LedgerMark) -> Arc<dyn ExactMasking> {
         Arc::new(ExactMaskWitness { ledger: self.clone(), mark })
     }
+}
+
+/// Supplies fresh masking evidence for the ledger marks captured with a verified head.
+#[async_trait::async_trait]
+pub trait ExactMasking: Send + Sync {
+    async fn ledgers_unchanged(&self) -> Result<bool>;
 }
 
 struct ExactMaskWitness {
@@ -788,7 +794,7 @@ struct ExactMaskWitness {
 }
 
 #[async_trait::async_trait]
-impl crate::exact_mirror::ExactMasking for ExactMaskWitness {
+impl ExactMasking for ExactMaskWitness {
     async fn ledgers_unchanged(&self) -> Result<bool> {
         let ledger = &self.ledger;
         if let Some(marks) = &ledger.marks {

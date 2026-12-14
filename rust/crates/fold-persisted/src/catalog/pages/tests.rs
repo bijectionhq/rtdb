@@ -800,7 +800,7 @@ fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     bincode::serialize_into(&mut bytes, &page.pruning_frontiers).unwrap();
     let anchor = WireRef::of(PageRef { name: ObjectName { space: database_id().into(), seq: 5 }, digest: [1; 32] });
     bincode::serialize_into(&mut bytes, &anchor).unwrap();
-    assert_eq!(decode_top(&bytes).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&bytes).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
 }
 
 #[test]
@@ -886,7 +886,7 @@ fn placed_references_without_authenticated_admission_are_refused() {
     let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }];
     let unadmitted = base.with_places(Some(places)).unwrap();
-    assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
 }
 
 #[test]
@@ -897,13 +897,13 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     let bytes = &delta.pages.last().unwrap().1;
     let mut masked = bytes.to_vec();
     masked[..4].copy_from_slice(&RETIRED_MASKED_FORMAT.to_le_bytes());
-    assert_eq!(decode_top(&masked).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
     masked[..4].copy_from_slice(&RETIRED_EXTENSION_FORMAT.to_le_bytes());
-    assert_eq!(decode_top(&masked).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(decode_top(&masked).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
     for legacy_tail_prefix in [[0, 1, 0], [0, 0, 1]] {
         let mut placed = bytes.to_vec();
         placed.extend(legacy_tail_prefix);
-        assert_eq!(decode_top(&placed).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
+        assert_eq!(decode_top(&placed).err().unwrap().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
     }
 }
 

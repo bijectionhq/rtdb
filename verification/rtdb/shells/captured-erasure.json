@@ -30,7 +30,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\s*\\}"
+        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\s*\\}"
       }
     },
     {
@@ -175,7 +175,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64,\\s+u64\\)>,\\s+\\}",

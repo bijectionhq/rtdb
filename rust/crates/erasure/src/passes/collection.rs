@@ -1153,7 +1153,7 @@ impl Reclamation<'_> {
             })
             .collect();
         for issuer in erase_issuers {
-            for position in rtdb_fold_persisted::ledger::erase_ledger::listed(store, self.storage.domain_name(), issuer).await? {
+            for position in rtdb_erase_ledger::erase_ledger::listed(store, self.storage.domain_name(), issuer).await? {
                 active_erases.insert((issuer, position));
             }
         }

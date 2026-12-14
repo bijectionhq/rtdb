@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "the entry subjects preserve both whole subjects and exact versions": "let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+version:\\s+position,\\s+tables,\\s+versions\\s+\\};",
@@ -92,7 +92,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)"
+        "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+rtdb_erase_ledger::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)"
       }
     },
     {
@@ -156,7 +156,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the entry captures admission time scope and configured bound": "(?s)let Some\\(erase_by\\) = rtdb_reclaim::open_deadline\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(position\\)\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::ERASE_LEDGER,[^\\n]*\\n\\s*\\};\\s*let\\s+\\(store,\\s+database\\)\\s+=\\s+\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database\\);\\s+let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_unit_store::crypt::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\?\\.publication\\(\\);\\s+ledger\\.write_with_kept_totals\\(publication\\.store\\.as_ref\\(\\),\\s+rtdb_fold_persisted::ledger::erase_ledger::OwedEntry\\s+\\{\\s+position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,\\s+\\},\\s+owed\\.kept_totals\\(\\)\\.clone\\(\\),\\s+owed\\.purged_generations\\(\\)\\.clone\\(\\),\\s+owed\\.custody_edep\\(\\)\\)\\.await\\s+\\}"
+        "the entry captures admission time scope and configured bound": "(?s)let Some\\(erase_by\\) = rtdb_reclaim::open_deadline\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(position\\)\\) else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_erase_ledger::errors::ERASE_LEDGER,[^\\n]*\\n\\s*\\};\\s*let\\s+\\(store,\\s+database\\)\\s+=\\s+\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database\\);\\s+let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(rtdb_unit_store::crypt::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\?\\.publication\\(\\);\\s+ledger\\.write_with_kept_totals\\(publication\\.store\\.as_ref\\(\\),\\s+rtdb_erase_ledger::erase_ledger::OwedEntry\\s+\\{\\s+position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,\\s+\\},\\s+owed\\.kept_totals\\(\\)\\.clone\\(\\),\\s+owed\\.purged_generations\\(\\)\\.clone\\(\\),\\s+owed\\.custody_edep\\(\\)\\)\\.await\\s+\\}"
       }
     }
   ]

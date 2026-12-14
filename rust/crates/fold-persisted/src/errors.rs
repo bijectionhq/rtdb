@@ -24,10 +24,6 @@ pub const DERIVED_OVER_KEYED_TRIE: Code =
 pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
     Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
-pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
-pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Erase.code(),
-    Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Erase)));
-pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
 /// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it
 /// inside them (SHARD-v2 §5.1 K11): retry once the removal job has caught up. Never raised for an erase.
 pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));
@@ -39,7 +35,6 @@ pub const FOLD_INVALID_SECTION: Code = Code::new("rtdb.fold/invalid-section", Ki
 pub const FOLD_INVALID_SNAPSHOT: Code =
     Code::new("rtdb.fold/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FOLD_META_FULL: Code = Code::new("rtdb/fold-meta-full", Kind::Busy(BusyKind::Busy));
-pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FOREIGN_BASIS: Code = Code::new("rtdb/foreign-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_DEPTH: Code = Code::new("rtdb/fork-depth", Kind::Fault(FaultKind::Internal));
 pub const FORK_PAST_PIN: Code = Code::new("rtdb/fork-past-pin", Kind::Fault(FaultKind::Internal));
@@ -73,7 +68,6 @@ pub const INVALID_TABLE_CATALOG: Code =
     Code::new("rtdb.index/invalid-table-catalog", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TRIE_CATALOG: Code =
     Code::new("rtdb.index/invalid-trie-catalog", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MASKING_MARK_CONTENDED: Code = Code::new("rtdb.directory/masking-mark-contended", Kind::Busy(BusyKind::Busy));
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.census/missing-snapshot", Kind::Fault(FaultKind::Internal));
 pub const MOMENT_REGRESSED: Code = Code::new("rtdb.census/moment-regressed", Kind::Fault(FaultKind::Internal));
 pub const NO_PART: Code = Code::new("rtdb.shard/no-part", Kind::Fault(FaultKind::Internal));
@@ -102,9 +96,6 @@ pub const PRE_CUTOVER_HELD: Code = Code::new("rtdb.held/pre-cutover", Kind::Unsu
 pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_BEFORE_RESTORE: Code =
     Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));
-/// A writer refuses a job's output once a ledger of its chain holds an entry newer than the job was planned against.
-pub const PUBLISH_LEDGER_OVERTAKEN: Code =
-    Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::LedgerOvertaken));
 pub const PURGE_RETENTION: Code = Code::new("rtdb.store/purge-retention", Kind::Conflict(ConflictKind::Conflict));
 pub const QUERY_BASIS: Code = Code::new("rtdb/query-basis", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const QUERY_CANCELLED: Code = Code::new("rtdb.query/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));

@@ -1,12 +1,12 @@
 //! How a database's head advances under its ancestors' erase masks: every change to its logical census through an
 //! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
-//! `ErasureReader` and written only through `rtdb_fold_persisted::ledger::erase_ledger::EraseLedger`.
+//! `ErasureReader` and written only through `rtdb_erase_ledger::erase_ledger::EraseLedger`.
 
 use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_fold_persisted::exact_mirror::ExactMasking;
+use rtdb_erase_ledger::erase_ledger::ExactMasking;
 use rtdb_fold_persisted::history::{DbHead, MaskedTextSubjects, record_masked_text_subjects};
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
@@ -160,8 +160,8 @@ impl WriterCore {
     }
 
     /// The single writer of this database's erase ledger and masking mark.
-    pub(super) fn erase_ledger(&self) -> rtdb_fold_persisted::ledger::erase_ledger::EraseLedger {
-        rtdb_fold_persisted::ledger::erase_ledger::EraseLedger::new(
+    pub(super) fn erase_ledger(&self) -> rtdb_erase_ledger::erase_ledger::EraseLedger {
+        rtdb_erase_ledger::erase_ledger::EraseLedger::new(
             Arc::clone(&self.store), self.options.units.units().clone(), self.options.domain.clone(), self.options.database,
             self.options.masking_marks.clone(),
         )

@@ -29,9 +29,14 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-cow-tree", &["rtdb-blob", "rtdb-budget", "rtdb-format", "rtdb-unit-store", "rtdb-value"][..]),
         ("rtdb-crypto", &["rtdb-value"][..]),
         ("rtdb-effects", &["rtdb-crypto", "rtdb-value"][..]),
+        ("rtdb-erase-ledger", &[
+            "rtdb-blob", "rtdb-fold-core", "rtdb-index", "rtdb-log", "rtdb-seal",
+            "rtdb-store", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
+        ][..]),
         ("rtdb-fold-core", &["rtdb-budget", "rtdb-history", "rtdb-value"][..]),
         ("rtdb-fold-persisted", &[
-            "rtdb-blob", "rtdb-budget", "rtdb-columnar", "rtdb-cow-tree", "rtdb-effects", "rtdb-fold-core", "rtdb-format",
+            "rtdb-blob", "rtdb-budget", "rtdb-columnar", "rtdb-cow-tree", "rtdb-effects", "rtdb-erase-ledger",
+            "rtdb-fold-core", "rtdb-format",
             "rtdb-geometry", "rtdb-history", "rtdb-index", "rtdb-keys", "rtdb-log", "rtdb-observe",
             "rtdb-row-deadlines", "rtdb-seal", "rtdb-store", "rtdb-text", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
         ][..]),

@@ -248,7 +248,7 @@ impl Cell {
 
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
-            let [entries, revocations, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
+            let [entries, revocations, ..] = rtdb_erase_ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
             let directory = |prefix: &str| rtdb_unit_store::unit_name::stored_key(&rtdb_blob::key::ObjectKey::new(prefix).unwrap())
                 .expect("an erase-ledger prefix is a unit key");
             self.reads.lists_of(&directory(&entries)) + self.reads.lists_of(&directory(&revocations))
@@ -372,7 +372,7 @@ impl Cell {
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::default());
         let domain = StorageDomain::new("test").unwrap();
-        let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
+        let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(

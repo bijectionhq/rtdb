@@ -56,7 +56,7 @@
       "rust/crates/database/src/adapter.rs"
     ],
     "require": {
-      "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "let family_mask_digest = rtdb_fold_persisted::ledger::erase_ledger::family_mask_digest\\(site\\.database, units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest \\}\\)\\)[\\s\\S]*?family_mask_digest: Some\\(family_mask_digest\\),"
+      "a hosted receipt binds the audited mask from the committed ledger to its settled surfaces": "let family_mask_digest = rtdb_erase_ledger::erase_ledger::family_mask_digest\\(site\\.database, units, \\&subjects\\);\\s*if !evidence\\.audited_masks\\.contains\\(\\&family_mask_digest\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}[\\s\\S]*?Ok\\(Settlement::Purged\\(Settled \\{ routers, kept_totals, purge, settlement, family_mask_digest \\}\\)\\)[\\s\\S]*?family_mask_digest: Some\\(family_mask_digest\\),"
     }
   },
   {

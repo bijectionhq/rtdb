@@ -10,13 +10,13 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
     writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    writer.options.erase_ledger_bytes = rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     let error = writer.apply_transaction(&erase(4, 2)).await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase),
         "two erased iids cost more than the bytes of one");
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase), "and each refresh refuses alike");
-    writer.options.erase_ledger_bytes = 2 * rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     writer.erasure_work().refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }
 
@@ -57,7 +57,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
-    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let logged = |database: &WriterCore| database.state().entry_sections.iter().any(|entry| {
         entry.section(rtdb_fold_persisted::sections::Punctured::NAME)
             .and_then(|section| section.decode::<rtdb_fold_persisted::sections::Punctured>().ok())
@@ -71,7 +71,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     child.forks().retained_root(None).await.unwrap();
     assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
     for database in [DATABASE, CHILD] {
-        assert!(rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(cell.units().as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
+        assert!(rtdb_erase_ledger::erase_ledger::unlogged_punctures(cell.units().as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
             "a logged puncture is not logged again");
     }
 }

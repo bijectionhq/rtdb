@@ -38,7 +38,7 @@ All new crates join the Index band of [the crate taxonomy](../README.md).
 | --- | --- | --- | --- | --- | --- |
 | `rtdb-cow-tree` | `rust/crates/cow-tree` | Copy-on-write page tree traversal and editing over page reader and store ports | Extracted to `cow-tree/src/lib.rs` | none | ~1,000 |
 | `rtdb-row-deadlines` | `rust/crates/row-deadlines` | Folded row-deadline slots, expiry timers and reaction lanes | Extracted to `row-deadlines/src/` | cow-tree | ~2,900 |
-| `rtdb-erase-ledger` | `rust/crates/erase-ledger` | The durable erase ledger, masking marks, purge archive and bulk closures | `ledger/`, the `ExactMasking` trait | none | ~2,650 |
+| `rtdb-erase-ledger` | `rust/crates/erase-ledger` | The durable erase ledger, masking marks, purge archive and bulk closures | Extracted to `erase-ledger/src/` | none | ~2,650 |
 | `rtdb-catalog` | `rust/crates/catalog` | The table and trie catalog model: table entries, publish records and decisions, the trie catalog, the table registry, write pressure, derived artefacts | `catalog/{publish, publish_record, publication (part), taint, unit_set, unit_filter, trie_catalog, registry, pressure, erasure_behind, extension, successors, page_view, tiered_publication}`, `derived/` without `kinds.rs`, `io/`, `TableOids`, `ForkCap` | cow-tree | ~6,600 |
 | `rtdb-head` | `rust/crates/head` | The database head: the registers folded from one history entry, their sections and snapshots, and the fold | `history.rs` and `history/`, `meta/`, `sections.rs` and `sections/`, `census.rs` and `census/`, `scoped_hold.rs`, `head_extension.rs`, `catalog/placed.rs`, `base_inventory`, `FeedBound` | catalog, cow-tree | ~18,900 |
 | `rtdb-catalog-pages` | `rust/crates/catalog-pages` | The paged Merkle catalog image of a head and its catalog, and what a root retires and adds | `catalog/pages.rs` and `catalog/pages/`, `catalog/retirement.rs`, `PublicationView`, `sketch.rs` | head, catalog, cow-tree | ~5,200 |
@@ -68,7 +68,7 @@ Each remaining backward edge, and its cut:
 | catalog → catalog pages | `PublicationView` and `check_bounds` (`catalog/publication.rs:73–98`) decide against a `BoundedCatalog` | Move up into `rtdb-catalog-pages`; `Decision` and `PublicationRequest` stay in `rtdb-catalog` |
 | catalog → catalog pages | `catalog/retirement.rs` reads `BoundedCatalog` and staging pages | Moves up into `rtdb-catalog-pages` |
 | catalog → installed index | `DerivedKinds` (`derived/kinds.rs`) holds an `Arc<dyn Projections>`, a port over `HeadState` | Moves up into `rtdb-fold-persisted` as `derived_kinds.rs`; the rest of `derived` stays in `rtdb-catalog` |
-| erase ledger → installed index | `ExactMasking` (`exact_mirror.rs:30`) is the port the ledger implements to report its marks unchanged | Moves down to `rtdb-erase-ledger`; `ExactQuorumMirror` stays |
+| erase ledger → installed index | `ExactMasking` is the port the ledger implements to report its marks unchanged | Extracted to `erase-ledger/src/erase_ledger.rs`; `ExactQuorumMirror` stays |
 | catalog pages → catalog | `pub(in crate::catalog)` items `pages/` uses from `publish.rs`, `publish_record.rs`, `extension.rs` and `unit_filter.rs` | Visibility widens to `pub` only where `rtdb-catalog-pages` uses the item |
 
 Modules outside the component stay with their only users.

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+        "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
         "only a position strictly below the signed family floor can retire": "if position >= floor \\|\\| previous\\.is_some_and",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
         "entry lookup checks retirement on both sides of the physical read": "pub async fn written_entry[\\s\\S]*?retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*let read = store\\.read_object[^\\n]*\\.await;\\s*retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*match read"

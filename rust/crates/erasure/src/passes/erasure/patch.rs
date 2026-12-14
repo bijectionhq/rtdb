@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
 use crate::ErasureStorage;
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_erase_ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
 /// replace the metadata a successor names it on.

@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+        "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
         "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?windows = windows\\.join\\(old\\.windows\\);[\\s\\S]*?into_writer\\(&Head \\{ retirement: record, generations, windows \\}, &mut body\\)[\\s\\S]*?store\\.replace\\(&head, &tag, bytes\\)\\.await\\?"

@@ -13,7 +13,6 @@ mod head_extension;
 pub mod history;
 pub mod index;
 pub mod io;
-pub mod ledger;
 pub mod live;
 pub mod meta;
 mod partition;

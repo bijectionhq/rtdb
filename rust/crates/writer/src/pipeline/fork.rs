@@ -702,7 +702,7 @@ impl Forks<'_> {
         if let ForkFrom::Exact { time: asserted, .. } = from && time != asserted {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
-        rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+        rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, registered.database(), version.0,
         ).await?;
         let exact = (!matches!(from, ForkFrom::Head) || version != publication.frontier).then_some((version, time));

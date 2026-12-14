@@ -23,7 +23,7 @@ use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 #[cfg(any(test, feature = "test-support"))]
 use super::plan::family;
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_erase_ledger::erase_ledger;
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it

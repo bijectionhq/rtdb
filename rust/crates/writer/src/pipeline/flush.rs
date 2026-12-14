@@ -505,13 +505,13 @@ impl FlushWriter<'_> {
         let chain = self.database.chain_of(ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
-            for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+            for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 let publication = self.database.flush_read().publications()?.publication();
-                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                rtdb_erase_ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
             }
         }
@@ -651,7 +651,7 @@ impl FlushWriter<'_> {
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
-                return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
+                return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
             let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;

@@ -89,7 +89,7 @@ impl Forks<'_> {
             let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(time)).await?;
             let position = selected.cut().position();
             self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
-            rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+            rtdb_erase_ledger::retirement::require_lineage_basis(
                 self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
             ).await?;
             let point = match self.flushed_point(selected.cut().version(), selected.recorded_time(), time).await? {
@@ -1303,7 +1303,7 @@ impl ForkHistory<'_> {
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
         let opened = self.open_restore_basis(&observed, floor, BasisRequest::Exact(target)).await?;
-        rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+        rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
         ).await?;
         let at_birth = head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited);
