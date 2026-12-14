@@ -302,7 +302,7 @@ impl SealHistory {
             return Ok(());
         }
         let (first, genesis) = match *start {
-            HistoryStart::Genesis { segment, chain, .. } if at < through => {
+            HistoryStart::Genesis { segment, chain, .. } if at != Lsn(0) && at < through => {
                 (Some(Lsn(at.0 + 1)), Some((segment, chain)))
             }
             HistoryStart::Genesis { .. } => (None, None),
