@@ -7178,6 +7178,11 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
 - Rerun the rebound `pool-feed` controls for publishing a settled empty prefix, distinguishing an idle watermark from progress, and leaving the lost range at its original cursor.
+
+## PC-D17 Wave 4 · pending keeper page cancellation
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib cancellation_releases_a_pending_keeper_page_read`.
+- Qualify cancellation during route discovery, Keeper page reads and expiry repair, and rerun the source controls for cancellation precedence and the held-wait resumption behavior.
 ## PC-D5 Wave 4 · catalog file section references
 
 - Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.

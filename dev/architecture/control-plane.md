@@ -510,6 +510,7 @@ An unchanged position with only a sampled watermark reports the gap immediately.
 An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
 An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.
+Subscription cancellation releases an in-flight keeper page read, including expiry repair, before it can settle a new position.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
 Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.

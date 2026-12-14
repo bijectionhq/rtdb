@@ -5,6 +5,7 @@
         "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {
+        "cancellation wins over a pending keeper page before its position is installed": "(?s)pub async fn run<F, Fut>.*?let page = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => return FeedEnd::Cancelled,\\s*page = self\\.feed\\.read_page\\(&self\\.selection, self\\.position\\.as_ref\\(\\), self\\.config\\.page_limit\\) => page,\\s*\\};\\s*let step = match page \\{\\s*Ok\\(page\\) => \\{.*?self\\.position = Some\\(position\\.clone\\(\\)\\);",
         "the watch asks for batch time on every authenticated frame": "let frame = rtdb_log::segment_log::commitment::verify_opening\\(&segment, \\*at, record, &batch\\)\\?;\\s+if let rtdb_history::frame_facts::FrameClock::Batch\\(time\\) = log\\.facts\\(\\)\\.clock\\(&frame\\)\\?"
       }
     },

@@ -2098,6 +2098,7 @@ rule HeldAdvanceReadRoutesAgainOnBusy {
 
 rule FeedSubscriptionCancellationWins {
     -- Cancellation ends a subscription at once, whether it is reading or waiting on the keeper.
+    -- A pending page read races the cancellation signal and releases its source future without settling a page on cancellation.
     when: FeedSubscriptionCancelled(subscription)
 
     ensures:

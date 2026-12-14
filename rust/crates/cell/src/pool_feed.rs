@@ -816,10 +816,12 @@ impl FeedSubscription {
         let mut consecutive_failures: u32 = 0;
         let mut delivered_horizons = FeedHorizons::new();
         loop {
-            if cancellation.is_cancelled() {
-                return FeedEnd::Cancelled;
-            }
-            let step = match self.feed.read_page(&self.selection, self.position.as_ref(), self.config.page_limit).await {
+            let page = tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return FeedEnd::Cancelled,
+                page = self.feed.read_page(&self.selection, self.position.as_ref(), self.config.page_limit) => page,
+            };
+            let step = match page {
                 Ok(page) => {
                     let is_reset = matches!(page.continuity, Continuity::Reset { .. });
                     let wait = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
@@ -1227,6 +1229,7 @@ mod tests {
         read_log: Mutex<Vec<(RangeId, u64)>>,
         replay_log: Mutex<Vec<(RangeId, u64, Option<u64>)>>,
         scripted_errors: Mutex<VecDeque<ReadRangeError>>,
+        stall_reads: bool,
         appended: tokio::sync::Notify,
     }
 
@@ -1238,6 +1241,7 @@ mod tests {
                 read_log: Mutex::new(Vec::new()),
                 replay_log: Mutex::new(Vec::new()),
                 scripted_errors: Mutex::new(VecDeque::new()),
+                stall_reads: false,
                 appended: tokio::sync::Notify::new(),
             }
         }
@@ -1278,6 +1282,9 @@ mod tests {
             }
             let seq = cursor_seq(&cur.at);
             self.read_log.lock().push((cur.range_id.clone(), seq));
+            if self.stall_reads {
+                std::future::pending::<()>().await;
+            }
             let ranges = self.ranges.lock();
             let range = ranges
                 .get(&cur.range_id)
@@ -1428,6 +1435,27 @@ mod tests {
         assert_eq!(*delivered.lock(), 0);
         cancel.cancel();
         assert_eq!(run.await.unwrap(), FeedEnd::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn cancellation_releases_a_pending_keeper_page_read() {
+        let range = range_id(b"", None, 1);
+        let start = FeedPosition::new(vec![cursor(&range, 1)]);
+        let mut source = MockSource::new(vec![range_ref(&range, 1)], BTreeMap::new());
+        source.stall_reads = true;
+        let source = Arc::new(source);
+        let feed = Arc::new(PoolFeed::new(source.clone()));
+        let subscription = FeedSubscription::new(
+            feed, vec![interval(b"", None)], Some(start), SubscriptionConfig::default(),
+        );
+        let cancellation = CancellationToken::new();
+        let run = subscription.run(cancellation.clone(), |_| async { panic!("no page was ready") });
+        tokio::pin!(run);
+
+        assert!(futures::poll!(&mut run).is_pending());
+        assert_eq!(*source.read_log.lock(), vec![(range, 1)]);
+        cancellation.cancel();
+        assert_eq!(futures::poll!(&mut run), std::task::Poll::Ready(FeedEnd::Cancelled));
     }
 
     #[test]

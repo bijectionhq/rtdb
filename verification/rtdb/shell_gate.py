@@ -4764,6 +4764,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("member-storage", law, original, (mutant,))
 
+    def test_pool_feed_cancellation_wins_a_pending_page_read(self):
+        law = "cancellation wins over a pending keeper page before its position is installed"
+        for original, mutant in (
+            ("let page = tokio::select! {\n                biased;", "let page = tokio::select! {"),
+            ("_ = cancellation.cancelled() => return FeedEnd::Cancelled,\n                page = self.feed.read_page",
+             "page = self.feed.read_page"),
+        ):
+            self.check_rejected_replacements("pool-feed", law, original, (mutant,))
+
     def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
         for law, original, mutant in (
             (
