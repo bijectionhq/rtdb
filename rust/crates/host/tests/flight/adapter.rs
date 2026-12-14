@@ -2343,7 +2343,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         })], vec![]);
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
-        let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
+        let tail = place_census(held_census(Some(Start::Continuation(cursor.clone())), 8)).await.unwrap();
         assert!(tail.cut.unwrap().position > first_cut);
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
         assert!(tail.next.is_none());
@@ -2364,7 +2364,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(reservation.lease_micros > 0);
         seat.maintenance().retained_root(None).await.unwrap();
         let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"outside the reserved range")]);
-        assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
+        let unrelated = tokio::time::timeout(std::time::Duration::from_secs(10), submit_at(&mut client, unrelated, Some(epoch)))
+            .await.expect("unrelated writes apply before the dedicated turn lapses");
+        assert!(matches!(unrelated, submit_reply::Outcome::Applied(_)), "{unrelated:?}");
+        // The new place extends the tail scanned before the unrelated write.
+        let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
+        assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d"), Bytes::from_static(b"e")]);
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
