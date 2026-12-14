@@ -32,7 +32,7 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let memory = MemoryBudget::new(1 << 26);
-        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&memory), 32, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(32, true, false).unwrap();
         let observation = rtdb_query::Observation { tracer: Some(tracer.clone()), ..rtdb_query::Observation::unobserved() };
         let context = QueryContext::observed(catalog, observation, memory, Timestamp(0), "UTC",
             rtdb_value::labels::ReaderScope::Unrestricted,

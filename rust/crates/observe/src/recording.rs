@@ -1,15 +1,20 @@
 //! An always-compiled in-memory recorder beside the [`Tracer`] port (Pass O §3.2), so tests read back the spans a
 //! statement starts without depending on the metrics root's exporter or a testkit crate.
+//!
+//! It is pure `std`: span and trace identifiers come from a per-recorder sequence, spans carry no timestamps, and the
+//! recorder is bounded by its span capacity, so `rtdb-observe` keeps no clock and no edge to `rtdb-effects` or
+//! `rtdb-budget`.
 
 use std::{
     collections::VecDeque,
     future::poll_fn,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     task::{Poll, Waker},
 };
 
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{SpanContext, TraceSpan, TraceValue, Tracer};
@@ -19,10 +24,7 @@ pub struct RecordedSpan {
     pub context: SpanContext,
     pub parent: Option<SpanContext>,
     pub name: String,
-    pub started: WallTime,
-    pub ended: WallTime,
     attributes: Vec<(String, String)>,
-    _reservation: Arc<MemoryReservation>,
 }
 
 impl RecordedSpan {
@@ -40,15 +42,18 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     capacity: usize,
-    memory: Arc<MemoryBudget>,
-    monotonic: Arc<dyn Monotonic>,
-    wall: Arc<dyn WallClock>,
-    entropy: Arc<dyn Entropy>,
-    _reservation: Arc<MemoryReservation>,
+    /// The last identifier handed out; every span and root trace takes the next one, so none is zero.
+    sequence: AtomicU64,
 }
 
-/// Records up to `capacity` completed spans, each charged to `memory`; later spans are dropped until the receiver
-/// takes some. Closing it ends the receiver once the recorded spans are drained.
+impl Shared {
+    fn next_id(&self) -> u64 {
+        self.sequence.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1)
+    }
+}
+
+/// Records up to `capacity` completed spans; later spans are dropped until the receiver takes some.
+/// Closing it ends the receiver once the recorded spans are drained.
 pub struct SpanRecorder {
     shared: Arc<Shared>,
     query: bool,
@@ -60,40 +65,10 @@ pub struct SpanReceiver {
     shared: Arc<Shared>,
 }
 
-pub fn trace_recording(
-    memory: Arc<MemoryBudget>,
-    capacity: usize,
-    query: bool,
-    transaction: bool,
-) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
-    trace_recording_with_effects(
-        memory,
-        capacity,
-        query,
-        transaction,
-        rtdb_effects::system::monotonic(),
-        rtdb_effects::system::wall(),
-        rtdb_effects::system::entropy(),
-    )
-}
-
-pub fn trace_recording_with_effects(
-    memory: Arc<MemoryBudget>,
-    capacity: usize,
-    query: bool,
-    transaction: bool,
-    monotonic: Arc<dyn Monotonic>,
-    wall: Arc<dyn WallClock>,
-    entropy: Arc<dyn Entropy>,
-) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
+pub fn trace_recording(capacity: usize, query: bool, transaction: bool) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
     if capacity == 0 {
         return Err(Anomaly::from_code(crate::errors::CAPACITY, "Trace capacity must be positive"));
     }
-    let bytes = capacity
-        .checked_mul(std::mem::size_of::<RecordedSpan>())
-        .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or_else(|| Anomaly::from_code(crate::errors::SIZE, "Trace allocation size overflow"))?;
-    let reservation = memory.reserve(bytes)?;
     let shared = Arc::new(Shared {
         queue: Mutex::new(Queue {
             closed: false,
@@ -101,11 +76,7 @@ pub fn trace_recording_with_effects(
             waker: None,
         }),
         capacity,
-        memory,
-        monotonic,
-        wall,
-        entropy,
-        _reservation: reservation,
+        sequence: AtomicU64::new(0),
     });
     Ok((
         Arc::new(SpanRecorder {
@@ -139,29 +110,18 @@ impl Tracer for SpanRecorder {
         if self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).closed {
             return None;
         }
-        let reservation = self.shared.memory.reserve(name.len().checked_add(4096)?).ok()?;
         let trace_id = match parent {
             Some(parent) => parent.trace_id,
-            None => {
-                let mut id = [0u8; 16];
-                self.shared.entropy.fill_bytes(&mut id).ok()?;
-                id
-            }
+            None => u128::from(self.shared.next_id()).to_be_bytes(),
         };
-        let mut span_id = [0u8; 8];
-        self.shared.entropy.fill_bytes(&mut span_id).ok()?;
-        let started = self.shared.wall.now();
+        let span_id = self.shared.next_id().to_be_bytes();
         let mut span = OpenSpan {
             shared: Arc::clone(&self.shared),
-            started_tick: self.shared.monotonic.now(),
             span: Some(RecordedSpan {
                 context: SpanContext { trace_id, span_id },
                 parent,
                 name: name.to_owned(),
-                started,
-                ended: started,
                 attributes: Vec::new(),
-                _reservation: reservation,
             }),
         };
         for (name, value) in attributes {
@@ -173,7 +133,6 @@ impl Tracer for SpanRecorder {
 
 struct OpenSpan {
     shared: Arc<Shared>,
-    started_tick: Tick,
     span: Option<RecordedSpan>,
 }
 
@@ -199,10 +158,7 @@ impl TraceSpan for OpenSpan {
 
 impl Drop for OpenSpan {
     fn drop(&mut self) {
-        let Some(mut span) = self.span.take() else { return };
-        span.ended = span
-            .started
-            .saturating_add(self.shared.monotonic.now().saturating_duration_since(self.started_tick));
+        let Some(span) = self.span.take() else { return };
         let waker = {
             let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if queue.closed || queue.spans.len() == self.shared.capacity {
@@ -276,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_recorded_span_carries_its_parent_name_and_last_attribute_values() {
-        let (recorder, mut spans) = trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
+        let (recorder, mut spans) = trace_recording(4, true, false).unwrap();
         let root = recorder.start(None, "rtdb.query", &[]).unwrap();
         let mut child = recorder
             .start(Some(root.context()), "query.cursor.table", &[("rows", TraceValue::Integer(1))])
@@ -292,20 +248,43 @@ mod tests {
         assert_eq!(child.parent, Some(parent));
         assert_eq!(child.context.trace_id, parent.trace_id);
         assert_eq!(child.attributes().collect::<Vec<_>>(), [("rows", "2"), ("done", "true")]);
-        assert!(child.ended >= child.started);
         assert_eq!(poll_ready(spans.next()).unwrap().name, "rtdb.query");
         assert!(poll_ready(spans.next()).is_none());
     }
 
     #[test]
     fn a_full_recorder_drops_later_spans_and_a_closed_one_starts_none() {
-        let (recorder, mut spans) = trace_recording(MemoryBudget::new(1 << 20), 1, true, false).unwrap();
+        let (recorder, mut spans) = trace_recording(1, true, false).unwrap();
         drop(recorder.start(None, "first", &[]));
         drop(recorder.start(None, "second", &[]));
         recorder.close();
         assert!(recorder.start(None, "third", &[]).is_none());
         assert_eq!(poll_ready(spans.next()).unwrap().name, "first");
         assert!(poll_ready(spans.next()).is_none());
+    }
+
+    #[test]
+    fn recorded_identifiers_are_distinct_nonzero_and_round_trip_as_traceparent() {
+        let (recorder, mut spans) = trace_recording(4, true, false).unwrap();
+        let first = recorder.start(None, "first", &[]).unwrap();
+        let second = recorder.start(None, "second", &[]).unwrap();
+        let (first_context, second_context) = (first.context(), second.context());
+        assert_ne!(first_context.trace_id, second_context.trace_id);
+        assert_ne!(first_context.span_id, second_context.span_id);
+        for context in [first_context, second_context] {
+            assert_eq!(crate::parse_traceparent(&crate::format_traceparent(context)), Some(context));
+        }
+        drop(first);
+        drop(second);
+        recorder.close();
+        assert_eq!(poll_ready(spans.next()).unwrap().context, first_context);
+        assert_eq!(poll_ready(spans.next()).unwrap().context, second_context);
+        assert!(poll_ready(spans.next()).is_none());
+    }
+
+    #[test]
+    fn a_recorder_refuses_zero_capacity() {
+        assert!(trace_recording(0, true, false).is_err());
     }
 }
 

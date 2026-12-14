@@ -4586,8 +4586,6 @@ name = "rtdb-observe"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-budget",
- "rtdb-effects",
  "rtdb-value",
  "serde",
 ]

@@ -337,7 +337,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
     persist(&state, &store).await;
 
     let context = query_context(state.snapshot(), store, false);
-    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 32, true, true).unwrap();
+    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(32, true, true).unwrap();
     let context = traced(&context, tracer.clone());
     let relation = scan(&context, &["v", "payload", "_system_from"], TemporalFilter::All, TemporalFilter::All, None);
     let rtdb_plan::RelationNode::Scan(source) = relation.node() else { unreachable!() };
@@ -816,7 +816,7 @@ async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_supers
         second.put(table(), document(if newer_superseder { 1 } else { 2 }, Value::Utf8(if newer_superseder { "absent" } else { "match" }.into())), Interval::ALL).unwrap();
         state.apply(&second.stage().unwrap()).unwrap(); persist_with_blooms(&state, &store, true).await;
         let context = query_context(state.value().snapshot(), store, false);
-        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
+        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
         let context = traced(&context, tracer.clone());
         let result = collect(string_join(&context, "match"), Arc::clone(&context)).await.unwrap();
         if newer_superseder { assert!(result.is_empty()); }
@@ -848,7 +848,7 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
         (vec![3, 1, 2, 4, 1], vec![1, 2, 3, 4], false),
     ] {
         let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
-        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
+        let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
         let context = traced(&context, tracer.clone());
         let probe = scan(&context, &["_id"], TemporalFilter::Default, TemporalFilter::Default, None);
         let field = Field { id: ColumnId(100), name: "key".into(), qualifier: None, qualified_only: false, unnamed: false,
@@ -894,7 +894,7 @@ async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&first.stage().unwrap()).unwrap(); persist(&state, &store).await;
     let context = query_context(state.value().snapshot(), store, false);
-    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
+    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
     let context = traced(&context, tracer.clone());
     let relation = scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None);
     assert_eq!(collect(relation, context).await.unwrap(), vec![vec![Value::I64(1)]]);
@@ -1132,7 +1132,7 @@ async fn persisted_root_count(snapshot: &Snapshot, store: &UnitStore, trie_key: 
 async fn collect_with_scan_counts(relation: Arc<Relation>, context: Arc<QueryContext>) -> (Vec<Vec<Value>>, (u64, u64, u64)) {
     use rtdb_plan::{PreparedStatement, Statement};
 
-    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&context.memory), 16, true, true).unwrap();
+    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(16, true, true).unwrap();
     let context = traced(&context, tracer.clone());
     let prepared = PreparedQuery::from_prepared(PreparedStatement {
         statement: Statement::Query(relation),

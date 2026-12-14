@@ -874,7 +874,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
 
 #[tokio::test]
 async fn a_wire_read_is_traced_through_the_nodes_tracer() {
-    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(rtdb_budget::memory::MemoryBudget::new(1 << 20), 32, true, false).unwrap();
+    let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(32, true, false).unwrap();
     let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
     let cancellation = CancellationToken::new();
     let read = placed.node.admit_wire_statement("rtdb", placed::principal().await.as_ref(), false, &cancellation).await.unwrap();

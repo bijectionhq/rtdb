@@ -7,7 +7,6 @@ use arrow_array::{Int64Array, RecordBatch};
 use arrow_flight::{FlightDescriptor, FlightInfo, sql::{CommandStatementQuery, ProstMessageExt}};
 use futures::TryStreamExt;
 use prost::Message;
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_flight_sql::FlightTransport;
 use rtdb_observe::{SpanContext, format_traceparent, recording::SpanReceiver};
 use tonic::{metadata::MetadataMap, transport::Channel};
@@ -70,7 +69,7 @@ async fn last_query_spans(mut receiver: SpanReceiver, texts: &[&str]) -> Vec<Opt
 
 #[tokio::test]
 async fn a_flight_do_get_opens_its_query_span_under_the_requests_traceparent() {
-    let (tracer, receiver) = rtdb_observe::recording::trace_recording(MemoryBudget::new(1 << 20), 64, true, false).unwrap();
+    let (tracer, receiver) = rtdb_observe::recording::trace_recording(64, true, false).unwrap();
     let running = Running::start_with_tracer(None, FlightTransport::default(), &[], Some(tracer.clone())).await;
     let mut client = connect(&running).await;
 

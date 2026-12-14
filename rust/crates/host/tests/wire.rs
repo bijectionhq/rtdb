@@ -8,7 +8,6 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_auth::AuthConfig;
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_crypto::signed::Signed;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
 use rtdb_trust::capability::{Chain, Coverage, Delegation, Leaf, PoolSigner, RootRef};
@@ -71,7 +70,7 @@ async fn date64_arrow_copy_can_be_read_as_binary_postgres_dates() {
 
 #[tokio::test]
 async fn query_spans_follow_pgwire_application_name_across_entry_points() {
-    let (recorder, mut receiver) = rtdb_observe::recording::trace_recording(MemoryBudget::new(8 << 20), 128, true, false).unwrap();
+    let (recorder, mut receiver) = rtdb_observe::recording::trace_recording(128, true, false).unwrap();
     let running = Running::start_with_services(ServerConfig::default(), AuthConfig::InsecureLocalRoot, |services| {
         services.tracer = Some(recorder.clone());
     }).await;
