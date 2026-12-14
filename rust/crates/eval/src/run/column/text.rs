@@ -170,7 +170,7 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        use rtdb_java_regex::Pattern;
+        use rtdb_lang::regex::RegexProgram;
         use std::collections::{HashMap, hash_map::Entry};
 
         let [text, pattern, flag] = args else {
@@ -196,9 +196,9 @@ impl ProgramRun<'_> {
         let patterns = self.eval_vector(pattern, batch, &active, ctx)?;
         let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
             active.len(),
-            size_of::<Option<Arc<Pattern>>>() + size_of::<(Cow<'_, str>, Arc<Pattern>)>(),
+            size_of::<Option<Arc<RegexProgram>>>() + size_of::<(Cow<'_, str>, Arc<RegexProgram>)>(),
         )?)?;
-        let mut compiled = HashMap::<Cow<'_, str>, Arc<Pattern>>::new();
+        let mut compiled = HashMap::<Cow<'_, str>, Arc<RegexProgram>>::new();
         let mut programs = Vec::with_capacity(active.len());
         for pos in 0..active.len() {
             if pos & 0x3ff == 0 {
@@ -212,7 +212,7 @@ impl ProgramRun<'_> {
                     Entry::Occupied(entry) => Ok(Arc::clone(entry.get())),
                     Entry::Vacant(entry) => {
                         let program =
-                            rtdb_lang::regex::query_pattern(entry.key(), flags, ctx.allocation)?;
+                            RegexProgram::compile(entry.key(), flags, ctx.allocation)?;
                         Ok::<_, Anomaly>(Arc::clone(entry.insert(Arc::new(program))))
                     }
                 })
@@ -233,8 +233,7 @@ impl ProgramRun<'_> {
             let text = text
                 .text(position)
                 .map_err(|error| replace_type_mismatch(error, "LIKE_REGEX requires text input"))?;
-            text.map(|text| program.search(&text, Some(ctx.allocation)))
-                .transpose()
+            Ok(text.map(|text| program.is_match(&text)))
         })
     }
 }

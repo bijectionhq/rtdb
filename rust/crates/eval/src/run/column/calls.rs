@@ -15,36 +15,35 @@ impl ProgramRun<'_> {
         let policy = dispatch.evaluation_policy();
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
-        match policy.access {
-            OperandAccess::Array(access) => {
+        match (policy.access, args) {
+            (OperandAccess::Array(access), _) => {
                 if let Some(values) =
                     self.eval_array_call(access, args, EvalInput::Batch(batch), mask, ctx)
                 {
                     return build_values(ty, &values?, ctx).map(BatchValue::Array);
                 }
             }
-            OperandAccess::RegexPatternFirst => {
+            (OperandAccess::RegexPatternFirst, _) => {
                 return self.eval_vector_regex(args, batch, mask, ctx);
             }
-            OperandAccess::ParameterEntityId if matches!(args, [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })] if self.parameters.parameter_arrow_cell(*index).is_some()) =>
+            (OperandAccess::ParameterEntityId, [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })])
+                if self.parameters.parameter_arrow_cell(*index).is_some() =>
             {
                 let values =
                     self.eval_call(dispatch, args, ty, EvalInput::Batch(batch), mask, ctx)?;
                 return build_values(ty, &values, ctx).map(BatchValue::Array);
             }
-            OperandAccess::NumericType if matches!(args, [arg] if !requires_numeric_payload(arg)) =>
+            (OperandAccess::NumericType, [arg]) if !requires_numeric_payload(arg) =>
             {
                 return Ok(BatchValue::Scalar(Value::Null));
             }
-            OperandAccess::NullEquality
-                if matches!(args, [left, right]
-                if (is_null_literal(left) && statically_present(right)) || (is_null_literal(right) && statically_present(left))) =>
+            (OperandAccess::NullEquality, [left, right])
+                if (is_null_literal(left) && statically_present(right)) || (is_null_literal(right) && statically_present(left)) =>
             {
                 return Ok(BatchValue::Scalar(Value::Bool(true)));
             }
-            OperandAccess::NullOrdering { first }
-                if let [left, right] = args
-                    && (is_null_literal(left) || is_null_literal(right)) =>
+            (OperandAccess::NullOrdering { first }, [left, right])
+                if is_null_literal(left) || is_null_literal(right) =>
             {
                 let (other, null_first) = if is_null_literal(left) {
                     (right, true)
@@ -62,7 +61,7 @@ impl ProgramRun<'_> {
                 );
                 return Vector::from_arrow(Arc::new(result), ctx).map(BatchValue::Array);
             }
-            OperandAccess::NullIf if let [left, right] = args => {
+            (OperandAccess::NullIf, [left, right]) => {
                 let left = self.eval_vector(left, batch, mask, ctx)?;
                 let demand = left.present(len);
                 let compared =
