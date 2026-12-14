@@ -156,9 +156,8 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
         let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
         let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
             version_floor, Some(observed.catalog().fold().read_floor()));
-        let lineage = observed.meta.lineage();
-        let latest = lineage.restore_links().find(|restore| restore.marker <= basis.version());
-        let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), lineage.restore_links(),
+        let latest = observed.meta.restore_links().find(|restore| restore.marker <= basis.version());
+        let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), observed.meta.restore_links(),
             |_| Ok((rtdb_fold_persisted::persisted::trailing_data_time(head, latest), ())))?;
         return Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) });
     }

@@ -102,8 +102,13 @@ fn restore_mark(link: RestoreLink) -> RestoreMark {
 }
 
 impl DbHead {
+    /// Authenticated restore links, newest first, including those evicted from the feed window.
+    pub fn restore_links(&self) -> impl DoubleEndedIterator<Item = RestoreLink> + '_ {
+        self.lineage().restore_links()
+    }
+
     pub fn last_restore_commit(&self) -> Option<Timestamp> {
-        self.index.lineage.restore_links().find_map(|link| link.marker_commit)
+        self.restore_links().find_map(|link| link.marker_commit)
     }
 
     /// This fold restored by `restore`, whose record lies above its head.
