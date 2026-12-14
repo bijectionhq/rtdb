@@ -961,7 +961,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
         ingress: certifier.clone(), heads: unread_heads(), successor: None,
     }), &["tenant"]).await;
     let seat = writer.seat("tenant");
-    seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+    seat.maintenance().set_history_window(Duration::from_secs(90)).await.unwrap();
     let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
@@ -977,7 +977,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
     assert_eq!(page.cut.unwrap().position, committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Covering);
-    let advanced = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
+    let advanced = seat.maintenance().applied_head().await.unwrap().applied_version().0;
     assert!(advanced > committed);
     assert_eq!(certifier.counted.load(Ordering::SeqCst), 1);
     assert_eq!(ingress.counted.load(Ordering::SeqCst), 0);
