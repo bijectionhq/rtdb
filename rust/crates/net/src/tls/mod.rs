@@ -9,7 +9,7 @@ use rustls::{ClientConfig, ServerConfig, server::Acceptor};
 use rustls_pki_types::ServerName;
 use tokio_rustls::{LazyConfigAcceptor, TlsAcceptor, TlsConnector};
 
-use crate::{NetStream, TlsFacts, errors, timeout};
+use crate::{NetStream, TlsFacts, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
 
 pub enum Acceptance {
     Tls(Arc<ServerConfig>),
@@ -38,7 +38,7 @@ where
 impl NetStream {
     pub async fn secure_server(self, acceptance: &Acceptance, within: Duration) -> Result<Self> {
         if self.is_tls() {
-            return Err(Anomaly::from_code(errors::TLS_ACCEPT_FAILED, "Stream already uses TLS"));
+            return Err(Anomaly::from_code(TLS_ACCEPT_FAILED, "Stream already uses TLS"));
         }
         let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
         let handshake = async {
@@ -59,7 +59,7 @@ impl NetStream {
             stream.map_err(tls_accept_failed)
         };
         let stream = timeout(monotonic.as_ref(), within, handshake).await
-            .ok_or_else(|| Anomaly::from_code(errors::TLS_ACCEPT_FAILED, "TLS accept timed out"))??;
+            .ok_or_else(|| Anomaly::from_code(TLS_ACCEPT_FAILED, "TLS accept timed out"))??;
         let conn = stream.get_ref().1;
         let tls = Some(TlsFacts {
             chain: conn.peer_certificates().map(<[_]>::to_vec),
@@ -76,13 +76,13 @@ impl NetStream {
         within: Duration,
     ) -> Result<Self> {
         if self.is_tls() {
-            return Err(Anomaly::from_code(errors::TLS_DIAL_FAILED, "Stream already uses TLS"));
+            return Err(Anomaly::from_code(TLS_DIAL_FAILED, "Stream already uses TLS"));
         }
         let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
         let handshake = TlsConnector::from(config).connect(name, inner);
         let stream = timeout(monotonic.as_ref(), within, handshake).await
-            .ok_or_else(|| Anomaly::from_code(errors::TLS_DIAL_FAILED, "TLS dial timed out"))?
-            .map_err(|error| Anomaly::from_code(errors::TLS_DIAL_FAILED, error.to_string()))?;
+            .ok_or_else(|| Anomaly::from_code(TLS_DIAL_FAILED, "TLS dial timed out"))?
+            .map_err(|error| Anomaly::from_code(TLS_DIAL_FAILED, error.to_string()))?;
         let conn = stream.get_ref().1;
         let tls = Some(TlsFacts {
             chain: conn.peer_certificates().map(<[_]>::to_vec),
@@ -94,5 +94,5 @@ impl NetStream {
 }
 
 fn tls_accept_failed(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(errors::TLS_ACCEPT_FAILED, error.to_string())
+    Anomaly::from_code(TLS_ACCEPT_FAILED, error.to_string())
 }
