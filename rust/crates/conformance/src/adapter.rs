@@ -601,6 +601,7 @@ impl Adapter {
             guards: Vec::new(),
             ops: vec![counter],
             within: None,
+            generation_lease: None,
         };
         let position = match (
             self.submit_batch(&batch).await?,

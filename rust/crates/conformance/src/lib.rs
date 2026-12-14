@@ -14,13 +14,14 @@ use std::{collections::BTreeMap, future::Future, num::NonZeroUsize};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
+    generation_floor::GenerationLease,
     interest::Selection,
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
     submit::{GlobalRef, Guard, HistoryWindow, Mutation, Refusal},
 };
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 pub use memory::Memory;
 pub use refusal::{RefusalKind, refusal_catalogue};
@@ -62,9 +63,25 @@ pub struct Batch {
     pub ops: Vec<Mutation>,
     pub guards: Vec<Guard>,
     pub within: Option<HistoryWindow>,
+    pub generation_lease: Option<Lease>,
+}
+
+/// The ordered generation publication offered as attempt evidence by a vector.
+#[derive(Clone, Debug)]
+pub struct Lease {
+    position: u64,
+    before: Timestamp,
+    units: Vec<GenerationUnit>,
 }
 
 impl Batch {
+    fn generation_lease(&self, database: [u8; 16]) -> Option<GenerationLease> {
+        self.generation_lease.as_ref().map(|lease| {
+            GenerationLease::new(database, lease.position, lease.before, lease.units.iter().copied())
+                .expect("a canonical generation publication")
+        })
+    }
+
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed::fence::FenceLineageName> {
         self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
@@ -91,6 +108,12 @@ pub enum Operation {
         proposed: TableDef,
     },
     Submit(Batch),
+    SubmitWithLease {
+        batch: Batch,
+        issued_at: Mark,
+        before: Timestamp,
+        units: Vec<GenerationUnit>,
+    },
     Read {
         database: Database,
         at: Option<Mark>,
@@ -436,6 +459,11 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 );
             }
             Operation::Submit(batch) => observed.decision(runner.submit(batch).await?, expected),
+            Operation::SubmitWithLease { batch, issued_at, before, units } => {
+                let mut batch = batch.clone();
+                batch.generation_lease = Some(Lease { position: observed.position(issued_at), before: *before, units: units.clone() });
+                observed.decision(runner.submit(&batch).await?, expected);
+            }
             Operation::Read {
                 database,
                 at,

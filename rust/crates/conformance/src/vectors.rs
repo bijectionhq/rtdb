@@ -8,6 +8,7 @@ use rtdb_typed::{
         Column, Compare, Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry,
         PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
     },
+    generation_floor::GenerationFloor,
     interest::Selection,
     model::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
@@ -20,7 +21,7 @@ use rtdb_typed::{
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
 };
-use rtdb_value::{place::row_key, timestamp::Timestamp};
+use rtdb_value::{place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 use crate::{
     Batch, Change, Check, Coverage, Database, Due, Expected, Mark, Operation, ReadAnswer, Stage, Vector,
@@ -45,6 +46,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.indexed_destinations());
     vectors.push(f.delete_before_image());
     vectors.push(f.unit_id_minimum());
+    vectors.push(f.generation_admission());
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
@@ -175,6 +177,7 @@ impl Fixture {
             ops,
             guards: vec![],
             within: None,
+            generation_lease: None,
         }
     }
 
@@ -1136,6 +1139,60 @@ impl Fixture {
                 generations("advanced", "advanced"),
                 update(3, "initial", Expected::Refused(Refusal::GlobalChangedAt { guard: 1 })),
                 update(4, "advanced", Expected::Applied { mark: "updated", adds: vec![] }),
+            ],
+        }
+    }
+
+    fn generation_admission(&self) -> Vector {
+        let def = self.def("generation_admission");
+        let first = GenerationUnit { protection: [8; 32], generation: 4 };
+        let second = GenerationUnit { protection: [9; 32], generation: 7 };
+        let replacement = GenerationUnit { generation: 5, ..first };
+        let insert = |id, generation: GenerationUnit| {
+            let mut row = row(HERE, id, "two protected generations");
+            row.units = [generation.to_unit(), second.to_unit()].into();
+            put(&def, row)
+        };
+        let leased = |batch, units, expected| Check {
+            operation: Operation::SubmitWithLease {
+                batch, issued_at: "generation-publication",
+                before: self.time(3_600), units,
+            },
+            expected,
+        };
+        let with_unit = |unit: GenerationUnit| {
+            let mut query = shape(&def, Shape::Count);
+            query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_unit()) });
+            query
+        };
+        let denied = |floor| Expected::Refused(Refusal::GenerationBelowFloor {
+            mutation: 0, protection: second.protection, generation: second.generation, floor,
+        });
+        Vector {
+            name: "generation publications cover exact units until the ordered purge raises their floor",
+            features: &["typed.generation-units", "typed.generation-units-multi", "typed.generation-lease", "typed.generation-floor"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "generation-publication"),
+                leased(self.batch(2, vec![insert(1, first)]), vec![first], denied(GenerationFloor::Exhausted)),
+                leased(self.batch(3, vec![insert(1, first)]), vec![first, GenerationUnit { generation: 8, ..second }], denied(GenerationFloor::AtLeast(8))),
+                read(None, shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),
+                leased(self.batch(4, vec![insert(1, first)]), vec![first, second], Expected::Applied { mark: "licensed", adds: vec![] }),
+                submit(self.batch(4, vec![insert(1, first)]), Expected::Replay("licensed")),
+                read(Some("licensed"), with_unit(first), Expected::Read(ReadAnswer::Count(1))),
+                read(Some("licensed"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
+                applied(self.batch(5, vec![Mutation::Erase(EraseUnits {
+                    units: [first.to_unit()].into(), permit: [1; 32], hold: None,
+                })]), "purged"),
+                leased(self.batch(6, vec![insert(2, first)]), vec![first, second], Expected::Refused(Refusal::GenerationBelowFloor {
+                    mutation: 0, protection: first.protection, generation: 4, floor: GenerationFloor::AtLeast(5),
+                })),
+                leased(self.batch(7, vec![insert(2, replacement)]), vec![replacement, second], Expected::Applied {
+                    mark: "replacement", adds: vec![],
+                }),
+                read(Some("licensed"), with_unit(first), Expected::Read(ReadAnswer::Count(0))),
+                read(Some("replacement"), with_unit(replacement), Expected::Read(ReadAnswer::Count(1))),
+                read(Some("replacement"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
             ],
         }
     }

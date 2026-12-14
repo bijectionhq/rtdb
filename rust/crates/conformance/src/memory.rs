@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use rtdb_typed_memory::memory::MemoryDatabase;
+use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder};
 use rtdb_history::row_deadline::RowRange;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes},
@@ -9,6 +9,7 @@ use rtdb_typed::{
     model::TableName,
     place_census::{Request, Start},
     query::{Answer, Query},
+    reservation::Order,
     submit::{Evidence, GlobalRef, Submit},
 };
 use rtdb_value::{
@@ -61,13 +62,19 @@ impl Runner for Memory {
             alternative: None,
             within: batch.within,
         };
+        let visibility = DecisionVisibility::unrestricted();
+        let evidence = if let Some(lease) = batch.generation_lease(id.0) {
+            match self.parent.submit_ordered_with_erasure(&request, [9; 32], &visibility, batch.at,
+                &Order { attempt: None }, None, Some(&lease)) {
+                SubmitOrder::Settled(evidence) => Ok(evidence),
+                SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
+                other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
+            }
+        } else {
+            self.parent.submit(&request, [9; 32], &visibility, batch.at)
+        };
         Ok(
-            match self.parent.submit(
-                &request,
-                [9; 32],
-                &DecisionVisibility::unrestricted(),
-                batch.at,
-            ) {
+            match evidence {
                 Ok(Evidence::Applied {
                     head,
                     batch_digest,
