@@ -1,5 +1,5 @@
 use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
-use rtdb_lang::{CastPlan, CastTarget, ScalarId};
+use rtdb_lang::{CastPlan, CastTarget, kernel::{ArrayAccess, OperandAccess}};
 use rtdb_value::errors::OVERFLOW_ERROR;
 
 use super::*;
@@ -32,7 +32,7 @@ fn deferred_array(node: &ProgramNode) -> bool {
     match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
         ProgramNode::Lowered(LoweredNode::Call { dispatch, .. }) => {
-            dispatch.scalar_id() == ScalarId::TrimArray
+            dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim)
         }
         ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
         _ => false,
@@ -51,28 +51,17 @@ fn checked_length(len: usize) -> Result<i32> {
 impl ProgramRun<'_> {
     pub(super) fn eval_array_call(
         &mut self,
-        scalar: ScalarId,
+        access: ArrayAccess,
         args: &[ProgramNode],
         input: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Option<Result<Vec<Value>>> {
-        use ScalarId as S;
-        let ([array, rest @ ..], true) = (
-            args,
-            matches!(
-                scalar,
-                S::TrimArray
-                    | S::Cardinality
-                    | S::ArrayLength
-                    | S::ArrayLower
-                    | S::ArrayUpper
-                    | S::Nth
-            ),
-        ) else {
+        use ArrayAccess as A;
+        let [array, rest @ ..] = args else {
             return None;
         };
-        if scalar != S::TrimArray && !deferred_array(array) {
+        if access != A::Trim && !deferred_array(array) {
             return None;
         }
         Some(
@@ -80,8 +69,8 @@ impl ProgramRun<'_> {
                 .map(|row| {
                     ctx.check_cancelled()?;
                     let row = RowMask::Indices(vec![row]);
-                    match (scalar, rest) {
-                        (S::TrimArray, [count]) => {
+                    match (access, rest) {
+                        (A::Trim, [count]) => {
                             match self.prepare_trim(array, count, input, &row, ctx, true)? {
                                 Some(array) => {
                                     let len = array.len;
@@ -90,21 +79,21 @@ impl ProgramRun<'_> {
                                 None => Ok(Value::Null),
                             }
                         }
-                        (S::Cardinality, []) => self
+                        (A::Cardinality, []) => self
                             .prepare_array(array, input, &row, ctx)?
                             .map_or(Ok(Value::Null), |array| {
                                 checked_length(array.len).map(Value::I32)
                             }),
-                        (S::ArrayLength | S::ArrayLower | S::ArrayUpper, [dimension]) => {
+                        (A::Length | A::Lower | A::Upper, [dimension]) => {
                             let array = self.prepare_array(array, input, &row, ctx)?;
                             let dimension = self.array_operand(dimension, input, &row, ctx)?;
                             array_bound_value(
                                 array.map(|array| array.len),
                                 &dimension,
-                                scalar == S::ArrayLower,
+                                access == A::Lower,
                             )
                         }
-                        (S::Nth, [index]) => {
+                        (A::Element, [index]) => {
                             let index = self.array_operand(index, input, &row, ctx)?;
                             if is_null(&index) {
                                 return Ok(Value::Null);
@@ -175,7 +164,7 @@ impl ProgramRun<'_> {
                     }));
             }
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
-                if dispatch.scalar_id() == ScalarId::TrimArray =>
+                if dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim) =>
             {
                 let [array, count] = args.as_slice() else {
                     unreachable!("bound TRIM_ARRAY arity");

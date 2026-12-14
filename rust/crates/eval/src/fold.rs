@@ -12,7 +12,7 @@
 //!   zone-independent.
 
 use rtdb_lang::{EvalContext, FunctionCatalog, Selected, Volatility};
-use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp, parameters::BoundParameters};
+use rtdb_plan::{BinaryOp, Expr, Schema, parameters::BoundParameters};
 use rtdb_value::{error::Result, value::Value};
 
 use crate::program::{Program, binary_op_to_scalar};
@@ -192,9 +192,4 @@ fn eval_closed_literal(
     let params = BoundParameters::empty();
     let mut run = ProgramRun::new(&program, catalog, &params);
     run.eval_scalar(ctx)
-}
-
-#[allow(dead_code)]
-fn _unary_is_immutable(_op: UnaryOp) -> bool {
-    true
 }

@@ -46,6 +46,68 @@ impl<'a> Operand<'a> {
     }
 }
 
+/// How an overload demands its arguments before invoking its kernel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArgumentOrder {
+    #[default]
+    Eager,
+    /// Argument 1 is needed only for finite numeric values of argument 0.
+    FiniteFirst,
+    /// Argument 0 is needed only for present values of argument 1.
+    PresentSecond,
+    /// Evaluate the stride and optional origin before demanding the source.
+    IntervalOriginSource,
+    /// A cast of a non-nullable input can be deferred until the other argument is present.
+    DeferNonNullCast,
+    /// Stop at the first null argument on each row.
+    UntilNull,
+}
+
+/// What must still be evaluated when a literal already determines a null result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LiteralNull {
+    #[default]
+    Kernel,
+    SkipAll,
+    SelectBeforeFirst,
+    SelectBeforePrefix(usize),
+    SelectAll,
+}
+
+/// Operations that inspect syntax, static type, or a cell before ordinary argument evaluation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OperandAccess {
+    #[default]
+    Values,
+    AlwaysNull,
+    NumericType,
+    NullEquality,
+    NullOrdering { first: bool },
+    NullIf,
+    RegexPatternFirst,
+    ParameterEntityId,
+    PatchFields,
+    Array(ArrayAccess),
+}
+
+/// A list operation that may need the shape without evaluating its elements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrayAccess {
+    Trim,
+    Cardinality,
+    Length,
+    Lower,
+    Upper,
+    Element,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvaluationPolicy {
+    pub order: ArgumentOrder,
+    pub literal_null: LiteralNull,
+    pub access: OperandAccess,
+}
+
 /// Pure row-level function pointer taking slice of [`Value`] arguments and borrowed [`EvalContext`].
 pub type RowFn = fn(&[Value], &EvalContext<'_>) -> Result<Value>;
 

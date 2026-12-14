@@ -14,6 +14,7 @@ use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::{ArrowCell, ChargedColumn};
 use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
+use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{
@@ -721,7 +722,7 @@ impl<'a> ProgramRun<'a> {
         }
         match unwrap_run_const(node) {
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
-                if dispatch.scalar_id() == rtdb_lang::ScalarId::Patch
+                if dispatch.evaluation_policy().access == OperandAccess::PatchFields
                     && args.iter().all(|arg| arg.data_type() != &LogicalType::Nothing
                         && arg.data_type().legs().iter().all(|ty| matches!(ty, LogicalType::Struct(_) | LogicalType::Null))) =>
             {
@@ -762,10 +763,13 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        if let Some(values) = self.eval_array_call(dispatch.scalar_id(), args, batch, mask, ctx) {
+        let policy = dispatch.evaluation_policy();
+        if let OperandAccess::Array(access) = policy.access
+            && let Some(values) = self.eval_array_call(access, args, batch, mask, ctx)
+        {
             return values;
         }
-        if dispatch.scalar_id() == rtdb_lang::ScalarId::Nullif && let [left, right] = args {
+        if policy.access == OperandAccess::NullIf && let [left, right] = args {
             let mut values = self.eval_node_masked(left, batch, mask, ctx)?;
             let active: Vec<_> = mask.iter().enumerate().zip(&values)
                 .filter_map(|((position, row), value)| (!is_null(value)).then_some((position, row))).collect();
@@ -776,12 +780,10 @@ impl<'a> ProgramRun<'a> {
             }
             return Ok(values);
         }
-        if dispatch.scalar_id() == rtdb_lang::ScalarId::LikeRegex {
+        if policy.access == OperandAccess::RegexPatternFirst {
             return self.eval_regex_predicate(args, batch, mask, ctx);
         }
-        let scalar = dispatch.scalar_id();
-        use rtdb_lang::ScalarId as S;
-        if scalar == S::MetaDouble && let [arg] = args {
+        if policy.access == OperandAccess::NumericType && let [arg] = args {
             let ty = arg.data_type();
             if *ty != LogicalType::Nothing && !selects_payload(arg)
                 && !ty.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
@@ -789,48 +791,46 @@ impl<'a> ProgramRun<'a> {
                 return Ok(vec![Value::Null; mask.len()]);
             }
         }
-        if scalar == S::DistinctFrom && let [left, right] = args {
+        if policy.access == OperandAccess::NullEquality && let [left, right] = args {
             for (nil, other) in [(left, right), (right, left)] {
                 if is_null_literal(nil) && *other.data_type() != LogicalType::Nothing && !other.data_type().nullable() && !selects_payload(other) {
                     return Ok(vec![Value::Bool(true); mask.len()]);
                 }
             }
         }
-        if matches!(scalar, S::CompareNullsFirst | S::CompareNullsLast)
+        if let OperandAccess::NullOrdering { first } = policy.access
             && let [left, right] = args
             && (is_null_literal(left) || is_null_literal(right))
         {
             let (other, null_first_operand) = if is_null_literal(left) { (right, true) } else { (left, false) };
-            let nonnull = if null_first_operand == (scalar == S::CompareNullsFirst) { -1 } else { 1 };
+            let nonnull = if null_first_operand == first { -1 } else { 1 };
             if !selects_payload(other) && !other.data_type().nullable() && *other.data_type() != LogicalType::Nothing {
                 return Ok(vec![Value::I32(nonnull); mask.len()]);
             }
             return Ok(self.eval_node_masked(other, batch, mask, ctx)?.into_iter()
                 .map(|value| Value::I32(if is_null(&value) { 0 } else { nonnull })).collect());
         }
-        let strict_args = match scalar {
-            S::Compare | S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::Like | S::Ilike => args,
-            S::FormatType => &args[..1],
-            _ => &[],
+        let skipped = match policy.literal_null {
+            LiteralNull::Kernel | LiteralNull::SelectAll => None,
+            LiteralNull::SkipAll => args.iter().any(is_null_literal).then_some(0),
+            LiteralNull::SelectBeforeFirst => args.iter().position(is_null_literal),
+            LiteralNull::SelectBeforePrefix(prefix) => args.iter().take(prefix).position(is_null_literal),
         };
-        if let Some(null) = strict_args.iter().position(is_null_literal) {
+        if let Some(null) = skipped {
             for arg in args[..null].iter().filter(|arg| selects_payload(arg)) {
                 self.eval_node_masked(arg, batch, mask, ctx)?;
             }
             return Ok(vec![Value::Null; mask.len()]);
         }
-        if scalar.is_bitwise() && args.iter().any(is_null_literal) {
-            return Ok(vec![Value::Null; mask.len()]);
-        }
-        if matches!(scalar, rtdb_lang::ScalarId::ColDescription | rtdb_lang::ScalarId::PgIndexamHasProperty)
-            || (scalar == rtdb_lang::ScalarId::Mod && args.iter().any(is_null_literal))
+        if policy.access == OperandAccess::AlwaysNull
+            || (policy.literal_null == LiteralNull::SelectAll && args.iter().any(is_null_literal))
         {
             for arg in args.iter().filter(|arg| selects_payload(arg)) {
                 self.eval_node_masked(arg, batch, mask, ctx)?;
             }
             return Ok(vec![Value::Null; mask.len()]);
         }
-        if dispatch.scalar_id() == rtdb_lang::ScalarId::EntitySortKey
+        if policy.access == OperandAccess::ParameterEntityId
             && let [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })] = args
             && let Some((cell, _)) = self.parameters.parameter_arrow_cell(*index)
             && let Ok(id) = rtdb_columnar::read_execution_entity_id_as(None, cell.field, cell.array, cell.row)
@@ -846,17 +846,17 @@ impl<'a> ProgramRun<'a> {
             return Ok(vec![Value::Binary(handle); mask.len()]);
         }
         let mut eval_args = Vec::with_capacity(args.len());
-        if scalar == S::Round && let [input, scale] = args {
+        if policy.order == ArgumentOrder::FiniteFirst && let [input, scale] = args {
             let input = self.eval_node_masked(input, batch, mask, ctx)?;
             let scale = self.eval_selected(scale, batch, mask, &input, |value| {
                 rtdb_value::numeric::number(value).is_some_and(f64::is_finite)
             }, ctx)?;
             eval_args.extend([input, scale]);
-        } else if scalar == S::Log && let [base, input] = args {
+        } else if policy.order == ArgumentOrder::PresentSecond && let [base, input] = args {
             let input = self.eval_node_masked(input, batch, mask, ctx)?;
             let base = self.eval_selected(base, batch, mask, &input, |value| !is_null(value), ctx)?;
             eval_args.extend([base, input]);
-        } else if scalar == S::DateBin && let [stride, source, origin @ ..] = args
+        } else if policy.order == ArgumentOrder::IntervalOriginSource && let [stride, source, origin @ ..] = args
         {
             let strides = self.eval_node_masked(stride, batch, mask, ctx)?;
             let origins = origin.first().map(|origin| self.eval_node_masked(origin, batch, mask, ctx)).transpose()?;
@@ -871,7 +871,7 @@ impl<'a> ProgramRun<'a> {
             }
             eval_args.extend([strides, sources]);
             eval_args.extend(origins);
-        } else if dispatch.scalar_id() == rtdb_lang::ScalarId::Age && let [left, right] = args {
+        } else if policy.order == ArgumentOrder::DeferNonNullCast && let [left, right] = args {
             let deferred = |node: &ProgramNode| matches!(node, ProgramNode::Lowered(LoweredNode::Cast { input, .. }) if !input.data_type().nullable());
             let left_first = !deferred(left) || deferred(right);
             let (first, second) = if left_first { (left, right) } else { (right, left) };
@@ -893,7 +893,7 @@ impl<'a> ProgramRun<'a> {
                 self.eval_node_masked(second, batch, mask, ctx)?
             };
             eval_args.extend(if left_first { [first_values, second_values] } else { [second_values, first_values] });
-        } else if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) {
+        } else if policy.order == ArgumentOrder::UntilNull {
             let mut active: Vec<_> = mask.iter().enumerate().collect();
             for arg in args {
                 let mut column = vec![Value::Null; mask.len()];

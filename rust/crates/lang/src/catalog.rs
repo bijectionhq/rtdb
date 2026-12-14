@@ -19,7 +19,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::aggregate::AggregateDef;
-use crate::kernel::Kernel;
+use crate::kernel::{ArgumentOrder, ArrayAccess, EvaluationPolicy, Kernel, LiteralNull, OperandAccess};
 use crate::types::{is_float_scalar, is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
 use crate::volatility::Volatility;
 
@@ -538,6 +538,49 @@ impl ComputeDispatch {
                 .iter()
                 .fold(Volatility::Immutable, |acc, (_, h)| acc.combine(h.volatility)),
         }
+    }
+
+    /// The argument and operand contract shared by all legs of a compute dispatch.
+    pub fn evaluation_policy(&self) -> EvaluationPolicy {
+        use ScalarId as S;
+
+        let scalar = self.scalar_id();
+        let mut policy = EvaluationPolicy::default();
+        policy.order = match scalar {
+            S::Round => ArgumentOrder::FiniteFirst,
+            S::Log => ArgumentOrder::PresentSecond,
+            S::DateBin => ArgumentOrder::IntervalOriginSource,
+            S::Age => ArgumentOrder::DeferNonNullCast,
+            S::Greatest | S::Least => ArgumentOrder::UntilNull,
+            _ => ArgumentOrder::Eager,
+        };
+        policy.literal_null = match scalar {
+            S::Compare | S::Power | S::Log | S::Substring | S::Replace | S::StringToArray
+            | S::Like | S::Ilike => LiteralNull::SelectBeforeFirst,
+            S::FormatType => LiteralNull::SelectBeforePrefix(1),
+            S::Mod => LiteralNull::SelectAll,
+            scalar if scalar.is_bitwise() => LiteralNull::SkipAll,
+            _ => LiteralNull::Kernel,
+        };
+        policy.access = match scalar {
+            S::ColDescription | S::PgIndexamHasProperty => OperandAccess::AlwaysNull,
+            S::MetaDouble => OperandAccess::NumericType,
+            S::DistinctFrom => OperandAccess::NullEquality,
+            S::CompareNullsFirst => OperandAccess::NullOrdering { first: true },
+            S::CompareNullsLast => OperandAccess::NullOrdering { first: false },
+            S::Nullif => OperandAccess::NullIf,
+            S::LikeRegex => OperandAccess::RegexPatternFirst,
+            S::EntitySortKey => OperandAccess::ParameterEntityId,
+            S::Patch => OperandAccess::PatchFields,
+            S::TrimArray => OperandAccess::Array(ArrayAccess::Trim),
+            S::Cardinality => OperandAccess::Array(ArrayAccess::Cardinality),
+            S::ArrayLength => OperandAccess::Array(ArrayAccess::Length),
+            S::ArrayLower => OperandAccess::Array(ArrayAccess::Lower),
+            S::ArrayUpper => OperandAccess::Array(ArrayAccess::Upper),
+            S::Nth => OperandAccess::Array(ArrayAccess::Element),
+            _ => OperandAccess::Values,
+        };
+        policy
     }
 
     pub fn scalar_id(&self) -> ScalarId {
