@@ -364,7 +364,10 @@ async fn a_patched_file_names_no_derived_file_so_a_search_reads_it_exactly() {
 
 #[tokio::test]
 async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_object() {
-    let cell = Cell::new();
+    let mut cell = Cell::new();
+    cell.logs = cell.logs.with_storage(cell.storage.reconfigured(|settings| {
+        settings.flush_max_age = std::time::Duration::from_secs(1);
+    }));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -375,6 +378,8 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(put_subject(2, 0)).await.unwrap();
+    let prefix = child.applied_head().await.unwrap();
+    assert_eq!(prefix.live().tables().get(&table()).unwrap().row_count(), 2);
     assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
 
     cell.at(3_000);
@@ -384,7 +389,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
 
     let before = unit_names(&cell).await;
-    child.flush().await.unwrap().expect("live rows are due");
+    child.retained_root(None).await.unwrap();
     let opened = opened_since(&cell, &before).await;
     assert!(!opened.is_empty(), "the flush wrote its files");
     for (name, plaintext) in &opened {
@@ -488,7 +493,8 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
     let files = async |reader: &WriterHandle| {
         let catalog = Arc::clone(reader.applied_head().await.unwrap().catalog());
         catalog.tries(&table()).await.unwrap().files().iter().map(|file| &file.descriptor)
-            .map(|descriptor| descriptor.data.as_ref().and_then(|data| data.name.clone())).collect::<Vec<_>>()
+            .map(|descriptor| descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone()))
+            .collect::<Vec<_>>()
     };
     let before = files(&cell.reader(SIBLING).await).await;
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
