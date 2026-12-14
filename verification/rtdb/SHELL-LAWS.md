@@ -5584,3 +5584,10 @@ No shared descriptor source changed in S3E.
 | `pin-floor` and `ordered-packs` · a missing or damaged file section requires reconstruction | MOVED | A file at generation equality with no runs remains missing. Read repair drops a partial result and derives from the captured file. The controls skip equality, report missing as predating, retain partial runs or return an empty stream. |
 | `place-census` · a missing occupancy section refuses the census | MOVED | Occupancy consumes the same file selector and refuses missing evidence under its existing refusal. The control skips the missing file. |
 | `section-coverage` · compaction preserves a complete input section | ADDED BINDING | Compaction opens the selected runs under the file cap and discards a partial result before deriving an input again. The control leaves the partial result in the merge. |
+
+## Erase B E1 · ordered binding references
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `staged-publication` · the staging directory includes every sealed proposal in its protected unit set | MOVED | The staged descriptor consumes the same ordinal-bearing references as Stage diagnostics. Every reference in both arms contributes its canonical unit. |
+| `staged-publication` · Stage registers newly carried units in both arms and condition creates | KEPT | Stage custody and Submit use the carrier's original reference slice. Stage still locates each carrier at its exact cell and includes ordinary writes and condition counter creates. |

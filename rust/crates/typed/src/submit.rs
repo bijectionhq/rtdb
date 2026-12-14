@@ -424,6 +424,14 @@ pub enum Mutation {
 }
 
 impl Mutation {
+    /// Binding references in their original order within the carrier.
+    pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
+        match self {
+            Self::PutBound { bindings, .. } => bindings,
+            _ => &[],
+        }
+    }
+
     pub fn bound_debits(&self) -> Option<&BoundDebits> {
         match self {
             Self::Put { row, .. } | Self::PutBound { row, .. } => Some(&row.bound_debits),
@@ -978,10 +986,7 @@ impl Submit {
 
     /// Binding points name potential participants. Only the selected arm reads or creates a binding.
     pub fn binding_points(&self) -> impl Iterator<Item = &crate::erase::binding::BindingRef> {
-        self.all_ops().filter_map(|op| match op {
-            Mutation::PutBound { bindings, .. } => Some(bindings.iter()),
-            _ => None,
-        }).flatten()
+        self.all_ops().flat_map(Mutation::binding_refs)
     }
 
     /// A sweep page selected at `basis`. Repeating the selection at that cut keeps its retry key.

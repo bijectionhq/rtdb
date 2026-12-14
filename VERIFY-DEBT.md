@@ -7161,10 +7161,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`.
 - Rerun `cargo test --locked -p rtdb-adapter-server --lib hosted_changes_bound_count_and_bytes_inside_one_commit` and qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.
-- Written and unrun: `cargo test --locked -p rtdb-cell --lib lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise`, `cargo test --locked -p rtdb-wire --lib every_decision_leaf_round_trips_on_its_own_error_kind`, and `cargo test --locked -p rtdb-value --lib decision_leaves_keep_their_family_category_and_take_no_automatic_retry`.
 
 ## Erase B Wave 3 · operator declaration entry
 
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise`, `cargo test --locked -p rtdb-wire --lib every_decision_leaf_round_trips_on_its_own_error_kind`, and `cargo test --locked -p rtdb-value --lib decision_leaves_keep_their_family_category_and_take_no_automatic_retry`.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_raise_requires_the_exact_revision_and_stamped_key_shape`.
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database` checks the same-cell mTLS operator read, exact repeat, successful raise and typed lowering over the peer channel.
 
@@ -7183,3 +7183,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.
 - Updated and unrun: the hosted search fixtures open the same run selection as serving and compaction. Qualify `cargo test --locked -p rtdb-host --features hosted --test search compaction_publishes_each_trie_with_its_signed_search_section` and `cargo test --locked -p rtdb-host --features hosted --test search a_missing_signed_search_section_is_repaired_inside_the_capture`.
 - Written and unrun: the `ordered-packs` mutations for loss of either component of the run key, the `section-coverage` partial compaction input mutant, and the `pin-floor` generation equality and rebound missing-run controls.
+## Erase B Wave 3 · ordered binding references
+
+- Extended and unrun: `cargo test --locked -p rtdb-tx --lib a_publication_part_checks_condition_and_fallback_rows_against_its_cell` compares Submit, Stage descriptor and Stage custody over every binding intent in both arms and condition-created units.
+- Run `ShellTests.test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row` in the final mutation pass, including the missing descriptor reference and truncated carrier controls.
