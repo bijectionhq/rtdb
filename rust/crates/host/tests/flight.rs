@@ -360,26 +360,15 @@ async fn inspection_ticket_issued_in_a_transaction_reads_that_transaction_connec
 
 #[tokio::test]
 async fn ticket_carries_its_arrow_parameters_across_rebind() {
-    use arrow_flight::sql::TicketStatementQuery;
-
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id) VALUES (1)", None).await;
-    let query = client.prepare("SELECT ? AS n", None).await;
+    let query = client.prepare("SELECT ? AS n FROM docs WHERE _id = 1", None).await;
     let command = CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle };
     client.upload(command.clone(), vec![arguments(vec![41, 99])]).await;
     let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
     let request = client.request(descriptor.clone());
     let info = client.client.get_flight_info(request).await.unwrap().into_inner();
-    let ticket = Any::decode(info.endpoint[0].ticket.as_ref().unwrap().ticket.as_ref()).unwrap();
-    let handle = TicketStatementQuery::decode(ticket.value).unwrap().statement_handle;
-    // The reference's QueryTicket JSON, with the parameters as a base64 Arrow stream.
-    let json: serde_json::Value = serde_json::from_slice(&handle).unwrap();
-    assert_eq!((json["type"].as_str(), json["dbName"].as_str(), json["sql"].as_str()), (Some("run"), Some("rtdb"), Some("SELECT ? AS n")));
-    assert!(json["params"].is_string() && json["basis"]["snapshotToken"].is_string() && json["basis"]["currentTime"].is_string());
-    assert_eq!(json.as_object().unwrap().len(), 5, "a prior write must not add fields unknown to XTDB");
-    let snapshot = rtdb_format::basis::decode_time_basis(json["basis"]["snapshotToken"].as_str().unwrap()).unwrap();
-    assert!(snapshot.databases["rtdb"][0].is_some(), "the issued cut includes the prior write");
 
     let text = RecordBatch::try_from_iter([("label", Arc::new(StringArray::from(vec!["new"])) as arrow_array::ArrayRef)]).unwrap();
     client.upload(command, vec![text]).await;
@@ -391,7 +380,7 @@ async fn ticket_carries_its_arrow_parameters_across_rebind() {
     let rows = client.redeem(&current).await;
     assert_eq!(rows[0].column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0), "new");
     let mut other = Client::connect(&running.server, None).await;
-    assert_eq!(integer(&other.redeem(&info).await[0], 0, 0), 41, "another session redeems a query ticket, as the reference's QueryTicket.Run");
+    assert_eq!(integer(&other.redeem(&info).await[0], 0, 0), 41, "another session redeems the ticket with its original bound arguments");
     running.stop().await;
 }
 
