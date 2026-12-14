@@ -52,8 +52,6 @@ pub trait PoolDueWork: Send + Sync {
     /// Fences `segment` for `db` (`orphan == true` skips own live writer and settles on `NotSilent`).
     /// Returns `Ok(true)` when the segment was fenced and `db`'s head still names it.
     async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool>;
-    /// Checks that Home can supply its deadline slots, and asks for a wake if its head is missing.
-    async fn require_deadline_home(&self, home: Db) -> Result<()>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
     async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
@@ -140,17 +138,6 @@ pub struct NodePoolDueWork {
 }
 
 impl NodePoolDueWork {
-    async fn home_exists(&self, home: Db) -> Result<bool> {
-        if self.acts.residency().get(home).and_then(|tenancy| tenancy.held()).is_some() {
-            return Ok(true);
-        }
-        match self.log.database(home.0).head().await {
-            Ok(_) => Ok(true),
-            Err(Refusal::NotFound) => Ok(false),
-            Err(error) => Err(log_error(error)),
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         wall: Arc<dyn WallClock>,
@@ -370,17 +357,6 @@ impl PoolDueWork for NodePoolDueWork {
             return Err(Anomaly::from_code(crate::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
         };
         seated.seat.writer().reclaim_keys().await
-    }
-
-    async fn require_deadline_home(&self, home: Db) -> Result<()> {
-        if self.home_exists(home).await? {
-            return Ok(());
-        }
-        let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
-        Err(Anomaly::from_code(
-            crate::errors::ROW_DEADLINE_UNRESOLVED,
-            format!("The head of {home} could not resolve the row deadline's owner"),
-        ))
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -695,14 +671,12 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
-        row_deadlines::require_home_target(row.target)?;
         if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
-        self.work.require_deadline_home(db).await?;
         let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row).await?;
         if !fired && !self.work.convert_reaction_due(db, row).await? {
             return Err(log_error(Refusal::Busy));
         }
-        self.work.require_deadline_home(db).await
+        Ok(())
     }
 
     async fn convert_reaction_firings(

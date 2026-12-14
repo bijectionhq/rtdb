@@ -1050,10 +1050,6 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("reclaim:{db}"));
         Ok(())
     }
-    async fn require_deadline_home(&self, home: Db) -> Result<()> {
-        self.ops.lock().push(format!("deadline_home:{home}"));
-        Ok(())
-    }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
         Ok(())
