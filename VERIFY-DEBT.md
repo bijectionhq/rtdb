@@ -7017,3 +7017,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib due_recovery_releases_a_recorded_move_loser_without_a_client_retry` and the `test_move_recovery_requires_the_durable_loser_and_its_due` source mutants.
 - Qualify timed recovery from an open reservation with a recorded refusal, including control failover with a pending journal abort and release after the receipt expires for the caller.
+
+## PC-D18 Wave 3 review · quarantine versus Move adoption
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_recorded_quarantine_cancels_only_the_unadopted_move` and `cargo test --locked -p rtdb-cell --lib quarantine_winning_the_adoption_race_settles_the_move_receipt`.
+- Written and unrun: the `test_quarantine_cancels_only_the_unadopted_move` source mutants.
+- Qualify authenticated keeper equivocation racing the adoption CAS, including ambiguous quarantine and adoption replies.

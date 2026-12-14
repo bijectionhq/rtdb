@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest": "(?s)async fn record_quarantine\\(.*?let evidence = self\\.records\\.quarantine_evidence\\(\\)\\.read\\(&key\\)\\.await\\?;\\s*if !evidence\\.is_some_and\\(\\|record\\| record\\.value\\.database == db && record\\.value\\.digest\\(\\) == mark\\.evidence_digest\\).*?MoveFence::open\\(&local, &observed\\)\\.await\\?.*?MoveStep::Fenced => owner\\.finish_move\\(&observed, id, fence\\.standing\\.encode\\(\\)\\?\\)\\.await,\\s*MoveStep::Adopted => \\{\\s*fence\\.original_digest = Some\\(fence\\.selected_digest\\(&observed\\.head\\)\\?\\);\\s*owner\\.revise_move\\(&observed, id, fence\\.encode\\(\\)\\?\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/control/balancer.rs"
       ],
       "require": {
@@ -261,7 +269,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
-        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
+        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
       }
     }
   ]

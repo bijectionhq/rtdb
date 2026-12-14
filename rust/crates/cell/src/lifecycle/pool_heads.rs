@@ -497,6 +497,12 @@ impl PoolHeads {
     pub(super) async fn record_quarantine(&self, db: Db, mark: crate::standing::Quarantine) -> Result<SealOutcome> {
         use crate::standing::StandingEvent;
 
+        let key = crate::records::ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let evidence = self.records.quarantine_evidence().read(&key).await?;
+        if !evidence.is_some_and(|record| record.value.database == db && record.value.digest() == mark.evidence_digest) {
+            return Err(Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE,
+                format!("{db}'s quarantine mark does not open its recorded incident")));
+        }
         let local = self.log(db);
         let observed = local.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&local, &observed.head.value)?;
@@ -670,6 +676,96 @@ mod tests {
         let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
         for changed in [serving.suspend_at(other_id, *fence).unwrap(), serving.suspend_at(identity.clone(), later_fence).unwrap()] {
             assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, crate::errors::STANDING_STATE);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recorded_quarantine_cancels_only_the_unadopted_move() {
+        use logkeeper::LogConfig;
+        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+        use rtdb_log::keeper::{LogTier, Placement};
+        use crate::records::{MoveAuthority, QuarantineEvidenceRecord, RouteGeneration, RouteMoveAdmission, RouteStamp};
+        use crate::standing::Quarantine;
+        use uuid::Uuid;
+
+        struct TestPools(Pool, PoolLog, PoolLog);
+
+        #[async_trait::async_trait]
+        impl PoolLogs for TestPools {
+            async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+                Ok(if pool == &self.0 { self.1.clone() } else { self.2.clone() })
+            }
+        }
+
+        let cell = Cell::new("cell");
+        let cell_id = CellId::new(cell.as_str()).unwrap();
+        let source = Pool::new("source");
+        let destination = Pool::new("destination");
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let raw = Arc::new(logkeeper::MemoryRegisters::new());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let open = |pool: &Pool, node: u8| {
+            let pool = logkeeper_testkit::test_pool(pool.as_str());
+            let scope = Scope { cell: cell_id.clone(), pool: pool.clone() };
+            let tier = LogTier::new(
+                keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), raw.clone(),
+                Placement::Static(keepers.members()), cell_id.clone(), pool, 1_000,
+                LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            ).unwrap();
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_scoped_heads(tier.scoped_heads())
+        };
+        let source_log = open(&source, 1);
+        let destination_log = open(&destination, 2);
+        let pools = Arc::new(TestPools(source.clone(), source_log.clone(), destination_log.clone()));
+        let records = crate::registers::Registers::in_memory().control_records();
+        let heads = PoolHeads::new(cell.clone(), source.clone(), source_log.clone(), pools, records.clone());
+
+        for (database, already_adopted) in [(12, false), (13, true)] {
+            let db = Db(Uuid::from_u128(database));
+            let source_db = source_log.database(db.0);
+            let destination_db = destination_log.database(db.0);
+            source_db.create(Bytes::new()).await.unwrap();
+            let before = source_db.observe_head().await.unwrap();
+            let id = Uuid::from_u128(42);
+            let fence = MoveFence {
+                database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
+                authority: MoveAuthority::Route(RouteMoveAdmission {
+                    source: RouteStamp { incarnation: Uuid::from_u128(41), generation: RouteGeneration::FIRST },
+                    destination: id,
+                }),
+                predecessor: before.head.version.0,
+                cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
+                standing: Standing::default(),
+            };
+            source_db.fence_parked_for_move(&before, id, fence.encode().unwrap()).await.unwrap();
+            let fenced = source_db.observe_head().await.unwrap();
+            let incident = QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
+            let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };
+            assert_eq!(heads.record_quarantine(db, mark).await.unwrap_err().code, crate::errors::QUARANTINE_EVIDENCE);
+            assert_eq!(source_db.observe_head().await.unwrap().head, fenced.head);
+            let key = crate::records::ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string()]).unwrap();
+            records.quarantine_evidence().create(&key, &incident).await.unwrap();
+
+            if already_adopted { destination_db.adopt_move_at(&fenced, id).await.unwrap(); }
+            let selected = source_db.observe_head().await.unwrap();
+            heads.record_quarantine(db, mark).await.unwrap();
+            let quarantined = source_db.observe_head().await.unwrap();
+            assert_eq!(quarantined.head.pool, selected.head.pool);
+            assert_eq!(quarantined.head.version.0, selected.head.version.0 + 1);
+            assert_eq!(quarantined.cut, selected.cut);
+            if already_adopted {
+                let (amended, phase) = MoveFence::open(&destination_db, &quarantined).await.unwrap().unwrap();
+                assert!(phase == MoveStep::Adopted && amended.same_selection(&fence));
+                assert_eq!(amended.original_digest, Some(fence.selected_digest(&fenced.head).unwrap()));
+                assert!(amended.standing.is_quarantined());
+            } else {
+                assert!(source_db.move_control(&quarantined.head).await.unwrap().is_none());
+                assert!(heads.read(db).await.unwrap().unwrap().standing.is_quarantined());
+                assert!(matches!(destination_db.adopt_move_at(&fenced, id).await,
+                    Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
+            }
         }
     }
 

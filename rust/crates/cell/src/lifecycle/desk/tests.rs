@@ -1099,3 +1099,54 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     assert!(!records.holds_move_reservation(&cell, db, &Relocation::Lifecycle(key.clone())).await.unwrap());
     assert_eq!(desk.admit(&caller, &key, 15, request).await.unwrap(), first);
 }
+
+#[tokio::test]
+async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
+    struct QuarantinedSource { source: Pool, destination: Pool, database: Db }
+
+    #[async_trait]
+    impl ActDispatcher for QuarantinedSource {
+        async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            assert_eq!(pool, &self.source);
+            assert!(matches!(read, LifecycleRead::Head { db } if db == self.database));
+            let standing = crate::standing::Standing::default().step(crate::standing::StandingEvent::RecordQuarantine(
+                crate::standing::Quarantine { evidence_digest: [8; 32], verified_through: None },
+            )).unwrap();
+            Ok(LifecycleReadAnswer::Head(Some(HeadView { version: 3, position: 9, time_micros: None, writer_epoch: 2, standing })))
+        }
+
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            match act {
+                LifecycleAct::MovePool { db, to_pool, .. } if pool == &self.source && db == self.database => {
+                    Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 9 })
+                }
+                LifecycleAct::Adopt { db, .. } if pool == &self.destination && db == self.database => {
+                    Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The prepared Move was cancelled"))
+                }
+                other => panic!("unexpected dispatch {other:?}"),
+            }
+        }
+    }
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
+    let domain = rtdb_store::register::Domain::new("storage");
+    records.bind_pool_domain(&source, &domain).await.unwrap();
+    records.bind_pool_domain(&destination, &domain).await.unwrap();
+    let cell = Cell::new("c1");
+    let db = Db(Uuid::from_u128(78));
+    records.publish_unnamed_route(&cell, &source, db).await.unwrap();
+    let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAll), Arc::new(QuarantinedSource { source: source.clone(), destination: destination.clone(), database: db }),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let caller = CallerScope::Control { principal: "operator".into() };
+    let key = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "quarantine-race".into() };
+    let request = LifecycleRequest::MovePool {
+        name: None, from_pool: source.clone(), to_pool: destination.clone(), db, route_generation: RouteGeneration::FIRST,
+    };
+    let refused = desk.admit(&caller, &key, 10, request).await.unwrap();
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == crate::errors::MOVE_CONFLICT.name));
+    let receipt = records.receipt_key(&source, &key).unwrap();
+    assert_eq!(records.receipts().read(&receipt).await.unwrap().unwrap().value.outcome, Some(refused));
+    records.retire_route_pool(&cell, &destination).await.unwrap();
+}

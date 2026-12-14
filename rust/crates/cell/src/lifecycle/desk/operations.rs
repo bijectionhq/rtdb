@@ -161,12 +161,13 @@ impl LifecycleDesk {
         &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         match self.execute_admitted_pool_move(source, name, database, destination, authority).await {
-            Err(error) if (error.code == crate::errors::STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED || error.is_gone())
+            Err(error) if (error.code == crate::errors::STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
+                || error.code == rtdb_log::errors::HEAD_MOVED || error.is_gone())
                 && self.move_source_ended_without_moving(source, database).await? =>
             {
                 Ok(LifecycleOutcome::Refused {
                     code: crate::errors::MOVE_CONFLICT.name.to_owned(),
-                    message: format!("{database} ended before the selected Move could adopt its source"),
+                    message: format!("{database} ended or was quarantined before the selected Move could adopt its source"),
                 })
             }
             outcome => outcome,

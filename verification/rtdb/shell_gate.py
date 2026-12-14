@@ -4112,6 +4112,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
+    def test_quarantine_cancels_only_the_unadopted_move(self):
+        law = "an authenticated quarantine clears only the unadopted Move and preserves the adopted digest"
+        for original, mutant in (
+            ("record.value.database == db && record.value.digest() == mark.evidence_digest",
+             "record.value.database == db"),
+            ("owner.finish_move(&observed, id, fence.standing.encode()?).await",
+             "owner.compare_control_annex(observed.head.clone(), fence.standing.encode()?).await"),
+            ("fence.original_digest = Some(fence.selected_digest(&observed.head)?);",
+             "fence.original_digest = None;"),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, (mutant,))
+
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (
             ("fork attachment is owned by the original reservation",

@@ -945,7 +945,9 @@ rule PoolMoveWithinSameDomain {
     -- From the keeper fence until matching route publication and source cleanup, the selected Move blocks fresh serving, erasure, due fire, Resume, Restore, Drop, terminal and loss seals, floor publication, other head maintenance, suspension, and unrelated Moves.
     -- An authorized retry opens its original receipt first, and a competing keyed act with an unresolved prior effect remains indeterminate.
     -- Historical forks use an authenticated parent observation and refuse cuts above the Move fence.
-    -- An authenticated quarantine can cancel a source fence and an incident after adoption preserves the selected adoption.
+    -- Quarantine opens the recorded incident before replacing an unadopted source fence by exact-head CAS against the selected Move identifier.
+    -- An incident after adoption preserves the selected adoption.
+    -- An adoption that loses to quarantine settles the original Move receipt after the desk confirms quarantined standing at the source.
     -- The admitted move holds source due claims while copying and holds destination claims until publication.
     -- The destination checks the parked version, birth, inherited logical version and exact floor evidence.
     -- It stages owner locations, pending invitations and fire-once evidence before pulling the parked head by one versioned CAS.
