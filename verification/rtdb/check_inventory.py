@@ -18,13 +18,8 @@ MODEL_ROOTS = (
     "verification/rtdb/shells/",
     "verification/rtdb/dependencies/",
     "verification/rtdb/selftest-stale.allow",
-    "verification/rtdb/RTDB/Cell/Membership.lean",
-    "verification/rtdb/RTDB/Recovery/Cursor.lean",
-    "verification/rtdb/RTDB/System/Compose/ByteRange.lean",
-    "verification/rtdb/RTDB/System/Execution/ErasureRead.lean",
-    "verification/rtdb/RTDB/System/Execution/HeldEvidence.lean",
-    "verification/rtdb/RTDB/System/Execution/Port.lean",
-    "verification/rtdb/RTDB/System/Execution/Sessions.lean",
+    "verification/rtdb/RTDB.lean",
+    ":(glob)verification/rtdb/RTDB/**/*.lean",
 )
 FIELDS = ("path", "area", "tool", "verdict", "owner", "target", "basis", "state")
 LANES = {
