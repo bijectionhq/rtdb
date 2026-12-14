@@ -6,6 +6,8 @@
 -- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
+-- Typed floats and vector components use the value total order.
+-- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.

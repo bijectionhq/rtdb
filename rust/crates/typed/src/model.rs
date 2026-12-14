@@ -4,7 +4,7 @@
 //! `_units` and, where declared, `_expires`, beside one cell per declared column.
 //! Valid time is the table's native valid time.
 //! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
-//! zeros apart and NaN last.
+//! zeros apart and all NaNs equal and last.
 
 use rtdb_index::projection::RouterScheme;
 
@@ -81,25 +81,22 @@ macro_rules! total_float {
         pub struct $name(pub $float);
 
         impl PartialEq for $name {
-            fn eq(&self, other: &Self) -> bool { self.0.to_bits() == other.0.to_bits() }
+            fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
         }
 
         impl Eq for $name {}
 
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                std::hash::Hash::hash(&self.0.to_bits(), state);
+                let bits = if self.0.is_nan() { <$float>::NAN.to_bits() } else { self.0.to_bits() };
+                std::hash::Hash::hash(&bits, state);
             }
         }
 
         impl Ord for $name {
             fn cmp(&self, other: &Self) -> Ordering {
-                match (self.0.is_nan(), other.0.is_nan()) {
-                    (true, true) => self.0.to_bits().cmp(&other.0.to_bits()),
-                    (true, false) => Ordering::Greater,
-                    (false, true) => Ordering::Less,
-                    (false, false) => self.0.total_cmp(&other.0),
-                }
+                // Widening f32 preserves finite order and signed zero. NaN payloads do not participate.
+                rtdb_value::value::float_order(f64::from(self.0), f64::from(other.0))
             }
         }
 
@@ -120,6 +117,44 @@ total_float!(
     F32,
     f32
 );
+
+#[cfg(test)]
+mod float_tests {
+    use super::*;
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+    #[test]
+    fn typed_floats_use_value_order_and_hash_equal_nans_together() {
+        let hashes = BuildHasherDefault::<DefaultHasher>::default();
+        let values = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY, f64::NAN,
+            f64::from_bits(0xfff0_0000_0000_0001), f64::from_bits(0x7ff8_0000_0000_1234)];
+        for left in values.map(F64) {
+            for right in values.map(F64) {
+                assert_eq!(left.cmp(&right), rtdb_value::value::float_order(left.0, right.0));
+                assert_eq!(left == right, left.cmp(&right).is_eq());
+                if left == right {
+                    assert_eq!(hashes.hash_one(left), hashes.hash_one(right));
+                }
+            }
+        }
+
+        let values = [f32::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f32::INFINITY, f32::NAN,
+            f32::from_bits(0xff80_0001), f32::from_bits(0x7fc0_1234)];
+        for left in values.map(F32) {
+            for right in values.map(F32) {
+                assert_eq!(left.cmp(&right), rtdb_value::value::float_order(f64::from(left.0), f64::from(right.0)));
+                assert_eq!(left == right, left.cmp(&right).is_eq());
+                if left == right {
+                    assert_eq!(hashes.hash_one(left), hashes.hash_one(right));
+                }
+            }
+        }
+        assert!(F64(-0.0) < F64(0.0));
+        assert!(F32(-0.0) < F32(0.0));
+        assert!(F64(f64::INFINITY) < F64(f64::NAN));
+        assert!(F32(f32::INFINITY) < F32(f32::NAN));
+    }
+}
 
 /// One typed value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
