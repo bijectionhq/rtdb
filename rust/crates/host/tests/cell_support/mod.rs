@@ -1095,9 +1095,14 @@ impl Node {
         cut_position: Option<u64>,
         filter: Option<rtdb_history::fork_filter::ForkFilter>,
     ) -> Result<(Db, Vec<u8>)> {
-        let cut = match cut_position {
-            Some(pos) => pos,
-            None => self.head_evidence(parent).await?.position,
+        let cut = match (cut_position, self.seats().held(parent)) {
+            (Some(position), _) => position,
+            (None, Some(seat)) => seat.writer().applied_head().await?.applied_version().0,
+            (None, None) => {
+                let (_, version) = self.head_version(parent).await?;
+                let (frontier, _) = self.acts().heads().restore_frontier(parent, version).await?;
+                frontier.0
+            }
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
