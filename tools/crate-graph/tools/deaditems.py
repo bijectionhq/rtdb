@@ -3,6 +3,9 @@
 inside a Cargo workspace, from source only (no compilation). Companion to deadmods.py (whole modules).
 
 usage: deaditems.py <cargo-metadata.json> [--json out.json] [--skip-dir DIR ...] [--crate PKG ...] [--min-lines N] [--api-root PKG ...] [--proof-bindings bindings.json]
+  --api-root PKG: treat PKG's public API as an additional production root.
+  Production roots include external-consumers and root-entrypoints.allow by default.
+  Verification shell paths are proof roots by default, alongside registered Verus functions.
 
 Model
 - Items are column-0 definitions in every file reached through each workspace crate's module tree
@@ -12,9 +15,11 @@ Model
   type is not a use of it), and `pub use` re-export lines (a re-export is not a use).
 - Production, test and proof roots are traversed independently. Uses inside an item only
   contribute to the reach of roots that reach that item.
-- Production and test references are source heuristics. Registered Verus functions and exact
+- External consumers in tools/crate-graph/external-consumers root a crate's public API, like --api-root.
+  Declared process and harness entrypoints in root-entrypoints.allow root their listed declarations.
+- Production and test references are source heuristics. Registered Verus functions, verification shell files, and exact
   declarations in the resolver inventory establish proof reach. Reviewed sources and legacy includes are diagnostics.
-  Unresolved ghost occurrences never establish production or proof reach.
+  Unresolved ghost occurrences are diagnostics.
 - Always live: main, #[test]/#[bench] fns, #[no_mangle]/#[export_name]/#[wasm_bindgen]/#[ctor] items,
   #[proc_macro*] fns and items in vendored or skipped packages.
   Names shorter than 3 characters, and trait-method-like names that also appear as `.name(` method calls, are
@@ -26,8 +31,10 @@ import json, os, re, sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from deadmods import (binding_index, collect_tree, declared_proof_inputs, ghost_spans,
-                      literal_source_edges, mask_spans, proof_source, registered_proof_functions, strip)  # noqa: E402
+from deadmods import (binding_index, collect_tree, declared_entrypoints, declared_proof_inputs, external_api_roots,
+                      ghost_spans, literal_source_edges, mask_spans, proof_source, registered_proof_functions,
+                      repository_root, shell_proof_files, strip)  # noqa: E402
+from root_entrypoints import publication  # noqa: E402
 
 IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
 ITEM_START = re.compile(rf'^(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:default|async|const|unsafe|extern\s*(?:"[^"]*")?)\s+)*'
@@ -106,8 +113,12 @@ def cfg_test_spans(st):
 def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindings=None):
     pk = {p['id']: p for p in meta['packages']}
     root = meta.get('workspace_root', '')
+    repo = repository_root(root)
+    api_roots = set(api_roots) | external_api_roots(repo)
+    entrypoints = declared_entrypoints(repo)
     bindings, binding_issues = binding_index(root, proof_bindings)
     registered_proofs = registered_proof_functions(root)
+    shell_files = shell_proof_files(repo)
     declared_inputs, input_issues = declared_proof_inputs(root)
     binding_issues.extend(input_issues)
     skip = [os.path.normpath(os.path.join(root, d)) + os.sep for d in skip_dirs]
@@ -136,6 +147,30 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
     judged_names = {p['name'] for p in judged}
 
     text = {f: strip(open(f, errors='ignore').read()) for f in files}
+    aliases = {p['name']: {(d.get('rename') or d['name']).replace('-', '_'): d['name']
+                           for d in p['dependencies']} for p in ws}
+    entrypoint_items, entrypoint_methods = defaultdict(set), defaultdict(set)
+    entrypoint_refs = set()
+    for f, (pn, _) in files.items():
+        declared = entrypoints.get((pn, os.path.realpath(f)))
+        if not declared:
+            continue
+        with open(f, errors='ignore') as stream:
+            raw = stream.read()
+        for item, line, glob in publication(raw):
+            if item not in declared or glob:
+                continue
+            *scope, declaration = item.split(' > ')
+            kind, name = declaration.split(' ', 1)
+            if kind == 'use':
+                path = name.split(' as ', 1)[0].removeprefix('::').split('::')
+                target_crate = aliases[pn].get(path[0], pn) if len(path) > 1 else pn
+                entrypoint_refs.add((target_crate, path[-1]))
+            elif any(part.startswith('impl') for part in scope):
+                entrypoint_methods[f].add(line)
+            else:
+                entrypoint_items[f].add((line, kind, name))
+
     # usage corpus: workspace files + non-workspace rust (tools/external/verification) + build files
     extra = {}
     legacy, reverse = [], []
@@ -181,10 +216,12 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
                 j = starts[k][0]; k -= 1
             attrs = st[j:pos]
             in_test = fk == 'test' or any(a <= pos < b for a, b in tspans)
-            public_api = pn in api_roots and st[pos:pos + 4] == 'pub '
+            line = st[:pos].count('\n') + 1
+            public_api = (pn in api_roots and st[pos:pos + 4] == 'pub '
+                          or (line, kind, name) in entrypoint_items.get(f, ()))
             items.append(dict(name=name, kind=kind.rstrip('!'), file=f, start=j, end=end, pkg=pn,
                               live_attr=bool(ALWAYS_LIVE_ATTR.search(attrs)) or name == 'main' or public_api, test_ctx=in_test,
-                              line=st[:pos].count('\n') + 1, lines=st[pos:end].count('\n') + 1))
+                              line=line, lines=st[pos:end].count('\n') + 1))
 
     # occurrences per name: list of (file, pos, ctx)
     names = {it['name'] for it in items}
@@ -226,6 +263,10 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
                     if d == 0: break
                 j += 1
             impl_of[f].append((m.start(), j + 1, m.group(1)))
+            if f in entrypoint_methods:
+                first, last = st.count('\n', 0, m.start()) + 1, st.count('\n', 0, j) + 1
+                if any(first <= line <= last for line in entrypoint_methods[f]):
+                    entrypoint_refs.add((files[f][0], m.group(1)))
 
     import bisect
     def owner_item(f, pos, by_file):
@@ -248,7 +289,7 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
         definitions[it['name']].append(it)
         if it['test_ctx']:
             test_roots.add(key)
-        elif it['live_attr'] or it['pkg'] not in judged_names:
+        elif it['live_attr'] or it['pkg'] not in judged_names or (it['pkg'], it['name']) in entrypoint_refs:
             prod_roots.add(key)
         rows = [row for row in bindings.get(it['file'], ())
                 if row['line'] == it['line'] and row['item'].rsplit('::', 1)[-1] == it['name']]
@@ -256,7 +297,8 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
         attached.update(row['contract'] for row in rows)
         if any(row['role'] == 'verified' and row['consumers'].get('areas') for row in rows):
             proof_roots.add(key)
-        if it['name'] in registered_proofs.get(os.path.realpath(it['file']), ()):
+        file = os.path.realpath(it['file'])
+        if file in shell_files or it['name'] in registered_proofs.get(file, ()):
             proof_roots.add(key)
         for f, pos, ctx, in_head in occ[it['name']]:
             if in_head and it['kind'] != 'trait': continue

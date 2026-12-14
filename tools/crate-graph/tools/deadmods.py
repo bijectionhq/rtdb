@@ -3,7 +3,9 @@
 from source only (no compilation).
 
 usage: deadmods.py <cargo-metadata.json> [--json out.json] [--extra-root DIR ...] [--api-root PKG ...] [--skip-dir DIR ...] [--proof-bindings bindings.json]
-  --api-root PKG: PKG's public modules are consumed outside this repo (published crates).
+  --api-root PKG: treat PKG's public API as an additional production root.
+  Production roots include external-consumers and root-entrypoints.allow by default.
+  Verification shell paths are proof roots by default, alongside registered Verus functions.
   --skip-dir DIR: don't judge packages under DIR (vendored third-party code); their references still count.
 
 Model
@@ -19,10 +21,12 @@ Model
     every bin target's root and its modules' references, build scripts, the crate root of any crate
     with a bin/cdylib/staticlib target, modules carrying #[no_mangle] / #[export_name] / #[wasm_bindgen] /
     #[ctor] / inventory::submit! / linkme. Literal Rust includes are edges from their callers.
+  External consumers in tools/crate-graph/external-consumers root a crate's public API, like --api-root.
+  Declared process and harness entrypoints in root-entrypoints.allow root their own modules and re-exports.
   Test roots (test targets, benches, examples, #[cfg(test)] modules) are traversed separately, so a
   module reachable only from tests is reported TEST-ONLY rather than LIVE.
-- Registered Verus functions and resolved verification bindings supply a separate proof reach. Reviewed source inputs and
-  legacy harness includes are reported separately. Neither can supply production reach.
+- Registered Verus functions, verification shell files, and resolved verification bindings supply separate proof reach.
+  Reviewed source inputs and legacy harness includes are diagnostics.
 - A crate ROOT is live when a live node references the crate (any path through it).
 Orphans: .rs files under a package's src/ with no production or registered proof mount.
 
@@ -33,6 +37,9 @@ calls on values are covered because the type's module must be live for a value t
 import hashlib, json, os, re, sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import root_entrypoints  # noqa: E402
 
 # ---------------------------------------------------------------- lexer
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
@@ -189,6 +196,50 @@ def proof_source(root, file):
 def repository_root(workspace_root):
     workspace = Path(workspace_root).resolve()
     return workspace.parent if workspace.name == 'rust' else workspace
+
+
+def external_api_roots(repo):
+    registry = repo / 'tools/crate-graph/external-consumers'
+    if not registry.is_file():
+        return set()
+    crates = set()
+    for number, line in enumerate(registry.read_text(encoding='utf-8').splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        fields = line.split('\t')
+        if len(fields) != 3 or any(not field.strip() for field in fields):
+            raise ValueError(f'{registry}:{number}: expected crate, consuming repository, and usage')
+        crates.add(fields[0])
+    return crates
+
+
+def declared_entrypoints(repo):
+    registry = repo / 'tools/crate-graph/root-entrypoints.allow'
+    entries = defaultdict(set)
+    if registry.is_file():
+        for crate, source, item in root_entrypoints.allowlist(registry):
+            entries[crate, os.path.realpath(repo / source)].add(item)
+    return entries
+
+
+def shell_proof_files(repo):
+    """Mirror shell_gate.shell_paths, whose module changes import paths to load the gate's dependencies.
+
+    Ignore empty matches here, since the gate diagnoses them.
+    """
+    def matching(pattern):
+        path = Path(pattern)
+        if path.is_absolute() or '..' in path.parts:
+            raise ValueError(f'shell path must stay in the repository: {pattern}')
+        return {path for path in repo.glob(pattern) if path.is_file() and path.resolve().is_relative_to(repo)}
+
+    files = set()
+    for manifest in sorted(repo.glob('verification/rtdb/shells/*.json')):
+        for check in json.loads(manifest.read_text(encoding='utf-8'))['checks']:
+            included = set().union(*(matching(pattern) for pattern in check['paths']))
+            excluded = set().union(*(matching(pattern) for pattern in check.get('exclude', ())))
+            files.update(os.path.realpath(path) for path in included - excluded)
+    return files
 
 
 def registered_proof_functions(workspace_root):
@@ -417,6 +468,11 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
     pk = {p['id']: p for p in meta['packages']}
     ws = [pk[i] for i in meta['workspace_members']]
     root_dir = meta.get('workspace_root', '')
+    repo = repository_root(root_dir)
+    api_roots = set(api_roots) | external_api_roots(repo)
+    entrypoints = declared_entrypoints(repo)
+    shell_files = shell_proof_files(repo)
+    proof_files = registered_proof_functions(root_dir).keys() | shell_files
     bindings, binding_issues = binding_index(root_dir, proof_bindings)
     declared_inputs, input_issues = declared_proof_inputs(root_dir)
     binding_issues.extend(input_issues)
@@ -591,7 +647,7 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
                     if (cr, m2) != node: edges[(cr, m2)].add(node)
 
     LIVE_ATTR = re.compile(r'#\s*\[\s*(?:no_mangle|unsafe\s*\(\s*no_mangle|export_name|wasm_bindgen|ctor|used)\b|inventory::submit!|linkme::|#\s*\[\s*(?:tokio::main|test)\b')
-    roots, test_roots = set(), set()
+    roots, test_roots, proof_roots = set(), set(), set()
     pkg_by_name = {p['name']: p for p in ws}
     for c in crates.values():
         aliases = alias[c.pkg]
@@ -612,6 +668,27 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
         if c.pkg in api_roots:
             pub = set(re.findall(rf'\bpub\s+mod\s+({IDENT})', c.root_text)) | {m for m in reexp[c.name].values()}
             for m in pub: roots.add((c.name, m))
+        if os.path.realpath(c.root_file) in shell_files:
+            proof_roots.update((c.name, m) for m in c.inline)
+        for m, files in [*c.modules.items(), ('ROOT', [c.root_file])]:
+            for f in files:
+                source = os.path.realpath(f)
+                if source in proof_files:
+                    proof_roots.add((c.name, m))
+                for item in entrypoints.get((c.pkg, source), ()):
+                    scope, _, declaration = item.rpartition(' > ')
+                    kind, name = declaration.split(' ', 1)
+                    declaring_mod = m
+                    if m == 'ROOT' and scope.startswith('mod '):
+                        declaring_mod = scope.split(' > ', 1)[0].removeprefix('mod ')
+                    roots.add((c.name, declaring_mod))
+                    if kind == 'mod' and declaring_mod == 'ROOT':
+                        roots.add((c.name, name))
+                    elif kind == 'use':
+                        path = name.split(' as ', 1)[0].removeprefix('::')
+                        if declaring_mod == 'ROOT':
+                            path = path.removeprefix('self::')
+                        roots.update(resolve(c.name, declaring_mod, f, path, aliases))
 
     # bin / build / test / bench / example targets
     target_nodes = {}
@@ -657,10 +734,7 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
 
     legacy, reverse = [], []
     production_includes = defaultdict(set)
-    proof_roots = set()
     module_bindings = defaultdict(list)
-    registered_proofs = registered_proof_functions(root_dir)
-    proof_roots.update(node for file, node in owner.items() if os.path.realpath(file) in registered_proofs)
     for file, rows in bindings.items():
         if file not in owner: continue
         node = owner[file]
@@ -738,7 +812,7 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
                 fp = os.path.join(r, fn)
                 if fn.endswith('.rs') and fp not in reached and fp not in owner and not any(fp == os.path.normpath(x) for x in ()):
                     orphans.append(fp)
-    orphans = [f for f in orphans if os.path.realpath(f) not in registered_proofs and not production_includes.get(f, set()) & live]
+    orphans = [f for f in orphans if os.path.realpath(f) not in proof_files and not production_includes.get(f, set()) & live]
 
     report = {'dead': [], 'test_only': [], 'proof_only': [], 'orphans': sorted(orphans),
               'legacy_proof_includes': legacy, 'reverse_proof_inputs': reverse,
@@ -779,7 +853,7 @@ def main():
         print(f"  {d['crate']}::{d['module']}  ({d['lines']} lines)" + (f"  only from dead: {', '.join(d['referenced_by'][:4])}" if d['referenced_by'] else ''))
     print(f"TEST-ONLY top-level modules: {len(rep['test_only'])}")
     for d in rep['test_only']: print(f"  {d['crate']}::{d['module']}  ({d['lines']} lines)")
-    print(f"PROOF-ONLY top-level modules (structured contract references): {len(rep['proof_only'])}")
+    print(f"PROOF-ONLY top-level modules: {len(rep['proof_only'])}")
     for d in rep['proof_only']: print(f"  {d['crate']}::{d['module']}  ({d['lines']} lines)")
     print(f"ORPHAN files (no mod/path/include reaches them): {len(rep['orphans'])}")
     for f in rep['orphans']: print('  ' + os.path.relpath(f, meta.get('workspace_root', '')))

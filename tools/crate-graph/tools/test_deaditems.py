@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix='deaditems-fixture-') as directory:
                'locator': {'item': 'alpha::items::json_proved'}, 'consumers': {'areas': ['v']}}
     (tmp / 'bindings.json').write_text(json.dumps([binding]))
     indexed = run(tmp, '--proof-bindings', str(tmp / 'bindings.json'))
+    ad_hoc = run(tmp, '--api-root', 'alpha')
     workspace = tmp / 'rust'
     shutil.copytree(Path(F) / 'crates', workspace / 'crates')
     shutil.copytree(Path(F) / 'tools', workspace / 'tools')
@@ -46,11 +47,36 @@ with tempfile.TemporaryDirectory(prefix='deaditems-fixture-') as directory:
     }))
     (tmp / 'meta.json').write_text(json.dumps(meta).replace(F, str(workspace)))
     declared = run(tmp)
+    area.unlink()
+
+    registries = tmp / 'tools/crate-graph'
+    registries.mkdir(parents=True)
+    external = registries / 'external-consumers'
+    external.write_text('# Crate, repository, use\nalpha\tfixture/client\tGit dependency\n')
+    consumed = run(tmp)
+    external.unlink()
+
+    (registries / 'root-entrypoints.allow').write_text(
+        f'alpha\trust/{relative}\tfn dead_fn\tHarness entrypoint\n'
+        f'alpha\trust/{relative}\timpl OnlyImpl > fn m\tHarness method\n'
+        'alpha\trust/crates/alpha/src/lib.rs\tuse items::reexported_unused\tHarness re-export\n')
+    entrypoints = run(tmp)
+
+    shell = tmp / 'verification/rtdb/shells/fixture.json'
+    shell.parent.mkdir(parents=True)
+    shell.write_text(json.dumps({'checks': [{
+        'paths': ['rust/crates/alpha/src/it*.rs', 'rust/crates/alpha/src/pathref.rs',
+                  'rust/crates/alpha/src/missing*.rs'],
+        'exclude': ['rust/crates/alpha/src/pathref.rs'],
+        'require': {'fixture': r'\bfn json_proved\b'},
+    }]}))
+    shelled = run(tmp)
 
 # A legacy Rust path and an arbitrary JSON function field do not bind a definition.
 # A resolver row supplies proof reach only. Format and attribute uses still supply production reach.
 want = {'dead_fn', 'only_dead_caller', 'OnlyImpl', 'reexported_unused', 'in_string_only',
         'dead_macro', 'PROOF_USED', 'json_proved'}  # toplevel_macro stays live
+entrypoint_reach = {'dead_fn', 'only_dead_caller', 'OnlyImpl', 'reexported_unused'}
 ok = (items(default, 'dead') == want
       and items(default, 'test_only') == {'test_used'}
       and not items(default, 'proof_only')
@@ -58,6 +84,13 @@ ok = (items(default, 'dead') == want
       and items(indexed, 'test_only') == {'test_used'}
       and items(indexed, 'proof_only') == {'json_proved'}
       and items(declared, 'dead') == want - {'json_proved'}
-      and items(declared, 'proof_only') == {'json_proved'})
-print('PASS' if ok else f'FAIL\n{default}\n{indexed}\n{declared}')
+      and items(declared, 'proof_only') == {'json_proved'}
+      and all(items(consumed, state) == items(ad_hoc, state) for state in ('dead', 'test_only', 'proof_only'))
+      and items(consumed, 'dead') == {'dead_macro'}
+      and items(entrypoints, 'dead') == want - entrypoint_reach
+      and not items(entrypoints, 'proof_only')
+      and not items(shelled, 'dead')
+      and items(shelled, 'proof_only') == want - entrypoint_reach
+      and any(row['at'] == 'crates/alpha/src/pathref.rs:1' for row in shelled['dead']))
+print('PASS' if ok else f'FAIL\n{default}\n{indexed}\n{declared}\n{ad_hoc}\n{consumed}\n{entrypoints}\n{shelled}')
 sys.exit(0 if ok else 1)

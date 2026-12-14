@@ -1,0 +1,16 @@
+# One row per RTDB crate consumed by another repository.
+# Crate, consuming repository, and usage are tab-separated.
+# To refresh the Bijection rows, fetch origin in the Bijection clone and run
+# git show origin/main:Cargo.toml | grep '^rtdb-.*bijectionhq/rtdb' there.
+rtdb-adapter-api	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-conformance	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-crypto	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-embedded	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-geometry	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-history	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-index	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-text	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-trust	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-typed	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-value	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-wire	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
