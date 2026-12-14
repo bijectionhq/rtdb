@@ -97,4 +97,5 @@ import RTDB.Repr.All
 import RTDB.Repr.Temporal
 import RTDB.Trace.Temporal
 import RTDB.Query.ByteKeyRange
+import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope

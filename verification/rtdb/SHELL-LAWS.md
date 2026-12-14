@@ -726,6 +726,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Classification | Law and control | Binding |
 | --- | --- | --- |
 | NEW | A checked firing ends at an exact owed receipt or at a complete cursor over an owed prefix. The controls accept an earlier receipt in place of the terminal receipt, accept an empty prefix, skip predecessor retention, or reuse the ordinary embedded advance gate. | `keyed-changes` on `contains_firing_cursor` and both owner paths |
+| NEW | Any definitively revoked source prevents the entire arm and only revoked sources retire. Unverified evidence withholds retirement as well. The controls order a mixed or empty arm, drop later decisions, ignore unverified evidence or return retired sources on re-evaluation. | `lean-AuthzReactionFiring.json` on `RTDB.Trust.ReactionFiring` |
 
 ## Native receipt birth binding
 

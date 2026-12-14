@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": ["verification/rtdb/RTDB/Trust/ReactionFiring.lean"],
+    "files": ["verification/rtdb/RTDB/Trust/ReactionFiring.lean"]
+  },
+  "cases": [
+    {
+      "name": "lean-authz-reaction-firing-baseline",
+      "expect": {"axiom_reports": 6}
+    },
+    {
+      "name": "lean-authz-reaction-firing-orders-a-mixed-arm",
+      "expect": {"failed_theorems": ["revoked_source_blocks_the_entire_arm", "mixed_firing_retires_only_the_revoked_sources"]},
+      "mutations": [{
+        "file": "verification/rtdb/RTDB/Trust/ReactionFiring.lean",
+        "find": "| some (event :: rest) => .retireAndReevaluate (event :: rest)",
+        "replace": "| some (_ :: _) => .apply"
+      }]
+    },
+    {
+      "name": "lean-authz-reaction-firing-coalesces-later-decisions-away",
+      "expect": {"failed_theorems": ["allowed_sources_cannot_hide_a_later_decision", "mixed_firing_retires_only_the_revoked_sources"]},
+      "mutations": [{
+        "file": "verification/rtdb/RTDB/Trust/ReactionFiring.lean",
+        "find": "| .allowed _ :: rest => evaluate rest",
+        "replace": "| .allowed _ :: _ => some []"
+      }]
+    },
+    {
+      "name": "lean-authz-reaction-firing-ignores-unverified-source",
+      "expect": {"failed_theorems": ["an_unverified_source_withholds_even_a_preceding_retirement"]},
+      "mutations": [{
+        "file": "verification/rtdb/RTDB/Trust/ReactionFiring.lean",
+        "find": "| .unverified _ :: _ => none",
+        "replace": "| .unverified _ :: rest => evaluate rest"
+      }]
+    },
+    {
+      "name": "lean-authz-reaction-firing-replays-retired-sources-on-reevaluation",
+      "expect": {"failed_theorems": ["reevaluation_over_the_remaining_sources_can_order"]},
+      "mutations": [{
+        "file": "verification/rtdb/RTDB/Trust/ReactionFiring.lean",
+        "find": "sources.filter (fun source => !retired.contains source.event)",
+        "replace": "sources"
+      }]
+    },
+    {
+      "name": "lean-authz-reaction-firing-orders-an-empty-prefix",
+      "expect": {"failed_theorems": ["an_empty_prefix_cannot_order"]},
+      "mutations": [{
+        "file": "verification/rtdb/RTDB/Trust/ReactionFiring.lean",
+        "find": "| [] => .unavailable",
+        "replace": "| [] => .apply"
+      }]
+    }
+  ]
+}

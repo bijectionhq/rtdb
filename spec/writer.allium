@@ -541,6 +541,11 @@ invariant SpeculativeReadObservesDecided {
 -- CheckFiring requires the same consumed cursor binding and retained prefix check before judging effects of the pending firing.
 -- CheckFiring requires at least one owed event through a complete cursor.
 -- An exact event cursor for CheckFiring must itself be owed after its own constituent frontier, including after a lane merge.
+-- The ordered owner seals every event in the consumed prefix with its committed WriteAdmission and re-admits each event against the deciding authority.
+-- A firing commits its selected arm only when every source admits the fire.
+-- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
+-- A source with unverified evidence withholds both the effects and the retirements.
+-- Re-evaluation reads the remaining eligible events under a new firing and recomputes the whole arm and its guards.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
 -- The due runner converts only the exact old slot and recomputes when a competing append or due wins the root CAS.
