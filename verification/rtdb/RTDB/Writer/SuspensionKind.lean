@@ -663,8 +663,9 @@ def Effect.commitsBeyondErasure : Effect → Bool
   | .erase | .eraseVersions _ | .countGroup => false
   | _ => true
 
-/-- `Index::Changes.of` and the `sys.held` table with its index tables. -/
+/-- The erased-unit markers, `Index::Changes.of`, and the `sys.held` table with its index tables. -/
 structure Tables where
+  markers : Nat
   changesOf : Nat → Nat
   held : List Nat
 
@@ -678,13 +679,13 @@ def erasureDerivedTables (T : Tables) (t : Transact) (effects : List Effect) : O
   | none => none
   | some s =>
     if t.otherwiseEmpty = true ∧ s.ErasesOnly then
-      some (effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else []))
+      some (T.markers :: (effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else [])))
     else none
 
 theorem derived_of_some (T : Tables) (s : Submit) (o : Bool) (effects : List Effect) :
     erasureDerivedTables T ⟨some s, o⟩ effects =
       if o = true ∧ s.ErasesOnly then
-        some (effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else []))
+        some (T.markers :: (effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else [])))
       else none := rfl
 
 /-- The derived tables, `unwrap_or_default` over a request that may not decode. -/
@@ -767,11 +768,11 @@ theorem an_erasure_s_own_puts_leave_a_suspension_unbroken (T : Tables) (t : Tran
   rw [putDerived] at kept
   exact absurd kept (by decide)
 
-/-- Without a hold an erasure derives only change entries: `sys.held` is never a target. -/
+/-- Without a hold an erasure derives only unit markers and change entries: `sys.held` is never a target. -/
 theorem without_a_hold_an_erasure_derives_only_change_entries (T : Tables) (s : Submit) (o : Bool)
     (effects : List Effect) (ds : List Nat) (noHold : s.allOps.any Op.holds = false)
     (derived : erasureDerivedTables T ⟨some s, o⟩ effects = some ds) :
-    ds = effects.filterMap (Effect.erasedChanges T) := by
+    ds = T.markers :: effects.filterMap (Effect.erasedChanges T) := by
   rw [derived_of_some] at derived
   by_cases c : o = true ∧ s.ErasesOnly
   · rw [ite_eq_left c, noHold] at derived
@@ -877,13 +878,13 @@ theorem a_strict_scope_blocks_the_right_to_erasure :
       scopeAdmits true true (grantedKind eraseOnly true) = true := by
   decide
 
-def tables : Tables := ⟨fun table => table + 100, [7]⟩
+def tables : Tables := ⟨6, fun table => table + 100, [7]⟩
 
 /-- Mutation: `erasure_derived_tables` without its kind conjuncts. -/
 def derivedAlways (T : Tables) (t : Transact) (effects : List Effect) : List Nat :=
   match t.submit with
   | none => []
-  | some s => effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else [])
+  | some s => T.markers :: (effects.filterMap (Effect.erasedChanges T) ++ (if s.allOps.any Op.holds = true then T.held else []))
 
 def commitsDerivedAlways (T : Tables) (t : Transact) (effects : List Effect) : Bool :=
   effects.any fun e => e.commitsBeyondErasure && !derivedPut (derivedAlways T t effects) e

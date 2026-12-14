@@ -581,7 +581,7 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 }
 
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
-/// row it erases (the `Index::Changes` of every table its `EraseVersions` name) and, under a hold, its `sys.held` copies
+/// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `sys.held` copies
 /// of the erased versions with their index entries. `None` unless `request` is one typed submit that
 /// [`rtdb_typed::submit::erases_only`] classes as erasure, with no otherwise branch (the writer's `transact_kind`): a
 /// submit with any other operation is no erasure, so no client put is ever erasure-derived.
@@ -598,6 +598,7 @@ pub(crate) fn erasure_derived_tables(
         }
         _ => None,
     }).collect();
+    tables.insert(crate::erased_units::marker_table());
     if submit.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
         let held = legal_hold_definition();
         tables.insert(held.table.table_ref());
@@ -608,7 +609,7 @@ pub(crate) fn erasure_derived_tables(
 
 /// Whether `effects`, of the transaction `request` asked for, commit anything beyond erasure: any effect that does
 /// ([`effect_commits_beyond_erasure`]) other than a put the erasure itself derives ([`erasure_derived_tables`]): the
-/// change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
+/// closed-unit markers, change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
 /// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::GuardedWrite>, effects: &[Effect]) -> bool {
     use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};

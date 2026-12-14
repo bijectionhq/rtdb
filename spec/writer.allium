@@ -369,7 +369,7 @@ rule GroupCommitQueuedWrites {
     -- Rejudgment can add work within the attempt, and a replay carries no counters from the original decision.
     -- Releasing the report requires current reader authority and the same erasure admission as the attempt.
     -- A protected-row refusal discloses no work.
-    -- A suspended open can wake for erasure only when the admitted first transaction is erase-only.
+    -- A suspended open can wake for erasure only when the admitted first transaction is erase-only. The erase may record its unit closure markers in the same commit.
     -- A typed submit that can erase checks its writer scope before dispatch, including when it carries a speculative basis.
     -- At fresh order a workload grant that lacks erasure authority refuses any primary or alternate branch that can erase, even on an unsuspended writer.
     -- A grant that carries erasure authority still requires an ordinary writer seat when the request can also make an ordinary write.

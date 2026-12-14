@@ -555,6 +555,12 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
         put(Index::Changes.of(&held.table)),
     ];
     let beyond = crate::log_entry::effects_commit_beyond_erasure;
+    let markers = [Effect::Put {
+        table: crate::erased_units::marker_table(), valid: Interval::ALL,
+        cells: StructFields::from([("_id".into(), crate::erased_units::marker_id(b"unit/subject").as_value())]),
+    }];
+    assert!(!beyond(Some(&typed(vec![erase(false)])), &markers), "a unit is closed even when no rows carried it");
+    assert!(beyond(None, &markers), "a record without the erase request cannot derive the marker");
     assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), put(Index::Changes.of(&notes))]),
         "an erase's own change entry");
     assert!(!beyond(Some(&typed(vec![erase(true)])), &copies()), "an erase under a hold and its sys.held copies");
