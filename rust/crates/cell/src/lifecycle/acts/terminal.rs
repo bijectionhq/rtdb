@@ -67,7 +67,7 @@ impl LifecycleActs {
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
             let outcome = self.drop_outcome(db, name, version, end_position).await?;
             let evidence = self.heads.selected_drop(db, version).await?;
-            self.finish_standing_seal(db, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
+            self.finish_standing_seal_locked(&tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
             return Ok(outcome);
         }
         if current.is_quarantined() && scope == DropScope::Ordinary {

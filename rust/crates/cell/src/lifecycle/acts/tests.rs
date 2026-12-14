@@ -848,7 +848,10 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     trace.events.lock().clear();
     records.forget_drop(&Pool::new("p1"), db).await.unwrap();
     let retry = DropRecord { unreadable_by_micros: 999, origin: crate::records::DropOrigin::default() };
-    let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }).await.unwrap();
+    let retried = tokio::time::timeout(
+        Duration::from_secs(5),
+        acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }),
+    ).await.expect("the retry completes under its held turn").unwrap();
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record));
     assert_eq!(retried, dropped);
     assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");

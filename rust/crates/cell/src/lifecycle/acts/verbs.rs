@@ -14,7 +14,7 @@ use super::{LifecycleActs, PostSealRecord, PreparedFork};
 use crate::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
 use crate::records::LifecycleOutcome;
-use crate::residency::TenancyState;
+use crate::residency::{Tenancy, TenancyState};
 use rtdb_standing::quarantined;
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
@@ -89,7 +89,20 @@ impl LifecycleActs {
     ) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.release_sealed_tenancy(&tenancy).await;
+        self.finish_standing_seal_locked(&tenancy, version, lsn, exact, records).await
+    }
+
+    /// Completes an already selected seal under the caller's held tenancy turn.
+    pub(super) async fn finish_standing_seal_locked(
+        &self,
+        tenancy: &Tenancy,
+        version: u64,
+        lsn: u64,
+        exact: &DueSet,
+        records: Vec<PostSealRecord>,
+    ) -> Result<()> {
+        let db = tenancy.db();
+        self.release_sealed_tenancy(tenancy).await;
 
         self.write_post_seal_records(db, records).await?;
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
