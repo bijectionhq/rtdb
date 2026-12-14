@@ -1,5 +1,4 @@
 use super::*;
-use bytes::Bytes;
 
 fn family(revision: u64, byte: u8) -> proto::RecoveryFamilyHead {
     proto::RecoveryFamilyHead { revision, digest: Bytes::from(vec![byte; 32]) }
@@ -74,7 +73,7 @@ fn read_attestation_binds_the_route_challenge_and_both_history_coordinates() {
     let request = context(&cell, &pool);
     let signer = PoolSigner::new(1, &[7; 32]);
     let mut read = response();
-    seal(&mut read, request, &signer).unwrap();
+    seal_projection(&mut read, request, &signer).unwrap();
     verify(&read, request, &signer.slot()).unwrap();
 
     let elsewhere = CellName::try_from("other".to_owned()).unwrap();
@@ -124,6 +123,6 @@ fn expired_or_incoherent_projections_cannot_be_sealed() {
     for change in changes {
         let mut read = response();
         change(&mut read);
-        assert!(seal(&mut read, request, &signer).is_err());
+        assert!(seal_projection(&mut read, request, &signer).is_err());
     }
 }

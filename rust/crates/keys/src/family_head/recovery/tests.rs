@@ -1,6 +1,8 @@
 use super::*;
 
 const CERTIFICATE_LOCATOR: &str = "recovery/family/window/certificate";
+const PUBLISHED_CERTIFICATE: &str = "recovery/family/window/database/certificate";
+const PUBLISHED_BASE: &str = "recovery/family/window/database/base";
 
 fn bucket() -> Bucket {
     let database = Uuid::from_u128(1);
@@ -163,7 +165,7 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
         async fn register_shipment(&self, _: &CertificateBody, _: &str) -> Result<()> { unreachable!() }
 
         async fn create(&self, _: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()> {
-            assert_eq!(locator, CERTIFICATE_LOCATOR);
+            assert_eq!(locator, PUBLISHED_CERTIFICATE);
             if region == "west" && !self.partner_available.load(Ordering::SeqCst) {
                 return Err(fault("Test region unavailable"));
             }
@@ -175,7 +177,7 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
         }
 
         async fn read_sealed(&self, _: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>> {
-            assert_eq!(locator, CERTIFICATE_LOCATOR);
+            assert_eq!(locator, PUBLISHED_CERTIFICATE);
             let sealed = self.stored.lock().get(region).cloned().ok_or_else(|| fault("Test certificate absent"))?;
             if let ("west", Some(opening)) = (region, self.after_partner_read) {
                 *self.opening.lock() = opening;
@@ -205,8 +207,12 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
             })
         }
 
-        async fn open_regional_bucket(&self, _: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> { unreachable!() }
-        async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> { unreachable!() }
+        async fn open_regional_bucket(&self, bucket: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> {
+            self.eligible_bucket(bucket).await
+        }
+        async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> {
+            Ok(CommittedRecoveryState { issuer_marks: BTreeMap::new(), retired_effects: vec![] })
+        }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
     }
@@ -219,19 +225,22 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     let custody = Custody {
         partner_available: AtomicBool::new(false), stored: Mutex::default(), opening, after_partner_read: None,
     };
+    let bucket = bucket();
+    let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str()).unwrap(), founder: bucket.founder };
+    let header = FamilyHeader::successor(family.clone(), None, [3; 32], [4; 32]).unwrap();
+    let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &DataKey::new([7; 32]), b"base").unwrap();
     let body = CertificateBody {
-        bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(18),
-        base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
-        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+        bucket, writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(18),
+        base: object(PUBLISHED_BASE, 7, 7, &sealed_base), base_marks: vec![], suffix: vec![], certified: header.identity(),
     };
     let candidate = |body: CertificateBody| {
         let signature = signer.sign(&canonical(CERTIFICATE, &body).unwrap()).as_ref().to_vec();
         let certificate = Certificate { body, signature };
         let sealed = aead::seal(
-            &DataKey::new([7; 32]), &certificate.body.bucket.aad(CERTIFICATE_LOCATOR).unwrap(),
+            &DataKey::new([7; 32]), &certificate.body.bucket.aad(PUBLISHED_CERTIFICATE).unwrap(),
             &canonical(CERTIFICATE, &certificate).unwrap(),
         ).unwrap();
-        CertifiedShipment { body: certificate.body, locator: CERTIFICATE_LOCATOR.into(), sealed }
+        CertifiedShipment { body: certificate.body, locator: PUBLISHED_CERTIFICATE.into(), sealed }
     };
 
     let first = candidate(body.clone());
@@ -248,7 +257,9 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     assert_ne!(retry.sealed, first_bytes);
     let settled = retry.publish(&active, &custody, &authority).await.unwrap();
     assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first_bytes)));
-    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone()), ("west".to_owned(), first_bytes)]));
+    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone()), ("west".to_owned(), first_bytes.clone())]));
+
+    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, first_bytes, sealed_base).await;
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
@@ -266,6 +277,112 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
         assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(expected)));
         assert_eq!(custody.stored.lock().len(), 2);
     }
+}
+
+async fn check_read_of_shipped_certificate(
+    active: &RecoveryActivation, authority: &dyn RecoveryAuthority, family: FamilyAddress, header: FamilyHeader,
+    cut: cell::DatabaseCut, sealed: Vec<u8>, sealed_base: Vec<u8>,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Region {
+        header: FamilyHeader,
+        reads_with_quorum: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl FamilyWitnessRead for Region {
+        async fn read_index(&self, _: &FamilyAddress) -> Result<Option<HeadIdentity>> {
+            self.reads_with_quorum.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .map_err(|_| Anomaly::from_code(KEY_HOME, "Test quorum lost"))?;
+            Ok(Some(self.header.identity()))
+        }
+
+        async fn committed_at(&self, _: &FamilyAddress, revision: u64) -> Result<HeadIdentity> {
+            assert_eq!(revision, self.header.identity().revision);
+            Ok(self.header.identity())
+        }
+    }
+
+    #[async_trait]
+    impl FamilyMaterialRead for Region {
+        fn region(&self) -> &str { "east" }
+
+        async fn read_header(&self, _: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>> {
+            assert_eq!(head, self.header.identity());
+            Ok(self.header.encode())
+        }
+    }
+
+    struct Objects(BTreeMap<String, Vec<u8>>);
+    #[async_trait]
+    impl RecoveryRead for Objects {
+        async fn get(&self, locator: &str) -> Result<Vec<u8>> {
+            self.0.get(locator).cloned().ok_or_else(|| Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::MissingObject).code(), "Missing required certificate object",
+            ))
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Image(TimedCut);
+    impl RecoveryImage for Image {
+        fn cut(&self) -> (Lsn, TimedCut) { (Lsn(7), self.0) }
+        fn base_issuer_marks(&self) -> &[IssuerMark] { &[] }
+        fn apply_closure(&mut self, _: Uuid, _: u64, _: &[u8]) -> Result<()> { unreachable!() }
+        fn certified_basis_covers_retirement(&self, _: [u8; 32]) -> Result<bool> { unreachable!() }
+    }
+
+    #[async_trait]
+    impl RecoveryImageBuilder for Image {
+        type Image = Self;
+        async fn build(&self, _: &Bucket, _: &Object, _: &[Object], objects: Vec<Zeroizing<Vec<u8>>>) -> Result<Self> {
+            assert_eq!(objects.len(), 1);
+            assert_eq!(objects[0].as_slice(), b"base");
+            Ok(*self)
+        }
+    }
+
+    let database = cut.bucket.database;
+    let image = Image(TimedCut { basis: Cut::new(*database.as_bytes(), 45), system_time: cut.covered_time });
+    let mut objects = Objects(BTreeMap::from([
+        (cut.certificate_locator.clone(), sealed.clone()), (PUBLISHED_BASE.into(), sealed_base),
+    ]));
+    let live_bucket = cell::LiveBucket { bucket: cut.bucket.clone(), window: window(), restorable_floor: 2 };
+    let manifest = cell::CellManifest {
+        cell: "source".into(), source_region: "east".into(), partner_region: "west".into(),
+        prefix: "recovery/family/window".into(), barrier: NonZeroU64::MIN, databases: vec![cut],
+    };
+    let before = IssuerMark { issuer: Uuid::from_u128(42), position: 0, chain: [0; 32] };
+    let latest = manifest.digest().unwrap();
+    let head = ClosureLink { before, position: 1, effect: latest }.after().unwrap();
+    let certificate = cell::CellCertificate { manifest, before, successors: vec![] };
+    let view = cell::CellRecoveryView {
+        cell: "source".into(), head, now: Timestamp(25), latest: Some(latest), live_buckets: vec![live_bucket], fence: None,
+    };
+    let publication = cell::verify_latest_cell_cut(&certificate, "source", &view).unwrap();
+
+    let regional = Arc::new(Region { header, reads_with_quorum: AtomicUsize::new(2) });
+    let regional_family = RegionalFamilyRead::new(family, regional.clone(), regional.clone());
+    let checked = verify_certificate_read(active, &regional_family, publication.cut(), database, NonZeroU64::MIN,
+        &objects, authority, &image).await.unwrap();
+    assert_eq!(checked.cut(), image.0);
+    assert_eq!(checked.covered_log_position(), Lsn(7));
+    assert_eq!(checked.sealed_certificate(), sealed.as_slice());
+    assert_eq!(checked.checked_head(), regional.header.identity());
+    assert_eq!(checked.bucket_end(), Timestamp(20));
+    assert_eq!(regional.reads_with_quorum.load(Ordering::SeqCst), 0);
+
+    regional.reads_with_quorum.store(1, Ordering::SeqCst);
+    let refused = verify_certificate_read(active, &regional_family, publication.cut(), database, NonZeroU64::MIN,
+        &objects, authority, &image).await;
+    assert!(matches!(refused, Err(error) if error.is(&KEY_HOME)));
+
+    regional.reads_with_quorum.store(2, Ordering::SeqCst);
+    objects.0.remove(PUBLISHED_BASE);
+    let refused = verify_certificate_read(active, &regional_family, publication.cut(), database, NonZeroU64::MIN,
+        &objects, authority, &image).await;
+    assert!(matches!(refused, Err(error) if error.kind == Kind::NotFound(NotFoundKind::MissingObject)));
 }
 
 #[test]

@@ -64,18 +64,23 @@ pub struct Window {
 }
 
 impl Bucket {
+    fn end(&self, policy: Window) -> Result<Timestamp> {
+        let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
+        self.start.0.checked_add(width).map(Timestamp).ok_or_else(invalid_bucket)
+    }
+
     fn check(&self, policy: Window, at: Timestamp) -> Result<()> {
         StorageDomain::new(self.domain.as_str())?;
         let [first, second] = &self.regional_keys;
         let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
         let window = i64::try_from(policy.window_micros.get()).map_err(|_| invalid_bucket())?;
-        let next = self.start.0.checked_add(width).ok_or_else(invalid_bucket)?;
+        let next = self.end(policy)?;
         let expiry = self.start.0.checked_add(window).ok_or_else(invalid_bucket)?;
         if self.database.is_nil() || self.founder.is_nil() || self.class.is_empty()
             || first.region.is_empty() || first.region >= second.region
             || [first.generation, second.generation, self.escrow].iter().any(|key| key.database != self.database)
             || window < width || self.start == Timestamp::MIN || self.expires_at != Timestamp(expiry)
-            || at < self.start || at >= Timestamp(next)
+            || at < self.start || at >= next
         {
             return Err(invalid_bucket());
         }
@@ -630,6 +635,56 @@ pub struct RestoreRequest<'a> {
     pub member: Uuid,
 }
 
+/// A checked database certificate and the current family head on which its image was validated.
+/// This evidence contains no opened image, key or regional locator.
+pub struct VerifiedCertificateRead {
+    opening: CertificateReadOpening,
+    cut: TimedCut,
+    bucket_end: Timestamp,
+    witnessed_now: Timestamp,
+}
+
+impl VerifiedCertificateRead {
+    pub fn sealed_certificate(&self) -> &[u8] { &self.opening.sealed }
+    pub fn certified_head(&self) -> HeadIdentity { self.opening.certified }
+    pub fn checked_head(&self) -> HeadIdentity { self.opening.observed }
+    pub fn cut(&self) -> TimedCut { self.cut }
+    pub fn bucket(&self) -> &Bucket { &self.opening.bucket }
+    pub fn bucket_end(&self) -> Timestamp { self.bucket_end }
+    pub fn writer_epoch(&self) -> NonZeroU64 { self.opening.writer_epoch }
+    pub fn covered_log_position(&self) -> Lsn { self.opening.covered }
+    pub fn witnessed_now(&self) -> Timestamp { self.witnessed_now }
+}
+
+/// Check the exact selected committed publication in the regional custody that serves the read.
+/// The caller selects the latest eligible publication from the witness and revalidates that selection before reply.
+pub async fn verify_certificate_read<B: RecoveryImageBuilder>(
+    active: &RecoveryActivation, family: &RegionalFamilyRead, publication: &cell::VerifiedCellCut<'_>,
+    database: Uuid, expected_writer: NonZeroU64, reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
+) -> Result<VerifiedCertificateRead> {
+    let cut = publication.database(database)?;
+    let bucket = &cut.bucket;
+    require_bucket_family(&family.family, bucket)?;
+    if cut.writer_epoch != expected_writer {
+        return Err(fault("Recovery publication belongs to a different writer epoch"));
+    }
+    let regional = bucket.regional_keys.iter().find(|key| key.region == family.material.region()).ok_or_else(invalid_bucket)?;
+    for _ in 0..16 {
+        let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
+        let (_, logical) = image.cut();
+        drop(image);
+        let current = authority.open_regional_bucket(bucket, regional).await?;
+        current.check_cut(bucket, cut.covered_position)?;
+        let bucket_end = bucket.end(current.window)?;
+        let witnessed_now = current.witnessed_now;
+        drop(current);
+        if family.witness.read_index(&family.family).await? == Some(opening.observed) {
+            return Ok(VerifiedCertificateRead { opening, cut: logical, bucket_end, witnessed_now });
+        }
+    }
+    Err(Anomaly::from_code(KEY_HOME, "Recovery certification could not settle at an exact family revision"))
+}
+
 pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
@@ -644,9 +699,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     let regional = bucket.regional_keys.iter().find(|key| key.region == request.fence.loss.partner_region).ok_or_else(invalid_bucket)?;
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
-        let (image, observed) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
+        let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         match authority.register_exposure(RecoveryExposure {
-            cut, region: regional, fence: request.fence, observed_family: observed, replacement: request.member,
+            cut, region: regional, fence: request.fence, observed_family: opening.observed, replacement: request.member,
         }).await? {
             Exposure::Registered => return Ok(image),
             Exposure::HeadChanged => continue,
@@ -655,10 +710,19 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     Err(Anomaly::from_code(KEY_HOME, "Recovery exposure could not settle at an exact family revision"))
 }
 
+struct CertificateReadOpening {
+    sealed: Vec<u8>,
+    bucket: Bucket,
+    writer_epoch: NonZeroU64,
+    covered: Lsn,
+    certified: HeadIdentity,
+    observed: HeadIdentity,
+}
+
 async fn open_regional_image<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut, regional: &RegionalKey,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
-) -> Result<(B::Image, HeadIdentity)> {
+) -> Result<(B::Image, CertificateReadOpening)> {
     let bucket = &cut.bucket;
     let through = cut.covered_position;
     let live = authority.open_regional_bucket(bucket, regional).await?;
@@ -689,7 +753,10 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     }
     let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
     let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
-    Ok((image, observed))
+    Ok((image, CertificateReadOpening {
+        sealed, bucket: body.bucket, writer_epoch: body.writer_epoch,
+        covered: Lsn(body.through), certified: body.certified, observed,
+    }))
 }
 
 async fn check_recovery_image<B: RecoveryImageBuilder>(
