@@ -1943,6 +1943,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";
+    // The eight-byte Home prefix keeps these units on the fixture writer.
+
+    const ERASED_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xfferased";
+    const KEPT_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffkept";
+    const PRIVATE_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffprivate";
+    const OTHER_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffother";
 
     fn definition() -> TableDef {
         TableDef {
@@ -2095,7 +2101,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(page.evidence.is_none());
         let write = proto::SubmitRequest {
             database: "tenant".into(), basis_generation: basis.generation.clone(),
-            ..define_and_put(1, &[row(b"a", b"erased")])
+            ..define_and_put(1, &[row(b"a", ERASED_UNIT)])
         };
         let request = client.request(futures::stream::iter([write]));
         let mut replies = client.client.submit(request).await.unwrap().into_inner();
@@ -2113,7 +2119,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(decided.position > basis.position);
         assert_eq!(decided.position, applied.cut.unwrap().position);
         assert!(replies.message().await.unwrap().is_none());
-        let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[b"erased"]) };
+        let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
         let request = client.request(futures::stream::iter([write]));
         let mut replies = client.client.submit(request).await.unwrap().into_inner();
         let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
@@ -2192,7 +2198,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), writer_epoch: Some(epoch), basis_generation: basis.clone(), ..request
         };
         let (send, receive) = tokio::sync::mpsc::channel(1);
-        let original = on_session(define_and_put(1, &[row(b"a", b"erased")]));
+        let original = on_session(define_and_put(1, &[row(b"a", ERASED_UNIT)]));
         send.send(original.clone()).await.unwrap();
         let requests = futures::stream::unfold(receive, |mut receive| async {
             receive.recv().await.map(|request| (request, receive))
@@ -2210,7 +2216,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             panic!("expected the applied receipt under the narrowed scope")
         };
         assert_eq!(replayed.cut, applied.cut);
-        send.send(on_session(erase(2, &[b"erased"]))).await.unwrap();
+        send.send(on_session(erase(2, &[ERASED_UNIT]))).await.unwrap();
         drop(send);
         let refused = replies.message().await.unwrap().unwrap().outcome;
         assert!(matches!(refused, Some(submit_reply::Outcome::Refusal(refused))
@@ -2665,7 +2671,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }),
         };
         let unprotected = |id| Row { units: Default::default(), ..row(id, b"") };
-        let protected = client.request(stage(2, b"protected", row(b"p", b"private")));
+        let protected = client.request(stage(2, b"protected", row(b"p", PRIVATE_UNIT)));
         let mut manifest = client.client.admit_publication_part(protected).await.unwrap().into_inner().manifest;
         for name in [b"a", b"b"] {
             let request = client.request(stage(2, name, unprotected(name)));
@@ -2734,7 +2740,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let publish = proto::PublishRequest {
             target: Some(target(3)),
             manifest: held.manifest,
-            terminal: Some(proto::PublicationPart { mutations: erase(3, &[b"private"]).mutations, ..Default::default() }),
+            terminal: Some(proto::PublicationPart { mutations: erase(3, &[PRIVATE_UNIT]).mutations, ..Default::default() }),
             ..Default::default()
         };
         let request = client.request(publish.clone());
@@ -3002,13 +3008,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let written = match send(&mut client, define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"erased"), row(b"c", b"kept")])).await {
+        let written = match send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await {
             submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position,
             other => panic!("the definition and puts apply: {other:?}"),
         };
         assert_eq!(count(&mut client, None).await, 3);
 
-        let (erased_at, erasure) = match send(&mut client, erase(2, &[b"erased"])).await {
+        let (erased_at, erasure) = match send(&mut client, erase(2, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
                 (applied.cut.unwrap().position, erasure.clone())
@@ -3135,10 +3141,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
             "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
         ).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", b"private"), row(b"keep", b"other")])).await,
+        assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", PRIVATE_UNIT), row(b"keep", OTHER_UNIT)])).await,
             submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[b"private"])).await
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[PRIVATE_UNIT])).await
             else { panic!("the erase is recorded") };
         let position = applied.cut.unwrap().position;
         let erased = Cut::new(*DATABASE.as_bytes(), position);
@@ -3190,7 +3196,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
-            let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
+            let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
             let lowered = rtdb_adapter_protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
@@ -3209,7 +3215,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        match submit_at(&mut client, erase(9, &[b"erased"]), Some(epoch)).await {
+        match submit_at(&mut client, erase(9, &[ERASED_UNIT]), Some(epoch)).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
                 assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
@@ -3219,7 +3225,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(count(&mut client, None).await, 2, "the refused erase never reached the writer: both rows still read");
 
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
-        let mut mixed = erase(10, &[b"erased"]);
+        let mut mixed = erase(10, &[ERASED_UNIT]);
         mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
         })) });
@@ -3232,7 +3238,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(count(&mut client, None).await, 2, "the refused mixed submit never reached the writer: both rows still read");
 
         // Erasure stays recordable on a suspended database: an erase-only submit naming no writer epoch is recorded.
-        let erased_at = match send(&mut client, erase(11, &[b"erased"])).await {
+        let erased_at = match send(&mut client, erase(11, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 assert_eq!(applied.erasures.len(), 1, "one erasure id per erase: {applied:?}");
                 applied.cut.unwrap().position
@@ -3253,9 +3259,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
             mutations: Vec::new(),
             alternative: Some(proto::Alternative {
                 condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![present] })),
-                on_false: erase(12, &[b"kept"]).mutations,
+                on_false: erase(12, &[KEPT_UNIT]).mutations,
             }),
-            ..erase(12, &[b"kept"])
+            ..erase(12, &[KEPT_UNIT])
         };
         let alternative_at = match send(&mut client, alternative).await {
             submit_reply::Outcome::Applied(applied) => {
