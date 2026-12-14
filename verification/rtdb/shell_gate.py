@@ -3398,6 +3398,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             (identity, "digest.update(place);", ("digest.update([]);",)),
             (identity, "digest.update(entry.version.system_from.to_be_bytes());", ("digest.update(entry.time.to_be_bytes());",)),
+            (identity, "digest.update(entry.version.version.to_be_bytes());", ("digest.update(0u64.to_be_bytes());", "")),
             (identity, "digest.update(entry.version.ordinal.to_be_bytes());", ("digest.update(0u64.to_be_bytes());",)),
             (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
             (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),

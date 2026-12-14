@@ -146,6 +146,7 @@ impl ContributorDigest {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
         digest.update(entry.version.iid);
         digest.update(entry.version.system_from.to_be_bytes());
+        digest.update(entry.version.version.to_be_bytes());
         digest.update(entry.version.ordinal.to_be_bytes());
         if let Some((slice, _)) = entry.temporal_bounds() {
             digest.update([1]);
@@ -783,6 +784,20 @@ mod tests {
     }
 
     fn read<'a>(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> IndexRead<'a> { IndexRead::new(sections, cut, mask) }
+
+    #[test]
+    fn a_contributor_digest_distinguishes_transaction_versions_at_the_same_system_time() {
+        let first = entry(b"a", 1, 5, Sign::Plus, 10);
+        let mut second = first.clone();
+        second.version.version += 1;
+        assert_ne!(ContributorDigest::signed(&first), ContributorDigest::signed(&second));
+
+        let retraction = SignedEntry { sign: Sign::Minus, at: 6, ..first.clone() };
+        assert_eq!(
+            ContributorDigest::signed(&first).combine(ContributorDigest::signed(&retraction)),
+            ContributorDigest::default(),
+        );
+    }
 
     #[test]
     fn a_superseded_version_is_visible_before_its_retraction_and_hidden_from_it() {

@@ -71,7 +71,7 @@
         "rust/crates/index/src/section.rs"
       ],
       "require": {
-        "count contributors bind their places and immutable originating versions with both signs": "(?s)pub fn signed\\(entry: &SignedEntry\\) -> Self.*?let place = split_ordered_place\\(&entry\\.key\\).*?digest\\.update\\(entry\\.version\\.iid\\);\\s*digest\\.update\\(entry\\.version\\.system_from\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(entry\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);.*?digest\\.update\\(place\\);.*?Sign::Plus => contribution,\\s*Sign::Minus => i256::ZERO\\.wrapping_sub\\(contribution\\)"
+        "count contributors bind their places and immutable originating versions with both signs": "(?s)pub fn signed\\(entry: &SignedEntry\\) -> Self.*?let place = split_ordered_place\\(&entry\\.key\\).*?digest\\.update\\(entry\\.version\\.iid\\);\\s*digest\\.update\\(entry\\.version\\.system_from\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(entry\\.version\\.version\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(entry\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);.*?digest\\.update\\(place\\);.*?Sign::Plus => contribution,\\s*Sign::Minus => i256::ZERO\\.wrapping_sub\\(contribution\\)"
       }
     },
     {
