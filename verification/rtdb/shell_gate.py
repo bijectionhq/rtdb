@@ -47,26 +47,49 @@ class MissingShellPaths(ValueError):
     """A shell law has no source to check."""
 
 
-def shell_paths(root, patterns, exclude=()):
-    resolved_root = root.resolve()
+class SourceTree:
+    """A read-only snapshot of the files under one root, shared by every shell check that reads it.
 
-    def matching(pattern):
-        path = Path(pattern)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"shell path must stay in the repository: {pattern}")
-        return {path for path in root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(resolved_root)}
+    Each distinct path pattern is globbed once and each file is read once.
+    Anything that writes under the root after a read takes a fresh snapshot.
+    """
 
-    files = set()
-    for pattern in patterns:
-        matched = matching(pattern)
-        if not matched:
-            raise MissingShellPaths(f"shell path matched no files: {pattern}")
-        files.update(matched)
-    for pattern in exclude:
-        files.difference_update(matching(pattern))
-    if not files:
-        raise MissingShellPaths(f"shell paths matched no files after exclusions: {patterns}")
-    return sorted(files)
+    def __init__(self, root):
+        self.root = root
+        self._resolved = root.resolve()
+        self._matches = {}
+        self._sources = {}
+
+    def _matching(self, pattern):
+        if (matched := self._matches.get(pattern)) is None:
+            path = Path(pattern)
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"shell path must stay in the repository: {pattern}")
+            matched = self._matches[pattern] = frozenset(
+                path for path in self.root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(self._resolved)
+            )
+        return matched
+
+    def paths(self, patterns, exclude=()):
+        files = set()
+        for pattern in patterns:
+            matched = self._matching(pattern)
+            if not matched:
+                raise MissingShellPaths(f"shell path matched no files: {pattern}")
+            files.update(matched)
+        for pattern in exclude:
+            files.difference_update(self._matching(pattern))
+        if not files:
+            raise MissingShellPaths(f"shell paths matched no files after exclusions: {patterns}")
+        return sorted(files)
+
+    def read(self, path):
+        if (source := self._sources.get(path)) is None:
+            source = self._sources[path] = path.read_text()
+        return source
+
+
+REPOSITORY = SourceTree(ROOT)
 
 
 def cargo_aws_https_failures(root, sources, shell, laws):
@@ -137,13 +160,14 @@ def proto_source_digest(source):
     return hashlib.sha256(" ".join(tokens).encode()).hexdigest()
 
 
-def check_shell(root, manifest, *, chain=(), missing_only=False):
+def check_shell(tree, manifest, *, chain=(), missing_only=False):
     if manifest.stem in chain:
         raise ValueError(f"shell dependency cycle: {' -> '.join((*chain, manifest.stem))}")
     rule = json.loads(manifest.read_text())
     checks = rule["checks"]
     if not checks:
         raise ValueError(f"{manifest.name}: no shell checks")
+    root = tree.root
     failures = []
     for name in rule.get("requires", []):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
@@ -151,7 +175,7 @@ def check_shell(root, manifest, *, chain=(), missing_only=False):
         dependency = manifest.with_name(f"{name}.json")
         if not dependency.is_file():
             raise ValueError(f"{manifest.stem}: missing required shell {name}")
-        failures.extend(check_shell(root, dependency, chain=(*chain, manifest.stem), missing_only=missing_only))
+        failures.extend(check_shell(tree, dependency, chain=(*chain, manifest.stem), missing_only=missing_only))
     for check in checks:
         allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "frame_stream_matches",
                    "frozen_proto", "open_admissions", "note"}
@@ -163,14 +187,14 @@ def check_shell(root, manifest, *, chain=(), missing_only=False):
         if missing_only and not check.get("require"):
             continue
         try:
-            paths = shell_paths(root, check["paths"], check.get("exclude", ()))
+            paths = tree.paths(check["paths"], check.get("exclude", ()))
         except MissingShellPaths as error:
             if not missing_only:
                 raise
             for name in check["require"]:
                 failures.append(f"{manifest.stem}: missing {name} ({error})")
             continue
-        sources = {path: path.read_text() for path in paths}
+        sources = {path: tree.read(path) for path in paths}
         if not missing_only:
             if frozen := check.get("frozen_proto"):
                 for path, source in sources.items():
@@ -1207,7 +1231,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_logkeeper_fence_counts_only_zone_matching_replies(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, changed in (
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
@@ -1226,11 +1250,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-segment-continuity", law, original, (changed,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
+                source=self.logkeeper, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
             )
 
     def test_logkeeper_annex_settles_against_the_attempted_version_and_bytes(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, changed in (
             ("the annex CAS returns the written version or a matching readback",
@@ -1256,7 +1280,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-restorable-floor", law, original, (changed,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_RESTORABLE_FLOOR,
+                source=self.logkeeper, manifest=LOGKEEPER_RESTORABLE_FLOOR,
             )
 
     def test_exact_before_fence_mutants(self):
@@ -1379,8 +1403,8 @@ class ShellTests(unittest.TestCase):
     def test_terraform_cell_output_cannot_name_a_deleted_ram_association(self):
         manifest = RULES / "terraform-outputs.json"
         sources = {
-            path.relative_to(ROOT): path.read_text()
-            for path in shell_paths(ROOT, ["aws/terraform/rtdb-cell/*.tf"])
+            path.relative_to(ROOT): REPOSITORY.read(path)
+            for path in REPOSITORY.paths(["aws/terraform/rtdb-cell/*.tf"])
         }
         outputs = Path("aws/terraform/rtdb-cell/outputs.tf")
         members = Path("aws/terraform/rtdb-cell/members.tf")
@@ -1389,7 +1413,7 @@ class ShellTests(unittest.TestCase):
             (root / outputs.parent).mkdir(parents=True)
             for path, source in sources.items():
                 (root / path).write_text(source)
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
             for path, original, replacement, undeclared in (
                 (outputs, "aws_ram_principal_association.member_ou,",
                  "aws_ram_principal_association.member,", "aws_ram_principal_association.member"),
@@ -1399,7 +1423,7 @@ class ShellTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertIn(original, sources[path])
                     (root / path).write_text(sources[path].replace(original, replacement))
-                    failures = check_shell(root, manifest)
+                    failures = check_shell(SourceTree(root), manifest)
                     self.assertEqual(len(failures), 1)
                     self.assertTrue(failures[0].endswith(f"output pool_contract references undeclared {undeclared}"))
                     (root / path).write_text(sources[path])
@@ -1418,11 +1442,11 @@ class ShellTests(unittest.TestCase):
 ''')
             declaration = 'resource "sample_type" "item" {}\n'
             (sibling / "main.tf").write_text(declaration)
-            self.assertEqual(check_shell(root, manifest), [
+            self.assertEqual(check_shell(SourceTree(root), manifest), [
                 "terraform/outputs.tf:3: terraform-outputs: output example references undeclared sample_type.item"
             ])
             (module / "main.tf").write_text(declaration)
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
             ('R97 handoff selects whole anchors by their bound cells (K13)',
@@ -1912,7 +1936,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    logkeeper_root = None
+    logkeeper = None
 
     @classmethod
     def setUpClass(cls):
@@ -3087,7 +3111,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
+    def check_rejected_replacements(self, shell, law, original, replacements, *, source=REPOSITORY, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"
         check = next((check for check in json.loads(manifest.read_text())["checks"]
@@ -3095,7 +3119,7 @@ class ShellTests(unittest.TestCase):
         if check is None:
             self.stale_control(control_id, f"{shell}: no bound law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths, check.get("exclude", ()))}
+        sources = {path.relative_to(source.root): source.read(path) for path in source.paths(paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         if not matches:
             self.stale_control(control_id, f"{shell}: {law}: mutation source is absent: {original!r}")
@@ -3111,11 +3135,11 @@ class ShellTests(unittest.TestCase):
                 target.write_text(source)
             manifest = root / f"{shell}.json"
             manifest.write_text(json.dumps({"checks": [{"paths": paths, "exclude": check.get("exclude", ()), "require": {law: check["require"][law]}}]}))
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
                     driver.write_text(sources[relative].replace(original, replacement, occurrences))
-                    self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
+                    self.assertEqual(check_shell(SourceTree(root), manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
     def test_index_stage_time_excludes_process_time_and_raw_deadlines(self):
         shell = "ordered-stage-time"
@@ -3151,13 +3175,13 @@ class ShellTests(unittest.TestCase):
             ("Ok(lower)", "Ok(predecessor.max(lower))"),
         )
 
-    def check_forbidden_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None):
+    def check_forbidden_replacements(self, shell, law, original, replacements, *, source=REPOSITORY, manifest=None):
         manifest = manifest or RULES / f"{shell}.json"
         check = next((check for check in json.loads(manifest.read_text())["checks"]
                       if law in check.get("forbid", {})), None)
         self.assertIsNotNone(check, f"{shell}: no bound forbid law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths, check.get("exclude", ()))}
+        sources = {path.relative_to(source.root): source.read(path) for path in source.paths(paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         self.assertEqual(len(matches), 1, (law, original))
         relative, = matches
@@ -3171,11 +3195,11 @@ class ShellTests(unittest.TestCase):
                 target.write_text(source)
             trial = root / f"{shell}.json"
             trial.write_text(json.dumps({"checks": [{"paths": paths, "exclude": check.get("exclude", ()), "forbid": {law: check["forbid"][law]}}]}))
-            self.assertEqual(check_shell(root, trial), [])
+            self.assertEqual(check_shell(SourceTree(root), trial), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
                     driver.write_text(sources[relative].replace(original, replacement, 1))
-                    failures = check_shell(root, trial)
+                    failures = check_shell(SourceTree(root), trial)
                     self.assertTrue(failures, (law, replacement))
                     self.assertIn(f"{shell}: forbidden {law}", failures[0])
 
@@ -3337,12 +3361,12 @@ class ShellTests(unittest.TestCase):
                 (root / "Cargo.toml").write_text(workspace)
                 (root / "bench").mkdir()
                 (root / "bench/Cargo.toml").write_text('[workspace.dependencies]\nnetworker = { package = "logkeeper-net", version = "1" }\n')
-                self.assertEqual(check_shell(root, manifest), [])
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
                 driver = root / path
                 driver.parent.mkdir(parents=True, exist_ok=True)
                 driver.write_text(source)
                 self.assertTrue(any(f"{path}: {manifest.stem}: forbidden {law}" in failure
-                                    for failure in check_shell(root, manifest)))
+                                    for failure in check_shell(SourceTree(root), manifest)))
 
     def test_the_manifest_shell_allows_logkeeper_s3_with_injected_transport(self):
         manifest = RULES / "aws-sdk-https.json"
@@ -3353,7 +3377,7 @@ class ShellTests(unittest.TestCase):
                 'helper = { version = "1", features = ["default-https"] }\n'
                 'aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio"] }\n'
             )
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
 
     def test_physical_removal_by_unit_fingerprint_is_throttled_only_for_its_own_database_and_only_after_reprioritizing(self):
         shell = "erasure-removal"
@@ -6046,7 +6070,7 @@ class ShellTests(unittest.TestCase):
             check = next(check for check in json.loads((RULES / "pool-feed.json").read_text())["checks"]
                          if "a writer, keeper, or current head lookup in range replay" in check.get("forbid", {}))
             manifest.write_text(json.dumps({"checks": [{"paths": check["paths"], "forbid": check["forbid"]}]}))
-            failures = check_shell(root, manifest)
+            failures = check_shell(SourceTree(root), manifest)
             self.assertEqual(len(failures), 1, failures)
             self.assertIn("forbidden a writer, keeper, or current head lookup in range replay", failures[0])
 
@@ -6440,11 +6464,11 @@ class ShellTests(unittest.TestCase):
                         target.write_text((ROOT / path).read_text())
                     trial = root / "drop-deadline.json"
                     trial.write_text(json.dumps({"checks": [{"paths": check["paths"], "forbid": check["forbid"]}]}))
-                    self.assertEqual(check_shell(root, trial), [])
+                    self.assertEqual(check_shell(SourceTree(root), trial), [])
                     source = (root / relative).read_text()
                     self.assertEqual(source.count(anchor), 1)
                     (root / relative).write_text(source.replace(anchor, injected, 1))
-                    failures = check_shell(root, trial)
+                    failures = check_shell(SourceTree(root), trial)
                     self.assertEqual(len(failures), 1, failures)
                     self.assertIn("forbidden node startup does not scan drop records to restore timers", failures[0])
 
@@ -7091,10 +7115,10 @@ class ShellTests(unittest.TestCase):
                         target.write_text((ROOT / path).read_text())
                     trial = root / "standing.json"
                     trial.write_text(json.dumps({"checks": [{"paths": forbid_check["paths"], "forbid": forbid_check["forbid"]}]}))
-                    self.assertEqual(check_shell(root, trial), [])
+                    self.assertEqual(check_shell(SourceTree(root), trial), [])
                     mutated = root / target_rel
                     mutated.write_text(mutated.read_text() + injection)
-                    failures = check_shell(root, trial)
+                    failures = check_shell(SourceTree(root), trial)
                     self.assertEqual(len(failures), 1, failures)
                     self.assertIn("forbidden the writer performs no control-register I/O", failures[0])
 
@@ -7390,14 +7414,14 @@ class ShellTests(unittest.TestCase):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text((ROOT / relative).read_text())
-            self.assertEqual(check_shell(root, trial), [])
+            self.assertEqual(check_shell(SourceTree(root), trial), [])
             for relative in forbid_check["paths"]:
                 source = (ROOT / relative).read_text()
                 target = root / relative
                 for injected in ("with_obligation_sink", "TimerSink"):
                     with self.subTest(relative=relative, injected=injected):
                         target.write_text(source + f"\n// {injected}\n")
-                        failures = check_shell(root, trial)
+                        failures = check_shell(SourceTree(root), trial)
                         self.assertEqual(len(failures), 1, failures)
                         self.assertIn("forbidden obligations and row deadlines go through Pass C DueReporter", failures[0])
                 target.write_text(source)
@@ -7752,11 +7776,11 @@ class ShellTests(unittest.TestCase):
                 trial = root / "lifecycle-receipts.json"
                 trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
                 target.write_text(source)
-                self.assertEqual(check_shell(root, trial), [])
+                self.assertEqual(check_shell(SourceTree(root), trial), [])
                 for injected in ('Pool::new("control")', 'armed_by: "control"'):
                     with self.subTest(path=relative, injected=injected):
                         target.write_text(source + f"\n// {injected}\n")
-                        failures = check_shell(root, trial)
+                        failures = check_shell(SourceTree(root), trial)
                         self.assertEqual(len(failures), 1, failures)
                         self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
 
@@ -8291,7 +8315,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_logkeeper_birth_and_unborn_retirement_exclude_each_other(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("birth publishes the initial head by a create-only write",
@@ -8308,7 +8332,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-unborn-retirement", law, original, (replacement,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_UNBORN_RETIREMENT,
+                source=self.logkeeper, manifest=LOGKEEPER_UNBORN_RETIREMENT,
             )
 
     def test_image_completeness_compares_versions_against_the_root_frontier(self):
@@ -13098,9 +13122,9 @@ class ShellTests(unittest.TestCase):
             trial = root / manifest.name
             trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": check["forbid"]}]}))
             file.write_text(source)
-            self.assertEqual(check_shell(root, trial), [])
+            self.assertEqual(check_shell(SourceTree(root), trial), [])
             file.write_text(source.replace(opening, opening + "\n        let _ = store.list(Some(&prefix)).await?;"))
-            failures = check_shell(root, trial)
+            failures = check_shell(SourceTree(root), trial)
             self.assertEqual(len(failures), 1)
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
@@ -14740,7 +14764,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("owner-segments", law, original, mutants)
 
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("trim moves the original commitment before advancing the base",
@@ -14752,7 +14776,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-frame-commitment", law, original, (replacement,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_FRAME_COMMITMENT,
+                source=self.logkeeper, manifest=LOGKEEPER_FRAME_COMMITMENT,
             )
 
     def test_record_puncture_removes_the_derivation_cover(self):
@@ -16214,7 +16238,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_logkeeper_reseals_only_its_own_segment_and_reprepares_annex_moves(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         for law, original, changed in (
             ("reseal returns a fresh writer only from the seal of its own head version",
@@ -16237,11 +16261,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
             )
 
     def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
@@ -16249,21 +16273,21 @@ class ShellTests(unittest.TestCase):
         cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
-            prepare, (f"{cas}\n                {prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            prepare, (f"{cas}\n                {prepare}",), source=self.logkeeper, manifest=LOGKEEPER_ROLL,
         )
 
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
-            source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            source=self.logkeeper, manifest=LOGKEEPER_ROLL,
         )
 
     def test_logkeeper_counts_only_append_positions_on_its_writer_chain(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         append = "an append position matches the writer chain before the keeper can count toward its quorum"
         member = "signed member positions honor the requested nonce and the certified zone"
@@ -16276,11 +16300,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (mutant,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
             )
 
     def test_logkeeper_certifies_its_own_fence_end(self):
-        if self.logkeeper_root is None:
+        if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         end = ".map(|(_, s)| s.accepted)\n            .max()"
         verifies = "certificate.admits(segment, end, &chain, logkeeper_contract::Admit::Fenced, self.heads.verifier.as_ref())?;"
@@ -16294,7 +16318,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
-                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
             )
 
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
@@ -16961,9 +16985,9 @@ class ShellTests(unittest.TestCase):
             trial = root / "suspension.json"
             trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
             target.write_text(source)
-            self.assertEqual(check_shell(root, trial), [])
+            self.assertEqual(check_shell(SourceTree(root), trial), [])
             target.write_text(source.replace(anchor, "let _ = decode_reply; " + anchor, 1))
-            failures = check_shell(root, trial)
+            failures = check_shell(SourceTree(root), trial)
             self.assertEqual(len(failures), 1, failures)
             self.assertIn("forbidden the adapter does not persist or decode wire-encoded retry receipts", failures[0])
 
@@ -17698,11 +17722,11 @@ class ShellTests(unittest.TestCase):
                 "require": {"fold decision": r"\bfold::step\b"},
                 "forbid": {"cut arithmetic": r"\bcut\s*\+"},
             }]}))
-            self.assertEqual(check_shell(root, manifest), ["driver.rs:2: driver: forbidden cut arithmetic"])
+            self.assertEqual(check_shell(SourceTree(root), manifest), ["driver.rs:2: driver: forbidden cut arithmetic"])
             path.write_text("let next = fold::step(state);\n")
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
             path.write_text("let next = state;\n")
-            self.assertEqual(check_shell(root, manifest), ["driver: missing fold decision in *.rs"])
+            self.assertEqual(check_shell(SourceTree(root), manifest), ["driver: missing fold decision in *.rs"])
 
     def test_a_terminal_head_cannot_keep_live_slots_or_discard_the_frozen_fired_index(self):
         self.check_rejected_replacements(
@@ -20842,10 +20866,10 @@ class ShellTests(unittest.TestCase):
                     check["frozen_proto"] = {path: check["frozen_proto"][path]}
                 trial = root / manifest.name
                 trial.write_text(json.dumps({"checks": [check]}))
-                self.assertEqual(check_shell(root, trial), [])
+                self.assertEqual(check_shell(SourceTree(root), trial), [])
                 self.assertEqual(source.count(original), 1)
                 target.write_text(source.replace(original, replacement))
-                self.assertEqual(check_shell(root, trial), [f"{manifest.stem}: {failure}: {path}"])
+                self.assertEqual(check_shell(SourceTree(root), trial), [f"{manifest.stem}: {failure}: {path}"])
 
     def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
         law = "a trimmed prefix needs a published root or a fork basis at its floor"
@@ -20985,19 +21009,19 @@ class ShellTests(unittest.TestCase):
             for name in requires:
                 dependency = f"{name}.json"
                 (rules / dependency).write_text((RULES / dependency).read_text())
-            self.assertEqual(check_shell(ROOT, trial), [])
+            self.assertEqual(check_shell(REPOSITORY, trial), [])
             for name in requires:
                 with self.subTest(prerequisite=name):
                     dependency = rules / f"{name}.json"
                     original = dependency.read_text()
                     dependency.unlink()
                     with self.assertRaisesRegex(ValueError, f"retirement-gate: missing required shell {name}"):
-                        check_shell(ROOT, trial)
+                        check_shell(REPOSITORY, trial)
                     dependency.write_text(json.dumps({"checks": [{
                         "paths": ["spec/erasure.allium"],
                         "require": {"prerequisite law": "(?!)"},
                     }]}))
-                    self.assertEqual(check_shell(ROOT, trial), [f"{name}: missing prerequisite law in spec/erasure.allium"])
+                    self.assertEqual(check_shell(REPOSITORY, trial), [f"{name}: missing prerequisite law in spec/erasure.allium"])
                     dependency.write_text(original)
 
     def test_family_subjects(self):
@@ -21807,14 +21831,14 @@ class ShellTests(unittest.TestCase):
                 "require": {"owner": "required"},
                 "forbid": {"test text": "forbidden"},
             }]}))
-            self.assertEqual(check_shell(root, manifest), [])
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
             (root / "owner.rs").write_text("required forbidden")
-            self.assertEqual(check_shell(root, manifest), ["owner.rs:1: scope: forbidden test text"])
+            self.assertEqual(check_shell(SourceTree(root), manifest), ["owner.rs:1: scope: forbidden test text"])
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "matched no files"):
-                shell_paths(Path(directory), ["missing.rs"])
+                SourceTree(Path(directory)).paths(["missing.rs"])
 
 
 def main():
@@ -21847,8 +21871,9 @@ def main():
                 raise ValueError(f"--logkeeper-root must be a clean checkout of Cargo.lock's Logkeeper revision {revision}")
         except (*ERRORS, KeyError) as error:
             parser.error(str(error))
+    logkeeper = None if args.logkeeper_root is None else SourceTree(args.logkeeper_root)
     if args.selftest:
-        ShellTests.logkeeper_root = args.logkeeper_root
+        ShellTests.logkeeper = logkeeper
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ShellTests)).wasSuccessful()
     manifests = {path.stem: path for path in RULES.glob("*.json")}
     if args.missing_only and not manifests:
@@ -21857,20 +21882,20 @@ def main():
         parser.error(f"unknown shell rules: {', '.join(sorted(missing))}")
     names = sorted(set(args.shells) or manifests)
     try:
-        failures = [failure for name in names for failure in check_shell(ROOT, manifests[name], missing_only=args.missing_only)]
-        if args.logkeeper_root is not None:
+        failures = [failure for name in names for failure in check_shell(REPOSITORY, manifests[name], missing_only=args.missing_only)]
+        if logkeeper is not None:
             if "seat-roll" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_ROLL))
             if "frame-commitment" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_FRAME_COMMITMENT))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_FRAME_COMMITMENT))
             if "restorable-floor" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_RESTORABLE_FLOOR))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_RESTORABLE_FLOOR))
             if "fork-filter-opening" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SPLIT_DIGESTS))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_SPLIT_DIGESTS))
             if "seal-evidence" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SEGMENT_CONTINUITY))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_SEGMENT_CONTINUITY))
             if "fork-discard-fence" in names:
-                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_UNBORN_RETIREMENT))
+                failures.extend(check_shell(logkeeper, LOGKEEPER_UNBORN_RETIREMENT))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1
