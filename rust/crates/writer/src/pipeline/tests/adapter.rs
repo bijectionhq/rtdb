@@ -114,6 +114,7 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
 struct FencePort {
     current: rtdb_typed::fence::LineageStamp,
     calls: std::sync::Mutex<Vec<&'static str>>,
+    unavailable: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -127,6 +128,10 @@ impl crate::FenceRegisters for FencePort {
 
     async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed::fence::LineageStamp> {
         self.calls.lock().unwrap().push("read");
+        if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
+                "The fixture's fence registers are unavailable"));
+        }
         Ok(self.current.clone())
     }
 }
@@ -153,6 +158,7 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     writer.options.fence_registers = Some(Arc::new(FencePort {
         current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
         calls: Mutex::new(Vec::new()),
+        unavailable: Default::default(),
     }));
     let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key: FenceKey { lineage, slot: 1 } };
     let value = FenceValue::at(41).unwrap();
@@ -187,6 +193,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let port = Arc::new(FencePort {
         current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
         calls: Mutex::new(Vec::new()),
+        unavailable: Default::default(),
     });
     writer.options.fence_registers = Some(port.clone());
     let key = FenceKey { lineage, slot: 1 };
@@ -259,7 +266,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
 
     writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
     let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
-    let stale = poll.next(&writer).await.unwrap();
+    let stale = poll.next(&writer).await;
     let rebuild = Uuid::from_u128(66);
     writer.drain_fence_lineage(fence.namespace, rebuild).await.unwrap();
     writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
@@ -268,8 +275,17 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(writer.apply_transaction(&write).await.unwrap().adapter,
         Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
 
+    port.unavailable.store(true, std::sync::atomic::Ordering::SeqCst);
     let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
-    let observed = poll.next(&writer).await.unwrap();
+    let unavailable = poll.next(&writer).await;
+    writer.order_fence_enrollment(unavailable).await.unwrap();
+    assert_eq!(writer.writes().adapter_writer().await.unwrap().epoch, epoch);
+    assert_eq!(writer.apply_transaction(&write).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+    assert_eq!(writer.state().head, through);
+    port.unavailable.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
+    let observed = poll.next(&writer).await;
     let row_cut = writer.head().cut();
     writer.order_fence_enrollment(observed).await.unwrap();
     assert_eq!(writer.state().head, Lsn(through.0 + 2));
@@ -325,6 +341,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     writer.options.fence_registers = Some(Arc::new(FencePort {
         current: LineageStamp::new(issuer, Default::default(), lineage).unwrap(),
         calls: Mutex::new(Vec::new()),
+        unavailable: Default::default(),
     }));
     let binding = writer.writes().adapter_writer().await.unwrap();
     let fence = FenceId {

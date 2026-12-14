@@ -1065,13 +1065,11 @@ impl Writer {
                 tokio::select! {
                     (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
                     observed = fence_enrollment.next(&database) => {
-                        if let Ok(observed) = observed {
-                            if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
-                                tracing::warn!(code = %error.code, "Home will retry fence enrollment");
-                                Box::pin(database.writes().recover_after_failure()).await;
-                            }
-                            status.publish(&database);
+                        if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
+                            tracing::warn!(code = %error.code, "Home will retry fence enrollment");
+                            Box::pin(database.writes().recover_after_failure()).await;
                         }
+                        status.publish(&database);
                         continue;
                     }
                     submission = input.recv() => match submission {

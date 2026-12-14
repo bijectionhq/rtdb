@@ -41,6 +41,7 @@ pub trait PrincipalRevocationReader: Send + Sync {
 pub(super) enum FenceOpen {
     #[default]
     Pending,
+    RegistersUnavailable(FenceIncarnation),
     Enrolled(FenceIncarnation),
 }
 
@@ -63,13 +64,13 @@ struct EnrollmentBasis {
 
 pub(super) struct EnrollmentObservation {
     basis: EnrollmentBasis,
-    record: FencesEnrolled,
+    record: Result<FencesEnrolled>,
 }
 
 /// Keeps the register read pending in the Home ordering task while ordinary work proceeds.
 pub(super) struct FenceEnrollmentPoll {
     due: Tick,
-    read: Option<(EnrollmentBasis, BoxFuture<'static, Result<EnrollmentObservation>>)>,
+    read: Option<(EnrollmentBasis, BoxFuture<'static, Result<FencesEnrolled>>)>,
 }
 
 impl FenceEnrollmentPoll {
@@ -77,7 +78,7 @@ impl FenceEnrollmentPoll {
         Self { due: now, read: None }
     }
 
-    pub(super) async fn next(&mut self, database: &super::WriterCore) -> Result<EnrollmentObservation> {
+    pub(super) async fn next(&mut self, database: &super::WriterCore) -> EnrollmentObservation {
         let clock = database.monotonic();
         let basis = database.fence_enrollment_basis();
         if self.read.as_ref().map(|(basis, _)| basis) != basis.as_ref() {
@@ -89,10 +90,10 @@ impl FenceEnrollmentPoll {
             self.read = Some((basis.clone(), database.observe_fence_enrollment(basis)));
         }
         let (_, read) = self.read.as_mut().expect("fence enrollment read armed");
-        let observed = read.await;
-        self.read = None;
+        let record = read.await;
+        let (basis, _) = self.read.take().expect("completed fence enrollment read");
         self.due = clock.now() + Duration::from_secs(1);
-        observed
+        EnrollmentObservation { basis, record }
     }
 }
 
@@ -148,6 +149,8 @@ impl super::WriterCore {
         let head = &self.durable_transactions().head().meta;
         self.seat.fence_open = if head.fence_floors().ledgers().all(|(_, _, tag)| tag.is_none()) {
             FenceOpen::Enrolled(head.fence_incarnation())
+        } else if self.options.fence_registers.is_none() {
+            FenceOpen::RegistersUnavailable(head.fence_incarnation())
         } else {
             FenceOpen::Pending
         };
@@ -168,7 +171,7 @@ impl super::WriterCore {
         Some(EnrollmentBasis { incarnation, open, namespaces, drains })
     }
 
-    fn observe_fence_enrollment(&self, basis: EnrollmentBasis) -> BoxFuture<'static, Result<EnrollmentObservation>> {
+    fn observe_fence_enrollment(&self, basis: EnrollmentBasis) -> BoxFuture<'static, Result<FencesEnrolled>> {
         let registers = self.options.fence_registers.clone();
         let cell = self.db_log.seat().map(|seat| Cell::new(seat.log.scope().cell.as_str()));
         Box::pin(async move {
@@ -180,26 +183,36 @@ impl super::WriterCore {
                     tags.insert((namespace, ledger), issuer);
                 }
             }
-            let record = FencesEnrolled { incarnation: basis.incarnation, open: basis.open, tags };
-            Ok(EnrollmentObservation { basis, record })
+            Ok(FencesEnrolled { incarnation: basis.incarnation, open: basis.open, tags })
         })
     }
 
     pub(super) async fn order_fence_enrollment(&mut self, observed: EnrollmentObservation) -> Result<()> {
         use rtdb_value::schema::Schema;
 
+        if self.fence_enrollment_basis().as_ref() != Some(&observed.basis) {
+            return Ok(());
+        }
+        let record = match observed.record {
+            Ok(record) => record,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Home could not observe the cell fence registers");
+                self.seat.fence_open = FenceOpen::RegistersUnavailable(observed.basis.incarnation);
+                return Ok(());
+            }
+        };
         self.refresh_for_write().await?;
         if self.fence_enrollment_basis().as_ref() != Some(&observed.basis) {
             return Ok(());
         }
         let authority = self.authority()?;
         let head = &self.durable_transactions().head().meta;
-        observed.record.fold(head.fence_floors(), observed.basis.incarnation)?;
+        record.fold(head.fence_floors(), observed.basis.incarnation)?;
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         if let Some(admission) = head.admitted_schemas().lazy_admissions_for(&inventory, |family| family == FencesEnrolled::NAME)? {
             self.writes().append_sections(authority, rtdb_history::Entry::single(&admission)?).await?;
         }
-        self.writes().append_sections(authority, rtdb_history::Entry::single(&observed.record)?).await?;
+        self.writes().append_sections(authority, rtdb_history::Entry::single(&record)?).await?;
         self.seat.fence_open = FenceOpen::Enrolled(observed.basis.incarnation);
         Ok(())
     }
@@ -212,6 +225,9 @@ impl super::WriterCore {
         let Some(premises) = request.fence_premises().filter(|premises| !premises.claims.is_empty())
         else { return Ok(request) };
         let incarnation = head.fence_incarnation();
+        if matches!(self.seat.fence_open, FenceOpen::RegistersUnavailable(current) if current == incarnation) {
+            return Err(registers_unavailable());
+        }
         let pending = premises.claims.iter().map(|claim| claim.fence).find(|fence| {
             !self.fences_enrolled(incarnation)
                 || !head.fence_floors().claim_enrollment(fence.namespace, fence.key.lineage.ledger)

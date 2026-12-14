@@ -570,6 +570,7 @@ invariant SpeculativeReadObservesDecided {
 -- A fence-free open admits no enrollment schema and performs no fence register read.
 -- A nonempty open or resumed drain admits custody only after the Home orders the replacement tags read for that open.
 -- A drain closes custody immediately and invalidates every observation issued before it.
+-- An unavailable fence register keeps custody retryable while ordinary grants continue.
 -- A lineage mutation supplies fresh tags only through the durable fold of that mutation.
 -- A custody claim can use an enrollment only after the ordered fence update that it names has folded.
 
