@@ -131,11 +131,13 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     };
     for (identity, shard) in [(reader.identity(), Some(0)), (reader.identity(), Some(1)), (foreign.identity(), None)] {
         let Err(refusal) = open(identity, database, shard).await else { panic!("Invalid owner opening was admitted") };
-        assert_eq!(refusal.code, rtdb_cell::errors::PEER_SCOPE);
+        assert!(refusal.is(&rtdb_cell::errors::PEER_SCOPE.kind), "{refusal:?}");
     }
     let missing = DatabaseId::from_log_number(7);
     let Err(refusal) = open(reader.identity(), missing, None).await else { panic!("An unheld owner admitted a Mark session") };
-    assert_eq!(refusal.code, peer::idle_owner::owner_unavailable().code);
+    let unavailable = peer::idle_owner::owner_unavailable();
+    assert!(refusal.is(&unavailable.kind), "{refusal:?}");
+    assert_eq!(refusal.message, unavailable.message);
 
     let stream = std::sync::Mutex::new(Some(open(reader.identity(), database, None).await.unwrap()));
     let channel = tonic::transport::Endpoint::from_static("http://idle-owner.test")
