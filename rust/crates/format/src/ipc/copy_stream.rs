@@ -14,11 +14,12 @@ use rtdb_value::error::{Anomaly, Result};
 use super::write::{encode_schema_message, encode_tracked_stream_batch};
 
 const ALIGNMENT: usize = 64;
-pub const COPY_STREAM_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+pub use rtdb_columnar::ipc::framing::END_OF_STREAM as COPY_STREAM_END;
+use rtdb_columnar::ipc::framing::MessagePrefix;
 
 pub struct CopyStreamMessage {
     data: EncodedData,
-    prefix: [u8; 8],
+    prefix: MessagePrefix,
     padding: usize,
 }
 
@@ -32,18 +33,14 @@ impl CopyStreamMessage {
             return Err(arrow_error(ArrowError::MemoryError("Arrow data not aligned".into())));
         }
 
-        // Arrow's V5 padding includes the continuation marker and length field.
-        let mut prefix = COPY_STREAM_END;
-        let unpadded = data.ipc_message.len().checked_add(prefix.len()).ok_or_else(size_error)?;
-        let aligned = unpadded.checked_next_multiple_of(ALIGNMENT).ok_or_else(size_error)?;
-        let metadata_len = i32::try_from(aligned - prefix.len()).map_err(|_| size_error())?;
-        prefix[4..].copy_from_slice(&metadata_len.to_le_bytes());
-        Ok(Self { data, prefix, padding: aligned - unpadded })
+        let (prefix, padding) = MessagePrefix::padded(data.ipc_message.len(), true, ALIGNMENT)
+            .map_err(|_| size_error())?;
+        Ok(Self { data, prefix, padding })
     }
 
     pub fn parts(&self) -> [&[u8]; 4] {
         const PADDING: [u8; ALIGNMENT] = [0; ALIGNMENT];
-        [&self.prefix, &self.data.ipc_message, &PADDING[..self.padding], &self.data.arrow_data]
+        [self.prefix.bytes(), &self.data.ipc_message, &PADDING[..self.padding], &self.data.arrow_data]
     }
 }
 

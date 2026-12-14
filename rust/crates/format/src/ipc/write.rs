@@ -5,7 +5,6 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use arrow_buffer::Buffer;
 use arrow_ipc::writer::{
     CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions,
     StreamWriter, write_message,
@@ -13,7 +12,6 @@ use arrow_ipc::writer::{
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::FundedColumn;
 use rtdb_columnar::ipc::schema_translation_bound;
 use rtdb_seal::layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
@@ -21,11 +19,11 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{
     STREAM_ALIGNMENT,
     admission::{
-        allocation_add, allocation_mul, dictionary_count, inspection_i32,
+        allocation_add, allocation_mul, dictionary_count,
         retained_stream_schema_bound,
     },
     canonical, decoded_schema::normalize_stream_slices, invalid,
-    read::{ArrowFile, PageProjection, block_bound},
+    read::{ArrowFile, PageProjection, slice_message_prefix},
 };
 
 pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
@@ -745,7 +743,7 @@ pub fn write_uncompressed_stream_from_buffers(
         }
         output.write_all(&PADDING[..length.next_multiple_of(ALIGNMENT) - length])?;
     }
-    output.write_all(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0])?;
+    output.write_all(&rtdb_columnar::ipc::framing::END_OF_STREAM)?;
     Ok(())
 }
 
@@ -808,8 +806,8 @@ pub fn encode_schema_message(schema: &Schema, tracker: &mut DictionaryTracker, o
 }
 
 fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSchema) -> Result<()> {
-    let mut position = 0; let mut length = inspection_i32(bytes, &mut position)?;
-    if length == -1 { length = inspection_i32(bytes, &mut position)?; }
+    let mut position = 0;
+    let length = slice_message_prefix(bytes, &mut position)?.metadata_length;
     let end = allocation_add(position, usize::try_from(length).map_err(invalid)?)?;
     schema.patch_message(bytes.get_mut(position..end).ok_or_else(|| invalid("Arrow schema frame is truncated"))?)
 }
@@ -825,8 +823,7 @@ impl<W: Write> Write for FirstSchemaWriter<W> {
             if self.pending.len() == target {
                 if self.expected.is_none() {
                     let mut position = 0;
-                    let mut size = inspection_i32(&self.pending, &mut position).map_err(std::io::Error::other)?;
-                    if size == -1 { size = inspection_i32(&self.pending, &mut position).map_err(std::io::Error::other)?; }
+                    let size = slice_message_prefix(&self.pending, &mut position).map_err(std::io::Error::other)?.metadata_length;
                     self.expected = Some(allocation_add(position, usize::try_from(size).map_err(std::io::Error::other)?).map_err(std::io::Error::other)?);
                     if self.expected.is_some_and(|end| end < self.pending.len()) { return Err(std::io::Error::other("Invalid Arrow schema frame")); }
                 }

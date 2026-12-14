@@ -181,11 +181,10 @@ impl Write for DigestOutput<'_> {
 
             self.framing = match self.framing {
                 DigestFraming::Prefix { offset } => {
-                    let (marker, size) = self.prefix[offset..end].split_at(4);
-                    let length = i32::from_le_bytes(size.try_into().expect("four length bytes"));
-                    if marker != [0xff; 4] || length <= 0 {
-                        return Err(io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")));
-                    }
+                    let prefix = rtdb_columnar::ipc::framing::read_message_prefix(&mut &self.prefix[offset..end])?
+                        .filter(|prefix| prefix.has_continuation() && prefix.metadata_length > 0)
+                        .ok_or_else(|| io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")))?;
+                    let length = prefix.metadata_length;
                     let metadata_end = end.checked_add(length as usize)
                         .ok_or_else(|| io::Error::other(overflow()))?;
                     DigestFraming::Metadata { start: end, end: metadata_end }

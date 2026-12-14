@@ -16,11 +16,9 @@ use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_value::error::Result;
 
 use super::{
-    STREAM_ALIGNMENT,
     admission::{
         FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
-        arrow_descriptors, contains_dense_union, dictionary_count, framed_message_bound,
-        inspect_file, inspect_file_reserved, inspection_i32, stream_message,
+        arrow_descriptors, framed_message_bound, inspect_file, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
     decoded_schema, event_projection, invalid, nulls,
@@ -725,8 +723,7 @@ pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(s
 
 fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
     let mut prefix = 0;
-    let mut length = inspection_i32(metadata, &mut prefix)?;
-    if length == -1 { length = inspection_i32(metadata, &mut prefix)?; }
+    let length = slice_message_prefix(metadata, &mut prefix)?.metadata_length;
     let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;
     if header_end > metadata.len() { return Err(invalid("Arrow block header exceeds its metadata")); }
     Ok(prefix..header_end)
@@ -903,34 +900,11 @@ fn stream_body_alignment(schema: &Schema) -> usize {
     if schema.fields().iter().any(|field| wide(field.data_type())) { std::mem::align_of::<u128>() } else { std::mem::align_of::<u64>() }
 }
 
-pub(super) struct MessagePrefix {
-    bytes: [u8; 8],
-    extent: usize,
-    pub metadata_length: i32,
-}
-
-impl MessagePrefix {
-    pub(super) fn bytes(&self) -> &[u8] { &self.bytes[..self.extent] }
-}
-
-pub(super) fn read_message_prefix(reader: &mut (impl Read + ?Sized)) -> std::io::Result<Option<MessagePrefix>> {
-    let Some(first) = (&mut *reader).bytes().next().transpose()? else { return Ok(None); };
-    let mut bytes = [0; 8];
-    bytes[0] = first;
-    reader.read_exact(&mut bytes[1..4])?;
-    let mut metadata_length = i32::from_le_bytes(bytes[..4].try_into().unwrap());
-    let mut extent = 4;
-    if metadata_length == -1 {
-        reader.read_exact(&mut bytes[4..])?;
-        metadata_length = i32::from_le_bytes(bytes[4..].try_into().unwrap());
-        extent = 8;
-    }
-    Ok(Some(MessagePrefix { bytes, extent, metadata_length }))
-}
+pub(super) use rtdb_columnar::ipc::framing::{MessagePrefix, read_message_prefix};
 
 pub(super) fn slice_message_prefix(bytes: &[u8], position: &mut usize) -> Result<MessagePrefix> {
-    let mut input = &bytes[*position..];
     let truncated = || invalid("Arrow IPC prefix is truncated");
+    let mut input = bytes.get(*position..).ok_or_else(truncated)?;
     let prefix = read_message_prefix(&mut input).map_err(|_| truncated())?.ok_or_else(truncated)?;
     *position += prefix.bytes().len();
     Ok(prefix)
@@ -974,6 +948,9 @@ pub fn adapt_stream_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> { 
 /// Value buffers pass through with their owners; the rebased offsets are funded by the kernel boundary,
 /// whose bound is the input's own size, as a rebased offset buffer is never longer than the one it replaces.
 pub fn normalize_native_stream_batch(batch: &FundedBatch, schema: Arc<MemoryReservation>) -> Result<FundedBatch> {
+    if decoded_schema::native_stream_ready(batch.as_record_batch()) {
+        return Ok(batch.clone().with_schema_reservation(schema));
+    }
     let bound = batch.as_record_batch().get_array_memory_size();
     let normalized = rtdb_columnar::kernel::run_bounded_batch(&[batch], bound, schema.budget(), || {
         decoded_schema::normalize_native_stream(batch.as_record_batch())
@@ -1190,8 +1167,7 @@ pub fn validate_decimal_metadata(schema: arrow_ipc::Schema<'_>) -> Result<()> {
 
 pub(super) fn schema_message_metadata(bytes: &[u8]) -> Result<arrow_ipc::Schema<'_>> {
     let mut position = 0;
-    let mut length = inspection_i32(bytes, &mut position)?;
-    if length == -1 { length = inspection_i32(bytes, &mut position)?; }
+    let length = slice_message_prefix(bytes, &mut position)?.metadata_length;
     let end = allocation_add(position, usize::try_from(length).map_err(invalid)?)?;
     let header = bytes.get(position..end).ok_or_else(|| invalid("Arrow schema message is truncated"))?;
     arrow_ipc::root_as_message(header).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))

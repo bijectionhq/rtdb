@@ -27,7 +27,8 @@ use super::invalid;
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
-pub(super) const EOS_MARKER: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+pub(super) use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
+use rtdb_columnar::ipc::framing::MessagePrefix;
 
 /// Whether every field of `schema` is encoded directly by the canonical RTDB IPC encoder.
 pub(super) fn supports(schema: &Schema) -> bool {
@@ -231,8 +232,7 @@ pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, me
         return Err(Anomaly::from_code(crate::errors::PATCHED_PAGE_OUTGROWN, "A patched page does not fit the block it replaces"));
     }
     let mut block = Vec::with_capacity(metadata_end + body_end);
-    block.extend_from_slice(&(-1i32).to_le_bytes());
-    block.extend_from_slice(&i32::try_from(metadata_end - 8).map_err(invalid)?.to_le_bytes());
+    block.extend_from_slice(MessagePrefix::new(true, metadata_length - 8).bytes());
     block.extend_from_slice(&metadata);
     block.resize(metadata_end, 0);
     body.write(&mut block).map_err(io_error)?;
@@ -263,16 +263,11 @@ fn io_error(error: io::Error) -> Anomaly {
 /// Frames a FlatBuffer IPC message so the prefix and metadata end on an 8-byte boundary.
 /// Returns the total number of framed bytes written.
 pub(super) fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -> io::Result<usize> {
-    let prefix = if continuation { 8 } else { 4 };
-    let padding = (8 - (metadata.len() + prefix) % 8) % 8;
-    let padded = metadata.len() + padding;
-    if continuation {
-        out.write_all(&(-1i32).to_le_bytes())?;
-    }
-    out.write_all(&i32::try_from(padded).map_err(io::Error::other)?.to_le_bytes())?;
+    let (prefix, padding) = MessagePrefix::padded(metadata.len(), continuation, 8)?;
+    out.write_all(prefix.bytes())?;
     out.write_all(metadata)?;
     out.write_all(&[0; 8][..padding])?;
-    Ok(prefix + padded)
+    Ok(prefix.bytes().len() + metadata.len() + padding)
 }
 
 pub(super) fn message(

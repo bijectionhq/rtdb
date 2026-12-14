@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::ipc::{OwnedStream, RecordSpans};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
-use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -21,7 +21,7 @@ const COLUMN_KEY: &str = "rtdb.fragment.column";
 const NAME_KEY: &str = "rtdb.fragment.name";
 const LOGICAL_KEY: &str = "rtdb.fragment.logical";
 const IPC_ALIGNMENT: usize = 64;
-const IPC_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+use rtdb_columnar::ipc::framing::END_OF_STREAM as IPC_END;
 
 fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>) -> Result<Arc<ArrowField>> {
     let mut metadata = field.metadata().clone();

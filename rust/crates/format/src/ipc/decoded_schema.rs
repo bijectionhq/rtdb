@@ -18,12 +18,14 @@ pub(super) fn adapt(schema: &SchemaRef) -> Result<SchemaRef> {
 }
 
 fn adapt_schema(schema: &SchemaRef, omit_empty_timezone: bool) -> Result<SchemaRef> {
-    let fields = schema.fields().iter().map(|field| {
-        adapt_field(field, 0, FieldPosition::TopLevel, omit_empty_timezone)
-    }).collect::<Result<Vec<_>>>()?;
-    if fields.iter().zip(schema.fields()).all(|(decoded, declared)| Arc::ptr_eq(decoded, declared)) {
-        return Ok(Arc::clone(schema));
+    let mut fields = None;
+    for (index, field) in schema.fields().iter().enumerate() {
+        let adapted = adapt_field(field, 0, FieldPosition::TopLevel, omit_empty_timezone)?;
+        if !Arc::ptr_eq(&adapted, field) {
+            fields.get_or_insert_with(|| schema.fields().to_vec())[index] = adapted;
+        }
     }
+    let Some(fields) = fields else { return Ok(Arc::clone(schema)); };
     Ok(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())))
 }
 
@@ -37,11 +39,25 @@ pub(super) fn adapt_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
 pub(super) fn normalize_native_stream(batch: &RecordBatch) -> Result<RecordBatch> {
     let schema = adapt_schema(batch.schema_ref(), true)?;
     let columns = batch.columns().iter().zip(schema.fields()).map(|(column, field)| {
+        if native_leaf(column.data_type()) && column.data_type() == field.data_type() {
+            return Ok(Arc::clone(column));
+        }
         let data = rebase_stream_array(column.to_data())?;
         retype(data, field.data_type()).map(make_array)
     }).collect::<Result<Vec<_>>>()?;
     let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
     RecordBatch::try_new_with_options(schema, columns, &options).map_err(invalid)
+}
+
+fn native_leaf(ty: &DataType) -> bool {
+    !ty.is_nested() && !matches!(ty, DataType::Dictionary(..) | DataType::RunEndEncoded(..))
+}
+
+pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
+    batch.schema_ref().fields().iter().all(|field| {
+        let ty = field.data_type();
+        native_leaf(ty) && !matches!(ty, DataType::Timestamp(_, Some(zone)) if zone.is_empty())
+    })
 }
 
 pub(super) fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
@@ -177,6 +193,7 @@ fn stream_offsets<T: ArrowNativeType>(count: usize, offsets: impl Iterator<Item 
 
 pub(super) fn with_schema(batch: &RecordBatch, schema: SchemaRef) -> Result<RecordBatch> {
     let columns = schema.fields().iter().zip(batch.columns()).map(|(field, array)| {
+        if array.data_type() == field.data_type() { return Ok(Arc::clone(array)); }
         retype(array.to_data(), field.data_type()).map(make_array)
     }).collect::<Result<Vec<_>>>()?;
     let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));

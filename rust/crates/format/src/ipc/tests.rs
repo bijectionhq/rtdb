@@ -967,3 +967,19 @@ fn funded_encoder_messages_match_the_flight_encoder_byte_for_byte() {
         }
     }
 }
+
+#[test]
+fn native_stream_keeps_monomorphic_batches_under_a_zero_byte_relayout_budget() {
+    use arrow_array::Int64Array;
+
+    let input = RecordBatch::try_from_iter([(
+        "v", Arc::new(Int64Array::from(vec![Some(-7), None, Some(42)])) as ArrayRef,
+    )]).unwrap().slice(1, 2);
+    let input = FundedBatch::admit_raw(input, &MemoryBudget::new(1 << 20)).unwrap();
+    let memory = MemoryBudget::new(0);
+    let normalized = normalize_native_stream_batch(&input, memory.reserve(0).unwrap()).unwrap();
+    assert_eq!(normalized.as_record_batch(), input.as_record_batch());
+    assert!(Arc::ptr_eq(normalized.schema(), input.schema()));
+    assert!(Arc::ptr_eq(normalized.columns()[0].array(), input.columns()[0].array()));
+    assert_eq!(memory.peak_bytes(), 0);
+}

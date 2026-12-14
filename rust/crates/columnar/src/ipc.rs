@@ -15,6 +15,8 @@ use crate::funded::{
     AlignedBlock64, FundedAllocation, FundedBatch, FundedColumn, FundedCustody, visit_data_buffers,
 };
 
+pub mod framing;
+
 /// Funded [`BufferAllocator`] for `arrow-ipc` decoding.
 ///
 /// Every decompressed, realigned, or synthesized empty buffer is allocated in 64-byte aligned

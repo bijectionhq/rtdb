@@ -17,7 +17,7 @@ use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
     FundedBatch, FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
     IidView, build_array_refs, build_funded_column_refs, build_iids,
-    build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type, struct_field_cell,
+    build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type,
     to_field,
 };
 use rtdb_value::{

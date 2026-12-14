@@ -6,8 +6,6 @@ use std::num::TryFromIntError;
 use std::ops::Range;
 use std::sync::Arc;
 
-use arrow_array::ArrayRef;
-use arrow_buffer::Buffer;
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedBatch, FundedColumn};
@@ -16,8 +14,7 @@ use rtdb_value::error::Result;
 use super::{
     decoded_schema, invalid, nulls, read_error,
     read::{
-        OwnedStream, StreamSource, align_ipc_block, decode_schema_message, decode_stream_batch,
-        revalidate_normalized_message, schema_message_metadata,
+        OwnedStream, StreamSource, decode_schema_message, revalidate_normalized_message,
         slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
@@ -602,8 +599,7 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
         let body_end = allocation_add(metadata_end, usize::try_from(block.bodyLength()).map_err(invalid)?)?;
         if body_end > footer_start { return Err(invalid("Arrow block exceeds its data region")); }
         let mut header_start = start;
-        let mut length = inspection_i32(bytes, &mut header_start)?;
-        if length == -1 { length = inspection_i32(bytes, &mut header_start)?; }
+        let length = slice_message_prefix(&bytes[..metadata_end], &mut header_start)?.metadata_length;
         let header_end = allocation_add(header_start, usize::try_from(length).map_err(invalid)?)?;
         if header_end > metadata_end { return Err(invalid("Arrow block header exceeds its metadata")); }
         bound = allocation_add(bound, framed_message_allocation_bound(&bytes[header_start..header_end], &bytes[metadata_end..body_end], metadata_end - start)?)?;
@@ -611,12 +607,6 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     Ok(bound)
 }
 
-pub(super) fn inspection_i32(bytes: &[u8], position: &mut usize) -> Result<i32> {
-    let end = allocation_add(*position, 4)?;
-    let value = i32::from_le_bytes(bytes.get(*position..end).ok_or_else(|| invalid("Arrow IPC prefix is truncated"))?.try_into().map_err(invalid)?);
-    *position = end;
-    Ok(value)
-}
 pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
 pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
 
