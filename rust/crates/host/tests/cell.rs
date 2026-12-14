@@ -1638,12 +1638,9 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 // Setup: one cell, one node, the writer tick stalled at an hour.
 // Actions and assertions:
 // 1. Create D and write on S1, whose members are m1, m2, m3.
-// 2. Fence m2 and m3 as the writer itself (its own key in its own pool, which keepers admit at once), leaving m1
-//    unfenced.
-// 3. A keyed write is sent: m1 may accept it while m2 and m3 answer `Fenced`. Logkeeper answers `Unknown(Append)`,
-//    which RTDB reports `rtdb/log-unavailable` (an outcome-unknown class), never the definite `rtdb/writer-fenced`
-//    "not applied". A definite `Fenced` is only possible when nothing was sent (the writer already broken), and then
-//    nothing of the write is in the history.
+// 2. Delay delivery to m2 and m3, then wait for m1 to accept a keyed write.
+// 3. Fence m2 and m3 as the writer while their appends are still in flight. Logkeeper answers `Unknown(Append)`,
+//    which RTDB reports as the outcome-unknown `rtdb/log-unavailable`.
 // 4. The writer reseals: its fence recovers E across m1, m2 and m3, and E decides whether the batch landed.
 // 5. The retry under the same key answers from the receipt if the batch landed, or applies it if not: exactly once.
 // Must NOT happen: a write reported "not applied" whose batch the reseal recovered; a keyed retry applying twice.
@@ -1665,22 +1662,33 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
 
     let own = cell.certificate(POOL, node.identity().key()).await.unwrap();
     let raw = cell.raw_keeper(&own).unwrap();
-    for member in &genesis.members[1..] {
-        let reply = raw.call(member.keeper, SegRequest::Fence { segment: s1 }).await.unwrap();
-        assert!(!matches!(reply, SegReply::Refused(_)), "the writer fences its own segment at {:?}: {reply:?}", member.keeper);
+    let first_keeper = genesis.members[0].keeper;
+    let before_append = cell.stored(POOL, first_keeper, s1).await.unwrap().unwrap().len();
+    let remaining_keepers = &genesis.members[1..];
+    for member in remaining_keepers {
+        cell.keepers().delay(member.keeper, Duration::from_secs(2));
     }
 
     let key = uuid::Uuid::new_v4().into_bytes();
-    let first = node.put_keyed(db, &[(2, "two")], key).await;
-    let definite = match &first {
-        Ok(()) => panic!("no quorum can acknowledge a write once two of three members are fenced"),
-        Err(error) if error.code.name == "rtdb/writer-fenced" => true,
-        Err(error) => {
-            assert_eq!((error.category(), error.code.name),
-                (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}");
-            false
+    let rows = [(2, "two")];
+    let write = node.put_keyed(db, &rows, key);
+    let fence = async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while cell.stored(POOL, first_keeper, s1).await.unwrap().unwrap().len() <= before_append {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }).await.expect("one keeper accepted the new write");
+        for member in remaining_keepers {
+            // The pending Append already took its delay; let the Fence overtake it.
+            cell.keepers().delay(member.keeper, Duration::ZERO);
+            let reply = raw.call(member.keeper, SegRequest::Fence { segment: s1 }).await.unwrap();
+            assert!(!matches!(reply, SegReply::Refused(_)), "the writer fences its own segment at {:?}: {reply:?}", member.keeper);
         }
     };
+    let (first, ()) = tokio::join!(write, fence);
+    let error = first.expect_err("the two fenced keepers cannot acknowledge the write");
+    assert_eq!((error.category(), error.code.name),
+        (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}");
 
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -1704,10 +1712,6 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }).await.expect("the recovered writer serves the keyed retry");
-    if definite {
-        assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
-    }
-
     // The reseal the failed call triggers decides what landed; the retry under the same key settles the rest.
     let mut landed = false;
     for _ in 0..100 {
