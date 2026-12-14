@@ -2,7 +2,7 @@
 
 use super::*;
 
-const TAG: &[u8] = b"rtdb/head-annex/v10\0";
+const TAG: &[u8] = b"rtdb/head-annex/v10";
 const FLOOR_TIME: u16 = 1 << 0;
 const FLOOR_LSN: u16 = 1 << 1;
 const CEILING: u16 = 1 << 2;
@@ -16,6 +16,7 @@ const CONTROL: u16 = 1 << 9;
 const PENDING_APPEND: u16 = 1 << 10;
 const KNOWN: u16 = (1 << 11) - 1;
 const MAX_BYTES: usize = 238;
+const _: () = assert!(TAG.len() + 219 <= MAX_BYTES);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -162,7 +163,7 @@ mod tests {
             control_digest: Some(ControlDigest { kind: ControlKind::Standing, digest: [5; 32] }),
             ..HeadAnnex::default()
         };
-        for kind in [ControlKind::Standing, ControlKind::Move, ControlKind::Terminal] {
+        for kind in [ControlKind::Standing, ControlKind::Move, ControlKind::Terminal, ControlKind::Resume] {
             let annex = HeadAnnex { control_digest: Some(ControlDigest { kind, digest: [5; 32] }), ..annex.clone() };
             let bytes = annex.encode();
             assert_eq!(bytes.len(), 238);

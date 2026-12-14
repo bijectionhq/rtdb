@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/log/src/head_annex/bounded.rs"],
+      "require": {
+        "the bounded annex prefix is at most 19 bytes and the total budget stays at 238": "const TAG: &\\[u8\\] = b\"[a-z0-9/-]{1,19}\";[\\s\\S]*?const MAX_BYTES: usize = 238;\\s*const _: \\(\\) = assert!\\(TAG\\.len\\(\\) \\+ 219 <= MAX_BYTES\\);"
+      }
+    }
+  ]
+}

@@ -5697,6 +5697,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_bounded_head_annex_rejects_an_oversized_prefix(self):
+        self.check_rejected_replacements(
+            "head-annex-budget",
+            "the bounded annex prefix is at most 19 bytes and the total budget stays at 238",
+            'b"rtdb/head-annex/v10"',
+            ('b"rtdb/head-annex/v10\\0"', 'b"rtdb/head-annex/v100"'),
+        )
+
     def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
         shell = "standing"
         ended = ("let Self::Live { service, quarantine } = self else {\n"

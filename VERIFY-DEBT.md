@@ -6959,3 +6959,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-cell --lib a_keeper_move_fence_refuses_fresh_terminal_seal_before_staging_evidence`.
 - The serialized synthetic `TerminalDecision::Moved` variant is gone by design. Recheck the new route-proven departure control and adoption replay after a quarantine amendment.
+
+## PC-D18 Wave 3 review · bounded head annex
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib bounded_annex_has_238_bytes_with_every_section_present` and the `test_bounded_head_annex_rejects_an_oversized_prefix` source mutants.
+- Qualify the 19-byte private prefix and the exact 238-byte maximum alongside the existing bounded annex goldens.

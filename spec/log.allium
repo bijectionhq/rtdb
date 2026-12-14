@@ -404,6 +404,7 @@ invariant DeclaredLossCoversSuffix {
 -- An annex conflict invalidates the prepared Park.
 -- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
+-- Its prefix is 19 bytes, leaving 219 bytes for flags and the simultaneous maximum of all sections.
 -- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.
 
 -- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
