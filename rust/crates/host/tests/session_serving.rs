@@ -600,9 +600,10 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
     for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
         let refused = writer.query().admit(at, now(), &cancellation).await.err().unwrap();
-        assert_eq!(refused.code.name, "rtdb/history-window");
-        assert_eq!(refused.category(), AnomalyCategory::Incorrect);
-        assert_eq!(refused.context["earliest-system-time"], floor.0);
+        assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+        let position = refused.context["position"].as_u64().unwrap();
+        let floor = refused.context["floor"].as_u64().unwrap();
+        assert!(position < floor && floor <= second.basis.position());
     }
 }
 
@@ -641,7 +642,9 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     assert!(seat.maintenance().history_floor().await.unwrap() > first.system_time);
 
     let refused = writer.query().admit(ReadSelector::exact(page.basis), now(), &cancellation).await.err().unwrap();
-    assert_eq!(refused.code.name, "rtdb/history-window");
+    assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(refused.context["position"], page.basis.position());
+    assert!(refused.context["floor"].as_u64().unwrap() > page.basis.position());
 }
 
 #[tokio::test]
