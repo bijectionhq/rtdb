@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::KEEPERS_POOL;
-use rtdb_identity::network_caps::{GOSSIP_ALPN, GossipListener};
+use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
-use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
+use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -237,53 +237,39 @@ pub async fn read_frame<T: for<'de> Deserialize<'de>>(stream: &mut (impl AsyncRe
     crate::peer_protocol::read_frame(stream, CELL_PEER_PROTOCOL).await
 }
 
-/// Admits the verified identity for the same lifetime as the TLS channel that proved it.
-pub fn admit_tls_peer(
-    stream: NetStream, trust: &Trust, wall: Arc<dyn WallClock>, usage: Usage,
-) -> Result<(NetStream, Certified)> {
-    stream.peer_addr().require_member_family()?;
-    stream.admit_peer_lifetime(wall, |stream, now| {
-        let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
-        let peer = trust.verify(chain, now, usage)?;
-        let not_after = peer.not_after;
-        Ok((peer, not_after))
-    })
-}
-
 /// Dials peers with this process's certificate.
 #[derive(Clone)]
 pub struct Dialer {
     network: Arc<dyn Network>,
     config: Arc<ClientConfig>,
-    identity: NodeIdentity,
+    admission: CellAdmission,
     timeout: Duration,
-    wall: Arc<dyn WallClock>,
 }
 
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
     pub fn new(network: Arc<dyn Network>, identity: NodeIdentity, timeout: Duration, wall: Arc<dyn WallClock>) -> Result<Self> {
         let config = identity.client_config(PeerPolicy::Cell(identity.scope().cell))?;
-        Ok(Self { network, config, identity, timeout, wall })
+        Ok(Self { network, config, admission: CellAdmission::new(identity, wall), timeout })
     }
 
-    pub fn identity(&self) -> &NodeIdentity { &self.identity }
+    pub fn identity(&self) -> &NodeIdentity { self.admission.identity() }
+
+    fn wall(&self) -> &dyn WallClock { self.admission.wall().as_ref() }
 
     pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> { self.network.monotonic() }
 
-    /// A verified channel to `addr`, and the identity its certificate names.
-    async fn dial(&self, addr: &str) -> Result<(NetStream, Certified)> {
+    /// An admitted channel to a verified peer of this cell at `addr`.
+    async fn dial(&self, addr: &str) -> Result<CellChannel> {
         self.dial_with(addr, self.config.clone()).await
     }
 
-    async fn dial_with(&self, addr: &str, config: Arc<ClientConfig>) -> Result<(NetStream, Certified)> {
+    async fn dial_with(&self, addr: &str, config: Arc<ClientConfig>) -> Result<CellChannel> {
         timeout(self.network.monotonic().as_ref(), self.timeout, async {
             let stream = dial_name(self.network.as_ref(), addr, self.timeout).await?;
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
             let stream = stream.secure_client(name, config, self.timeout).await?;
-            let (stream, peer) = admit_tls_peer(stream, self.identity.trust(), Arc::clone(&self.wall), Usage::Server)?;
-            if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
-            Ok((stream, peer))
+            self.admission.admit(stream, Usage::Server)
         }).await.ok_or_else(|| unreachable(addr))?
     }
 
@@ -292,20 +278,21 @@ impl Dialer {
     /// control pool. Refused unless this dialer holds a control-pool identity and the peer is the cell's control
     /// process and agreed to `h2`.
     pub async fn dial_operator_http2(&self, addr: &str) -> Result<NetStream> {
-        if !self.identity.scope().is_control() {
+        if !self.identity().scope().is_control() {
             return Err(unauthenticated());
         }
-        let (stream, peer) = self.dial_alpn(addr, "h2").await?;
-        if !admits_operator_http2(&peer.scope, &self.identity.scope()) {
+        let channel = self.dial_alpn(addr, "h2").await?;
+        if !admits_operator_http2(&channel.peer().scope, &self.identity().scope()) {
             return Err(unauthenticated());
         }
-        Ok(stream)
+        Ok(channel.into_stream())
     }
 
     /// Sends one request and reads its answer.
     pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, Certified)> {
-        let (stream, peer) = self.dial(addr).await?;
-        Ok((self.exchange(stream, addr, request).await?, peer))
+        let channel = self.dial(addr).await?;
+        let peer = channel.peer().clone();
+        Ok((self.exchange(channel, addr, request).await?, peer))
     }
 
     pub(crate) async fn request_writer_peer(
@@ -314,12 +301,12 @@ impl Dialer {
         use crate::lifecycle::dispatch_unavailable;
 
         let addr = member.addr();
-        let (stream, peer) = budget.run(self.dial(addr)).await.ok_or_else(dispatch_unavailable)??;
-        if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+        let channel = budget.run(self.dial(addr)).await.ok_or_else(dispatch_unavailable)??;
+        if !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
             return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The selected member changed; retry"));
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
-        budget.run(self.exchange(stream, addr, request)).await
+        budget.run(self.exchange(channel, addr, request)).await
             .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
             .map_err(Anomaly::with_prior_use_unknown)
     }
@@ -330,21 +317,22 @@ impl Dialer {
         use crate::membership::{ControlQuery, Membership};
 
         let addr = member.addr();
-        let (stream, peer) = self.dial(addr).await?;
+        let channel = self.dial(addr).await?;
+        let peer = channel.peer();
         if peer.role != PoolRole::Member || !peer.scope.is_control() || peer.node.to_string() != member.node().as_str() {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
         }
-        let current = Membership::resolve_control(records, self.wall.as_ref(), ControlQuery::Exact(member.node())).await?;
-        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(crate::wall_millis(self.wall.as_ref()))) {
+        let current = Membership::resolve_control(records, self.wall(), ControlQuery::Exact(member.node())).await?;
+        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(crate::wall_millis(self.wall()))) {
             return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The control registration changed during peer admission"));
         }
-        self.exchange(stream, addr, request).await
+        self.exchange(channel, addr, request).await
     }
 
-    async fn exchange(&self, mut stream: NetStream, addr: &str, request: &Request) -> Result<Answer> {
+    async fn exchange(&self, mut channel: CellChannel, addr: &str, request: &Request) -> Result<Answer> {
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
-            write_frame(&mut stream, request).await?;
-            read_frame(&mut stream).await
+            write_frame(&mut channel, request).await?;
+            read_frame(&mut channel).await
         }).await.ok_or_else(|| unreachable(addr))?
     }
 
@@ -356,11 +344,11 @@ impl Dialer {
         budget: crate::lifecycle::DispatchBudget,
     ) -> Result<NetStream> {
         let addr = member.addr();
-        let (stream, peer) = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
-        if !peer.scope.same_pool(&self.identity.scope()) || !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+        let channel = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
+        if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
-        budget.run(self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
+        budget.run(self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
             .await.ok_or_else(|| unreachable(addr))?
     }
 
@@ -370,53 +358,54 @@ impl Dialer {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
     ) -> Result<NetStream> {
-        if !follower.live_at(crate::wall_millis(self.wall.as_ref())) {
+        if !follower.live_at(crate::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         let addr = follower.addr();
-        let (stream, peer) = self.dial_alpn(addr, ADAPTER_ALPN).await?;
-        if !follower.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+        let channel = self.dial_alpn(addr, ADAPTER_ALPN).await?;
+        if !follower.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
-        self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
+        self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
     }
 
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
     pub async fn open_ingress_http2(&self, pool: &rtdb_value::names::PoolName, member: &crate::rank::Candidate) -> Result<NetStream> {
-        if !self.identity.scope().is_ingress() {
+        if !self.identity().scope().is_ingress() {
             return Err(unauthenticated());
         }
-        let (stream, peer) = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
+        let channel = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
+        let peer = channel.peer();
         if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
             || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
         {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
-        Ok(stream)
+        Ok(channel.into_stream())
     }
 
-    async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<(NetStream, Certified)> {
+    async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<CellChannel> {
         let mut config = self.config.clone();
         Arc::make_mut(&mut config).alpn_protocols = vec![alpn.as_bytes().to_vec()];
-        let (stream, peer) = self.dial_with(addr, config).await?;
-        if stream.alpn_protocol() != Some(alpn.as_bytes()) {
+        let channel = self.dial_with(addr, config).await?;
+        if channel.alpn_protocol() != Some(alpn.as_bytes()) {
             return Err(Anomaly::from_code(crate::errors::PROTOCOL_MISMATCH, format!("The peer did not negotiate {alpn}")));
         }
-        Ok((stream, peer))
+        Ok(channel)
     }
 
     async fn open(
         &self,
-        mut stream: NetStream,
+        mut channel: CellChannel,
         addr: &str,
         alpn: &str,
         opening: &(impl Serialize + Sync),
     ) -> Result<NetStream> {
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
-            crate::peer_protocol::write_frame(&mut stream, alpn, opening).await?;
-            crate::peer_protocol::read_frame::<Result<()>>(&mut stream, alpn).await?
+            crate::peer_protocol::write_frame(&mut channel, alpn, opening).await?;
+            crate::peer_protocol::read_frame::<Result<()>>(&mut channel, alpn).await?
         }).await.ok_or_else(|| unreachable(addr))??;
-        Ok(stream)
+        Ok(channel.into_stream())
     }
 
     /// Sends one typed admin request and returns its typed [`crate::admin::Reply`].
@@ -444,14 +433,14 @@ pub trait ExtensionProtocol: Send + Sync {
     fn alpn(&self) -> &'static str;
 
     async fn serve(
-        &self, own: &PoolAddress, peer: &Certified, stream: NetStream, monotonic: &dyn rtdb_effects::Monotonic,
+        &self, own: &PoolAddress, channel: CellChannel, monotonic: &dyn rtdb_effects::Monotonic,
     ) -> Result<()>;
 }
 
-/// What a process does with one verified request.
+/// What a process does with one verified request on the admitted channel that carried it.
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
-    async fn handle(&self, peer: Certified, request: Request, stream: NetStream);
+    async fn handle(&self, request: Request, channel: CellChannel);
 
     fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<NetStream>> { None }
 
@@ -482,6 +471,7 @@ pub async fn serve(
     handler: Arc<dyn Handler>,
     cancellation: CancellationToken,
 ) -> Result<()> {
+    let admission = CellAdmission::new(identity.clone(), Arc::clone(&wall));
     let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
     if identity.scope().is_control() && handler.operator_http2().is_some() {
         Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
@@ -518,7 +508,7 @@ pub async fn serve(
     let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
     let pool = Pool::new(identity.scope().pool());
     listening.run(move |stream| {
-        let (identity, wall, handler) = (identity.clone(), wall.clone(), handler.clone());
+        let (identity, admission, wall, handler) = (identity.clone(), admission.clone(), wall.clone(), handler.clone());
         let (pool, gossip_slots, monotonic, gossip) = (pool.clone(), gossip_slots.clone(), monotonic.clone(), gossip.clone());
         async move {
             if stream.alpn_protocol() == Some(GOSSIP_ALPN) {
@@ -531,56 +521,55 @@ pub async fn serve(
                 return;
             }
             let accepted = async {
-                let (mut stream, peer) = admit_tls_peer(stream, identity.trust(), wall, Usage::Client)?;
-                if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
-                if stream.alpn_protocol() == Some(b"h2") {
-                    if admits_operator_http2(&identity.scope(), &peer.scope)
+                let mut channel = admission.admit(stream, Usage::Client)?;
+                if channel.alpn_protocol() == Some(b"h2") {
+                    if admits_operator_http2(&identity.scope(), &channel.peer().scope)
                         && let Some(incoming) = handler.operator_http2()
                     {
-                        let _ = incoming.try_send(stream);
+                        let _ = incoming.try_send(channel.into_stream());
                     }
                     return Ok(());
                 }
-                if stream.alpn_protocol() == Some(INGRESS_ALPN.as_bytes()) {
+                if channel.alpn_protocol() == Some(INGRESS_ALPN.as_bytes()) {
                     let scope = identity.scope();
-                    if !admits_ingress_http2(&scope, &peer) {
+                    if !admits_ingress_http2(&scope, channel.peer()) {
                         return Err(open_forbidden());
                     }
                     let pool = rtdb_value::names::PoolName::try_from(scope.pool().to_owned())?;
                     let ingress = handler.ingress_http2().ok_or_else(open_forbidden)?;
-                    return ingress.accept_cell_ingress(stream, pool);
+                    return ingress.accept_cell_ingress(channel.into_stream(), pool);
                 }
-                if peer.scope.is_ingress() || identity.scope().is_ingress() {
+                if channel.peer().scope.is_ingress() || identity.scope().is_ingress() {
                     return Err(open_forbidden());
                 }
-                let expires = stream.peer_deadline().expect("peer admission supplies an expiry");
+                let expires = channel.deadline();
                 let handling = async {
-                    let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
-                    match alpn {
+                    let alpn = channel.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok()).map(str::to_owned);
+                    match alpn.as_deref() {
                         Some(ADAPTER_ALPN) => {
-                            let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
-                            let admitted = if admits_adapter(&identity.scope(), &peer) {
-                                handler.admit_adapter(&peer).await
+                            let open: AdapterOpen = read_open(&mut channel, ADAPTER_ALPN, monotonic.as_ref()).await?;
+                            let admitted = if admits_adapter(&identity.scope(), channel.peer()) {
+                                handler.admit_adapter(channel.peer()).await
                             } else {
                                 Err(open_forbidden())
                             };
-                            let session = answer_open(&mut stream, ADAPTER_ALPN, admitted).await?;
-                            return session.serve(stream, open.proof, open.client_addr);
+                            let session = answer_open(&mut channel, ADAPTER_ALPN, admitted).await?;
+                            return session.serve(channel.into_stream(), open.proof, open.client_addr);
                         }
                         Some(alpn) => {
                             let protocol = handler.extension_protocols().iter().find(|protocol| protocol.alpn() == alpn)
                                 .ok_or_else(open_forbidden)?;
-                            return protocol.serve(&identity.scope(), &peer, stream, monotonic.as_ref()).await;
+                            return protocol.serve(&identity.scope(), channel, monotonic.as_ref()).await;
                         }
                         None => {}
                     }
-                    let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
+                    let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut channel))
                         .await.ok_or_else(unauthenticated)??;
-                    if !admits(&identity.scope(), &peer, &request) {
+                    if !admits(&identity.scope(), channel.peer(), &request) {
                         let refusal = Anomaly::from_code(crate::errors::PEER_SCOPE, "This peer's pool may not send this request");
-                        return write_frame(&mut stream, &Answer::refused(&refusal)).await;
+                        return write_frame(&mut channel, &Answer::refused(&refusal)).await;
                     }
-                    handler.handle(peer, request, stream).await;
+                    handler.handle(request, channel).await;
                     Ok::<_, Anomaly>(())
                 };
                 tokio::select! {
@@ -597,13 +586,13 @@ pub async fn serve(
 }
 
 pub(crate) async fn read_open<T: serde::de::DeserializeOwned>(
-    stream: &mut NetStream, alpn: &str, clock: &dyn rtdb_effects::Monotonic,
+    stream: &mut (impl AsyncRead + Unpin + Send), alpn: &str, clock: &dyn rtdb_effects::Monotonic,
 ) -> Result<T> {
     timeout(clock, REQUEST_WITHIN, crate::peer_protocol::read_frame(stream, alpn))
         .await.ok_or_else(unauthenticated)?
 }
 
-async fn answer_open<T: Send>(stream: &mut NetStream, alpn: &str, admitted: Result<T>) -> Result<T> {
+async fn answer_open<T: Send>(stream: &mut (impl AsyncWrite + Unpin + Send), alpn: &str, admitted: Result<T>) -> Result<T> {
     let reply: Result<()> = admitted.as_ref().map(|_| ()).map_err(Clone::clone);
     crate::peer_protocol::write_frame(stream, alpn, &reply).await?;
     admitted
@@ -923,7 +912,7 @@ mod tests {
     impl Handler for GossipOnly {
         fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.0) }
 
-        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
+        async fn handle(&self, _: Request, _: CellChannel) {
             panic!("The transport must refuse this request before dispatch");
         }
     }
@@ -994,10 +983,10 @@ mod tests {
 
         #[async_trait::async_trait]
         impl Handler for RecoveryFrames {
-            async fn handle(&self, _: Certified, request: Request, mut stream: NetStream) {
+            async fn handle(&self, request: Request, mut channel: CellChannel) {
                 assert!(matches!(request, Request::FenceRecovery(_)));
                 self.framed.fetch_add(1, Ordering::SeqCst);
-                write_frame(&mut stream, &Answer::FenceRecovery(
+                write_frame(&mut channel, &Answer::FenceRecovery(
                     crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed,
                 )).await.unwrap();
             }
@@ -1109,9 +1098,9 @@ mod tests {
             listener, clock.clone(), server.clone(), wall.clone(), Arc::new(GossipOnly::default()), cancel.clone(),
         ));
         let good = Dialer::new(net.clone(), client.clone(), REQUEST_WITHIN, wall.clone()).unwrap();
-        let (stream, _) = good.dial(&addr).await.unwrap();
-        assert!(!stream.peer_chain().unwrap().is_empty());
-        drop(stream);
+        let channel = good.dial(&addr).await.unwrap();
+        assert_eq!(channel.peer().node, server.certified().node);
+        drop(channel);
         let expired_client = Dialer::new(net.clone(), client, REQUEST_WITHIN, expired.clone()).unwrap();
         assert!(expired_client.dial(&addr).await.is_err());
         cancel.cancel();

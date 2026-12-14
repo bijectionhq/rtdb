@@ -40,8 +40,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await",
-        "the framed TLS dial independently checks the cell": "if peer\\.scope\\.cell != self\\.identity\\.scope\\(\\)\\.cell \\{ return Err\\(unauthenticated\\(\\)\\); \\}"
+        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await"
       }
     },
     {
@@ -325,6 +324,14 @@
       ],
       "require": {
         "a canonical request carries a fence submit's lineage name with its fence writes": "submission\\.submit\\.fence_lineage = fence_lineage;\\s*if !submission\\.submit\\.fence_lineage_matches_writes\\(\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/network_caps/cell.rs"
+      ],
+      "require": {
+        "the framed TLS dial independently checks the cell": "if peer\\.scope\\.cell != own\\.cell \\{\\s*return Err\\(invalid\\(\\\"The Cell peer certificate names another cell\\\"\\)\\);"
       }
     }
   ]

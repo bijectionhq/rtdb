@@ -19,6 +19,8 @@ impl ExtensionPayload {
     }
 
     pub(super) fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }
+
+    pub(crate) fn family(&self) -> &str { &self.family }
 }
 
 mod base64_payload {

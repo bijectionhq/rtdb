@@ -3,6 +3,7 @@ pub mod actor;
 pub mod admin;
 pub mod authorization;
 pub mod capability;
+pub mod operator;
 pub mod receipt_namespace;
 pub mod rights;
 pub mod rotation;

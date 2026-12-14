@@ -6,6 +6,7 @@
 
 mod balancer;
 mod copy_export;
+mod framed;
 mod fence_recovery;
 pub(crate) use copy_export::CopyAttachPermit;
 use std::collections::BTreeSet;
@@ -17,10 +18,10 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_format::census::CensusRegister;
-use rtdb_identity::{Certified, PoolRole};
+use rtdb_identity::{Certified, network_caps::{CellChannel, ControlOperator}};
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, principal_revocation::PrincipalRevocations, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -160,63 +161,29 @@ pub struct CopyExportProof {
     pub signed_chain: Vec<u8>,
 }
 
-/// The one request admitted by the certificate already authenticated on the framed channel.
-struct FramedAdmin {
-    operator: FramedOperator,
-    request: Request,
-}
-
+/// One framed Admin request admitted by [`rtdb_trust::operator::authorize`] for the operator its channel proved.
+/// The desk caller, generated receipts and the audit all use the permit's stable actor.
 struct FramedOperator {
-    peer: Certified,
+    permit: rtdb_trust::operator::Permit,
     caller: CallerScope,
 }
 
 struct FramedAdminRelease(crate::peer_protocol::PreparedFrame<'static>);
 
 impl FramedAdminRelease {
-    async fn write(self, stream: &mut rtdb_net::NetStream) -> Result<()> {
-        self.0.write(stream).await
-    }
-}
-
-impl FramedAdmin {
-    fn authorize(cell: &Cell, peer: Certified, request: Request, now: WallTime) -> Result<Self> {
-        if peer.scope.cell.as_str() != cell.as_str() || !peer.scope.is_control() || peer.role != PoolRole::Member {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The operator is not a certified control member of this cell"));
-        }
-        let caller = CallerScope::Control { principal: format!("control-peer.{}.{}", peer.scope.cell, peer.node) };
-        let operator = FramedOperator { peer, caller };
-        operator.require_live(now)?;
-        Ok(Self { operator, request })
+    async fn write(self, channel: &mut CellChannel) -> Result<()> {
+        self.0.write(channel).await
     }
 }
 
 impl FramedOperator {
-    fn require_live(&self, now: WallTime) -> Result<()> {
-        if now >= WallTime::from_system_time(self.peer.not_after) {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The control peer certificate has expired"));
-        }
-        Ok(())
-    }
-
-    fn revocation_principal(&self) -> [u8; 32] {
-        let cell = self.peer.scope.cell.as_str().as_bytes();
-        Sha256::new_with_prefix(b"rtdb.authz/framed-control-member/v1\0")
-            .chain_update((cell.len() as u64).to_be_bytes())
-            .chain_update(cell)
-            .chain_update(self.peer.node.as_uuid().as_bytes())
-            .finalize().into()
-    }
-
-    fn require_unrevoked(&self, accepted: &PrincipalRevocations) -> Result<()> {
-        if accepted.cell() != self.peer.scope.cell.as_str() || accepted.get(&self.revocation_principal()).is_some() {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The control peer's authority is not current"));
-        }
-        Ok(())
+    fn admit(permit: rtdb_trust::operator::Permit) -> Self {
+        let caller = CallerScope::Control { principal: permit.actor().principal() };
+        Self { permit, caller }
     }
 
     fn receipt_key(&self, now: WallTime) -> Result<(i64, ReceiptKey)> {
-        self.require_live(now)?;
+        self.permit.require_live(now)?;
         let now = now.as_millis();
         Ok((now, ReceiptKey {
             issued_at_millis: now, principal: self.caller.principal().to_owned(), key: Uuid::new_v4().to_string(),
@@ -224,7 +191,8 @@ impl FramedOperator {
     }
 
     fn audience(&self, additional: Option<TenantSelectors>) -> Result<TenantSelectors> {
-        let creator = TenantSelector::CapabilityKey { cell: self.peer.scope.cell.clone(), key_digest: self.peer.key };
+        let actor = self.permit.actor();
+        let creator = TenantSelector::CapabilityKey { cell: actor.cell().clone(), key_digest: actor.proved_key() };
         TenantSelectors::provision(creator, additional)
     }
 }
@@ -849,24 +817,27 @@ impl ControlPlane {
         Ok(now)
     }
 
-    async fn handle_framed_admin(&self, peer: Certified, request: Request) -> Result<FramedAdminRelease> {
-        let FramedAdmin { operator, request } = FramedAdmin::authorize(&self.control.cell, peer, request, self.wall.now())?;
+    async fn handle_framed_admin(&self, operator: ControlOperator, request: Request) -> Result<FramedAdminRelease> {
+        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
+        let (actor, operation) = (framed::actor(&operator), framed::operation(&request));
+        let permit = self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())
+        }).await?;
+        let operator = FramedOperator::admit(permit);
         let budget = if matches!(&request, Request::RebuildFenceRegisters { .. }) {
             DispatchBudget::until(tokio::time::Instant::now() + fence_recovery::FENCE_RECOVERY_BUDGET)
         } else {
             DispatchBudget::standard()
         };
-        self.require_framed_operator(&operator).await?;
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), ?request, "Admin request");
-        let writes = request.mutates();
+        let writes = operator.permit.writes();
         let answer = match self.execute_framed_admin(&operator, request, budget).await {
             Ok(reply) => Answer::Admin(reply),
             Err(error) => Answer::refused(&error),
         };
         let prepared = crate::peer_protocol::PreparedFrame::encode(peer::CELL_PEER_PROTOCOL, &answer);
         self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
-            operator.require_live(self.wall.now())?;
-            operator.require_unrevoked(current)?;
+            operator.permit.advance(current, self.wall.now())?;
             prepared.map(FramedAdminRelease)
         }).await.map_err(|error| {
             if writes { error.with_prior_use_unknown() } else { error }
@@ -874,10 +845,9 @@ impl ControlPlane {
     }
 
     async fn require_framed_operator(&self, operator: &FramedOperator) -> Result<()> {
-        operator.require_live(self.wall.now())?;
+        operator.permit.require_live(self.wall.now())?;
         self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
-            operator.require_live(self.wall.now())?;
-            operator.require_unrevoked(current)
+            operator.permit.advance(current, self.wall.now())
         }).await
     }
 
@@ -1513,7 +1483,8 @@ impl Handler for ControlHandler {
         Some(&self.operator_http2)
     }
 
-    async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
+    async fn handle(&self, request: peer::Request, mut channel: CellChannel) {
+        let peer = channel.peer().clone();
         let answer = match request {
             peer::Request::CreateInstallation { order, request } => match boxed_send(self.create_installation(peer, order, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
@@ -1562,15 +1533,19 @@ impl Handler for ControlHandler {
                 Err(error) => Answer::refused(&error),
             },
             peer::Request::Admin(request) => {
-                let _ = match boxed_send(self.plane.handle_framed_admin(peer, request)).await {
-                    Ok(release) => release.write(&mut stream).await,
-                    Err(error) => peer::write_frame(&mut stream, &Answer::refused(&error)).await,
+                let admitted = match channel.control_operator() {
+                    Ok(operator) => boxed_send(self.plane.handle_framed_admin(operator, request)).await,
+                    Err(_) => Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The operator is not a certified control member of this cell")),
+                };
+                let _ = match admitted {
+                    Ok(release) => release.write(&mut channel).await,
+                    Err(error) => peer::write_frame(&mut channel, &Answer::refused(&error)).await,
                 };
                 return;
             }
             _ => Answer::refused(&Anomaly::from_code(crate::errors::NOT_A_NODE, "The control process answers operator requests")),
         };
-        let _ = peer::write_frame(&mut stream, &answer).await;
+        let _ = peer::write_frame(&mut channel, &answer).await;
     }
 }
 
@@ -1578,65 +1553,33 @@ impl Handler for ControlHandler {
 mod tests {
     use super::*;
 
-    fn certified_operator(node: u128, cell: &str) -> Certified {
-        Certified {
-            node: rtdb_value::names::NodeId::new(Uuid::from_u128(node)).unwrap(),
-            scope: rtdb_identity::PoolAddress::control(cell).unwrap(),
-            role: PoolRole::Member,
-            not_after: std::time::UNIX_EPOCH + Duration::from_secs(2),
-            key: [0x51; 32],
-        }
+    fn admitted(node: u8, key: u8) -> FramedOperator {
+        let cell = CellName::try_from("cell-one".to_owned()).unwrap();
+        let actor = framed::fixture_actor(cell.clone(), node, key, WallTime::from_micros(2_000_000));
+        let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
+        let accepted = rtdb_value::principal_revocation::PrincipalRevocations::empty(cell.to_string());
+        let permit = rtdb_trust::operator::authorize(
+            &cell, actor, framed::operation(&request), &accepted, WallTime::from_micros(1_000_000),
+        ).unwrap();
+        FramedOperator::admit(permit)
     }
 
     #[test]
     fn framed_admin_uses_one_certified_caller_for_the_move_and_its_receipt() {
         use rtdb_value::tenant::TenantMember;
 
-        let cell = Cell::new("cell-one");
         let now = WallTime::from_micros(1_000_000);
-        let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
-        let peer = certified_operator(81, cell.as_str());
-        let admitted = FramedAdmin::authorize(&cell, peer.clone(), request.clone(), now).ok().unwrap();
-        let other = FramedAdmin::authorize(&cell, certified_operator(82, cell.as_str()), request.clone(), now).ok().unwrap();
-        let (_, receipt) = admitted.operator.receipt_key(now).unwrap();
-        assert_eq!(admitted.request, request);
-        assert_eq!(receipt.principal, admitted.operator.caller.principal());
-        assert_ne!(receipt.principal, other.operator.caller.principal());
-        assert_ne!(admitted.operator.revocation_principal(), other.operator.revocation_principal());
+        let (operator, other) = (admitted(0x81, 0x51), admitted(0x82, 0x51));
+        let (_, receipt) = operator.receipt_key(now).unwrap();
+        assert_eq!(receipt.principal, operator.caller.principal());
+        assert_ne!(receipt.principal, other.caller.principal());
         rtdb_store::register::check_component(&receipt.principal).unwrap();
-        let audience = admitted.operator.audience(None).unwrap();
-        assert!(audience.admits(&peer.scope.cell, TenantMember::CapabilityKey { cell: &peer.scope.cell, key_digest: peer.key }));
-        assert!(!audience.admits(&peer.scope.cell, TenantMember::Local("operator")));
-
-        let mut renewed = peer;
-        renewed.key = [0x52; 32];
-        let renewed = FramedAdmin::authorize(&cell, renewed, request, now).ok().unwrap();
-        assert_eq!(renewed.operator.caller, admitted.operator.caller);
-        assert_eq!(renewed.operator.revocation_principal(), admitted.operator.revocation_principal());
-    }
-
-    #[test]
-    fn wrong_cell_expired_and_revoked_framed_operators_have_no_live_admission() {
-        use rtdb_value::principal_revocation::TerminalPrincipalRevocation;
-
-        let cell = Cell::new("cell-one");
-        let now = WallTime::from_micros(1_000_000);
-        let expires = WallTime::from_micros(2_000_000);
-        let request = Request::Resolve { name: "orders".into() };
-        let peer = certified_operator(81, cell.as_str());
-        let mut data = peer.clone();
-        data.scope = rtdb_identity::PoolAddress::new(cell.as_str(), "blue").unwrap();
-        for (peer, time) in [(certified_operator(81, "foreign"), now), (data, now), (peer.clone(), expires)] {
-            let error = FramedAdmin::authorize(&cell, peer, request.clone(), time).err().unwrap();
-            assert_eq!(error.code, crate::errors::ACCESS_DENIED);
-        }
-        let admitted = FramedAdmin::authorize(&cell, peer, request, now).ok().unwrap();
-        assert!(admitted.operator.receipt_key(expires).is_err());
-        let empty = PrincipalRevocations::empty(cell.to_string());
-        admitted.operator.require_unrevoked(&empty).unwrap();
-        let mut current = empty;
-        current.observe(TerminalPrincipalRevocation::new(cell.to_string(), admitted.operator.revocation_principal(), Uuid::from_u128(1)).unwrap()).unwrap();
-        assert_eq!(admitted.operator.require_unrevoked(&current).unwrap_err().code, crate::errors::ACCESS_DENIED);
+        let cell = CellName::try_from("cell-one".to_owned()).unwrap();
+        let audience = operator.audience(None).unwrap();
+        assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [0x51; 32] }));
+        assert!(!audience.admits(&cell, TenantMember::Local("operator")));
+        assert_eq!(admitted(0x81, 0x52).caller, operator.caller);
+        assert!(operator.receipt_key(WallTime::from_micros(2_000_000)).is_err());
     }
 
     #[test]

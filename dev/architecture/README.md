@@ -148,7 +148,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 The member transport consumes the passive address contract from `logkeeper-proto` and maps its refusals to RTDB's error kinds.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
 Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
-`rtdb-identity::network_caps` issues scoped capabilities for telemetry, cloud credential and object transport, and membership gossip.
+`rtdb-identity::network_caps` issues scoped capabilities for telemetry, cloud credential and object transport, membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.

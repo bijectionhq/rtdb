@@ -110,7 +110,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;[\\s\\S]*?if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\.as_ref\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(stream, addr, request\\)\\.await"
+        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let channel = self\\.dial\\(addr\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(channel, addr, request\\)\\.await"
       }
     },
     {
@@ -198,8 +198,8 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await",
-        "a writer adapter opening is sent only to the selected fresh same-pool writer": "async fn open_writer_adapter\\([\\s\\S]*?budget\\.run\\(self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\)[\\s\\S]*?if !peer\\.scope\\.same_pool\\(&self\\.identity\\.scope\\(\\)\\) \\|\\| !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*budget\\.run\\(self\\.open\\(stream, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\)"
+        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await",
+        "a writer adapter opening is sent only to the selected fresh same-pool writer": "async fn open_writer_adapter\\([\\s\\S]*?budget\\.run\\(self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\)[\\s\\S]*?if !channel\\.peer\\(\\)\\.scope\\.same_pool\\(&self\\.identity\\(\\)\\.scope\\(\\)\\) \\|\\| !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*budget\\.run\\(self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\)"
       }
     },
     {
@@ -235,11 +235,13 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(stream, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
+        "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let channel = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/membership.rs"],
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
       "require": {
         "live demand evidence can settle before the shared authority read": "let candidates = observed\\.borrow_and_update\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Candidate::of\\)\\.collect\\(\\);[\\s\\S]*?placement_order\\(query\\.key, candidates, now, query\\.schemas\\)[\\s\\S]*?if !peers\\.is_empty\\(\\) && !budget\\.expired\\(\\) \\{ return DispatchResolution::Live\\(peers\\); \\}",
         "late dispatch callers may replace an expired probe under their own deadline": "for _ in 0\\.\\.2 \\{\\s*if budget\\.expired\\(\\) \\{ break; \\}[\\s\\S]*?self\\.dispatch_probe\\(registers, query\\.pool, budget\\)[\\s\\S]*?sleep_until\\(budget\\.deadline\\(\\)\\) => return DispatchResolution::Unknown,\\s*_ = tokio::time::sleep_until\\(probe\\.budget\\.deadline\\(\\)\\) => break,",
@@ -250,7 +252,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/control.rs"],
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
       "require": {
         "the Control act shares the resolution budget with the dial and retry delay": "async fn dispatch\\(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget\\)[\\s\\S]*?self\\.targets\\(pool, &key, budget\\)\\.await[\\s\\S]*?self\\.request_target\\(&target, &request, budget\\)\\.await[\\s\\S]*?!budget\\.retry_after\\(delay\\)\\.await",
         "a changed dispatch address retains the caller budget and follows only a failed dial before exchange": "async fn request_target\\(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget\\)[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(target, request, budget\\)\\.await[\\s\\S]*?error\\.code == rtdb_net::errors::DIAL_FAILED && !error\\.prior_use_unknown\\(\\)[\\s\\S]*?changed_dispatch_address\\(target, budget\\)\\.await[\\s\\S]*?request_writer_peer\\(&current, request, budget\\)\\.await",
@@ -258,13 +262,17 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
       "require": {
         "a retry sleeps only within its remaining caller budget": "let now = Instant::now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*tokio::time::sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/routing.rs"],
+      "paths": [
+        "rust/crates/cell/src/routing.rs"
+      ],
       "require": {
         "redirects resolve one writer under the caller deadline": "Outcome::Redirect \\{ writer \\} => match self\\.membership\\.resolve_local_writer\\(\\s*&self\\.registers\\.control_records\\(\\), &self\\.cell, pool, \\*writer, self\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? \\{\\s*HomeWriter::Live\\(candidate\\) => Ok\\(Next::To\\(candidate\\)\\)"
       },

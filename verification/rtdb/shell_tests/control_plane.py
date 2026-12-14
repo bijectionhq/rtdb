@@ -458,30 +458,79 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_framed_admin_authority_mutants(self):
         for law, original, mutant in (
+            ("only a certified control member of the admitting cell yields an operator",
+             "|| !peer.scope.is_control() || peer.role != PoolRole::Member {", "|| !peer.scope.is_control() {"),
             ("framed administration requires a live control member of the exact cell",
-             "peer.scope.cell.as_str() != cell.as_str() || !peer.scope.is_control()", "!peer.scope.is_control()"),
+             "if actor.cell != *cell || !control_member_grant(&operation) {", "if !control_member_grant(&operation) {"),
+            ("framed administration requires a live control member of the exact cell",
+             "permit.advance(accepted, now)?;\n    Ok(permit)", "Ok(permit)"),
             ("expired authority is refused at equality",
-             "if now >= WallTime::from_system_time(self.peer.not_after) {", "if now > WallTime::from_system_time(self.peer.not_after) {"),
-            ("the same certified actor reaches the framed handler and its audit",
-             "handle_framed_admin(peer, request)", "handle_framed_admin(self.plane.dialer.identity().certified(), request)"),
+             "if now >= self.actor.not_after {", "if now > self.actor.not_after {"),
+            ("every permit use checks current terminal membership of the same cell",
+             "accepted.get(&self.actor.revocation_principal()).is_some()", "false"),
+            ("every permit use checks current terminal membership of the same cell",
+             "accepted.cell() != self.actor.cell.as_str() || ", ""),
+            ("the framed control member keeps its relayed revocation principal and stable caller",
+             ".chain_update((cell.len() as u64).to_be_bytes())\n", ""),
+            ("the actor is the admitted channel's control member and certificate cutoff",
+             "WallTime::from_system_time(operator.not_after()),", "WallTime::MAX,"),
+            ("each framed operation carries its typed target, write effect and exact request digest",
+             "let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };",
+             "let effect = OperatorEffect::Read;"),
+            ("one authorize decision admits the framed request for the channel's operator",
+             "rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())",
+             "Ok(unchecked_permit(actor, operation))"),
+            ("one authorize decision admits the framed request for the channel's operator",
+             "let writes = operator.permit.writes();", "let writes = false;"),
+            ("one authorize decision admits the framed request for the channel's operator",
+             "let (actor, operation) = (framed::actor(&operator), framed::operation(&request));",
+             "let (actor, operation) = (forged_actor(), framed::operation(&request));"),
             ("both receipts and the lifecycle desk use the certified actor",
              "principal: self.caller.principal().to_owned()", 'principal: "operator".into()'),
             ("Move admits the certified actor before its desk can answer a no-op",
              "self.desk.move_named(caller, db_name, to_pool, now, budget)", 'self.desk.move_named(&CallerScope::Control { principal: "operator".into() }, db_name, to_pool, now, budget)'),
             ("framed administration checks current terminal membership at dispatch and release",
-             "accepted.get(&self.revocation_principal()).is_some()", "false"),
-            ("framed administration checks current terminal membership at dispatch and release",
-             "operator.require_unrevoked(current)?;\n            prepared.map(FramedAdminRelease)", "prepared.map(FramedAdminRelease)"),
+             "operator.permit.advance(current, self.wall.now())?;\n            prepared.map(FramedAdminRelease)", "prepared.map(FramedAdminRelease)"),
             ("terminal use claims under the same lock as observation advancement",
              ".filter(|accepted| accepted.covers(based_on))", ".filter(|_| true)"),
             ("terminal use claims under the same lock as observation advancement",
              "self.revocation_observations.claim(&observed, use_current)", "use_current(&observed)"),
             ("the framed transport consumes the claimed frame",
-             "Ok(release) => release.write(&mut stream).await", "Ok(release) => write_unchecked_release(&mut stream, release).await"),
+             "Ok(release) => release.write(&mut channel).await", "Ok(release) => write_unchecked_release(&mut channel, release).await"),
             ("framed Create retains the possession-backed creator and any explicit audience",
-             "key_digest: self.peer.key", "key_digest: [0; 32]"),
+             "key_digest: actor.proved_key()", "key_digest: [0; 32]"),
         ):
             self.check_rejected_replacements("framed-admin-authority", law, original, (mutant,))
+        forged = "let actor = rtdb_trust::operator::FramedOperator::authenticated_control_member(cell, [0; 16], [0; 32], WallTime::MAX);"
+        forbid = next(check for check in json.loads((RULES / "framed-admin-authority.json").read_text())["checks"]
+                      if "forbid" in check)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "framed-admin-authority.json"
+            manifest.write_text(json.dumps({"checks": [forbid]}))
+            for relative in ("rust/crates/cell/src/control/framed.rs", "rust/crates/trust/src/operator.rs",
+                             "rust/crates/cell/src/control.rs"):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text((ROOT / relative).read_text())
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
+            control = root / "rust/crates/cell/src/control.rs"
+            control.write_text(control.read_text() + "\nfn forged() {\n    " + forged + "\n}\n")
+            self.assertTrue(any("forbidden a framed operator actor built outside the admitted control channel" in failure
+                                for failure in check_shell(SourceTree(root), manifest)))
+
+    def test_cell_peer_admission_mutants(self):
+        for shell, law, original, mutant in (
+            ("tenure-fences", "the framed TLS dial independently checks the cell",
+             "if peer.scope.cell != own.cell {", "if false {"),
+            ("n1-idle-floor", "The listener verifies the presented chain and installs its certificate expiry",
+             "if peer.scope.cell != own.cell {", "if false {"),
+            ("cell-ingress", "the ingress dials an authenticated member of the exact pool in its own cell",
+             "self.admission.admit(stream, Usage::Server)", "unchecked_channel(stream)"),
+            ("terminal-principal-revocations", "only same-cell control peers can enter the operator listener",
+             "let _ = incoming.try_send(channel.into_stream());", "let _ = incoming.try_send(raw_stream);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_cell_and_health_work_class_mutants(self):
         for law, original, mutant in (

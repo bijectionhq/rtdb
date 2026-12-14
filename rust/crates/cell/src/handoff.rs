@@ -73,7 +73,6 @@ mod tests {
 
     use parking_lot::Mutex;
     use crate::records::{MemberRecord, MemberRole};
-    use rtdb_identity::Certified;
     use rtdb_net::Network;
     use tokio_util::sync::CancellationToken;
 
@@ -85,9 +84,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Handler for Recorded {
-        async fn handle(&self, _peer: Certified, request: Request, mut stream: rtdb_net::NetStream) {
+        async fn handle(&self, request: Request, mut channel: rtdb_identity::network_caps::CellChannel) {
             self.0.lock().push(request);
-            let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: crate::records::ServingScope {
+            let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: crate::records::ServingScope {
                 r#ref: crate::records::ScopeRef {
                     database_id: rtdb_store::register::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },

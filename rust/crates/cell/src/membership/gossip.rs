@@ -160,9 +160,8 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
+    use rtdb_identity::{NodeIdentity, PoolAddress, NodeSubject};
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_net::NetStream;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
@@ -179,7 +178,7 @@ mod tests {
     impl Handler for GossipNode {
         fn pool_membership(&self) -> Option<&Membership> { Some(&self.0) }
 
-        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
+        async fn handle(&self, _: Request, _: rtdb_identity::network_caps::CellChannel) {
             panic!("Membership traffic must stay outside the authenticated peer handler");
         }
     }

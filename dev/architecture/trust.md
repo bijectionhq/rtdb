@@ -110,6 +110,9 @@ RTDB mutual TLS peers reauthenticate on every connection and stop using the chan
 The transport pairs the wall sample with ticks on both sides and derives the deadline from the earlier tick.
 Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
 Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
+`rtdb_identity::network_caps::CellAdmission` admits every Cell peer listener and dialer stream to a `CellChannel` that holds the verified same-cell peer and the handshake's single terminal lifetime; Cell handlers and peer extensions receive only that channel.
+`CellChannel::control_operator` yields the certified control member, and `rtdb_trust::operator::authorize` is the one decision that admits a framed Admin request for it into a `Permit` bound to the request's typed target, effect and digest.
+Control advances that Permit at each dispatch, receipt, owner effect and reply release under the accepted terminal revocations.
 Identity issues separate job and cache capabilities over the existing dedicated mutual TLS endpoints.
 Each listener admits the data pool's certified member class, which covers both nodes and workers.
 Each dial proves the membership-selected process and any advertised writer key at the same paired verification sample.

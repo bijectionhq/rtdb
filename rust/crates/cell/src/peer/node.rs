@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::{Certified, PoolAddress, PoolRole};
+use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
 use rtdb_effects::Monotonic;
 use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
@@ -69,7 +69,8 @@ impl Handler for NodeHandler {
 
     fn extension_protocols(&self) -> &[Arc<dyn peer::ExtensionProtocol>] { &self.extension_protocols }
 
-    async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
+    async fn handle(&self, request: Request, mut channel: CellChannel) {
+        let peer = channel.peer().clone();
         let needs_member = match &request {
             Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
             Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
@@ -80,7 +81,7 @@ impl Handler for NodeHandler {
             match self.node.admits_pool_node(&peer).await {
                 Ok(live) => live,
                 Err(error) => {
-                    let _ = peer::write_frame(&mut stream, &Answer::refused(&error)).await;
+                    let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
                     return;
                 }
             }
@@ -154,7 +155,7 @@ impl Handler for NodeHandler {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
-        let _ = peer::write_frame(&mut stream, &answer).await;
+        let _ = peer::write_frame(&mut channel, &answer).await;
         drop(held);
     }
 }
@@ -260,7 +261,7 @@ impl Handler for FollowerHandler {
         Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
     }
 
-    async fn handle(&self, _peer: Certified, request: Request, mut stream: NetStream) {
+    async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
@@ -278,7 +279,7 @@ impl Handler for FollowerHandler {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
-        let _ = peer::write_frame(&mut stream, &answer).await;
+        let _ = peer::write_frame(&mut channel, &answer).await;
     }
 }
 

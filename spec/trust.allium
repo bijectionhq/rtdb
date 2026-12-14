@@ -723,6 +723,10 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Feature-specific qualification fails on an unclassified listener, effect, egress, or unresolved dispatch path.
 
 -- Framed administration carries one certificate-proved control member of the exact cell from channel admission to dispatch, audit, generated receipt and release.
+-- The Cell peer listener and dialer turn a TLS stream into an admitted channel only after the presented chain verifies at the paired handshake sample and names a peer of the same cell.
+-- Only that admitted channel yields the control member, and no other code constructs the framed operator actor.
+-- One authorization decision joins the actor's cell, control membership, exclusive certificate cutoff, current terminal revocations and the request's typed target, effect and canonical digest into one Permit.
+-- Every later dispatch, receipt issue, owner effect and reply release advances that same Permit against a fresh observation and wall sample.
 -- The request is retained with that admission and its desk caller is derived from the certified cell and node identity.
 -- Reissued certificates for the same node retain the same terminal membership and receipt principal.
 -- The certificate must be strictly live and the current accepted Control snapshot must show no tombstone at dispatch and release.

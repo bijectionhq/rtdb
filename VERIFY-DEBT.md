@@ -824,3 +824,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Written and unrun: `cargo test --locked -p rtdb-trust export_admission_needs_the_whole_exact_source_and_explicit_assignment` (recorded position, stream substitution ignored, an observation outside the epoch records nothing) and `cargo test --locked -p rtdb-trust a_configured_grant_id_is_stable_and_names_every_coordinate`.
 - Written and unrun: `cargo test --locked -p rtdb-auth a_configured_grant_id_names_the_deciding_entry`.
 - Compile and rerun the adapter-server route and cell-verb tests and the host flight adapter tests, which now install the test epoch through the `rtdb-cell/test-support` feature before writing grant roots.
+## PC-D29 admitted Cell peer channels and framed operator Permit (slice 2a)
+
+- Built: no. `rtdb-trust` gains `uuid` as a dev-dependency (lockfile edited by hand); confirm with `cargo check --locked -p rtdb-identity -p rtdb-trust -p rtdb-cell`.
+- Run `cargo test --locked -p rtdb-trust --lib operator` (one decision: foreign cell, cutoff equality, foreign observation and revoked member refused; renewal keeps principal and revocation identity).
+- Run `cargo test --locked -p rtdb-identity --lib network_caps::cell` (only a control member of the admitting cell yields a `ControlOperator`).
+- Run `cargo test --locked -p rtdb-cell --lib control::framed control::tests::framed_admin peer::tests` (typed operation per Admin arm, permit-derived caller, receipt and audience, and the migrated listener, dialer, fence-recovery and expiry tests).
+- Rerun `cargo test --locked -p rtdb-host --lib memory::tests` (framed Create, stale-work bound and foreign operator over the real listener) and the cell handoff and gossip peer tests.
+- Mutation controls for the rebound `framed-admin-authority`, `cell-ingress`, `n1-idle-floor`, `tenure-fences`, `membership`, `member-network-ipv6`, `member-account-readback` and `terminal-principal-revocations` laws pass in the static selftest; the Rust-level mutants remain unrun.

@@ -242,7 +242,7 @@ fn invalid(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network_caps::{NodeSubject, UrnSubjectCodec, local::LocalAuthority, network::bind};
+    use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority, network_caps::bind};
     use rtdb_net::MemoryNetwork;
     use tokio::io::AsyncWriteExt;
 

@@ -5,17 +5,43 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/identity/src/network_caps/cell.rs"
+      ],
+      "require": {
+        "only a certified control member of the admitting cell yields an operator": "pub fn control_operator\\(&self\\) -> Result<ControlOperator> \\{\\s*let peer = &self\\.peer;\\s*if peer\\.scope\\.cell != self\\.own\\.cell \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.role != PoolRole::Member \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/operator.rs"
+      ],
+      "require": {
+        "framed administration requires a live control member of the exact cell": "(?s)pub fn authorize\\(\\s*cell: &CellName, actor: FramedOperator, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,\\s*\\) -> Result<Permit> \\{\\s*if actor\\.cell != \\*cell \\|\\| !control_member_grant\\(&operation\\) \\{\\s*return Err\\(denied\\(.*?let permit = Permit \\{ actor, operation \\};\\s*permit\\.advance\\(accepted, now\\)\\?;\\s*Ok\\(permit\\)",
+        "expired authority is refused at equality": "pub fn require_live\\(&self, now: WallTime\\) -> Result<\\(\\)> \\{\\s*if now >= self\\.actor\\.not_after \\{\\s*return Err\\(denied\\(",
+        "every permit use checks current terminal membership of the same cell": "pub fn advance\\(&self, accepted: &PrincipalRevocations, now: WallTime\\) -> Result<\\(\\)> \\{\\s*self\\.require_live\\(now\\)\\?;\\s*if accepted\\.cell\\(\\) != self\\.actor\\.cell\\.as_str\\(\\) \\|\\| accepted\\.get\\(&self\\.actor\\.revocation_principal\\(\\)\\)\\.is_some\\(\\) \\{\\s*return Err\\(denied\\(",
+        "the framed control member keeps its relayed revocation principal and stable caller": "(?s)format!\\(\\\"control-peer\\.\\{\\}\\.\\{\\}\\\", self\\.cell, uuid_text\\(&self\\.node\\)\\).*?Sha256::new_with_prefix\\(b\\\"rtdb\\.authz/framed-control-member/v1\\\\0\\\"\\)\\s*\\.chain_update\\(\\(cell\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.chain_update\\(cell\\)\\s*\\.chain_update\\(self\\.node\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/framed.rs"
+      ],
+      "require": {
+        "the actor is the admitted channel's control member and certificate cutoff": "pub\\(super\\) fn actor\\(operator: &ControlOperator\\) -> FramedOperator \\{\\s*FramedOperator::authenticated_control_member\\(\\s*operator\\.cell\\(\\)\\.clone\\(\\),\\s*\\*operator\\.node\\(\\)\\.as_uuid\\(\\)\\.as_bytes\\(\\),\\s*operator\\.key\\(\\),\\s*WallTime::from_system_time\\(operator\\.not_after\\(\\)\\),",
+        "each framed operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};.*?OperatorOperation \\{ target, effect, request: digest\\(request\\) \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "framed administration requires a live control member of the exact cell": "(?s)fn authorize\\(cell: &Cell, peer: Certified, request: Request, now: WallTime\\).*?if peer.scope.cell.as_str\\(\\) != cell.as_str\\(\\) \\|\\| !peer.scope.is_control\\(\\) \\|\\| peer.role != PoolRole::Member.*?operator\\.require_live\\(now\\)\\?;",
-        "expired authority is refused at equality": "(?s)fn require_live\\(.*?if now >= WallTime::from_system_time\\(self.peer.not_after\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,",
-        "the same certified actor reaches the framed handler and its audit": "(?s)async fn handle_framed_admin\\(&self, peer: Certified, request: Request\\).*?FramedAdmin::authorize\\(&self\\.control\\.cell, peer, request, self\\.wall.now\\(\\)\\)\\?;.*?operator = %operator\\.caller\\.principal\\(\\).*?self\\.execute_framed_admin\\(&operator, request, budget\\)\\.await.*?peer::Request::Admin\\(request\\) => \\{\\s*let _ = match boxed_send\\(self\\.plane\\.handle_framed_admin\\(peer, request\\)\\)\\.await",
-        "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: format!\\(\"control-peer\\.\\{\\}\\.\\{\\}\", peer\\.scope\\.cell, peer\\.node\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_framed_admin\\(&self, operator: &FramedOperator, request: Request, budget: DispatchBudget\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
+        "one authorize decision admits the framed request for the channel's operator": "(?s)async fn handle_framed_admin\\(&self, operator: ControlOperator, request: Request\\) -> Result<FramedAdminRelease> \\{.*?let \\(actor, operation\\) = \\(framed::actor\\(&operator\\), framed::operation\\(&request\\)\\);\\s*let permit = self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*rtdb_trust::operator::authorize\\(&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\)\\s*\\}\\)\\.await\\?;\\s*let operator = FramedOperator::admit\\(permit\\);.*?operator = %operator\\.caller\\.principal\\(\\).*?let writes = operator\\.permit\\.writes\\(\\);.*?self\\.execute_framed_admin\\(&operator, request, budget\\)\\.await.*?peer::Request::Admin\\(request\\) => \\{\\s*let admitted = match channel\\.control_operator\\(\\) \\{\\s*Ok\\(operator\\) => boxed_send\\(self\\.plane\\.handle_framed_admin\\(operator, request\\)\\)\\.await,",
+        "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: permit\\.actor\\(\\)\\.principal\\(\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_framed_admin\\(&self, operator: &FramedOperator, request: Request, budget: DispatchBudget\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
         "Move admits the certified actor before its desk can answer a no-op": "(?s)Request::Move \\{ name, to_pool \\} => \\{[^}]*self\\.require_framed_operator\\(operator\\)\\.await\\?;[^}]*self\\.desk\\.move_named\\(caller, db_name, to_pool, now, budget\\).await",
-        "framed administration checks current terminal membership at dispatch and release": "(?s)fn require_unrevoked.*?accepted\\.get\\(&self\\.revocation_principal\\(\\)\\)\\.is_some\\(\\).*?async fn handle_framed_admin.*?self\\.require_framed_operator\\(&operator\\)\\.await\\?;.*?self\\.execute_framed_admin\\(&operator, request, budget\\)\\.await.*?let prepared = crate::peer_protocol::PreparedFrame::encode\\(peer::CELL_PEER_PROTOCOL, &answer\\);\\s*self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.require_live\\(self\\.wall\\.now\\(\\)\\)\\?;\\s*operator\\.require_unrevoked\\(current\\)\\?;\\s*prepared\\.map\\(FramedAdminRelease\\)\\s*\\}\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*if writes \\{ error\\.with_prior_use_unknown\\(\\) \\}.*?async fn require_framed_operator.*?claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.require_live\\(self\\.wall\\.now\\(\\)\\)\\?;\\s*operator\\.require_unrevoked\\(current\\)",
-        "framed Create retains the possession-backed creator and any explicit audience": "(?s)let creator = TenantSelector::CapabilityKey \\{ cell: self\\.peer\\.scope\\.cell\\.clone\\(\\), key_digest: self\\.peer\\.key \\};\\s*TenantSelectors::provision\\(creator, additional\\).*?let audience = operator\\.audience\\(tenant_grants\\)\\?;",
-        "the framed transport consumes the claimed frame": "(?s)impl FramedAdminRelease \\{\\s*async fn write\\(self, stream: &mut rtdb_net::NetStream\\) -> Result<\\(\\)> \\{\\s*self\\.0\\.write\\(stream\\)\\.await.*?Ok\\(release\\) => release\\.write\\(&mut stream\\)\\.await"
+        "framed administration checks current terminal membership at dispatch and release": "(?s)let prepared = crate::peer_protocol::PreparedFrame::encode\\(peer::CELL_PEER_PROTOCOL, &answer\\);\\s*self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\)\\?;\\s*prepared\\.map\\(FramedAdminRelease\\)\\s*\\}\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*if writes \\{ error\\.with_prior_use_unknown\\(\\) \\}.*?async fn require_framed_operator\\(&self, operator: &FramedOperator\\) -> Result<\\(\\)> \\{\\s*operator\\.permit\\.require_live\\(self\\.wall\\.now\\(\\)\\)\\?;\\s*self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\)",
+        "framed Create retains the possession-backed creator and any explicit audience": "(?s)let creator = TenantSelector::CapabilityKey \\{ cell: actor\\.cell\\(\\)\\.clone\\(\\), key_digest: actor\\.proved_key\\(\\) \\};\\s*TenantSelectors::provision\\(creator, additional\\).*?let audience = operator\\.audience\\(tenant_grants\\)\\?;",
+        "the framed transport consumes the claimed frame": "(?s)impl FramedAdminRelease \\{\\s*async fn write\\(self, channel: &mut CellChannel\\) -> Result<\\(\\)> \\{\\s*self\\.0\\.write\\(channel\\)\\.await.*?Ok\\(release\\) => release\\.write\\(&mut channel\\)\\.await"
       }
     },
     {
@@ -25,6 +51,19 @@
       "require": {
         "terminal use claims under the same lock as observation advancement": "(?s)async fn claim<T>\\(.*?self\\.order\\(based_on, \\|current\\| Ok\\(ready\\(use_current\\(current\\)\\)\\)\\)\\.await.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;\\s*let current = held\\.as_ref\\(\\)\\s*\\.filter\\(\\|accepted\\| accepted\\.covers\\(based_on\\)\\).*?use_current\\(current\\)\\?\\.await.*?async fn claim_with_terminal_revocations<T>.*?let observed = self\\.terminal_principal_revocations\\(cell\\)\\.await\\?;\\s*tokio::time::timeout\\(crate::control::ACT_TIMEOUT, self\\.revocation_observations\\.claim\\(&observed, use_current\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/control/framed.rs",
+        "rust/crates/trust/src/operator.rs"
+      ],
+      "forbid": {
+        "a framed operator actor built outside the admitted control channel": "FramedOperator::authenticated_control_member\\("
+      },
+      "note": "pc-d29 slice 2: only the admitted Cell control channel's ControlOperator becomes the trust FramedOperator actor."
     }
   ]
 }

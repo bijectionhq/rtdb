@@ -3,7 +3,7 @@
 use std::{convert::Infallible, future::Future, io, pin::Pin, sync::Arc, task::{Context, Poll}};
 
 use rtdb_effects::Monotonic;
-use rtdb_identity::{Certified, PoolAddress, PoolRole};
+use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
@@ -70,11 +70,11 @@ pub(super) fn admits_idle_owner(own: &PoolAddress, peer: &Certified, opening: &O
 impl ExtensionProtocol for IdleOwnerProtocol {
     fn alpn(&self) -> &'static str { IDLE_OWNER_ALPN }
 
-    async fn serve(&self, own: &PoolAddress, peer: &Certified, mut stream: NetStream, monotonic: &dyn Monotonic) -> Result<()> {
-        let open: OwnerOpen = super::read_open(&mut stream, self.alpn(), monotonic).await?;
-        let admitted = self.admit(own, peer, open).await;
-        let session = super::answer_open(&mut stream, self.alpn(), admitted).await?;
-        session.serve(stream).await;
+    async fn serve(&self, own: &PoolAddress, mut channel: CellChannel, monotonic: &dyn Monotonic) -> Result<()> {
+        let open: OwnerOpen = super::read_open(&mut channel, self.alpn(), monotonic).await?;
+        let admitted = self.admit(own, channel.peer(), open).await;
+        let session = super::answer_open(&mut channel, self.alpn(), admitted).await?;
+        session.serve(channel.into_stream()).await;
         Ok(())
     }
 }

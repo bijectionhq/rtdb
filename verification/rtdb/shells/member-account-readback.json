@@ -6,7 +6,7 @@
       ],
       "require": {
         "operator HTTP2 admits only both control pools in the same cell": "own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell",
-        "the peer accepts operator HTTP2 only through the operator predicate": "if admits_operator_http2\\(&identity\\.scope\\(\\), &peer\\.scope\\)\n                        && let Some\\(incoming\\) = handler\\.operator_http2\\(\\)"
+        "the peer accepts operator HTTP2 only through the operator predicate": "if admits_operator_http2\\(&identity\\.scope\\(\\), &channel\\.peer\\(\\)\\.scope\\)\\s*&& let Some\\(incoming\\) = handler\\.operator_http2\\(\\)"
       }
     },
     {

@@ -101,7 +101,6 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*stream\\.admit_peer_lifetime\\(wall, \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\(",
         "an advertised IP is checked before publication": "rtdb_net::check_member_endpoint\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
       }
     },
@@ -174,6 +173,14 @@
       ],
       "require": {
         "members permit local IPv4 egress only on HTTPS": "resource \"aws_vpc_security_group_egress_rule\" \"aws_https\" \\{(?:(?!^\\})[\\s\\S])*?ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= 443\\s+to_port\\s*= 443\\s+cidr_ipv4\\s*= \"0\\.0\\.0\\.0/0\""
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/network_caps/cell.rs"
+      ],
+      "require": {
+        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*let own = self\\.identity\\.scope\\(\\);\\s*let \\(stream, peer\\) = stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\("
       }
     }
   ]

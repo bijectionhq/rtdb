@@ -30,3 +30,7 @@ pub const GRANT_ROOTS: Code = Code::new(
     "rtdb.multi/grant-roots",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+pub const OPERATOR_DENIED: Code = Code::new(
+    "rtdb.auth/access-denied",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
