@@ -5,7 +5,9 @@
 //! - [`Kernel::Column`]: an Arrow batch kernel with an optional scalar implementation.
 //! - [`Kernel::Row`]: Value-level-only function that lowers to `RowOnly` in `rtdb-eval::Program`.
 
-use arrow_array::Array;
+use std::sync::Arc;
+
+use arrow_array::{Array, NullArray};
 use arrow_schema::Field;
 use rtdb_columnar::ChargedColumn;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
@@ -167,7 +169,13 @@ impl Kernel {
             Self::Elementwise(f) | Self::Row(f) => {
                 crate::lift::lift_elementwise_column(f, args, len, result_type, ctx)
             }
-            Self::Column { batch, .. } => batch(args, len, result_type, ctx),
+            Self::Column { batch, .. } => {
+                let output = batch(args, len, result_type, ctx)?;
+                if *result_type == LogicalType::Null && output.array().logical_null_count() == output.len() {
+                    return Ok(ChargedColumn::shared(Arc::new(NullArray::new(output.len()))));
+                }
+                Ok(output)
+            }
         }
     }
 }

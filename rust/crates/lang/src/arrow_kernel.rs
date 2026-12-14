@@ -3,6 +3,7 @@
 use std::{panic::RefUnwindSafe, sync::Arc};
 
 use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
+use arrow_schema::DataType;
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
 use rtdb_value::{error::Result, value::Value};
@@ -24,6 +25,9 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
                 Some(Self::Constant(None))
             }
             Operand::Constant(value) => constant(value).map(|value| Self::Constant(Some(value))),
+            Operand::Column { array, .. } if array.data_type() == &DataType::Null => {
+                Some(Self::Constant(None))
+            }
             Operand::Column { array, .. } => array.as_any().downcast_ref().map(Self::Array),
         }
     }

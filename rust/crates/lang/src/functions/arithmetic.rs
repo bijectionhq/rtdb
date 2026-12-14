@@ -440,8 +440,10 @@ fn sign_column(
                 });
             };
         }
-        // A null constant has no Arrow primitive type and needs the declared null representation.
-        if !matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined)) {
+        // Without a physical primitive type, the fallback retains a null-only result.
+        if !matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined))
+            && !matches!(input, Operand::Column { array, .. } if array.data_type() == &arrow_schema::DataType::Null)
+        {
             signed!(Int8Type, I8, i8);
             signed!(Int16Type, I16, i16);
             signed!(Int32Type, I32, i32);
@@ -474,7 +476,9 @@ fn float_math_column(
     if let [input] = args && let Some(input) = NumericInput::new(*input) {
         return primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row).map(op)));
     }
-    crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
+    // A nonfinite ROUND input can survive a null scale even when the declared type is Null.
+    let output = if *ty == LogicalType::Null { &LogicalType::Nothing } else { ty };
+    crate::lift::lift_elementwise_column(fallback, args, len, output, ctx)
 }
 
 fn floor_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {

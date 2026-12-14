@@ -1001,3 +1001,42 @@ fn arrow_integer_division_preserves_row_widening_and_skips_null_pairs() {
     assert_eq!(error.code, rtdb_lang::errors::DIVISION_BY_ZERO);
     assert_eq!(error, run.eval_values(&failing, &ctx).unwrap_err());
 }
+
+#[test]
+fn arrow_kernels_keep_null_only_result_types_without_hiding_nonfinite_round_results() {
+    use arrow_schema::DataType;
+    use rtdb_lang::ScalarId;
+    let effects = DeterministicEffects::new(Seed(21), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::F64);
+    let schema = Schema::new(vec![Field {
+        data_type: ty.clone(),
+        ..int_field(0, "x")
+    }])
+    .unwrap();
+    let expr = builtin_call(
+        ScalarId::Round,
+        vec![
+            Expr::column(ColumnId(0), ty.clone()),
+            Expr::Literal(Value::Null),
+        ],
+    );
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    assert_eq!(*program.result_type(), LogicalType::Null);
+    let params = BoundParameters::empty();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let finite = typed_batch(&[(&ty, &[Value::F64(1.0), Value::F64(3.0)])], &budget);
+    let result = run.eval_batch(&finite, &ctx).unwrap();
+    assert_eq!(*result.array().data_type(), DataType::Null);
+    let infinite = typed_batch(
+        &[(&ty, &[Value::F64(f64::INFINITY), Value::F64(3.0)])],
+        &budget,
+    );
+    let (result, _charge) = run.eval_column(&infinite, &ctx).unwrap();
+    assert_eq!(result.value(0).unwrap(), Value::F64(f64::INFINITY));
+    assert_eq!(result.value(1).unwrap(), Value::Null);
+}
