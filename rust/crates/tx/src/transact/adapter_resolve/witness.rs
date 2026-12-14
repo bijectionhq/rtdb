@@ -320,7 +320,7 @@ pub(super) fn answer_changed(
             };
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
-                    let (prefix, _) = index::ordered_prefix(&place, group).ok_or_else(invalid_record)?;
+                    let (prefix, _) = rtdb_typed::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
                     // A placed database's grouped residue is every owner's partial of the place at the one pinned predecessor,
                     // combined before overflow (SHARD-v2 R44, R57 §3.1), never the deciding head's alone.
                     let carry = match owner_kept {

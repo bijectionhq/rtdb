@@ -2264,7 +2264,7 @@ async fn total_answer<S: SectionSource>(
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
     if grouped_label.is_none_or(|label| access.admits(label)) {
         for place in places.into_iter().filter(|place| !folds_expiry || admits_carry(place)) {
-            let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
+            let range = crate::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             if grouped_carry && admits_carry(&place) {
                 let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;

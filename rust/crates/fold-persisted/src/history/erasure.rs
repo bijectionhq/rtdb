@@ -612,7 +612,7 @@ mod tests {
 
         let table = TableRef::new("app", "events");
         let projection = |kind| Projection {
-            kind: Kind::Ordered(kind), filters: vec![], partitions: vec![], sums: vec![], backfills: None,
+            kind: Kind::Ordered(kind), filters: vec![], partitions: vec![], sums: vec![], typed_recipe: None,
         }.identity();
         let folded = projection(Ordered::ExpiryFoldedTotal { group_by: vec![], keeps_erased: true });
         let drops_expiry = projection(Ordered::KeptTotal { group_by: vec![] });

@@ -652,8 +652,7 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
 }
 
 fn ordered_comparison(value: &Value) -> bool {
-    // The typed comparison places all NaNs last; stored keys use the IEEE bit order.
-    !matches!(value, Value::Null | Value::Float64(_))
+    !value.is_null()
 }
 
 /// An order served directly by ordered sections at the selected places.
@@ -1176,7 +1175,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_extrema_use_sections_and_compare_nan_as_a_residual() {
+    fn a_float_seek_agrees_with_predicates_at_signed_zero_infinities_and_nan() {
         use super::super::model::{F64, IndexDef};
 
         let mut def = parts_table();
@@ -1184,26 +1183,36 @@ mod tests {
         def.indexes = vec![IndexDef {
             name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
         }];
-        let query = Query {
-            predicate: every_place(Some(Filter::Compare {
-                column: Column::Field("rank".into()), op: Compare::Gt, value: Value::Float64(F64(0.0)),
-            })),
-            shape: Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Min("rank".into()), Measure::Max("rank".into())] },
-            staged: Default::default(), section_after: None,
-        };
-        let plan = aggregate_index(&def, &query, None).unwrap();
-        assert!(!plan.predicate_in_ranges);
-        let nan = Value::Float64(F64(f64::from_bits(0xfff8_0000_0000_0001)));
-        for (value, matches) in [(Value::Float64(F64(-0.0)), false), (Value::Float64(F64(1.0)), true), (nan, true)] {
-            let (key, _) = ordered_prefix(b"home", std::slice::from_ref(&value)).unwrap();
-            assert!(plan.window.ranges(b"home").any(|range| within(&range, &key)));
-            let prefix = plan.prefix(&key).unwrap();
-            assert_eq!(prefix.fields["rank"], value);
-            assert_eq!(prefix.matches(query.predicate.filter.as_ref().unwrap()), matches);
+        let values = [
+            f64::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f64::INFINITY,
+            f64::from_bits(0xfff0_0000_0000_0001), f64::from_bits(0x7ff8_0000_0000_0042),
+        ].map(|float| Value::Float64(F64(float)));
+        let place = b"home";
+        let column = Column::Field("rank".into());
+        for bound in &values {
+            for op in [Compare::Eq, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge] {
+                let filter = Filter::Compare { column: column.clone(), op, value: bound.clone() };
+                let ReadSeek::Ordered { window, .. } = read_seek(&def, Some(&filter)) else {
+                    panic!("expected an ordered seek for {op:?} {bound:?}");
+                };
+                let query = Query {
+                    predicate: every_place(Some(filter.clone())),
+                    shape: Shape::Aggregate {
+                        group_by: Vec::new(), measures: vec![Measure::Min("rank".into()), Measure::Max("rank".into())],
+                    },
+                    staged: Default::default(),
+                    section_after: None,
+                };
+                let aggregate = aggregate_index(&def, &query, None).unwrap();
+                assert!(aggregate.predicate_in_ranges);
+                for value in values.iter().chain([&Value::Null]) {
+                    let matches = filter.matches_columns(&|_| value.clone());
+                    let (key, _) = ordered_prefix(place, std::slice::from_ref(value)).unwrap();
+                    assert_eq!(window.ranges(place).any(|range| within(&range, &key)), matches, "{value:?} {op:?} {bound:?}");
+                    assert_eq!(aggregate.window.ranges(place).any(|range| within(&range, &key)), matches);
+                }
+            }
         }
-        let mut query = query;
-        query.shape = Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("rank".into())] };
-        assert!(aggregate_index(&def, &query, None).is_none());
     }
 
     #[test]

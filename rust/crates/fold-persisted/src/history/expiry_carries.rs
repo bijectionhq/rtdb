@@ -375,7 +375,7 @@ mod tests {
         let table = TableRef::new("app", "events");
         let projection = Projection {
             kind: Kind::Ordered(Ordered::KeptTotal { group_by: vec!["group".into()] }),
-            partitions: Vec::new(), filters: Vec::new(), backfills: None, sums: Vec::new(),
+            partitions: Vec::new(), filters: Vec::new(), typed_recipe: None, sums: Vec::new(),
         };
         let covered = BTreeSet::from(["subject".into()]);
         let admitted = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
@@ -405,7 +405,7 @@ mod tests {
         let table = TableRef::new("app", "events");
         let projection = Projection {
             kind: Kind::Ordered(Ordered::ExpiryFoldedTotal { group_by: vec!["group".into()], keeps_erased: true }),
-            partitions: Vec::new(), filters: Vec::new(), backfills: None,
+            partitions: Vec::new(), filters: Vec::new(), typed_recipe: None,
             sums: vec![SumColumn::Decimal { column: "amount".into(), precision: 38, scale: 0 }],
         };
         assert!(AdmittedKeptTotal::admit(&projection, ErasedColumns::WholeRow).is_err());
@@ -474,7 +474,7 @@ mod tests {
         let table = TableRef::new("app", "events");
         let projection = Projection {
             kind: Kind::Ordered(Ordered::KeptTotal { group_by: vec!["group".into()] }),
-            partitions: Vec::new(), filters: Vec::new(), backfills: None,
+            partitions: Vec::new(), filters: Vec::new(), typed_recipe: None,
             sums: vec![SumColumn::Decimal { column: "amount".into(), precision: 38, scale: 0 }],
         };
         let covered = BTreeSet::from(["subject".into()]);

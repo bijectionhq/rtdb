@@ -501,7 +501,7 @@ mod tests {
         let analyzer = TextAnalyzer::default();
         let target = IndexTarget::new(TableRef::new("public", "docs"), 0, Projection {
             kind: Kind::Text { column: "body".into(), analyzer: analyzer.0 },
-            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None,
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), typed_recipe: None,
         }, &[]);
         let document = |id, body: &str| Image {
             version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },

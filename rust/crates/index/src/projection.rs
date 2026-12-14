@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range};
+use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range, retained_field};
 use rtdb_text::Analyzer;
 use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
 use sha2::{Digest as _, Sha256};
@@ -250,8 +250,8 @@ pub struct Projection {
     pub filters: Vec<String>,
     pub partitions: Vec<String>,
     pub sums: Vec<SumColumn>,
-    /// The typed values substituted for fields introduced with a backfill.
-    pub backfills: Option<[u8; 32]>,
+    /// The typed storage recipe for key encoding and substituted backfill values.
+    pub typed_recipe: Option<[u8; 32]>,
 }
 
 /// The entries one row version derives, before they are signed.
@@ -271,7 +271,7 @@ impl Projection {
                 filters: Vec::new(),
                 partitions: Vec::new(),
                 sums: Vec::new(),
-                backfills: None,
+                typed_recipe: None,
             }.identity())
         });
         IDENTITIES.contains(identity)
@@ -332,8 +332,8 @@ impl Projection {
                 });
             }
         }
-        if let Some(backfills) = self.backfills {
-            digest.update(backfills);
+        if let Some(recipe) = self.typed_recipe {
+            digest.update(recipe);
         }
         let declared = digest.finalize();
         match &self.kind {
@@ -373,8 +373,8 @@ impl Projection {
     fn filter_payload(&self, row: &dyn RowImage) -> Vec<u8> {
         let mut payload = Vec::new();
         for filter in &self.filters {
-            if !ordered_field(&row.field(filter), &mut payload) {
-                ordered_field(&FieldValue::Null, &mut payload);
+            if !retained_field(&row.field(filter), &mut payload) {
+                retained_field(&FieldValue::Null, &mut payload);
             }
         }
         payload
@@ -402,7 +402,14 @@ impl Projection {
             Kind::Ordered(ordered) => {
                 let mut body = Vec::new();
                 for column in ordered.columns() {
-                    if !row.append_ordered_field(column, &mut body) { return Derived::default(); }
+                    let appended = match ordered {
+                        Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } =>
+                            retained_field(&row.field(column), &mut body),
+                        Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } =>
+                            row.append_ordered_field(column, &mut body),
+                        Ordered::TotalClearance { .. } => unreachable!("clearance has its own entries"),
+                    };
+                    if !appended { return Derived::default(); }
                 }
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
@@ -589,7 +596,7 @@ mod tests {
     }
 
     fn projection(kind: Kind) -> Projection {
-        Projection { kind, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None }
+        Projection { kind, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), typed_recipe: None }
     }
 
     #[test]

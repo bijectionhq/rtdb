@@ -62,7 +62,7 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
     };
     kinds.into_iter().map(|kind| {
         let partitions = if spatial { declaration.partition_columns.clone() } else { Vec::new() };
-        let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), backfills: None };
+        let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), typed_recipe: None };
         projection.validate()?;
         Ok(IndexTarget::unrouted(declaration.table.clone(), generation, projection))
     }).collect()

@@ -541,7 +541,7 @@ impl RecordedAnswer {
         for row in rows.filter(|row| window.width() > 0 && predicate.admits_place(&row.place) && valid.admits(&row.valid) && live(row)
             && access.admits(visibility.and_then(|column| row.visibility_label(column))))
         {
-            let range = crate::seek::ordered_prefix(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
+            let range = crate::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
             signed(&target, (0, 0), &image, Sign::Plus, &[slice], true, &mut entries);

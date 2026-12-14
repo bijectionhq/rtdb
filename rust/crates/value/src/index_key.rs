@@ -90,20 +90,29 @@ pub fn ordered_bytes(bytes: &[u8], out: &mut Vec<u8>) {
 pub fn ordered_instant(micros: i64) -> [u8; 8] { ((micros as u64) ^ (1 << 63)).to_be_bytes() }
 
 /// An f64 as eight bytes ordered by the total order.
-pub fn ordered_float(float: f64) -> [u8; 8] {
-    let bits = float.to_bits();
-    let ordered = if bits >> 63 == 1 { !bits } else { bits ^ (1 << 63) };
-    ordered.to_be_bytes()
-}
+pub fn ordered_float(float: f64) -> [u8; 8] { crate::float_order::f64_key(float).to_be_bytes() }
 
 /// Appends the ordered form of one indexed value: a tag ordering the variants, then a body ordered within it and
 /// prefix-free. `false` for a value no ordered key holds (a vector, a point, a list or a struct).
 pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
+    append_field(value, out, ordered_float)
+}
+
+/// Encodes a scalar in the stable Total ledger or residual index payload format.
+/// The format retains the original NaN bits, including group addresses whose source rows are gone.
+pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
+    append_field(value, out, |float| {
+        let bits = float.to_bits();
+        (if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits }).to_be_bytes()
+    })
+}
+
+fn append_field(value: &FieldValue<'_>, out: &mut Vec<u8>, float_key: impl FnOnce(f64) -> [u8; 8]) -> bool {
     match value {
         FieldValue::Null => out.push(1),
         FieldValue::Bool(flag) => out.extend_from_slice(&[2, u8::from(*flag)]),
         FieldValue::Int64(number) => { out.push(3); out.extend_from_slice(&ordered_instant(*number)); }
-        FieldValue::Float64(float) => { out.push(4); out.extend_from_slice(&ordered_float(*float)); }
+        FieldValue::Float64(float) => { out.push(4); out.extend_from_slice(&float_key(*float)); }
         FieldValue::Utf8(text) => { out.push(5); ordered_bytes(text.as_bytes(), out); }
         FieldValue::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
         FieldValue::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
@@ -144,8 +153,7 @@ pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
         }
         4 => {
             let (bits, end) = word()?;
-            let value = if bits >> 63 == 0 { !bits } else { bits ^ (1 << 63) };
-            (OrderedField::Float64(f64::from_bits(value)), end)
+            (OrderedField::Float64(crate::float_order::f64_from_key(bits)), end)
         }
         5 | 6 | 8 => {
             let (bytes, end) = split_ordered_place(rest)?;
@@ -211,6 +219,27 @@ mod tests {
         }
         for unkeyed in [FieldValue::Vector(Cow::Borrowed(&[1.0])), FieldValue::Point { lon: 0.0, lat: 0.0 }, FieldValue::Composite] {
             assert!(!ordered_field(&unkeyed, &mut Vec::new()));
+        }
+    }
+
+    #[test]
+    fn ordered_float_fields_preserve_numeric_keys_and_canonicalize_nan() {
+        let cases = [
+            (f64::NEG_INFINITY, 0x000f_ffff_ffff_ffff),
+            (-0.0, 0x7fff_ffff_ffff_ffff),
+            (0.0, 0x8000_0000_0000_0000),
+            (f64::INFINITY, 0xfff0_0000_0000_0000),
+            (f64::NAN, u64::MAX),
+            (f64::from_bits(0xfff0_0000_0000_0001), u64::MAX),
+            (f64::from_bits(0x7ff8_0000_0000_1234), u64::MAX),
+        ];
+        for (value, bits) in cases {
+            let key = encode(FieldValue::Float64(value));
+            assert_eq!(key[0], 4);
+            assert_eq!(key[1..], bits.to_be_bytes());
+            let (OrderedField::Float64(decoded), tail) = split_ordered_field(&key).unwrap() else { panic!() };
+            assert!(tail.is_empty());
+            assert_eq!(decoded.to_bits(), if value.is_nan() { f64::NAN.to_bits() } else { value.to_bits() });
         }
     }
 

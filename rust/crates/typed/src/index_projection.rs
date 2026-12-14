@@ -9,7 +9,7 @@ use rtdb_index::{
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
-use rtdb_value::{error::Result, index_key::{FieldValue, OrderedField, split_ordered_field}};
+use rtdb_value::{error::Result, index_key::{FieldValue, KeyRange, OrderedField, ordered_place, prefix_range, split_ordered_field, retained_field}};
 use sha2::{Digest, Sha256};
 
 use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
@@ -71,7 +71,16 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
             (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
     let backfills = backfills(index.fields(), field);
-    Some(Projection { kind, filters, partitions, sums, backfills })
+    let canonical_floats = matches!(index.kind, IndexKind::Ordered { .. } | IndexKind::Spatial { .. })
+        && index.fields().any(|name| field(name).is_some_and(|column| column.ty == ColumnType::Float64));
+    let typed_recipe = if canonical_floats {
+        let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/canonical-float-keys\0");
+        if let Some(backfills) = backfills { digest.update(backfills); }
+        Some(digest.finalize().into())
+    } else {
+        backfills
+    };
+    Some(Projection { kind, filters, partitions, sums, typed_recipe })
 }
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
@@ -166,6 +175,15 @@ pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
 pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<SectionKey> {
     section_keys(def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key)
+}
+
+/// The address range of a Total group in both signed sections and the durable residue ledger.
+pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
+    let mut key = ordered_place(place);
+    for value in group {
+        if !retained_field(&value.field(), &mut key) { return None; }
+    }
+    Some(prefix_range(key))
 }
 
 pub(crate) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
@@ -296,4 +314,36 @@ pub fn summary_slice(
     let time = cut.system_time.0;
     let image = Image { row, version };
     signed(target, (cut.basis.position(), time), &image, Sign::Plus, &[slice], true, entries);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn float_sections_use_a_new_identity_and_totals_keep_their_group_addresses() {
+        let rank = "rank".to_owned();
+        let table = crate::model::TableName::new("app", "scores").unwrap();
+        let mut def = TableDef {
+            table, columns: vec![ColumnDef { name: rank.clone(), ty: ColumnType::Float64, nullable: false, backfill: None }],
+            indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+        };
+        let index = IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec![rank] } };
+        for slices in [false, true] {
+            def.valid_time = slices;
+            let current = projection(&def, &index, &[]).unwrap();
+            let former = Projection { typed_recipe: None, ..current.clone() };
+            assert_ne!(former.identity(), current.identity());
+        }
+
+        let nan = f64::from_bits(0xfff0_0000_0000_0001);
+        let group = [Value::Float64(F64(nan))];
+        let (key, _) = total_group_range(b"home", &group).unwrap();
+        let (_, encoded) = rtdb_value::index_key::split_ordered_place(&key).unwrap();
+        assert_eq!(encoded[0], 4);
+        assert_eq!(encoded[1..], (!nan.to_bits()).to_be_bytes());
+
+        def.columns[0].ty = ColumnType::Int64;
+        assert!(projection(&def, &index, &[]).unwrap().typed_recipe.is_none());
+    }
 }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::index_key::{ordered_field, ordered_place};
+use rtdb_value::index_key::{ordered_place, retained_field};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +55,7 @@ impl<'a> AdmittedKeptTotal<'a> {
     pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
         let mut group = ordered_place(row.place());
         for column in self.partitions.iter().chain(self.group_by) {
-            if !ordered_field(&row.field(column), &mut group) { return None; }
+            if !retained_field(&row.field(column), &mut group) { return None; }
         }
         let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
         Some(KeptContribution {
@@ -199,7 +199,7 @@ mod tests {
         Projection {
             kind: ProjectionKind::Ordered(Ordered::KeptTotal { group_by: group_by.iter().map(|column| (*column).into()).collect() }),
             partitions: Vec::new(), filters: Vec::new(),
-            sums: sums.iter().map(|column| SumColumn::Int64((*column).into())).collect(), backfills: None,
+            sums: sums.iter().map(|column| SumColumn::Int64((*column).into())).collect(), typed_recipe: None,
         }
     }
 

@@ -182,6 +182,10 @@ entity TypedRead {
     -- A key settles at an erase or when the versions already read cover every valid instant.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
+    -- Float64 comparison bounds and keys use the same total order, with distinct signed zeros and one key for all NaNs after positive infinity.
+    -- A derived typed section that uses Float64 keys binds the encoding in its projection identity.
+    -- Readers repair missing sections under that identity from retained versions at the captured cut.
+    -- Total group addresses keep the ledger encoding because payload-free residues may outlive their source versions.
     -- An empty intersection seeks nothing.
     -- For unrestricted rows, a compatible order reads the unpinned index suffix and id in order across explicit places and family members.
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
