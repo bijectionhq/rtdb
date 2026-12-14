@@ -281,12 +281,13 @@ async fn patches(cell: &Cell, issuer: Uuid) -> usize {
 #[tokio::test]
 async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     let (cell, mut parent, child) = erased_in_a_family().await;
-    drop(child);
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its patches");
     collect_all(&cell).await;
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
@@ -2595,7 +2596,8 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     writer.transact(put(1, 1, "kept")).await.unwrap();
     writer.retained_root(None).await.unwrap();
     writer.transact(put(2, 2, "kept too")).await.unwrap();
-    drop(writer);
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
     let ended = cell.end(DATABASE).await;
     let end = ended.end().0;
     let storage = cell.erasure();
