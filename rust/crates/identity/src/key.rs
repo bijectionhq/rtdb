@@ -83,7 +83,7 @@ impl NodeKey {
     }
 
     pub fn private_key_pem(&self) -> Zeroizing<String> {
-        Zeroizing::new(crate::certificate::pem("PRIVATE KEY", &self.0.pkcs8))
+        Zeroizing::new(rtdb_tls::pem::encode("PRIVATE KEY", &self.0.pkcs8))
     }
 }
 

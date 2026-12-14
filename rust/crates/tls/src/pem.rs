@@ -1,4 +1,5 @@
 //! PEM key material, the one format the runtime reads for TLS certificates and private keys.
+use base64::Engine;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 
@@ -14,6 +15,18 @@ pub fn identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<Certifica
     }
     let key = PrivateKeyDer::from_pem_slice(private_key).map_err(|_| invalid("Invalid TLS private key PEM"))?;
     Ok((chain, key))
+}
+
+/// Encodes one DER object using the PEM label for its type.
+pub fn encode(label: &str, der: &[u8]) -> String {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+    let mut out = format!("-----BEGIN {label}-----\n");
+    for line in encoded.as_bytes().chunks(64) {
+        out.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
+        out.push('\n');
+    }
+    out.push_str(&format!("-----END {label}-----\n"));
+    out
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PEM, message) }

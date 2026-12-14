@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::Engine;
+use rtdb_tls::pem;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_value::error::Result;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -49,7 +49,7 @@ impl Certificate {
     pub fn to_pem(&self) -> String {
         self.chain
             .iter()
-            .map(|certificate| pem("CERTIFICATE", certificate.as_ref()))
+            .map(|certificate| pem::encode("CERTIFICATE", certificate.as_ref()))
             .collect()
     }
 
@@ -99,15 +99,4 @@ fn instant(seconds: i64) -> Result<SystemTime> {
         .ok()
         .and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds)))
         .ok_or_else(|| invalid("A certificate validity bound precedes 1970"))
-}
-
-pub(crate) fn pem(label: &str, der: &[u8]) -> String {
-    let encoded = base64::engine::general_purpose::STANDARD.encode(der);
-    let mut out = format!("-----BEGIN {label}-----\n");
-    for line in encoded.as_bytes().chunks(64) {
-        out.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
-        out.push('\n');
-    }
-    out.push_str(&format!("-----END {label}-----\n"));
-    out
 }
