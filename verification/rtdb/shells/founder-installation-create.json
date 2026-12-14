@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"],
+      "require": {
+        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_installation\\(.*?let req = InstallationCreate \\{ name, database: planned, audience \\};\\s*match self\\.placement\\.create_installation\\(&key, req\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/control.rs"],
+      "require": {
+        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_installation\\(&self, peer: Certified,.*?let pool = peer::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?self\\.plane\\.desk\\.admit\\(&caller, &order, now, request\\.in_pool\\(pool\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/agent/pool_acts.rs"],
+      "require": {
+        "A pool desk refuses Create before local dispatch": "(?s)async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CONTROL_POOL,.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/desk.rs"],
+      "require": {
+        "Create never participates in same-pool writer forwarding": "(?s)fn follows_pool_writer\\(&self\\) -> bool \\{\\s*!matches!\\(\\s*self,\\s*Self::RetirePool \\{ \\.\\. \\}\\s*\\| Self::Create \\{ \\.\\. \\}"
+      }
+    }
+  ]
+}

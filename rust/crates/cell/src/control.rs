@@ -87,7 +87,31 @@ impl<A> PlacedCreate<A> {
 #[async_trait]
 pub trait BirthPlacement: Send + Sync {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
+    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome>;
     async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallationCreate {
+    pub name: DatabaseName,
+    pub database: Db,
+    pub audience: rtdb_value::tenant::TenantSelectors,
+}
+
+impl InstallationCreate {
+    pub fn in_pool(self, pool: Pool) -> LifecycleRequest {
+        LifecycleRequest::Create {
+            name: self.name,
+            pool,
+            history_window: None,
+            planned: self.database,
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            custody_edep: None,
+            audience: self.audience,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,6 +304,14 @@ impl BirthPlacement for ControlLifecycleClient {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
         let key = request.database.to_string();
         match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request }).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
+        let key = request.database.to_string();
+        match self.ask(&key, peer::Request::CreateInstallation { order: order.clone(), request }).await? {
             Answer::Acted(outcome) => Ok(outcome),
             other => Err(unexpected_control_answer(&other)),
         }
@@ -1077,6 +1109,17 @@ pub struct ControlHandler {
 }
 
 impl ControlHandler {
+    async fn create_installation(&self, peer: Certified, order: ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
+        let pool = peer::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        if request.database.0.is_nil() {
+            return Err(Anomaly::from_code(crate::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
+        }
+        let caller = CallerScope::Pool { principal: order.principal.clone(), pool: pool.clone() };
+        let now = crate::wall_millis(self.plane.wall.as_ref());
+        self.plane.desk.admit(&caller, &order, now, request.in_pool(pool)).await
+    }
+
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
         let pool = peer::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
@@ -1180,6 +1223,10 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
+            peer::Request::CreateInstallation { order, request } => match boxed_send(self.create_installation(peer, order, request)).await {
+                Ok(outcome) => Answer::Acted(outcome),
+                Err(error) => Answer::refused(&error),
+            },
             peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),

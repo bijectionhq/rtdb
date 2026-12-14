@@ -7254,3 +7254,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib frozen_` checks the fence ID pins, standalone Stage clock, reaction withdrawal and redacted receipt bytes and refusals.
 - Updated and unrun: `cargo test --locked -p rtdb-tx --lib a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation`.
 - The source-derived fixtures still need frozen-release execution and comparison with the future dispatch result. Run `ShellTests.test_persisted_carrier_freeze_mutants` in the final source-mutation pass.
+## Erase B Wave 3 · installation Create authority
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted installations_are_administered_through_the_lifecycle_desk_over_admin_grpc` checks the Admin lifecycle uses the Control placement port for Create while the pool desk still handles Delete.
+- Qualify installation Create on separate hosted Control and pool processes, including that Control choice of pool follows the member certificate and its committed founder entry opens at the birth writer.

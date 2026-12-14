@@ -123,6 +123,10 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
         }).await
     }
 
+    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::control::InstallationCreate) -> Result<LifecycleOutcome> {
+        panic!("expected a tenant lifecycle operation")
+    }
+
     async fn attach(&self, request: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,

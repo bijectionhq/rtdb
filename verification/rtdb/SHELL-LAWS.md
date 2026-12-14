@@ -5650,3 +5650,10 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `persisted-carrier-freeze` · the frozen standalone Stage fixture proves time advances without a root change | ADDED BINDING | A timed singleton keeps the exact old and new roots and moves the ordered publication clock. The control expects the initial clock. |
 | `persisted-carrier-freeze` · receipt freeze compares the stored bytes and checks redacted key occupancy | ADDED BINDING | The canonical redacted receipt preserves its key and has no fingerprint. The control drops the check for the original receipt. |
+
+## Erase B E1 · installation Create authority
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `founder-installation-create` · installation Create crosses Control | ADDED BINDING | The admitted Admin request goes through the Control peer into the same lifecycle dispatcher as genesis and granted Create. The authenticated live member determines the installation's pool. |
+| `founder-installation-create` · pool peers cannot dispatch Create | ADDED BINDING | The pool desk refuses local dispatch and the peer gate excludes Create from writer forwarding. |

@@ -634,13 +634,13 @@ impl LifecycleAct {
     }
 
     /// Whether a pool node hosting the pool's lifecycle desk may forward this act to another node
-    /// of the same pool that holds the writer. Control-only operator acts (quarantine clearing,
-    /// quarantined drops, declared loss, and pool moves) are never forwarded by a pool node.
+    /// of the same pool that holds the writer. Control owns Create, quarantine clearing,
+    /// quarantined drops, declared loss, and pool moves.
     pub const fn follows_pool_writer(&self) -> bool {
         !matches!(
             self,
             Self::RetirePool { .. }
-                | Self::Create { claim: IdClaim::Genesis, .. }
+                | Self::Create { .. }
                 | Self::ClearQuarantine { .. }
                 | Self::DeclareLost { .. }
                 | Self::Drop { scope: DropScope::EvenQuarantined, .. }

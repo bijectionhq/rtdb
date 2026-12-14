@@ -139,6 +139,7 @@ pub enum Request {
     /// The pool's due owner reports a superseded upstream lease that it released.
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
+    CreateInstallation { order: rtdb_standing::ReceiptKey, request: crate::control::InstallationCreate },
     CreatePlaced { order: rtdb_standing::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
@@ -201,7 +202,8 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
-        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
+        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
+        | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,

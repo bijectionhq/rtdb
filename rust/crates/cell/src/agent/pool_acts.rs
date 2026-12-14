@@ -64,6 +64,9 @@ impl PoolActs {
 #[async_trait]
 impl ActDispatcher for PoolActs {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        if matches!(&act, LifecycleAct::Create { .. }) {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Create is admitted by Control"));
+        }
         let (acts, presence) = self.local(pool)?;
         match acts.act(act.clone()).await {
             Ok(outcome) => Ok(outcome),
@@ -74,11 +77,7 @@ impl ActDispatcher for PoolActs {
                     let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {
                         return Err(last_error);
                     };
-                    let member = if matches!(&act, LifecycleAct::Create { .. }) {
-                        presence.published_writer(writer)
-                    } else {
-                        presence.node_of(writer).await
-                    };
+                    let member = presence.node_of(writer).await;
                     let Some(NodeRef { node, addr: Some(addr) }) = member else {
                         return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };

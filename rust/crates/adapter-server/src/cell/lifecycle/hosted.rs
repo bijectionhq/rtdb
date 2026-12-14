@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rtdb_cell::control::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, TerminalReplay,
@@ -13,7 +14,7 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell::name::DatabaseName;
 use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{
-    Cell, DatabaseClass, Db, DiscardedBirth, DropOrigin, ForkDiscard,
+    Cell, Db, DiscardedBirth, DropOrigin, ForkDiscard,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -126,22 +127,13 @@ impl LifecycleApi {
             Some(bytes) => chosen_id(bytes).map_err(|e| refusal(&e))?,
             None => Db(uuid::Uuid::new_v4()),
         };
-        let (now, key) = self.receipt_key(caller, &[]);
+        let (_, key) = self.receipt_key(caller, &[]);
         let realm = rtdb_value::names::CellName::try_from(self.desk.cell().to_string()).map_err(|e| refusal(&e))?;
         let creator = rtdb_value::tenant::TenantSelector::from_member(&realm, member)
             .ok_or_else(|| Reason::Forbidden(Empty {}))?;
         let audience = rtdb_value::tenant::TenantSelectors::provision(creator, None).map_err(|e| refusal(&e))?;
-        let req = LifecycleRequest::Create {
-            custody_edep: None,
-            name,
-            pool: self.pool.clone(),
-            history_window: None,
-            planned,
-            class: DatabaseClass::Data,
-            census: rtdb_format::census::CensusRegister::ungrouped(),
-            audience,
-        };
-        match self.desk.admit(caller, &key, now, req).await {
+        let req = InstallationCreate { name, database: planned, audience };
+        match self.placement.create_installation(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
         }

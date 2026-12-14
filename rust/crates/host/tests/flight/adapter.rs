@@ -1198,6 +1198,7 @@ mod pool_desk {
     pub struct AnsweringPool {
         records: ControlRecords,
         pub acts: Mutex<Vec<LifecycleAct>>,
+        pub installations_at_control: Mutex<Vec<rtdb_cell::control::InstallationCreate>>,
     }
 
     #[async_trait::async_trait]
@@ -1222,7 +1223,7 @@ mod pool_desk {
         }
     }
 
-    struct TestPlacement(Arc<LifecycleDesk>);
+    struct TestPlacement(Arc<LifecycleDesk>, Arc<AnsweringPool>);
 
     #[async_trait::async_trait]
     impl rtdb_cell::control::BirthPlacement for TestPlacement {
@@ -1239,6 +1240,17 @@ mod pool_desk {
             }).await
         }
 
+        async fn create_installation(
+            &self, order: &rtdb_standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
+        ) -> Result<LifecycleOutcome> {
+            use rtdb_cell::lifecycle::desk::CallerScope;
+            self.1.installations_at_control.lock().unwrap().push(request.clone());
+            let pool = Pool::new("p");
+            let caller = CallerScope::Pool { principal: order.principal.clone(), pool: pool.clone() };
+            let now = rtdb_effects::system::wall().now().as_millis();
+            self.0.admit(&caller, order, now, request.in_pool(pool)).await
+        }
+
         async fn attach(&self, _: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
             panic!("unexpected fork attachment in the create/drop fixture")
         }
@@ -1248,12 +1260,12 @@ mod pool_desk {
     pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let access = Arc::new(RecordedAccess::default());
-        let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default() });
+        let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), installations_at_control: Mutex::default() });
         let desk = Arc::new(LifecycleDesk::new(
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
-        let placement = Arc::new(TestPlacement(desk.clone()));
+        let placement = Arc::new(TestPlacement(desk.clone(), pool.clone()));
         (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, &AlignedFacts)), access, pool)
     }
 
@@ -1326,6 +1338,8 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
 
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
     let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
+    let control = pool.installations_at_control.lock().unwrap().clone();
+    assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0));
     assert_eq!(created, admin::Installation {
         installation: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
         scope: Some(admin::ServingScope {

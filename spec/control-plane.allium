@@ -12,6 +12,9 @@
 -- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
+-- The pool Admin endpoint authorizes the creator and sends installation Create to Control with the original receipt key and restricted audience.
+-- Control admits installation Create in the authenticated live member's own pool.
+-- A pool desk cannot dispatch or forward Create.
 -- An authorized Create may declare its initial stale-work bound in the immutable database birth reservation.
 -- The reservation binds the bound to the exact admitted Create request and its commissioning pool.
 -- Control signs that initial bound at revision one before dispatching the birth.
