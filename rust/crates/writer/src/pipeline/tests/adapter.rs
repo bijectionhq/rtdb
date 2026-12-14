@@ -1631,9 +1631,10 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
+        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
     }));
+    let earlier_predecessor = writer.head().cut().basis.position();
+    writer.apply_transaction(&put(9, 9, "different predecessor")).await.unwrap();
     let head = writer.head();
     let basis = head.cut().basis;
     let incarnation = head.meta.incarnation_at(basis.position());
@@ -1655,10 +1656,9 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), deadline).await.unwrap_err();
     assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused, as at home");
     let before = writer.head().cut();
-    // GUESSED fixture: the head is past genesis, so a retained predecessor one below it is a different conflict of the same caller.
     let earlier = AfterConflict::admitted(DecidingConflict {
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
-        incarnation, position: basis.position().saturating_sub(1), attempt: [6; 32], guard: 0,
+        incarnation, position: earlier_predecessor, attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let full = writer.redeem_local_conflict(epoch, earlier, deadline).await.unwrap_err();
     assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
@@ -1923,6 +1923,7 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
     let grant = writer.redeem_local_conflict(epoch, first.clone(), deadline).await.unwrap();
     assert_eq!(grant.lease_micros, 10_000);
 
+    writer.apply_transaction(&put(9, 9, "different predecessor")).await.unwrap();
     let next = conflict_at(&writer, 2);
     let next_grant = writer.redeem_local_conflict(epoch, next, deadline).await.unwrap();
     assert!(next_grant.ticket.sequence() > grant.ticket.sequence());
