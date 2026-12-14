@@ -5951,3 +5951,13 @@ The selftest controls follow `9e723ac61e` (gate conditional head writes on the b
 | `row-deadline-head` R73: a fork birth installs its prospective slots against the exact child root. | MOVED to `fork_birth_roots`. | Mutants pass a zero root or no roots. |
 | `restorable-floor`, `inherited-restore`, `terminal-successor`: annex-only and moved-head encodings keep the cut epoch, birth slot, cut and last seal. | MOVED to the fallible `encode_with_birth(…)?`. | Existing mutants re-pointed. |
 | `tenure-fences` R84 G3: marking a ledger stamp compares the observed head version. | MOVED to `update_annex(&observed.head, annex)`. | The mutant updates against another head. |
+
+## Gate debt 2: bounded key custody leases
+
+The selftest controls follow `ab850df181` (bound key custody leases across nodes).
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `keyring-lease`: a fresh lease starts before the key home read and rejects expiry. | Split. The start-before-read order stays in `UnitKeyrings::lease`, and the expiry refusal MOVED into the lease slot's `store`. | The new law "a lease slot refuses to store a lease that has already expired" binds `leases.rs`. Mutants reorder the deadline after the read, relax `>=` or disable the refusal. |
+| `keyring-lease`: a fresh assignment starts its lease before reading the same ring. | MOVED into the two-attempt loop. | Mutants serve a cached lease, reorder the deadline after the read or drop the post-read deadline check. |
+| `frame-commitment`: record puncture updates the home before evicting its lease. | MOVED. Puncture now clears the held slot under its lock before updating the home. | The mutant skips the slot clear. |

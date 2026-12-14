@@ -6537,9 +6537,11 @@ class ShellTests(unittest.TestCase):
         )
         read = "let keyring = Arc::new(self.fresh(object, seal).await?);"
         deadline = "let until = self.now() + L_KEY;"
+        check = "\n            if self.now() < until {"
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", f"{deadline}\n        {read}",
-            (f"{deadline}\n        let keyring = self.lease(object, seal).await?.0;", f"{read}\n        {deadline}"),
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", f"{deadline}\n            {read}{check}",
+            (f"{deadline}\n            let keyring = self.lease(object, seal).await?.0;{check}", f"{read}\n            {deadline}{check}",
+             f"{deadline}\n            {read}\n            if true {{"),
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
@@ -15913,9 +15915,9 @@ class ShellTests(unittest.TestCase):
     def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
         for shell, law, original, mutants in (
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
-             "let until = started + L_KEY;",
-             ("let until = self.clock.now() + L_KEY;",)),
-            ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
+             "let until = self.now() + L_KEY;\n            let keyring = Arc::new(self.fresh(object, seal).await?);\n            if slot.store(",
+             ("let keyring = Arc::new(self.fresh(object, seal).await?);\n            let until = self.now() + L_KEY;\n            if slot.store(",)),
+            ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
              "if now >= until {",
              ("if now > until {", "if false {")),
             ("keyring-lease", "renewal reads the key home past every lease",
@@ -15925,8 +15927,8 @@ class ShellTests(unittest.TestCase):
              "|keyring| keyring.puncture_object(u32::from(seal.object))",
              ("|_| Ok(())",)),
             ("frame-commitment", "record puncture updates the home before evicting its lease",
-             "self.leases.lock().remove(&(seal.lineage, seal.keyring));\n        Ok(())",
-             ("Ok(())",)),
+             "slot.clear();\n        self.keyrings.update_in_step(",
+             ("self.keyrings.update_in_step(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
