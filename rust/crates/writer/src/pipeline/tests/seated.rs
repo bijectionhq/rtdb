@@ -2565,11 +2565,12 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     first.apply_transaction(&put(1, 1, "on S0")).await.unwrap();
     let s0 = segment(&handle).await;
     let (mut second, _) = resealed(&cell, &log, &handle, first).await;
-    second.apply_transaction(&put(2, 2, "under the cut")).await.unwrap();
-    let at_cut = second.head().cut().system_time;
+    let at_cut = second.apply_transaction(&put(2, 2, "under the cut")).await.unwrap();
     let writer_epoch = second.authority().unwrap();
     second.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    let tip = second.state().cut.as_ref().unwrap().through();
+    let frozen = second.state();
+    let tip = frozen.cut.as_ref().unwrap().through();
+    let frozen_version = frozen.stream.version(frozen.head).unwrap();
     second.apply_transaction(&put(3, 3, "past the cut")).await.unwrap();
     drop(second);
 
@@ -2585,8 +2586,14 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     assert_eq!(super::visible_docs(&third).await, 3);
     assert!(!log.holds_key(s0.id), "the drop of the segment below the tip verified against the checkpoint");
 
-    let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
-    assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
+    let observed = third.state();
+    let frontier = observed.stream.version(observed.head).unwrap();
+    let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut.system_time)).await.unwrap();
+    assert_eq!(basis.exact, Some((frozen_version, at_cut.system_time)));
+    let image = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, basis.parent.through).await.unwrap();
+    let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("expected a published root"); };
+    assert_eq!(root.root_publish.root, basis.point.root);
+    assert!(root.root_publish.covers_version(frontier));
     let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
