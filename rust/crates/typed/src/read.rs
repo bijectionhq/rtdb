@@ -1644,7 +1644,8 @@ async fn ordered_answer<S: SectionSource>(
                 let mut versions = histories;
                 if defined.def.valid_time { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
                 for (version, (row, origin)) in versions {
-                    if temporal.is_some() && !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
+                    // A retained key can name a row whose current ordered values have moved.
+                    if !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
                     if query.predicate.valid.admits(&row.valid) {
                         erasure.add_version(&table, version, &row, budget)?;
                     }

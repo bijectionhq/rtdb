@@ -200,6 +200,7 @@ entity TypedRead {
     -- A Rows page with an unresolved continuation has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
+    -- An ordered row contributes at its selected version's own key, in both temporal and atemporal sections.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
     -- A key settles at an erase or when the versions already read cover every valid instant.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
