@@ -715,7 +715,7 @@ async fn a_pinned_read_basis_and_its_transaction_token_release_their_charge_on_r
 }
 
 #[tokio::test]
-async fn a_pinned_clock_keeps_its_sub_microsecond_reading_and_an_explicit_system_time_commits_at_microseconds() {
+async fn a_pinned_clock_keeps_sub_microseconds_and_the_writer_assigns_system_time() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
     let clock = Instant::new(1, 999).unwrap();
@@ -725,10 +725,20 @@ async fn a_pinned_clock_keeps_its_sub_microsecond_reading_and_an_explicit_system
     placed.clock.advance(std::time::Duration::from_secs(1));
     assert_eq!(state.read_basis().await.unwrap(), basis);
     state.rollback_tx().unwrap();
-    let system_time = Timestamp(60_000_000);
-    let result = state.execute_tx(vec![insert()], AutonomousTxOptions { system_time: Some(system_time), ..Default::default() }).await.unwrap();
+    let before = placed.head("rtdb").await.applied_version();
+    let requested = AutonomousTxOptions { system_time: Some(Timestamp(60_000_000)), ..Default::default() };
+    let error = state.execute_tx(vec![insert()], requested).await.unwrap_err();
+    assert_eq!(error.code, rtdb_resolve::errors::SYSTEM_TIME);
+    assert_eq!(placed.head("rtdb").await.applied_version(), before);
+
+    let writer_time = Timestamp(12_345_678);
+    placed.cell.set_keeper_interval(writer_time.0 - 1, writer_time.0);
+    placed.clock.set(writer_time.0);
+    placed.clock.hold(true);
+    let result = state.execute_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed());
-    assert_eq!(result.tx_key().system_time, system_time);
+    assert_eq!(result.tx_key().system_time, writer_time);
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     placed.stop().await;
 }
