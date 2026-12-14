@@ -2676,10 +2676,8 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         let expected = answered_rows(&scan).0.into_iter().filter(|(row, _)| filter.matches(row)).collect::<Vec<_>>();
         let mut query = notes_rows(0, false, None);
         query.predicate.filter = Some(filter);
-        if op == Compare::Ge {
-            let Shape::Rows { order, .. } = &mut query.shape else { unreachable!() };
-            order.insert(0, OrderKey { column: Column::Field("text".into()), descending: false });
-        }
+        let Shape::Rows { order, .. } = &mut query.shape else { unreachable!() };
+        order.insert(0, OrderKey { column: Column::Field("text".into()), descending: false });
         let (seek, _) = driver.adapter_read(
             vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
             true,
@@ -3748,23 +3746,19 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
 async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
+    let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let table = notes().table_ref();
     let defined = submit_typed!(&writer, epoch, 9, vec![notes_definition()]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"k", Some("one"))]);
-    writer.flush().await.unwrap();
-    clock.fetch_add(10, Ordering::SeqCst);
+    let (flushed, _) = writer.retained_root(None).await.unwrap();
+    assert!(flushed >= first.basis.position());
+    clock.advance_by(10);
     let second = submit_typed!(&writer, epoch, 2, vec![note_write(b"k", Some("two"))]);
-    writer.flush().await.unwrap();
 
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -3810,7 +3804,10 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
     assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
-    clock.store(10_000, Ordering::SeqCst);
+    clock.advance_to(10_000);
+    let epoch = seat.maintenance().adapter_writer().await.unwrap().epoch;
+    let recent = submit_typed!(seat.maintenance(), epoch, 3, vec![note_write(b"recent", Some("three"))]);
+    assert!(matches!(&recent.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })), "{:?}", recent.adapter);
     seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
