@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{parse_leaf, valid_until}, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{parse_leaf, valid_from, valid_until}, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -64,6 +64,16 @@ impl Trust {
             return Err(invalid("The peer certificate lifetime has ended"));
         }
         Ok(peer)
+    }
+
+    /// Authenticates the signer of an already committed record.
+    /// The caller must establish the record's authority independently of the certificate.
+    pub fn historical_client(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
+        let mut valid_from_all = UNIX_EPOCH;
+        for certificate in chain {
+            valid_from_all = valid_from_all.max(valid_from(certificate)?);
+        }
+        self.verify(chain, valid_from_all, Usage::Client)
     }
 
     pub(crate) fn client_verifier(&self, admit: PeerPolicy) -> Arc<dyn rustls::server::danger::ClientCertVerifier> {

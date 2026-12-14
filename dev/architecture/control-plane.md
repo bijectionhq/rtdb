@@ -8,6 +8,8 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 The in-process founder raise first checks the Control caller and ownership of the retry key.
+Founder reads and retained successful decisions verify the stored signature under a same-cell Control member certificate anchored in the configured regional trust.
+The historical certificate check applies to records already committed to the Control register and allows those records to outlive the signing credential.
 The founder register binds receipts to the commissioning pool's watermark and keeps that scope across later routing changes.
 One tagged replacement stores the signed authority and the exact keyed outcome, so a retry after an ambiguous acknowledgement can reopen its original revision after later raises.
 A replacement may collect decisions at or below the confirmed watermark, which also refuses those keys at admission.

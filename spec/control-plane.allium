@@ -13,6 +13,9 @@
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before name publication and starts its entry revision at one.
 -- The signed founder body includes the stale-work bound and uses one whole-entry compare-and-swap revision.
+-- Opening a committed founder entry or original accepted raise verifies its signature with the key in a same-cell Control member's certificate chain.
+-- Verify that chain against the configured regional trust at a time in its certified lifetime.
+-- A historical signer check applies only to a committed record and supplies no authority for a fresh caller.
 -- The authenticated Control operator owns the retry key for the named cell founder.
 -- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
 -- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.

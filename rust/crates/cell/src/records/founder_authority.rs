@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU64;
 
-use rtdb_identity::NodeIdentity;
+use rtdb_identity::{NodeIdentity, PoolRole, Trust};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
@@ -35,9 +35,14 @@ impl SignedFounder {
         })
     }
 
-    fn verify(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
+    fn verify(&self, cell: &Cell, db: Db, trust: &Trust) -> Result<FounderAuthority> {
+        let chain: Vec<_> = self.control_certificate_chain.iter()
+            .map(|der| rustls::pki_types::CertificateDer::from(der.as_slice()))
+            .collect();
+        let signer = trust.historical_client(&chain)?;
         let key = rtdb_crypto::PublicKey::from_spki(&self.signer_spki)?;
-        if self.control_certificate_chain.is_empty()
+        if !signer.scope.is_control() || signer.scope.cell.as_str() != cell.as_str()
+            || signer.role != PoolRole::Member || signer.key != key.digest()
             || !key.verify_der_signature(&signing_bytes(&self.canonical_body), &self.control_signature)
         {
             return Err(unavailable("Unable to verify the Control-signed founder entry"));
@@ -82,9 +87,9 @@ enum FounderOutcome {
 }
 
 impl FounderOutcome {
-    fn open(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
+    fn open(&self, cell: &Cell, db: Db, trust: &Trust) -> Result<FounderAuthority> {
         match self {
-            Self::Accepted(signed) => signed.verify(cell, db),
+            Self::Accepted(signed) => signed.verify(cell, db, trust),
             Self::RevisionConflict => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
                 "The founder entry no longer has the expected revision")),
             Self::BoundLowered => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -112,7 +117,7 @@ impl ControlRecords {
         if let CasOutcome::Conflict = register.create(&key, &fresh).await? {
             let existing = register.read(&key).await?
                 .ok_or_else(|| unavailable("The founder authority disappeared after its create"))?;
-            existing.value.authority.verify(cell, db)?;
+            existing.value.authority.verify(cell, db, control.trust())?;
             if &existing.value.receipt_pool != pool {
                 return Err(unavailable("The founder authority belongs to a different commissioning pool"));
             }
@@ -120,11 +125,11 @@ impl ControlRecords {
         Ok(())
     }
 
-    pub(crate) async fn founder_authority(&self, cell: &Cell, db: Db) -> Result<FounderAuthority> {
+    pub(crate) async fn founder_authority(&self, cell: &Cell, db: Db, trust: &Trust) -> Result<FounderAuthority> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         let record = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?;
-        record.value.authority.verify(cell, db)
+        record.value.authority.verify(cell, db, trust)
     }
 
     /// Commits the keyed decision and the signed authority under the same register tag.
@@ -138,7 +143,7 @@ impl ControlRecords {
         for _ in 0..DEFAULT_CAS_BUDGET {
             let record = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?;
             let mut next = record.value;
-            let current = next.authority.verify(cell, db)?;
+            let current = next.authority.verify(cell, db, control.trust())?;
             if let Some((previous, pool)) = &observed
                 && (current.entry_revision() < previous.entry_revision()
                     || (current.entry_revision() == previous.entry_revision() && &current != previous)
@@ -153,7 +158,7 @@ impl ControlRecords {
                 if decision.request != request {
                     return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different founder raise"));
                 }
-                return decision.outcome.open(cell, db);
+                return decision.outcome.open(cell, db, control.trust());
             }
 
             let outcome = if current.entry_revision() == request.expected_revision {
@@ -171,7 +176,7 @@ impl ControlRecords {
             next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
             next.decisions.push(FounderDecision { key: receipt.clone(), request, outcome });
             if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
-                return next.decisions.last().expect("the installed decision").outcome.open(cell, db);
+                return next.decisions.last().expect("the installed decision").outcome.open(cell, db, control.trust());
             }
             observed = Some((current, next.receipt_pool));
         }
@@ -211,6 +216,29 @@ mod tests {
     }
 
     #[test]
+    fn founder_authority_requires_a_trusted_control_certificate_for_the_signing_key() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        effects.block_on(async {
+            let control = control_identity(&effects).await;
+            let foreign_control = control_identity(&effects).await;
+            let cell = Cell::new("c1");
+            let founder = Db(Uuid::from_u128(2));
+            let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *founder.0.as_bytes()).unwrap();
+            let signed = SignedFounder::sign(&value, &control).unwrap();
+            assert_eq!(signed.verify(&cell, founder, control.trust()).unwrap(), value);
+            assert!(signed.verify(&cell, founder, foreign_control.trust()).is_err());
+            assert!(signed.verify(&cell, Db(Uuid::from_u128(3)), control.trust()).is_err());
+
+            let mut substituted_key = signed;
+            let other_signer = foreign_control.signer();
+            substituted_key.signer_spki = other_signer.spki();
+            substituted_key.control_signature = other_signer
+                .sign(&signing_bytes(&substituted_key.canonical_body)).unwrap();
+            assert!(substituted_key.verify(&cell, founder, control.trust()).is_err());
+        });
+    }
+
+    #[test]
     fn a_founder_raise_returns_its_installed_outcome_when_the_watermark_overtakes_its_cas() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let blob = MemoryBlobStore::new("founder-watermark-race");
@@ -231,7 +259,7 @@ mod tests {
 
             assert_eq!(raised.stale_work_bound_micros(), Some(10));
             assert_eq!(raised.entry_revision().get(), 2);
-            assert_eq!(plain.founder_authority(&cell, founder).await.unwrap(), raised);
+            assert_eq!(plain.founder_authority(&cell, founder, identity.trust()).await.unwrap(), raised);
             assert_eq!(plain.founder_receipt_watermark(&pool).await.unwrap(), retry.issued_at_millis);
             let error = records.raise_stale_work_bound(&cell, founder, request, &retry, 103, 1_000, &identity).await.unwrap_err();
             assert_eq!(error.code, crate::errors::RECEIPT_EXPIRED);
@@ -267,7 +295,7 @@ mod tests {
             let first = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
             let raise = |key, request| records.raise_stale_work_bound(&cell, founder, request, key, 102, 1_000, &identity);
             assert_eq!(raise(&retry, first).await.unwrap_err().code, rtdb_store::errors::OUTCOME_UNKNOWN);
-            let original = records.founder_authority(&cell, founder).await.unwrap();
+            let original = records.founder_authority(&cell, founder, identity.trust()).await.unwrap();
             assert_eq!(original.stale_work_bound_micros(), Some(10));
 
             let second_key = ReceiptKey { issued_at_millis: 101, key: "second".into(), ..retry.clone() };
@@ -279,7 +307,7 @@ mod tests {
             records.advance_receipt_watermark(&Pool::new("another-pool"), retry.issued_at_millis).await.unwrap();
             assert_eq!(raise(&retry, first).await.unwrap(), original);
             assert_eq!(raise(&retry, second).await.unwrap_err().code, crate::errors::RETRY_CONFLICT);
-            assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), latest);
+            assert_eq!(records.founder_authority(&cell, founder, identity.trust()).await.unwrap(), latest);
 
             records.advance_receipt_watermark(&pool, retry.issued_at_millis).await.unwrap();
             assert_eq!(raise(&retry, first).await.unwrap_err().code, crate::errors::RECEIPT_EXPIRED);

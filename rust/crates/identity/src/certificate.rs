@@ -54,7 +54,7 @@ impl Certificate {
     }
 
     pub(crate) fn not_before(&self) -> Result<SystemTime> {
-        instant(parse_certificate(&self.chain[0])?.validity().not_before.timestamp())
+        valid_from(&self.chain[0])
     }
 }
 
@@ -65,6 +65,10 @@ pub(crate) fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509C
         return Err(invalid("Trailing certificate bytes"));
     }
     Ok(certificate)
+}
+
+pub(crate) fn valid_from(der: &CertificateDer<'_>) -> Result<SystemTime> {
+    instant(parse_certificate(der)?.validity().not_before.timestamp())
 }
 
 pub(crate) fn valid_until(der: &CertificateDer<'_>) -> Result<SystemTime> {

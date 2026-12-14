@@ -7076,3 +7076,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run the seal and reseal source mutations and dependency proof qualification in the final verification phase.
 - The advisory vocabulary check remains owed because it invokes Cargo.
 - Recheck awake and cold Restore, keeper-backed private append, failed legal-hold cancellation, faulted reseal, and the recovered-append seat at final joined qualification.
+
+## Erase B Wave 3 · founder declaration
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority` covers trust-root substitution, signing-key substitution, key scope, and the existing exact raise outcome regressions.
+- Rerun the focused founder-authority source mutants in the final phase.

@@ -387,6 +387,12 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | SWB1 / R130 registry cutover | A raise is durable in the lineage registry before acknowledgement | **GONE BY DESIGN** | The R130 registry cutover obligation is retired. S3 still needs the durable declaration and its raise rule. |
 | RN-H1 / R130 retirement swap | The family slot check is ordered against the retirement swap | **GONE BY DESIGN** | The proof task belonged to the staged retirement predicate. |
 
+## Erase B founder authority
+
+| Law | Binding and rejected mutation |
+| --- | --- |
+| Committed founder identity and authorized signer | `founder-authority` checks the same-cell Control member certificate against the regional trust, binds its exact key to the signature and checks the signed founder identity against the register key. The controls remove the cell or signing-key binding. |
+
 ## Governed live pending dues
 
 | Law | Binding and rejected mutation |

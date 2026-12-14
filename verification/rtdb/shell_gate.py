@@ -2103,12 +2103,16 @@ class ShellTests(unittest.TestCase):
     def test_founder_edits_use_the_verified_cas_predecessor(self):
         shell = "founder-authority"
         for law, original, mutants in (
+            ("A committed founder is signed by the key certified for a same-cell Control member",
+             "|| signer.key != key.digest()", ("|| false",)),
+            ("A committed founder is signed by the key certified for a same-cell Control member",
+             "signer.scope.cell.as_str() != cell.as_str()", ("false",)),
             ("Control reopens each authenticated CAS predecessor and refuses rollback or equivocation",
              "|| (current.entry_revision() == previous.entry_revision() && &current != previous)", ("|| false",)),
             ("An exact retained founder key returns its own disposition before checking the fresh predecessor",
              "let outcome = if current.entry_revision() == request.expected_revision {", ("let outcome = if true {",)),
             ("An exact retained founder key returns its own disposition before checking the fresh predecessor",
-             "return decision.outcome.open(cell, db);", ("return Ok(current);",)),
+             "return decision.outcome.open(cell, db, control.trust());", ("return Ok(current);",)),
             ("An exact retained founder key returns its own disposition before checking the fresh predecessor",
              "FounderEdit::RaiseStaleWorkBound(request.bound_micros).apply(&current)?",
              ("FounderEdit::RaiseStaleWorkBound(request.bound_micros).apply(previous)?",)),
@@ -2118,10 +2122,10 @@ class ShellTests(unittest.TestCase):
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
              "next.decisions.push(FounderDecision { key: receipt.clone(), request, outcome });", ("",)),
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
-             'return next.decisions.last().expect("the installed decision").outcome.open(cell, db);',
+             'return next.decisions.last().expect("the installed decision").outcome.open(cell, db, control.trust());',
              ('let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;\n'
               '                receipt.check_admission(now_millis, max_future_skew_millis, watermark)?;\n'
-              '                return next.decisions.last().expect("the installed decision").outcome.open(cell, db);',
+              '                return next.decisions.last().expect("the installed decision").outcome.open(cell, db, control.trust());',
               "return Ok(current);")),
             ("Founder settlement requires current Control authority for the founder and ownership of the retry key",
              "|| receipt.principal != caller.principal()", ("|| false",)),

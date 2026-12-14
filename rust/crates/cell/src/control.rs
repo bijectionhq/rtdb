@@ -454,7 +454,7 @@ impl ControlPlane {
 
     /// Opens the current signed authority for a founder in this cell.
     pub async fn founder_authority(&self, founder: Db) -> Result<FounderAuthority> {
-        self.desk.records().founder_authority(self.desk.cell(), founder).await
+        self.desk.records().founder_authority(self.desk.cell(), founder, self.dialer.identity().trust()).await
     }
 
     /// Raises the bound for a founder after in-process operator admission.
