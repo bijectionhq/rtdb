@@ -19,6 +19,16 @@ crate::pipeline::test_support::cases::typed_submission_fixture!();
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
 
+/// Run the idle lease tick for a settled WriterCore without a writer actor.
+async fn end_idle_hold(writer: &WriterCore) {
+    let gate = writer.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap();
+    assert!(!gate.has_unsettled_tail());
+    if let Some(deadline) = gate.idle_deadline().await {
+        tokio::time::sleep_until(deadline).await;
+        gate.end_idle().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
@@ -2993,7 +3003,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     assert!(index.slots(roots, &address(b"kept")).await.unwrap().is_empty(), "no deadline outlives its table");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_removed_rows_deadlines() {
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_row_deadlines::RowDeadlineIndex;
@@ -3030,6 +3040,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     ]);
     let armed = submit(&mut fork, epoch, applied).await;
     let Some(Evidence::Applied { row_deadlines, .. }) = &armed.adapter else { panic!("applied arm: {armed:?}"); };
+    end_idle_hold(&fork).await;
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
@@ -3064,7 +3075,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     assert!(!index.slots(after, &address(b"kept")).await.unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_row_deadlines::RowDeadlineIndex;
@@ -3119,6 +3130,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     let (fired, _) = index.stage_fire(read(head.clone()), row(b"gone"), "fire", event, 10_000).await.unwrap().unwrap();
     log.compare_row_deadline_roots(head, fired).await.unwrap();
 
+    end_idle_hold(&child).await;
     cell.at(20_000);
     let erase = request(42, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
@@ -3862,7 +3874,7 @@ async fn put_refused(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: u8
 /// R5b: an erase by unit at the family root closes the unit for the whole fork family. A fork taken before the erase
 /// inherits no marker, yet refuses its own later write of the unit, learning the closure from the root's ledger
 /// entry; a fork taken after it refuses too; and an unrelated unit writes in both and at the root.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_the_unit() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     let cell = Cell::new();
@@ -3871,6 +3883,7 @@ async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_t
     let (mut before, before_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut before, before_epoch, 1, b"early", UNIT).await, "before the erase the unit is open");
 
+    end_idle_hold(&before).await;
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let (mut after, after_epoch) = forked_writer(&cell, &mut root, OTHER, ForkFrom::Head).await;
@@ -3998,7 +4011,7 @@ async fn a_fork_can_erase_after_its_ancestor_ends() {
 /// R5c: a fork's own row carrying the unit, written before the root's erase, is masked at every cut once the fork
 /// holds the closure, by the fork's own resolution, whose entry names the root's erase and the unit's digest; a row of
 /// an unrelated unit is untouched.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_resolution() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     let cell = Cell::new();
@@ -4010,6 +4023,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     let written = fork.head().cut();
     assert!(adapter_rows(&fork).await.iter().any(|(id, _)| id == b"own"));
 
+    end_idle_hold(&fork).await;
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
@@ -4029,7 +4043,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn family_erasure_is_resolved_and_masked_in_flush_files() {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
@@ -4050,6 +4064,7 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
         } else {
             None
         };
+        end_idle_hold(&member).await;
         let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         let position = newest_erase(&root, DATABASE).await;
@@ -4079,7 +4094,7 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
 
 /// R5c: a fork taken later from a cut of a member before the root's erase inherits the member's own row carrying the
 /// unit; the member's resolution masks it there, and the later fork resolves its own history in turn.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_later_fork_from_an_earlier_cut_masks_the_row_its_parent_wrote_and_resolves_its_own() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     let cell = Cell::new();
@@ -4089,6 +4104,7 @@ async fn a_later_fork_from_an_earlier_cut_masks_the_row_its_parent_wrote_and_res
     assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"inherited", UNIT).await);
     let cut = member.head().cut().system_time;
 
+    end_idle_hold(&member).await;
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
