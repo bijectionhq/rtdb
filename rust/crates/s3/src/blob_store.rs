@@ -1304,6 +1304,9 @@ fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
 }
 
 #[cfg(test)]
+mod minio_contract;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
