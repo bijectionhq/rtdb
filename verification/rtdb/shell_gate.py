@@ -3346,7 +3346,7 @@ class ShellTests(unittest.TestCase):
         held = "held aggregate state stays in the authenticated recipe and is restored only after the erasure check"
         restore = "held live restoration replaces the matcher on the original authenticated section ranges"
         for law, original, mutants in (
-            (groups, "&& !ordered_queries.contains_key(&number) {\n            return Err(invalid_predicate(\"No admitted ordered index covers the complete groups\"));",
+            (groups, "&& !ordered {\n            return Err(invalid_predicate(\"No admitted ordered index covers the complete groups\"));",
              ("&& false {",)),
             (groups, "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {",)),
             (held, "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
@@ -18185,13 +18185,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_typed_page_comparator_and_cut_intents(self):
+        for law, original, replacement in (
+            ("ranked window order and position exclusion share the full comparator",
+             "After::Version(position) => compare(position),",
+             "After::Version(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),"),
+            ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
+             "self.common().is_some_and(|previous| previous != cut)", "false"),
+            ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
+             "if !matches!(self.0, Some(CursorCut::Ranked(_))) {", "if true {"),
+            ("adapter reduces every decoded cut before checking the exact selector",
+             "cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;",
+             "cuts.include(intent, None).map_err(|_| invalid(CUT_AGREEMENT))?;"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_unit_reads_never_fall_back_to_table_rows(self):
         for law, original, replacement in (
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
              "let ranges = keys.map(|key| index::row_point(&key)).collect();", "let ranges = vec![index::whole_range()];"),
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
-             "!units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)",
-             "!ordered_queries.contains_key(number) && !is_section_query(query)"),
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::Units(_))"),
             ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
              "lower = index::row_point(&index::units_key(unit, after)).1;", "lower = index::units_key(unit, after);"),
             ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
@@ -18248,17 +18263,21 @@ class ShellTests(unittest.TestCase):
              "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
              "Some(_) => erasure.add_units(&row, budget)?,"),
             ("primary Rows seek a bounded window after the storage key",
-             "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, None));",
-             "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, Some(erasure)));"),
+             "Self::Partial(cursor) => (Some(cursor), None),",
+             "Self::Partial(cursor) => (Some(cursor), Some(erasure)),"),
+            ("primary Rows seek a bounded window after the storage key",
+             "if !more_keys { return Ok(Self::Exhausted); }",
+             "if more_keys { return Ok(Self::Exhausted); }"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
              "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted)"),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              ".take(remaining) {", ".take(usize::MAX) {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
-             "if is_row_page(query) && !ordered_queries.contains_key(&number) {", "if false {"),
+             "if matches!(operators[number], PageOperator::PrimaryRows) {", "if false {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
-             "!is_section_query(query) && !is_row_page(query)", "!is_section_query(query)"),
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::PrimaryRows)"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
              "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {", "if access != RowAccess::Hidden {"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",

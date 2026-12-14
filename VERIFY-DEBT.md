@@ -7345,3 +7345,11 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d29 composed OTLP and Azure Monitor network projections.
   Run `cargo test --locked -p rtdb-identity --lib telemetry_requires_anchors_and_refuses_metadata_urls`, `cargo test --locked -p rtdb-host --test tracing`, and `cargo test --locked -p rtdb-host --lib metric_export::`.
   Qualify configured HTTPS exporters against their pinned anchors, exact endpoint paths and response bounds, alongside the isolated plaintext development fixtures.
+## PC-D27 Wave 4
+
+- Written and unrun in `rtdb-typed` via `cargo test --locked -p rtdb-typed --lib <filter>` with `typed_page_plan_captures_each_fusion_component_and_its_registry`, `primary_progress_requires_a_bound_to_continue_and_proof_to_witness`, `rank_page_and_exact_resume_share_the_operator_tie_order`, and `cursor_cuts_check_batch_agreement_before_exact_staleness`.
+- Recheck existing ingress controls with `cargo test --locked -p rtdb-adapter-api --lib typed::` and `cargo test --locked -p rtdb-adapter-protocol --lib decode::data::`.
+- Recheck the hosted and embedded parity fixtures with `cargo test --locked -p rtdb-host --test session_serving primary_rows`, `cargo test --locked -p rtdb-host --test session_serving fuse` and `cargo test --locked -p rtdb-embedded --lib primary_rows`.
+- Exercise the written cutoff, bounded-window, rank comparator, complete-groups and cut-intent source mutants at qualification.
+- The observation cut still owes both calibrated omission witnesses through serve and replay and the authenticated legacy held-body and whole-query recipe byte and logical-frontier parity matrix.
+- The ranked wire cut still owes authorized local and follower admission and release races, fixed-key reply goldens, the full selector/carrier matrix, and the coordinated old-issuer fence and Bijection repin.

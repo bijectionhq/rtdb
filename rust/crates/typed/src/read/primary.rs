@@ -258,16 +258,60 @@ pub(super) async fn answer<S: SectionSource>(
         }
         if !query.predicate.matches(&row) { continue; }
         if page.len() == limit {
-            return Ok((Answer::Rows { rows: page, resume: last }, expiry, Some(erasure)));
+            let progress = PrimaryProgress::Successor(last.expect("a full page has a last row"));
+            let (answer, erasure) = progress.project(page, erasure);
+            return Ok((answer, expiry, erasure));
         }
         last = Some(keyset(&row));
         page.push((project.apply(row.into_owned()), origin));
     }
-    if more_keys {
-        let resume = last.ok_or_else(|| unbounded("A primary row page cannot certify an empty matching prefix within its work allowance"))?;
-        return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, None));
+    let progress = PrimaryProgress::end_of_window(more_keys, last)?;
+    let (answer, erasure) = progress.project(page, erasure);
+    Ok((answer, expiry, erasure))
+}
+
+enum PrimaryProgress {
+    Exhausted,
+    Successor(Keyset),
+    Partial(Keyset),
+}
+
+impl PrimaryProgress {
+    fn end_of_window(more_keys: bool, last: Option<Keyset>) -> Result<Self> {
+        if !more_keys { return Ok(Self::Exhausted); }
+        last.map(Self::Partial).ok_or_else(|| unbounded(
+            "A primary row page cannot certify an empty matching prefix within its work allowance",
+        ))
     }
-    Ok((Answer::Rows { rows: page, resume: None }, expiry, Some(erasure)))
+
+    fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<AnswerErasure>) {
+        let (resume, evidence) = match self {
+            Self::Exhausted => (None, Some(erasure)),
+            Self::Successor(cursor) => (Some(cursor), Some(erasure)),
+            Self::Partial(cursor) => (Some(cursor), None),
+        };
+        (Answer::Rows { rows, resume }, evidence)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn primary_progress_requires_a_bound_to_continue_and_proof_to_witness() {
+    let bound = Keyset(vec![Value::Binary(vec![1])]);
+    let partial = PrimaryProgress::end_of_window(true, Some(bound.clone())).unwrap();
+    let (answer, evidence) = partial.project(Vec::new(), AnswerErasure::default());
+    assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: Some(bound.clone()) });
+    assert!(evidence.is_none());
+
+    let (answer, evidence) = PrimaryProgress::Successor(bound.clone()).project(Vec::new(), AnswerErasure::default());
+    assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: Some(bound) });
+    assert!(evidence.is_some());
+
+    let exhausted = PrimaryProgress::end_of_window(false, None).unwrap();
+    let (answer, evidence) = exhausted.project(Vec::new(), AnswerErasure::default());
+    assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: None });
+    assert!(evidence.is_some());
+    assert!(PrimaryProgress::end_of_window(true, None).is_err());
 }
 
 struct ReorderedRow<'a> {

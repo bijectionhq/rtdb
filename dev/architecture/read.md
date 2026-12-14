@@ -92,12 +92,16 @@ Each owner seeks its own bounded window under the read's one pinned cut, with it
 
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
 Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
+Hosted and embedded reads use the same typed-page plan to select an operator under the admitted definitions and visibility.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
+Valid starts within a storage key are ascending in either direction.
+The same retained cut gives repeatable pages, and a sweep at head can reflect intervening writes.
 The retired single-place logical id cursor returns `InvalidPredicate`.
 Across places an id order that differs from storage order requires a complete bounded window; a larger sweep can use `PrimaryRows`.
 An order without a compatible plan receives a typed refusal.
 When the bounded primary window cannot establish the next match, either row spelling can resume from the last admitted result.
+The page distinguishes exhausted input, a known matching successor and unresolved progress.
 An unresolved empty prefix receives a typed refusal and a page with unresolved continuation has no answer witness.
 A unit cursor uses `UnitRows`.
 The row page records the erasure subjects of its admitted inputs for answer custody.
@@ -254,6 +258,9 @@ Spatial reads open repaired sections for the selected prefixes, score encoded po
 Their cursor binds the section generation, effective scope and erasure admission.
 The scan enforces a logical candidate bound and uses the ordinary configured read memory budget.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
+The heap and exact resume use the same comparator for each operator.
+Text orders by descending BM25 score and vector by ascending cosine distance, with ties broken by ascending ID, place, valid start, originating version and ordinal.
+Spatial orders by ascending distance in metres or zero for containment and intersection, with ties broken by ascending ID, place, originating version, ordinal and valid start.
 A committed hit's row coordinate consists of its originating version and within-commit ordinal, so writes at the same system time have distinct continuation positions.
 The cursor requires an explicit version field, including zero for staged hits and logical replay positions.
 Under a single ordering authority, an aggregate section page over explicit places can record its signed fragment and logical continuation.

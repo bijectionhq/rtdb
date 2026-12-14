@@ -5,7 +5,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) && !ordered_queries\\.contains_key\\(&number\\).*?return Err\\(invalid_predicate.*?let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);.*?Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups"
+        "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)let ordered = matches!\\(operator, PageOperator::Ordered\\(_\\)\\);\\s*if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) && !ordered.*?return Err\\(invalid_predicate.*?let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);.*?Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups"
       }
     },
     {

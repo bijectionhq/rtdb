@@ -150,10 +150,7 @@ pub(crate) async fn read_typed_at(
     };
     let original_queries = queries;
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-    let routing: Vec<_> = queries.iter().flat_map(|query| {
-        query.fuse_queries().map_or_else(|| vec![query.clone()], Iterator::collect)
-    }).collect();
-    let names = selection_tables(routing.iter().map(|query| &query.predicate));
+    let names = read::TypedPages::plan(queries).selected_tables();
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_cover(home)?;
@@ -168,8 +165,8 @@ pub(crate) async fn read_typed_at(
         count_contributors::rebind_cursor(&source, defined, scope, erasures, current_incarnation, query)?;
     }
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-    let mut result = read::answer(
-        &mut source, &mut admission, &definitions, queries, cut, scope, erasures, current_incarnation, clock, work,
+    let mut result = read::TypedPages::plan(queries).evaluate(
+        &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
     ).await?;
     if let Some(([query], observation, request)) = &redemption {
         let defined = &definitions[&query.predicate.table];

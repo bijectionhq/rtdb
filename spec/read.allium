@@ -189,15 +189,19 @@ entity TypedRead {
     -- Its retained versions are bounded independently by the same allowance.
     -- It refuses with a typed anomaly if the source cannot honor the bound.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
+    -- Hosted and embedded typed reads select the page operator once from the query and admitted definitions and visibility.
     -- Its continuation is exclusive by storage key and valid start where the table has valid time.
     -- The caller can reopen a retained cut or use a new cut for the next page.
+    -- Within a storage key valid starts are ascending in either key direction.
+    -- A sweep at changing head cuts can reflect inserts and deletes between pages.
     -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
     -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
     -- Either row spelling using the primary path can continue from its last admitted row when the bounded window could not establish the next match.
     -- The primary path records erasure subjects from admitted page inputs without a second data seek.
-    -- A Rows page with an unresolved continuation has no answer witness.
+    -- The primary page distinguishes exhaustion, a known matching successor and unresolved progress.
+    -- Unresolved progress has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- An ordered row contributes at its selected version's own key, in both temporal and atemporal sections.
@@ -369,8 +373,10 @@ entity TypedRead {
     -- After a possible change it recomputes BM25 with the predecessor's signed postings and admitted published or exact corpus statistics at the assigned clock.
     -- For restricted row access, replay uses the same exact admitted corpus as serving.
     -- It resumes after the observed score, id and place and compares projected rows, scores and the logical continuation.
-    -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.
-    -- Text orders by descending BM25 score, vector by ascending cosine distance, and spatial by ascending distance in metres or zero for containment and intersection.
+    -- A resumed page starts strictly after the last returned hit under the same comparator that selected the page.
+    -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
+    -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
+    -- Spatial orders by ascending distance in metres or zero for containment and intersection, then ascending ID, place, originating version, ordinal and valid start.
     -- Typed spatial reads stream signed point sections for the selected places and fixed partition prefixes.
     -- The exact spatial predicate runs on the payload before row visibility and residual predicate checks at the same cut.
     -- Spatial continuations bind the active section generation and read admission, with at most 128 hits per page.

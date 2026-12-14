@@ -5,14 +5,14 @@ use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipInterv
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed::read::{Described, DescribedStage, Read};
+use rtdb_typed::read::{CursorCut, CursorCuts, Described, DescribedStage, Read};
 use rtdb_typed::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::Cut, labels::{ReaderScopeToken, Visibility}};
+use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::{ReaderScopeToken, Visibility}};
 use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
@@ -965,9 +965,9 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
 /// Resolves the exact cut named by the continuations without changing the encoded request.
 pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;
+    const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read";
     let at = ReadAt::from_wire(request.selector.as_ref());
-    let mut selected = None;
-    let mut ranked_continuation = None;
+    let mut cuts = CursorCuts::default();
     for query in &request.queries {
         let ranked = match &query.shape {
             Some(Shape::Text(text)) => text.after.as_ref(),
@@ -976,37 +976,31 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
             Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
-        let cut = match (ranked, &query.section_after) {
-            (Some(after), None) => {
-                let cursor = ranked_cursor(after)?;
-                let cut = cursor.cut;
-                ranked_continuation = Some(cursor);
-                cut
-            }
+        let intent = match (ranked, &query.section_after) {
+            (Some(after), None) => CursorCut::Ranked(ranked_cursor(after)?.cut),
             (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
-                SealedSectionCursor::from_wire(after)?.cut(),
+                CursorCut::Section(SealedSectionCursor::from_wire(after)?.cut()),
             (None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany a section-paged query")),
         };
-        let database = cut.database_id();
-        if request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
-            || selected.is_some_and(|previous| previous != cut)
-        {
-            return Err(invalid("a cursor must agree with the exact cut of the read"));
-        }
-        selected = Some(cut);
+        cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;
     }
-    if let Some(cut) = selected {
-        match (at, ranked_continuation) {
-            (ReadAt::Head, _) => {}
-            (ReadAt::Exact(position), _) if position == cut.position() => {}
-            (ReadAt::Exact(position), Some(cursor)) => {
-                cursor.check_cut(Cut::new(cut.database_id(), position)).map_err(rtdb_wire::grpc::anomaly)?;
+    if cuts.common().is_some() {
+        match at {
+            ReadAt::Head => {}
+            ReadAt::Exact(position) => {
+                cuts.require_exact(Version(position)).map_err(|error| {
+                    if error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)) {
+                        rtdb_wire::grpc::anomaly(error)
+                    } else {
+                        invalid(CUT_AGREEMENT)
+                    }
+                })?;
             }
-            _ => return Err(invalid("a cursor must agree with the exact cut of the read")),
+            ReadAt::AtLeast(_) | ReadAt::Speculative => return Err(invalid(CUT_AGREEMENT)),
         }
     }
-    Ok(selected)
+    Ok(cuts.common())
 }
 
 #[cfg(test)]

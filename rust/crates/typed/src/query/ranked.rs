@@ -35,14 +35,18 @@ pub struct RankedCursor {
 impl RankedCursor {
     /// Validates the cursor against an exact cut at routing or evaluation.
     pub fn check_cut(&self, cut: Cut) -> Result<()> {
-        if self.cut.database != cut.database {
-            return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
-        }
-        if self.cut != cut {
-            return Err(stale("The ranked cursor names another cut"));
-        }
-        Ok(())
+        check_ranked_cut(self.cut, cut)
     }
+}
+
+pub(crate) fn check_ranked_cut(offered: Cut, selected: Cut) -> Result<()> {
+    if offered.database != selected.database {
+        return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
+    }
+    if offered != selected {
+        return Err(stale("The ranked cursor names another cut"));
+    }
+    Ok(())
 }
 
 fn stale(message: &'static str) -> Anomaly {
@@ -119,6 +123,14 @@ impl RankOrder {
             Self::Fused => valid_from.cmp(&other.valid_from),
         }
     }
+
+    fn compare_position(
+        self, score: F64, table: Option<&TableName>, (id, place): (&[u8], &[u8]),
+        (version, ordinal, valid_from): (Version, u64, i64), other: &RankedPosition,
+    ) -> Ordering {
+        self.compare_prefix(score, table, id, place, other)
+            .then_with(|| self.compare_suffix(version, ordinal, valid_from, other))
+    }
 }
 
 struct Scored<R> {
@@ -131,8 +143,9 @@ impl<R> Ord for Scored<R> {
     fn cmp(&self, other: &Self) -> Ordering {
         let left = &self.position;
         let right = &other.position;
-        self.order.compare_prefix(left.score, left.table.as_ref(), &left.id, &left.place, right)
-            .then_with(|| self.order.compare_suffix(left.version, left.ordinal, left.valid_from, right))
+        self.order.compare_position(
+            left.score, left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
+        )
     }
 }
 
@@ -241,8 +254,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     fn add_at(&mut self, table: Option<&TableName>, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
-        let compare = |position: &RankedPosition| self.order.compare_prefix(score, table, &row.id, &row.place, position)
-            .then_with(|| self.order.compare_suffix(version, ordinal, row.valid.from, position));
+        let compare = |position: &RankedPosition| self.order.compare_position(
+            score, table, (&row.id, &row.place), (version, ordinal, row.valid.from), position,
+        );
         if self.after.as_ref().is_some_and(|after| {
             let order = match after {
                 After::Version(position) => compare(position),
@@ -365,6 +379,32 @@ mod tests {
         let next = page(Some(cursor));
         assert_eq!(next.rows[0].0.1, 9);
         assert!(next.resume.is_none());
+    }
+
+    #[test]
+    fn rank_page_and_exact_resume_share_the_operator_tie_order() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let early = row("p", "id", 1);
+        let late = row("p", "id", 2);
+        let page = |order, after: Option<&RankedCursor>| {
+            let mut window = RankedWindow::new(
+                order, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
+            ).unwrap();
+            window.add_version(&late, &(), F64(1.0), (Version(8), 0));
+            window.add_version(&early, &(), F64(1.0), (Version(9), 0));
+            window.finish()
+        };
+        for (order, starts) in [(RankOrder::Ascending, [1, 2]), (RankOrder::Descending, [1, 2]), (RankOrder::Spatial, [2, 1])] {
+            let first = page(order, None);
+            assert_eq!(first.rows[0].0.0.valid.from, starts[0]);
+            let second = page(order, Some(first.resume.as_ref().unwrap()));
+            assert_eq!(second.rows[0].0.0.valid.from, starts[1]);
+            assert!(second.resume.is_none());
+        }
     }
 
     fn named(page: &RankedPage<(Row, ())>) -> Vec<(String, String, i64)> {

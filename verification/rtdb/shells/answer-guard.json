@@ -31,7 +31,7 @@
         "rust/crates/embedded/src/memory/reads.rs"
       ],
       "require": {
-        "embedded count redemption uses the same page and checks the family before delivery": "let\\s+observation\\s+=\\s+self\\.open_recorded_answer\\(\\&request\\.handle,\\s+\\&request\\.answer_recipe,\\s+\\&erased\\)\\?;\\s+let\\s+mut\\s+query\\s+=\\s+count_contributors::query_at\\(\\&observation,\\s+query,\\s+cut\\.basis,\\s+self\\.state\\.incarnation,\\s+scope\\)\\?;\\s+let\\s+defined\\s+=\\s+definitions\\.get\\(\\&query\\.predicate\\.table\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s+count_contributors::rebind_cursor\\(\\&source,\\s+defined,\\s+scope,\\s+erasures,\\s+self\\.state\\.incarnation,\\s+\\&mut\\s+query\\)\\?;\\s+Some\\(\\(\\[query\\],\\s+observation,\\s+request\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+let\\s+queries\\s+=\\s+redemption\\.as_ref\\(\\)\\.map_or\\(queries,\\s+\\|\\(queries,\\s+_,\\s+_\\)\\|\\s+queries\\.as_slice\\(\\)\\);\\s+let\\s+mut\\s+result\\s+=\\s+read::answer\\(\\s+\\&mut\\s+source,\\s+\\&mut\\s+budget,\\s+\\&definitions,\\s+queries,\\s+cut,\\s+scope,\\s+erasures,\\s+self\\.state\\.incarnation,\\s+clock,\\s+report,\\s+\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(\\(\\[query\\],\\s+observation,\\s+request\\)\\)\\s+=\\s+\\&redemption\\s+\\{\\s+let\\s+defined\\s+=\\s+\\&definitions\\[\\&query\\.predicate\\.table\\];\\s+let\\s+answer\\s+=\\s+\\&mut\\s+result\\.answers\\[0\\];\\s+answer\\.count_contributors\\s+=\\s+Some\\(count_contributors::page\\(\\s+\\&source,\\s+defined,\\s+\\&mut\\s+budget,\\s+scope,\\s+query,\\s+cut,\\s+answer,\\s+observation,\\s+request,\\s+\\)\\.await\\?\\);\\s+let\\s+family\\s+=\\s+self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s+erase\\s+ledger\"\\);\\s+let\\s+id\\s+=\\s+DatabaseId\\(self\\.id\\);\\s+let\\s+current\\s+=\\s+family\\.closed_units\\(id\\);\\s+report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;\\s+observation\\.erasure\\(\\)\\.check\\(\\|unit\\|\\s+current\\.contains\\(unit\\),\\s+\\|_,\\s+_\\|\\s+false\\)\\?;"
+        "embedded count redemption uses the same page and checks the family before delivery": "let\\s+observation\\s+=\\s+self\\.open_recorded_answer\\(\\&request\\.handle,\\s+\\&request\\.answer_recipe,\\s+\\&erased\\)\\?;\\s+let\\s+mut\\s+query\\s+=\\s+count_contributors::query_at\\(\\&observation,\\s+query,\\s+cut\\.basis,\\s+self\\.state\\.incarnation,\\s+scope\\)\\?;\\s+let\\s+defined\\s+=\\s+definitions\\.get\\(\\&query\\.predicate\\.table\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s+count_contributors::rebind_cursor\\(\\&source,\\s+defined,\\s+scope,\\s+erasures,\\s+self\\.state\\.incarnation,\\s+\\&mut\\s+query\\)\\?;\\s+Some\\(\\(\\[query\\],\\s+observation,\\s+request\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+let\\s+queries\\s+=\\s+redemption\\.as_ref\\(\\)\\.map_or\\(queries,\\s+\\|\\(queries,\\s+_,\\s+_\\)\\|\\s+queries\\.as_slice\\(\\)\\);\\s+let\\s+mut\\s+result\\s+=\\s+read::TypedPages::plan\\(queries\\)\\.evaluate\\(\\s+\\&mut\\s+source,\\s+\\&mut\\s+budget,\\s+\\&definitions,\\s+cut,\\s+scope,\\s+erasures,\\s+self\\.state\\.incarnation,\\s+clock,\\s+report,\\s+\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(\\(\\[query\\],\\s+observation,\\s+request\\)\\)\\s+=\\s+\\&redemption\\s+\\{\\s+let\\s+defined\\s+=\\s+\\&definitions\\[\\&query\\.predicate\\.table\\];\\s+let\\s+answer\\s+=\\s+\\&mut\\s+result\\.answers\\[0\\];\\s+answer\\.count_contributors\\s+=\\s+Some\\(count_contributors::page\\(\\s+\\&source,\\s+defined,\\s+\\&mut\\s+budget,\\s+scope,\\s+query,\\s+cut,\\s+answer,\\s+observation,\\s+request,\\s+\\)\\.await\\?\\);\\s+let\\s+family\\s+=\\s+self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s+erase\\s+ledger\"\\);\\s+let\\s+id\\s+=\\s+DatabaseId\\(self\\.id\\);\\s+let\\s+current\\s+=\\s+family\\.closed_units\\(id\\);\\s+report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;\\s+observation\\.erasure\\(\\)\\.check\\(\\|unit\\|\\s+current\\.contains\\(unit\\),\\s+\\|_,\\s+_\\|\\s+false\\)\\?;"
       }
     },
     {
@@ -299,7 +299,24 @@
         "rust/crates/typed/src/query/ranked.rs"
       ],
       "require": {
-        "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, table, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)"
+        "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, table, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)",
+        "ranked window order and position exclusion share the full comparator": "(?s)fn compare_position\\(.*?self\\.compare_prefix\\(score, table, id, place, other\\)\\s*\\.then_with\\(\\|\\| self\\.compare_suffix\\(version, ordinal, valid_from, other\\)\\).*?self\\.order\\.compare_position\\(\\s*left\\.score, left\\.table\\.as_ref\\(\\), \\(&left\\.id, &left\\.place\\), \\(left\\.version, left\\.ordinal, left\\.valid_from\\), right,.*?let compare = \\|position: &RankedPosition\\| self\\.order\\.compare_position\\(\\s*score, table, \\(&row\\.id, &row\\.place\\), \\(version, ordinal, row\\.valid\\.from\\), position,.*?After::Version\\(position\\) => compare\\(position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read/page_cuts.rs"
+      ],
+      "require": {
+        "typed continuation batches keep agreement and ranked staleness as distinct decisions": "(?s)if requested_database\\.is_some_and\\(\\|asked\\| asked != cut\\.database_id\\(\\)\\.as_slice\\(\\)\\)\\s*\\|\\| self\\.common\\(\\)\\.is_some_and\\(\\|previous\\| previous != cut\\)\\s*\\{\\s*return Err\\(super::invalid_predicate.*?if !matches!\\(self\\.0, Some\\(CursorCut::Ranked\\(_\\)\\)\\) \\{\\s*self\\.0 = Some\\(next\\);.*?Some\\(CursorCut::Ranked\\(cut\\)\\) =>\\s*crate::query::check_ranked_cut\\(cut, Cut::new\\(cut\\.database_id\\(\\), position\\.0\\)\\),.*?Some\\(CursorCut::Section\\(cut\\)\\) if cut\\.version\\(\\) != position =>\\s*Err\\(super::invalid_predicate"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed.rs"
+      ],
+      "require": {
+        "adapter reduces every decoded cut before checking the exact selector": "(?s)fn typed_read_cursor_cut\\(.*?for query in &request\\.queries \\{.*?CursorCut::Ranked\\(ranked_cursor\\(after\\)\\?\\.cut\\).*?CursorCut::Section\\(SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\)\\).*?cuts\\.include\\(intent, request\\.database_id\\.as_deref\\(\\)\\)\\.map_err\\(\\|_\\| invalid\\(CUT_AGREEMENT\\)\\)\\?;\\s*\\}.*?ReadAt::Exact\\(position\\) => \\{\\s*cuts\\.require_exact\\(Version\\(position\\)\\).*?if error\\.is\\(&Kind::Conflict\\(ConflictKind::RankedContinuationStale\\)\\) \\{\\s*rtdb_wire::grpc::anomaly\\(error\\).*?ReadAt::AtLeast\\(_\\) \\| ReadAt::Speculative => return Err\\(invalid\\(CUT_AGREEMENT\\)\\)"
       }
     },
     {
@@ -379,7 +396,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let mut result = read::answer\\(\\s*&mut source, &mut admission, &definitions, queries, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
+        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let mut result = read::TypedPages::plan\\(queries\\)\\.evaluate\\(\\s*&mut source, &mut admission, &definitions, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
       }
     },
     {

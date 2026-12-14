@@ -43,6 +43,7 @@ use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Fi
 
 mod empty_range;
 mod minimum;
+mod page_cuts;
 mod primary;
 mod work;
 
@@ -55,6 +56,7 @@ pub struct ReadIndexScope {
 }
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
+pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
 pub use work::{AccessPath, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
@@ -639,8 +641,72 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
     Ok(Described { def: defined.def.clone(), uncovered_fields: defined.uncovered_fields.clone(), added: defined.added.clone(), staged })
 }
 
-/// Answers typed reads at the section source's pinned cut.
-pub async fn answer<S: SectionSource>(
+/// The typed read batch awaiting evaluation at an admitted source.
+pub struct TypedPages<'q> {
+    queries: &'q [Query],
+}
+
+impl<'q> TypedPages<'q> {
+    pub fn plan(queries: &'q [Query]) -> Self {
+        Self { queries }
+    }
+
+    /// The data and registry tables needed to capture the batch.
+    pub fn selected_tables(&self) -> BTreeSet<TableName> {
+        self.queries.iter().flat_map(Query::predicates).flat_map(Predicate::selected_tables).collect()
+    }
+
+    /// Answers the plan at the section source's pinned cut.
+    pub async fn evaluate<S: SectionSource>(
+        self, captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>,
+        cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    ) -> Result<ReadResult> {
+        evaluate_pages(captured, admission, definitions, self.queries, cut, scope, erasures, incarnation, clock, report).await
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
+    use crate::{filter::{IndexedMembership, MembershipSelector}, model::F64, query::{FuseComponent, FuseRank, Projection}};
+
+    let first = TableName::new("app", "first").unwrap();
+    let second = TableName::new("app", "second").unwrap();
+    let registry = TableName::new("app", "registry").unwrap();
+    let unindexed = Predicate {
+        table: first.clone(), places: BTreeSet::from([vec![1]]), families: BTreeSet::new(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let indexed = Predicate {
+        table: second.clone(), places: BTreeSet::new(), families: BTreeSet::from([vec![2]]),
+        valid: ValidSelect::All,
+        filter: Some(Filter::PlaceSet {
+            membership: IndexedMembership {
+                registry: MembershipRegistry {
+                    table: registry.clone(), index: "membership".into(), place: vec![3],
+                    valid: None, member_column: "member".into(),
+                },
+                selector: MembershipSelector::Prefix(Vec::new()),
+            },
+            residual: None,
+        }),
+    };
+    let component = |predicate, weight| FuseComponent {
+        predicate, rank: FuseRank::Text { index: "search".into(), query: "term".into() },
+        weight: F64(weight), window: 4, staged: Default::default(),
+    };
+    let queries = [Query {
+        predicate: unindexed.clone(),
+        shape: Shape::Fuse {
+            components: vec![component(unindexed, 1.0), component(indexed, 0.0)],
+            project: Projection::All, limit: 4, after: None,
+        },
+        staged: Default::default(), section_after: None,
+    }];
+    assert_eq!(TypedPages::plan(&queries).selected_tables(), BTreeSet::from([first, second, registry]));
+}
+
+async fn evaluate_pages<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
@@ -758,44 +824,29 @@ async fn answer_at<S: SectionSource>(
         };
         indexed.push(selection);
     }
-    let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
-        if units.contains_key(&number) || !query.staged.is_empty() { return None; }
-        let def = &definitions.get(&query.predicate.table)?.def;
+    let operators = queries.iter().enumerate().map(|(number, query)| {
+        let def = &definitions[&query.predicate.table].def;
         let visibility = captured.visibility_column(&query.predicate.table.table_ref());
         let access = scope.for_table(visibility.is_some());
-        let plan = match &query.shape {
-            Shape::Rows { order, after, .. } => {
-                if access != RowAccess::All { return None; }
-                OrderedQuery::Rows(ordered_row_plan(def, query, order, after.as_ref())?)
-            }
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => {
-                let labels = match access {
-                    RowAccess::All => None,
-                    RowAccess::Hidden => return None,
-                    RowAccess::Labels(labels) => Some((visibility?, labels)),
-                };
-                OrderedQuery::Aggregate(index::aggregate_index(def, query, labels)?)
-            }
-            _ => return None,
-        };
-        Some((number, plan))
-    }).collect();
-    for (number, query) in queries.iter().enumerate() {
-        if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered_queries.contains_key(&number) {
+        PageOperator::select(query, def, visibility, access, units.get(&number).map(Vec::as_slice))
+    }).collect::<Vec<_>>();
+    for (query, operator) in queries.iter().zip(&operators) {
+        let ordered = matches!(operator, PageOperator::Ordered(_));
+        if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
             return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
         }
-        if matches!(query.shape, Shape::LiveMin { .. }) && !ordered_queries.contains_key(&number) {
+        if matches!(query.shape, Shape::LiveMin { .. }) && !ordered {
             return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
         }
-        if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
+        if query.section_after.is_some() && !ordered {
             return Err(invalid_predicate("No ordered plan serves this section cursor"));
         }
     }
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
     let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
-        !query.is_describe() && !units.contains_key(number) && !ordered_queries.contains_key(number) && !query.predicate.has_membership()
-            && !is_row_page(query) && visible_table(&query.predicate.table)
+        matches!(operators[*number], PageOperator::Scalar)
+            && !query.predicate.has_membership() && visible_table(&query.predicate.table)
     });
     let seeks = ordered_seeks(captured, remaining, definitions);
     let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
@@ -815,7 +866,7 @@ async fn answer_at<S: SectionSource>(
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
-                        if is_row_page(query) {
+                        if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::Ordered(OrderedQuery::Rows(_))) {
                             row_erasures.insert(number, AnswerErasure::default());
                         }
                     }
@@ -845,14 +896,14 @@ async fn answer_at<S: SectionSource>(
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
             .filter(|(number, _)| !units.contains_key(number) && indexed[*number].is_none())
-            .filter(|(number, query)| !is_row_page(query) || ordered_queries.contains_key(number))
+            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
-            query.predicate.every_place() && (is_section_query(query) || match ordered_queries.get(number) {
-                Some(OrderedQuery::Rows(_)) => true,
-                Some(OrderedQuery::Aggregate(plan)) => plan.window.is_restricted(),
-                None => false,
-            })
+            query.predicate.every_place() && match &operators[*number] {
+                PageOperator::Section | PageOperator::Ordered(OrderedQuery::Rows(_)) => true,
+                PageOperator::Ordered(OrderedQuery::Aggregate(plan)) => plan.window.is_restricted(),
+                _ => false,
+            }
         });
         let mut members = BTreeSet::new();
         if all_section_places || !families.is_empty() {
@@ -866,7 +917,7 @@ async fn answer_at<S: SectionSource>(
             }
         }
         for &(number, query) in &selected {
-            if is_row_page(query) && !ordered_queries.contains_key(&number) {
+            if matches!(operators[number], PageOperator::PrimaryRows) {
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
                 let mut family_destinations = None;
@@ -895,7 +946,7 @@ async fn answer_at<S: SectionSource>(
                 if let Some(erasure) = erasure { row_erasures.insert(number, erasure); }
                 continue;
             }
-            if let Some(unit) = units.get(&number) {
+            if let PageOperator::Units(unit) = operators[number] {
                 let started = clock.map(|now| now());
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
                 if matches!(query.shape, Shape::UnitRows { .. }) {
@@ -934,12 +985,12 @@ async fn answer_at<S: SectionSource>(
                 section_answers.insert(number, (answer, None));
                 continue;
             }
-            if !ordered_queries.contains_key(&number) && !is_section_query(query) { continue; }
+            if !matches!(operators[number], PageOperator::Ordered(_) | PageOperator::Section) { continue; }
             let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
             let mut telemetry = work.get_mut(number);
             let started = clock.map(|now| now());
             let result = async {
-                Ok::<_, Anomaly>(if let Some(plan) = ordered_queries.get(&number) {
+                Ok::<_, Anomaly>(if let PageOperator::Ordered(plan) = &operators[number] {
                     let places = section_places(&query.predicate, members);
                     let (answer, footprint) = match plan {
                         OrderedQuery::Rows(plan) => {
@@ -1003,8 +1054,8 @@ async fn answer_at<S: SectionSource>(
             }
             section_answers.insert(number, result?);
         }
-        let selected = selected.into_iter().filter(|(number, query)| {
-            !units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query) && !is_row_page(query)
+        let selected = selected.into_iter().filter(|(number, _)| {
+            matches!(operators[*number], PageOperator::Scalar)
         });
         if selected.clone().next().is_none() {
             rows.insert(name.clone(), Vec::new());
@@ -1130,15 +1181,6 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
         .with_context("table", table.to_string().into())
 }
 
-fn is_row_page(query: &Query) -> bool {
-    matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })
-}
-
-pub fn is_section_query(query: &Query) -> bool {
-    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
-        | Shape::Spatial { .. } | Shape::EmptyRange { .. })
-}
-
 fn section_places(
     predicate: &crate::filter::Predicate, members: &BTreeSet<Vec<u8>>,
 ) -> BTreeSet<Vec<u8>> {
@@ -1153,6 +1195,53 @@ fn invalid_predicate(message: impl Into<String>) -> Anomaly {
 enum OrderedQuery<'a> {
     Rows(index::OrderedPage),
     Aggregate(index::AggregateIndex<'a>),
+}
+
+enum PageOperator<'a> {
+    Describe,
+    PrimaryRows,
+    Units(&'a [u8]),
+    Ordered(OrderedQuery<'a>),
+    Section,
+    Scalar,
+}
+
+impl<'a> PageOperator<'a> {
+    fn select(
+        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
+    ) -> Self {
+        if unit.is_none() && query.staged.is_empty()
+            && let Some(ordered) = Self::ordered(query, def, visibility, access)
+        {
+            return Self::Ordered(ordered);
+        }
+        match query.shape {
+            Shape::Describe => Self::Describe,
+            Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
+            Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
+                | Shape::Spatial { .. } | Shape::EmptyRange { .. } => Self::Section,
+            Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
+                | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
+                unit.map_or(Self::Scalar, Self::Units),
+            Shape::StrictScan { .. } | Shape::Fuse { .. } => unreachable!("the evaluator handles these shapes before selecting a page operator"),
+        }
+    }
+
+    fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>) -> Option<OrderedQuery<'a>> {
+        match &query.shape {
+            Shape::Rows { order, after, .. } if access == RowAccess::All =>
+                ordered_row_plan(def, query, order, after.as_ref()).map(OrderedQuery::Rows),
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => {
+                let labels = match access {
+                    RowAccess::All => None,
+                    RowAccess::Hidden => return None,
+                    RowAccess::Labels(labels) => Some((visibility?, labels)),
+                };
+                index::aggregate_index(def, query, labels).map(OrderedQuery::Aggregate)
+            }
+            _ => None,
+        }
+    }
 }
 
 struct SectionPageCut {
@@ -2272,7 +2361,7 @@ impl EntryKey {
 fn ordered_seeks<'q, S: SectionSource>(
     captured: &S, queries: impl Iterator<Item = (usize, &'q Query)>, definitions: &BTreeMap<TableName, Defined>,
 ) -> BTreeMap<usize, IndexSeek> {
-    queries.filter(|(_, query)| !is_section_query(query)).filter_map(|(number, query)| {
+    queries.filter_map(|(number, query)| {
         let name = &query.predicate.table;
         let Defined { def, .. } = definitions.get(name)?;
         let seek = match index::predicate_seek(def, &query.predicate) {

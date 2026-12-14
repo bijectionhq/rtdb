@@ -168,8 +168,8 @@ impl MemoryDatabase {
             None
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
-        let mut result = read::answer(
-            &mut source, &mut budget, &definitions, queries, cut, scope,
+        let mut result = read::TypedPages::plan(queries).evaluate(
+            &mut source, &mut budget, &definitions, cut, scope,
             erasures, self.state.incarnation, clock, report,
         ).await?;
         if let Some(([query], observation, request)) = &redemption {
