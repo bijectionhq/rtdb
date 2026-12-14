@@ -2043,14 +2043,10 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
+    let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
@@ -2058,13 +2054,13 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
         kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"a", Some("before"))]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    assert!(through >= first.basis.position());
     let second = submit_typed!(&writer, epoch, 2, vec![note_write(b"a", Some("after"))]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    assert!(through >= second.basis.position());
 
     let head = writer.applied_head().await.unwrap();
     let table = notes().table_ref();
@@ -2091,14 +2087,10 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     use rtdb_typed::{submit::{Instant, Mutation}, filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
+    let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.valid_time = true;
@@ -2113,16 +2105,16 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
         mutation
     };
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    clock.fetch_add(10, Ordering::SeqCst);
-    submit_typed!(&writer, epoch, 1, vec![put("original", 20)]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
+    clock.advance_by(10);
+    let first = submit_typed!(&writer, epoch, 1, vec![put("original", 20)]);
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    assert!(through >= first.basis.position());
     let middle = submit_typed!(&writer, epoch, 2, vec![put("intermediate", 10)]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    assert!(through >= middle.basis.position());
     let floor = submit_typed!(&writer, epoch, 3, vec![put("current", 10)]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
-    assert!(writer.flush().await.unwrap().is_some());
+    let (through, _) = writer.retained_root(None).await.unwrap();
+    assert!(through >= floor.basis.position());
     writer.raise_floor(floor.basis.position()).await.unwrap();
 
     let seat = Seat::new(writer);
@@ -3053,11 +3045,13 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
 async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
 
-    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
+    clock.advance_by(10);
     let kept = writer.transact(note(1, 1, "kept")).await.unwrap();
+    clock.advance_by(10);
     writer.transact(note(2, 2, "undone")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     let cold = writer.seal_parked(parked).await.unwrap();
@@ -4379,7 +4373,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
+    let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let mut memory = MemoryDatabase::create(*id.as_bytes(), [7; 32]);
     let authority = DecisionVisibility::unrestricted();
@@ -4392,10 +4386,14 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     ].into_iter().enumerate() {
         let request = typed_submit(*id.as_bytes(), number as u8, operations);
         let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+        assert!(matches!(&receipt.adapter, Some(Evidence::Applied { .. })), "{:?}", receipt.adapter);
         assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
         cuts.push((receipt.basis.position(), memory.cut().basis.position()));
-        clock.advance_by(61_000_000);
-        if number == 1 { assert!(writer.flush().await.unwrap().is_some()); }
+        if number == 1 {
+            let (through, _) = writer.retained_root(None).await.unwrap();
+            assert!(through >= receipt.basis.position());
+        }
+        clock.advance_by(10);
     }
     let mut guard = typed_submit(*id.as_bytes(), 10, vec![note_write(b"c", Some("fox"))]);
     guard.guards.push(Guard::Absent { predicate: notes_rows(1, false, None).predicate });
