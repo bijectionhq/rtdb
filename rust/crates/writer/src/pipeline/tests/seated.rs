@@ -2182,19 +2182,23 @@ async fn an_applied_before_t_write_is_backed_by_its_folded_witness_through_repla
 }
 
 #[tokio::test]
-async fn a_before_t_write_whose_writer_dies_before_its_terminal_is_absent_then_void_after_failover() {
+async fn a_before_t_write_is_applied_and_replays_when_the_keeper_allows_one_append() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     log.set_time(1_000);
-    // The original commits; the keepers stop answering before its terminal, whose header would fold the witness.
     log.limit_appends(KEY, 1);
-    assert!(first.apply_transaction(&before(1, 1, 1_500)).await.is_err());
-    assert_eq!(super::visible_docs(&first).await, 0, "between the write and its witness the effect is pending, so absent");
+    let request = before(1, 1, 1_500);
+    let committed = first.apply_transaction(&request).await.unwrap();
+    assert!(committed.system_time < Timestamp(1_500));
+    assert_eq!(super::visible_docs(&first).await, 1);
 
-    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!(super::visible_docs(&second).await, 0, "with no folded witness the write is void");
+    log.set_time(5_000);
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let replayed = second.apply_transaction(&request).await.unwrap();
+    assert_eq!(replayed, rtdb_tx::transact::Receipt { replayed: true, ..committed });
+    assert_eq!(super::visible_docs(&second).await, 1);
 }
 
 #[tokio::test]
