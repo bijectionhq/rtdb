@@ -19,7 +19,6 @@ use crate::{
         self,
         Vector,
     },
-    predicates::segment_distance,
     GeometryRefusal,
     GeometryWork,
     Pos,
@@ -257,17 +256,6 @@ fn angle_to(id: CellId, corners: &[Vector; 4], p: Vector) -> f64 {
     }
 }
 
-/// A lower bound, in metres, on the WGS84 distance from `origin` to any
-/// position keyed into `id`.
-pub fn distance_lower_bound(origin: Pos, id: CellId) -> f64 {
-    let angle = angle_to(id, &corners(id), arcs::direction(origin));
-    if angle == 0.0 {
-        0.0
-    } else {
-        segment_distance::lower_bound(angle)
-    }
-}
-
 /// A direction's (s, t) in a face's frame, when it lies in the open
 /// hemisphere around that face's axis. Lines of constant s or t there are
 /// great circles, so a cell is a range of each.
@@ -482,55 +470,6 @@ pub fn cover(
     }
     kept.sort_unstable();
     Ok(kept)
-}
-
-/// The cells within an angle of a centre: a cap on the auxiliary sphere.
-pub struct Cap {
-    pub centre: Vector,
-    /// Radians of auxiliary angle, under a quarter turn.
-    pub angle: f64,
-}
-
-impl CellTarget for Cap {
-    fn relate(&self, cell: &Cell, _: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal> {
-        if self.angle >= std::f64::consts::FRAC_PI_2 {
-            return Ok(CellRelation::Meets);
-        }
-        if cell.angle_to(self.centre) * (1.0 - 1e-12) > self.angle {
-            return Ok(CellRelation::Misses);
-        }
-        let within = |corner: &Vector| arcs::angle(self.centre, *corner) * (1.0 + 1e-12) < self.angle;
-        Ok(if cell.corners().iter().all(within) {
-            CellRelation::Inside
-        } else {
-            CellRelation::Meets
-        })
-    }
-}
-
-/// The cells a great elliptic arc between two positions meets.
-pub struct ArcTarget {
-    pub a: Vector,
-    pub b: Vector,
-}
-
-impl ArcTarget {
-    pub fn new(a: Pos, b: Pos) -> Self {
-        Self {
-            a: arcs::direction(a),
-            b: arcs::direction(b),
-        }
-    }
-}
-
-impl CellTarget for ArcTarget {
-    fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal> {
-        Ok(if cell.meets_arc(self.a, self.b, work)? {
-            CellRelation::Meets
-        } else {
-            CellRelation::Misses
-        })
-    }
 }
 
 #[cfg(test)]

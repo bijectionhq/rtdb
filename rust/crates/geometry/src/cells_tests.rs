@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     predicates::{
-        point_distance,
         prepared::{
             Near,
             Preparation,
@@ -143,70 +142,18 @@ fn quadratic_cells_stay_within_a_small_area_ratio() {
     assert!((1.9..2.2).contains(&ratio), "{ratio}");
 }
 
-#[test]
-fn distance_bounds_never_pass_true_distances() {
-    let mut random = Random(13);
-    for _ in 0..1000 {
-        let origin = random.position();
-        let point = random.position();
-        let distance = point_distance(origin, point);
-        for level in [0, 3, 8, 14, 20, MAX_LEVEL] {
-            let cell = leaf_of(point).parent(level);
-            assert!(
-                distance_lower_bound(origin, cell) <= distance + 1e-6,
-                "{origin:?} {point:?} {level}"
-            );
-        }
-        assert_eq!(distance_lower_bound(point, leaf_of(point)), 0.0);
-    }
-}
-
 fn covered(cover: &[CellId], p: Pos) -> bool {
     let leaf = leaf_of(p);
     cover.iter().any(|cell| cell.contains(leaf))
 }
 
 #[test]
-fn cover_refuses_when_the_frontier_cannot_be_funded() {
-    let target = Cap { centre: arcs::unit(arcs::direction([1.0, 0.0])), angle: 0.1 };
+fn cover_refuses_when_the_frontier_cannot_be_funded() -> anyhow::Result<()> {
+    let square = polygon(&[[2.0, 48.0], [3.0, 48.0], [3.0, 49.0], [2.0, 49.0], [2.0, 48.0]])?;
+    let target = Near { geometry: &square, reach_m: 0.0 };
     let mut budget = crate::GeometryWork::with_limits(usize::MAX, 1);
     let error = cover(&target, 32, &mut budget).unwrap_err();
     assert_eq!(error.bound.unwrap().kind, crate::TierBound::AllocatedBytes);
-}
-
-#[test]
-fn cap_and_arc_covers_hold_every_member() -> anyhow::Result<()> {
-    let mut random = Random(17);
-    for _ in 0..40 {
-        let centre = random.position();
-        let angle = random.next() * 0.2;
-        let cap = Cap {
-            centre: arcs::unit(arcs::direction(centre)),
-            angle,
-        };
-        let cells = cover(&cap, 32, &mut work())?;
-        assert!(cells.len() <= 32);
-        for _ in 0..50 {
-            let p = random.position();
-            if arcs::angle(cap.centre, arcs::direction(p)) <= angle {
-                assert!(covered(&cells, p), "{centre:?} {angle} {p:?}");
-            }
-        }
-        assert!(covered(&cells, centre));
-    }
-    for (a, b) in [
-        ([179.0, 0.0], [-179.0, 1.0]),
-        ([-80.0, -30.0], [80.0, 30.0]),
-        ([0.0, 89.0], [180.0, 89.0]),
-        ([10.0, 10.0], [10.0, 10.0]),
-    ] {
-        let cells = cover(&ArcTarget::new(a, b), 8, &mut work())?;
-        assert!(!cells.is_empty() && cells.len() <= 8);
-        for k in 0..=64 {
-            let p = crate::trajectory::position_at(a, b, f64::from(k) / 64.0);
-            assert!(covered(&cells, p), "{a:?} {b:?} {k}");
-        }
-    }
     Ok(())
 }
 

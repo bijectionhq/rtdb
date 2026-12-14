@@ -350,15 +350,6 @@ impl PackedEdges {
         })
     }
 
-    pub fn candidates(
-        &self,
-        a: crate::Pos,
-        b: crate::Pos,
-        work: &mut GeometryWork,
-    ) -> Result<Vec<(crate::Pos, crate::Pos)>, GeometryRefusal> {
-        self.in_box(crate::arcs::edge_bounds(&self.frame, a, b), work)
-    }
-
     /// Edges whose boxes meet a box, east past 180 included, on either
     /// side.
     pub(crate) fn in_box(

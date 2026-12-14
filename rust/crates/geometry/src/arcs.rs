@@ -1658,17 +1658,6 @@ pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     [west, south, east, north]
 }
 
-/// The longitude/latitude bounds of a WGS84 geometry: its positions, its
-/// great elliptic arcs and, for an area, every longitude up to each pole its
-/// region holds. [west, south, east, north] with east up to a turn past west
-/// (`covering`); None for an empty value.
-pub fn geometry_bounds(
-    geometry: &crate::Geometry,
-    work: &mut GeometryWork,
-) -> Result<Option<[f64; 4]>, GeometryRefusal> {
-    geometries_bounds(std::slice::from_ref(geometry), work)
-}
-
 /// Aggregate native bounds before closing longitude gaps. Unioning each
 /// member's already closed box can fill the largest gap of the whole group.
 pub fn geometries_bounds(

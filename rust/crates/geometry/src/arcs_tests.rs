@@ -426,7 +426,7 @@ fn geometry_bounds_reach_held_poles_and_wrap_the_seam() -> anyhow::Result<()> {
         )
     };
     let bounds = |value| -> anyhow::Result<[f64; 4]> {
-        Ok(geometry_bounds(&admit(value)?, &mut work())?.expect("bounds"))
+        Ok(geometries_bounds(&[admit(value)?], &mut work())?.expect("bounds"))
     };
     // Across the antimeridian: one interval east of 180, and the arcs'
     // poleward bulge.
