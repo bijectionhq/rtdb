@@ -570,6 +570,8 @@ Every fired-deadline event carries the verified slot owner's shard id and the lo
 Pending pages retain the owner of each contributing index as they merge by fired key, and take the lineage from the captured home head.
 Pool discovery checks which custodian holds the event and reads the logical database's birth lineage once per database on the page.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
+New feed positions encode the live and pending merge cursor lists using compact v2 binary framing with raw keeper cursor bytes.
+The decoder also accepts v1 JSON positions.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
 A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay cursor lookup or a held wait is a final permission denial.

@@ -242,6 +242,8 @@ value RangeCursor {
 }
 
 value FeedPosition {
+    -- Opaque resume positions are written in compact v2 binary form and still accept the legacy v1 JSON form.
+    -- Both versions preserve the opaque keeper cursor bytes for live ranges and pending merge successors.
     cursors: List<RangeCursor>
     needs_reset: Boolean
 }

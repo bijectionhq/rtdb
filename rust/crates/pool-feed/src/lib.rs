@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bytes::Bytes;
+use bytes::{Buf, BufMut, Bytes};
 use logkeeper_contract::{
     BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
     SegmentGenesis, SegmentRef, chain_base, root_digest,
@@ -45,7 +45,8 @@ use tokio_util::sync::CancellationToken;
 
 pub mod errors;
 
-const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v1\0";
+const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
+const POSITION_TAG_V2: &[u8] = b"rtdb/pool-feed-pos/v2\0";
 
 /// Bound of one caught-up advance wait: the keeper answers by then even when nothing advanced.
 pub const ADVANCE_WAIT: Duration = Duration::from_secs(30);
@@ -99,22 +100,85 @@ impl FeedPosition {
         self.cursors.is_empty() && self.pending_merges.is_empty()
     }
 
+    /// Writes the live cursors followed by pending merge cursors, each list prefixed by its count.
+    /// Each cursor stores its birth view, start key, optional end key (presence byte then key),
+    /// and opaque keeper bytes in that order.
+    /// Counts and byte lengths are big-endian u32s, and birth views are big-endian u64s.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let body = serde_json::to_vec(self)
-            .map_err(|e| Anomaly::from_code(crate::errors::POOL_FEED_CODEC, e.to_string()))?;
-        let mut out = Vec::with_capacity(POSITION_TAG.len() + body.len());
-        out.extend_from_slice(POSITION_TAG);
-        out.extend_from_slice(&body);
+        let mut out = POSITION_TAG_V2.to_vec();
+        encode_cursors(&mut out, &self.cursors)?;
+        encode_cursors(&mut out, &self.pending_merges)?;
         Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let body = bytes.strip_prefix(POSITION_TAG).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Unknown PoolFeed position tag")
-        })?;
-        serde_json::from_slice(body)
-            .map_err(|e| Anomaly::from_code(crate::errors::MALFORMED_POSITION, e.to_string()))
+        if let Some(mut body) = bytes.strip_prefix(POSITION_TAG_V2) {
+            let malformed = || {
+                Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Invalid PoolFeed v2 position body")
+            };
+            let cursors = decode_cursors(&mut body).ok_or_else(malformed)?;
+            let pending_merges = decode_cursors(&mut body).ok_or_else(malformed)?;
+            if !body.is_empty() {
+                return Err(malformed());
+            }
+            return Ok(Self { cursors, pending_merges });
+        }
+        if let Some(body) = bytes.strip_prefix(POSITION_TAG_V1) {
+            return serde_json::from_slice(body)
+                .map_err(|e| Anomaly::from_code(crate::errors::MALFORMED_POSITION, e.to_string()));
+        }
+        Err(Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Unknown PoolFeed position tag"))
     }
+}
+
+fn encode_cursors(out: &mut Vec<u8>, cursors: &[RangeCursor]) -> Result<()> {
+    encode_length(out, cursors.len())?;
+    for RangeCursor { range_id, at } in cursors {
+        out.put_u64(range_id.birth_view);
+        encode_cursor_bytes(out, &range_id.interval.start)?;
+        out.put_u8(u8::from(range_id.interval.end.is_some()));
+        if let Some(end) = &range_id.interval.end {
+            encode_cursor_bytes(out, end)?;
+        }
+        encode_cursor_bytes(out, at)?;
+    }
+    Ok(())
+}
+
+fn encode_cursor_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
+    encode_length(out, bytes.len())?;
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn encode_length(out: &mut Vec<u8>, len: usize) -> Result<()> {
+    let len = u32::try_from(len).map_err(|e| Anomaly::from_code(crate::errors::POOL_FEED_CODEC, e.to_string()))?;
+    out.put_u32(len);
+    Ok(())
+}
+
+fn decode_cursors(input: &mut &[u8]) -> Option<Vec<RangeCursor>> {
+    let count = input.try_get_u32().ok()?;
+    let mut cursors = Vec::new();
+    for _ in 0..count {
+        let birth_view = input.try_get_u64().ok()?;
+        let start = decode_cursor_bytes(input)?;
+        let end = match input.try_get_u8().ok()? {
+            0 => None,
+            1 => Some(decode_cursor_bytes(input)?),
+            _ => return None,
+        };
+        let at = decode_cursor_bytes(input)?;
+        cursors.push(RangeCursor { range_id: RangeId { interval: FeedInterval { start, end }, birth_view }, at });
+    }
+    Some(cursors)
+}
+
+fn decode_cursor_bytes(input: &mut &[u8]) -> Option<Vec<u8>> {
+    let len = input.try_get_u32().ok()? as usize;
+    let (bytes, remaining) = input.split_at_checked(len)?;
+    *input = remaining;
+    Some(bytes.to_vec())
 }
 
 /// Pure intersection test restricted to keys within `client_interval`.
@@ -1586,12 +1650,51 @@ mod tests {
     }
 
     #[test]
-    fn feed_position_encode_decode_roundtrip_and_malformed_tag() {
+    fn feed_position_v2_is_compact_and_preserves_live_and_pending_cursors() {
+        let position = FeedPosition {
+            cursors: vec![
+                RangeCursor {
+                    range_id: range_id(b"\0", Some(b"\x80"), u64::MAX),
+                    at: (0..=u8::MAX).collect(),
+                },
+                cursor(&range_id(b"\x80", None, 1), 7),
+            ],
+            pending_merges: vec![cursor(&range_id(b"\0", None, 2), 0x1234)],
+        };
+        let legacy = [POSITION_TAG_V1, &serde_json::to_vec(&position).unwrap()].concat();
+        let encoded = position.encode().unwrap();
+        assert!(encoded.starts_with(b"rtdb/pool-feed-pos/v2\0"));
+        assert!(encoded.len() < legacy.len() / 2);
+        assert_eq!(FeedPosition::decode(&encoded).unwrap(), position);
+        assert_eq!(FeedPosition::decode(&legacy).unwrap(), position);
+        assert_eq!(FeedPosition::decode(&FeedPosition::default().encode().unwrap()).unwrap(), FeedPosition::default());
+    }
+
+    #[test]
+    fn feed_position_decodes_legacy_v1_without_pending_merges() {
+        let legacy = b"rtdb/pool-feed-pos/v1\0{\"cursors\":[{\"range_id\":{\"interval\":{\"start\":[],\"end\":null},\"birth_view\":1},\"at\":[0,0,0,0,0,0,0,7]}]}";
+        assert_eq!(
+            FeedPosition::decode(legacy).unwrap(),
+            FeedPosition::new(vec![cursor(&range_id(b"", None, 1), 7)])
+        );
+    }
+
+    #[test]
+    fn feed_position_rejects_bad_tags_and_incomplete_or_trailing_v2_bytes() {
+        let position = FeedPosition::new(vec![cursor(&range_id(b"", Some(b"\x80"), 1), 7)]);
+        let encoded = position.encode().unwrap();
+        let body = encoded.strip_prefix(POSITION_TAG_V2).unwrap();
+        let unknown_version = [b"rtdb/pool-feed-pos/v3\0".as_slice(), body].concat();
+        let trailing_bytes = [encoded.as_slice(), b"\0"].concat();
+        for bytes in [&unknown_version[..], &trailing_bytes[..], &encoded[..encoded.len() - 1]] {
+            assert_eq!(FeedPosition::decode(bytes).unwrap_err().code, errors::MALFORMED_POSITION);
+        }
+    }
+
+    #[test]
+    fn advancing_a_cursor_and_draining_a_predecessor_updates_the_position() {
         let p = range_id(b"", None, 1);
         let pos = FeedPosition::new(vec![cursor(&p, 7)]);
-        let encoded = pos.encode().unwrap();
-        assert_eq!(FeedPosition::decode(&encoded).unwrap(), pos);
-        assert!(FeedPosition::decode(b"bad-tag").is_err());
 
         // `apply_more` advances a range cursor without closing it, and refuses a mismatched range id.
         let advanced = apply_more(&pos, &p, cursor(&p, 9)).unwrap();
