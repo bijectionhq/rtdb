@@ -13,7 +13,7 @@ use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
-use crate::transact::{Receipt, TransactState, TransactionRecord};
+use crate::transact::{EntryBatch, Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::{ForkEdge, RootPublish},
@@ -759,11 +759,10 @@ impl Committed {
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
         if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
             && !self.rooted(self.version_of(lsn)?)
-            && let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())?
+            && let Some(EntryBatch::Application(tx)) = EntryBatch::read(&entry.sections, self.transactions.record_facts())?
         {
-            let TransactionRecord::Tx(tx) = &record;
-            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
-            self.prepare_index_reads(&record).await?;
+            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), &tx)?;
+            self.prepare_index_reads(&TransactionRecord::Tx(tx)).await?;
         }
         Ok(())
     }
@@ -1125,22 +1124,25 @@ impl Committed {
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
-                    if let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())? {
-                        if !self.rooted(frame_version) {
-                            receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
+                    match EntryBatch::read(&entry.sections, self.transactions.record_facts())? {
+                        Some(EntryBatch::Application(tx)) => {
+                            let record = TransactionRecord::Tx(tx);
+                            if !self.rooted(frame_version) {
+                                receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
+                            }
                         }
-                    } else {
-                        let edit = crate::transact::read_trust_only(&entry.sections)?
-                            .ok_or_else(|| invalid("A transaction batch requires a transaction or trust observation"))?;
-                        if !matches!(entry.record, Record::Beacon) {
-                            return Err(invalid("A trust-only batch requires the database's ordered log"));
+                        Some(EntryBatch::Trust(edit)) => {
+                            if !matches!(entry.record, Record::Beacon) {
+                                return Err(invalid("A trust-only batch requires the database's ordered log"));
+                            }
+                            if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
+                                return Err(invalid("A trust-only batch names another cell"));
+                            }
+                            if !self.rooted(frame_version) {
+                                self.transactions.fold_control(|head| head.with_trust_revocations(&edit, frame_version))?;
+                            }
                         }
-                        if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
-                            return Err(invalid("A trust-only batch names another cell"));
-                        }
-                        if !self.rooted(frame_version) {
-                            self.transactions.fold_control(|head| head.with_trust_revocations(&edit, frame_version))?;
-                        }
+                        None => return Err(invalid("A transaction batch requires a transaction or trust observation")),
                     }
                 }
                 // Transaction owner sections are decoded and checked with their batch.
@@ -1266,6 +1268,41 @@ mod schema_admission_tests {
         assert_eq!(error.code, crate::errors::MULTI_REPLAY);
         assert_eq!(error.message.as_deref(), Some("A transaction owner section requires its batch"));
         assert_eq!(state.head, Lsn(1));
+    }
+
+    #[tokio::test]
+    async fn a_trust_batch_folds_the_scoped_observation_without_an_application_receipt() {
+        use super::*;
+        use rtdb_fold_persisted::history::{PrincipalRevocationCheckpoint, TrustRevocations};
+        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let eager = state.transactions.head().meta.admitted_schemas().admissions(&state.readable_schemas).unwrap().unwrap();
+        state.apply(Lsn(1), beacon(rtdb_history::Entry::single(&eager).unwrap()), 0).await.unwrap();
+        let enrollment = SchemaAdmitted::from_single(PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID);
+        state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&enrollment).unwrap()), 0).await.unwrap();
+
+        let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9)).unwrap();
+        let edit = TrustRevocations::new(vec![row.clone()]).unwrap().unwrap();
+        let sections = crate::transact::trust_only_entry(&edit).unwrap();
+        let wrong_cell = state.apply_with_version(Lsn(3), beacon(sections.clone()), 0, Some("other"), Committed::read_stream)
+            .await.unwrap_err();
+        assert_eq!(wrong_cell.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(2));
+        assert!(state.transactions.head().meta.principal_revocations().is_empty());
+
+        let receipt = state.apply_with_version(Lsn(3), beacon(sections), 0, Some("cell"), Committed::read_stream)
+            .await.unwrap();
+        assert!(receipt.is_none());
+        assert_eq!(state.head, Lsn(3));
+        assert_eq!(state.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(3))));
     }
 
     #[tokio::test]

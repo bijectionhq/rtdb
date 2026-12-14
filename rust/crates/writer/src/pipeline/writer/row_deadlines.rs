@@ -15,7 +15,7 @@ use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
-    rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
+    rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
 use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -56,7 +56,7 @@ impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
     fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool, facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Self>> {
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections, facts)? else {
+        let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
             let rewind = if has_index {
                 write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
                     at: write.version, position: restore.position, cap: Timestamp(restore.cap),

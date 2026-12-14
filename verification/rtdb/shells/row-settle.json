@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "pub fn frame_transaction\\(\\s*projection: &RecordProjection, sections: &rtdb_history::Entry, facts: &dyn RecordFacts,\\s*\\) -> Result<Option<crate::transact::ResolvedTransact>> \\{\\s*if let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(sections, facts\\)\\? \\{\\s*return Ok\\(Some\\(tx\\)\\);\\s*\\}\\s*let Some\\(share\\) = projection\\.local_transaction\\(\\) else \\{ return Ok\\(None\\); \\};\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share, facts\\)\\?;\\s*Ok\\(Some\\(tx\\)\\)"
+        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "pub fn frame_transaction\\(\\s*projection: &RecordProjection, sections: &rtdb_history::Entry, facts: &dyn RecordFacts,\\s*\\) -> Result<Option<crate::transact::ResolvedTransact>> \\{\\s*if let Some\\(EntryBatch::Application\\(tx\\)\\) = EntryBatch::read\\(sections, facts\\)\\? \\{\\s*return Ok\\(Some\\(tx\\)\\);\\s*\\}\\s*let Some\\(share\\) = projection\\.local_transaction\\(\\) else \\{ return Ok\\(None\\); \\};\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share, facts\\)\\?;\\s*Ok\\(Some\\(tx\\)\\)"
       }
     },
     {

@@ -7135,3 +7135,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` asserts the selected birth has its signed undeclared bound, an exact commissioning replay keeps the declaration, and a conflicting identity has none.
 - Rerun the founder-authority commissioning source mutation in the final phase.
+
+## PC-D25 Wave 4 · typed transaction batches
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_folds_the_scoped_observation_without_an_application_receipt`.
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib transaction_entries_use_one_schema_and_refuse_a_retired_descriptor`, `cargo test --locked -p rtdb-tx --lib transact::tests`, and `cargo test --locked -p rtdb-tx --lib decide::tests`.
+- Hosted qualification owes the writer's queue, deadline, append and recovery regressions around a trust observation next to application writes.

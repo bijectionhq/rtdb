@@ -30,7 +30,7 @@ use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_maintenance::CapRewrite;
@@ -944,7 +944,7 @@ pub fn record_min_commit_ts(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<Timestamp>> {
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, facts).ok().flatten() {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts).ok().flatten() {
         return Ok(Some(tx.commit_ts()));
     }
     Ok(projection.transactions().iter().filter_map(|transaction| {
@@ -2107,7 +2107,7 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
-        || rtdb_tx::transact::read_trust_only(sections).is_ok_and(|edit| edit.is_some())
+        || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(false)
 }
 
 pub fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
@@ -3330,7 +3330,7 @@ mod waiting_tests {
         let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
         for (decision, (position, time)) in decisions.into_iter().zip(expected) {
             let Planned::Append(write) = decision.unwrap() else { panic!("expected an append"); };
-            let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
+            let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
                 panic!("expected a transaction record");
             };
             let version = stream.version(position).unwrap();

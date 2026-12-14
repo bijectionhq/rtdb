@@ -5538,3 +5538,14 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `signed-slice-replacement` · a slice replacement selects the original overlapping assertions and preserves their outside fragments | KEPT | The common geometry selects original half-open overlapping slices and computes survivor fragments from those slices only. The equality mutant changes both overlap edges. |
 | `signed-slice-replacement` · original retractions and surviving fragments carry the source image at the replacing position | KEPT | Every projection that stores the row's valid slices uses those exact keys under the original image with the new application stamp. Mutants substitute overlap intersections for retractions or reassert unaffected fragments. |
+
+## PC-D25 typed transaction batch
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `cross-fold` · batch masking follows the application's effects | MOVED | The typed application arm supplies the effects. An absent batch and a trust observation both leave the batch non-masking. |
+| `hold-gate-exempt-frames` · hold classification uses the application write effects | MOVED | The same decoded application arm supplies the write footprint. The original control exclusion and restore classification still apply. |
+| `ordered-principal-revocations` · trust-only replay uses the ordered position and inclusive root coverage | STRENGTHENED | The typed trust arm requires a Beacon and checks the authenticated cell where available before folding uncovered observations. |
+| `row-deadline-head` · deadline selection projects the resolved application | MOVED | The resolved application comes from the same owner batch read. The decision, append binding and registry observations retain their existing checks. |
+| `row-settle` · frame transaction projection preserves the meaning of its owned record | MOVED | Use the typed application arm at the same projection point. The other existing record projections retain their guards. |
+| `suspension` · scan distinguishes applications beyond erasure from permitted work | MOVED | The typed application still enters the existing effect and metadata predicate. The original control and Stage decisions retain their order. |

@@ -514,7 +514,7 @@ mod tests {
     async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
         use rtdb_value::schema::Schema;
         use rtdb_fold_persisted::{history::TableDefinitions, sections::TxBatch};
-        use crate::transact::{CatalogEffect, Declaration, TransactionRecord};
+        use crate::transact::{CatalogEffect, Declaration, EntryBatch, TransactionRecord};
 
         let (_store, buffers, memory, state) = setup();
         let claims = NoClaims;
@@ -543,7 +543,7 @@ mod tests {
         let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert!(bare.metadata().is_empty(), "the batch carries no metadata of its own");
         assert_eq!(bare.effects(), decided.effects());
-        let Some(TransactionRecord::Tx(replayed)) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
+        let Some(EntryBatch::Application(replayed)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
             panic!("the entry holds a transaction");
         };
         assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
@@ -552,7 +552,7 @@ mod tests {
         let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
             payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
         }).unwrap().into_untyped()]).unwrap();
-        assert_eq!(TransactionRecord::from_entry(&smuggled, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
+        assert_eq!(EntryBatch::read(&smuggled, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
             "a batch that carries metadata of its own is refused");
 
         let mut leader = state.clone();
@@ -623,7 +623,7 @@ mod tests {
     /// stated and holds the same ledger entry.
     #[tokio::test]
     async fn a_follower_replays_the_stated_deadline_without_the_leader_s_configuration() {
-        use crate::transact::{CatalogEffect, Declaration, TransactionRecord};
+        use crate::transact::{CatalogEffect, Declaration, EntryBatch, TransactionRecord};
         use rtdb_value::coord::EraseBy;
 
         let (_store, buffers, memory, state) = setup();
@@ -641,9 +641,9 @@ mod tests {
                 panic!("the write appends");
             };
             let entry = prepared.entry().unwrap();
-            let Some(replayed) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else { panic!("the entry holds a transaction") };
+            let Some(EntryBatch::Application(replayed)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else { panic!("the entry holds a transaction") };
             leader.apply(position, prepared.into_record()).unwrap();
-            follower.apply(position, replayed).unwrap();
+            follower.apply(position, TransactionRecord::Tx(replayed)).unwrap();
         }
         assert_eq!(leader.head().meta.erase_by(2), EraseBy::Due(Timestamp(20 + 60_000_000)));
         assert_eq!(follower.head().meta.erase_by(2), leader.head().meta.erase_by(2));

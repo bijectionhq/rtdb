@@ -147,7 +147,7 @@ impl Authority {
         let mut application_batch = false;
         for write in &writes {
             if write.entry.sections.section(TxBatch::NAME).is_some()
-                && rtdb_tx::transact::read_trust_only(&write.entry.sections).map_err(AttemptError::Local)?.is_none()
+                && !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?
             {
                 application_batch = true;
             }

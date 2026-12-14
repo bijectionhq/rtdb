@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
-use crate::transact::{Effect, TransactionRecord};
+use crate::transact::{Effect, EntryBatch, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -37,7 +37,7 @@ impl FrameClass for HoldFrame<'_> {
             }
             return Ok(Some(GatedFrame::Commit(written)));
         }
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, *facts)? else { return Ok(None) };
+        let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, *facts)? else { return Ok(None) };
         Ok(Some(GatedFrame::Transaction(hold_writes(tx.effects()))))
     }
 }
@@ -268,7 +268,7 @@ pub fn prepare_continuing_payload(
 }
 
 pub fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<ContinuingTime> {
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, facts)? {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
         return Ok(ContinuingTime::Committed(tx.receipt().system_time));
     }
     Ok(ContinuingTime::Untimed)
@@ -445,9 +445,9 @@ pub(crate) fn sections_masking(sections: &HistoryEntry, facts: &dyn RecordFacts)
     {
         return Ok(true);
     }
-    Ok(match TransactionRecord::from_entry(sections, facts)? {
-        Some(TransactionRecord::Tx(tx)) => tx.effects().iter().any(effect_masks),
-        None => false,
+    Ok(match EntryBatch::read(sections, facts)? {
+        Some(EntryBatch::Application(tx)) => tx.effects().iter().any(effect_masks),
+        Some(EntryBatch::Trust(_)) | None => false,
     })
 }
 
@@ -653,9 +653,9 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) ->
     {
         return Ok(true);
     }
-    match TransactionRecord::from_entry(&entry.sections, facts)? {
-        Some(TransactionRecord::Tx(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),
-        None if entry.sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
+    match EntryBatch::read(&entry.sections, facts)? {
+        Some(EntryBatch::Application(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),
+        Some(EntryBatch::Trust(_)) | None if entry.sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
             return Ok(true),
         _ => {}
     }
@@ -1030,7 +1030,7 @@ mod tests {
 pub fn frame_transaction(
     projection: &RecordProjection, sections: &rtdb_history::Entry, facts: &dyn RecordFacts,
 ) -> Result<Option<crate::transact::ResolvedTransact>> {
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, facts)? {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
         return Ok(Some(tx));
     }
     let Some(share) = projection.local_transaction() else { return Ok(None); };

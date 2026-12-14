@@ -132,7 +132,8 @@ impl Writes<'_> {
             }
             let logical = stream.version(Lsn(position))?.0;
             let sections = &state.entry_sections[offset];
-            if let Some(record) = TransactionRecord::from_entry(sections, self.database.db_log.record_facts())? {
+            if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, self.database.db_log.record_facts())? {
+                let record = TransactionRecord::Tx(tx);
                 writer.pipeline.recover_decoded(&self.database.buffers, logical, record).await?;
             } else {
                 for anchor in control_anchors(record, sections, logical) {

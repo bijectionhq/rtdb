@@ -119,12 +119,43 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
         assert_eq!(entry.encode()?, plain.encode()?);
         let [batch] = entry.sections() else { panic!("expected exactly one batch") };
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
-        let TransactionRecord::Tx(decoded) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
+        let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
+            panic!("expected an application batch");
+        };
         assert_eq!(decoded.effects(), effects.as_slice());
 
         let old_entry = Entry::new(vec![Framed::from_parts(batch.family().into(), retired, batch.bytes().to_vec())])?;
-        assert_eq!(TransactionRecord::from_entry(&old_entry, &rtdb_format::log_record::AlignedRecordFacts).err().unwrap().code, rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(EntryBatch::read(&old_entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
+    Ok(())
+}
+
+#[test]
+fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> Result<()> {
+    use rtdb_fold_persisted::history::TrustRevocations;
+    use rtdb_fold_persisted::sections::TxBatch;
+    use rtdb_format::log_record::AlignedRecordFacts;
+    use rtdb_history::{Entry, frame_header::ContinuingTime};
+    use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+
+    let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], uuid::Uuid::from_bytes([2; 16]))?;
+    let edit = TrustRevocations::new(vec![row])?.unwrap();
+    let entry = trust_only_entry(&edit)?;
+    let [section] = entry.sections() else { panic!("expected one trust batch section"); };
+    assert_eq!((section.family(), section.schema()), (TxBatch::NAME, TxBatch::ID));
+    assert_eq!(section.bytes(), hex_bytes(concat!(
+        "1a40623e1a3c0a3a0a0463656c6c1220",
+        "0101010101010101010101010101010101010101010101010101010101010101",
+        "1a1002020202020202020202020202020202",
+    )).as_slice());
+    assert!(matches!(EntryBatch::read(&entry, &AlignedRecordFacts)?, Some(EntryBatch::Trust(observed)) if observed == edit));
+    assert!(is_trust_only_entry(&entry)?);
+    assert!(matches!(crate::log_entry::sections_time(&entry, &AlignedRecordFacts)?, ContinuingTime::Untimed));
+
+    let extra = Entry::single(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })?;
+    let mixed = Entry::new(entry.sections().iter().chain(extra.sections()).cloned().collect())?;
+    assert_eq!(EntryBatch::read(&mixed, &AlignedRecordFacts).unwrap_err().code, invalid_record().code);
+    assert_eq!(is_trust_only_entry(&mixed).unwrap_err().code, invalid_record().code);
     Ok(())
 }
 
@@ -779,7 +810,10 @@ fn ordered_erase_replay(
     let encoded = append.entry()?;
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
     assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
-    let record = TransactionRecord::from_entry(&encoded, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&encoded, &rtdb_format::log_record::AlignedRecordFacts)? else {
+        panic!("expected an application batch");
+    };
+    let record = TransactionRecord::Tx(decoded);
     if locality.is_some() {
         let mut legacy = (*head.meta).clone();
         legacy.install_text_epochs(key.clone(), b"legacy".to_vec(), PlaceEpochs::from_corpus(Version(2),
@@ -863,7 +897,10 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         commit_ts: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
-    let decoded = TransactionRecord::from_entry(&record.entry(&sections)?, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
+    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?, &rtdb_format::log_record::AlignedRecordFacts)? else {
+        panic!("expected an application batch");
+    };
+    let decoded = TransactionRecord::Tx(decoded);
     assert!(replay.index_reads(&decoded).is_empty());
     replay.apply(3, decoded)?;
     let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();

@@ -7,7 +7,7 @@
 //! Its entry carries the metadata as its owners' sections, then the rest of its record as its [`TxBatch`]. The leader
 //! builds the sections from the staged write that resolved them ([`Metadata::sections`]), so a hold names its
 //! publication row by the oid and iid that write keyed it at. Every reader of an entry takes the metadata back from the
-//! sections ([`TransactionRecord::from_entry`]); a replay stages the record again and refuses an entry whose sections
+//! sections ([`EntryBatch::read`]); a replay stages the record again and refuses an entry whose sections
 //! differ from the ones its staging builds.
 
 use prost::Message;
@@ -474,11 +474,18 @@ impl TransactionRecord {
         entry.push(Framed::encode(&batch)?.into_untyped());
         Entry::new(entry)
     }
+}
 
-    /// The record `entry` appends, if it holds a transaction: its batch's record with the metadata its sections carry,
-    /// remembering those sections for the replay that stages it to check. A batch that carries metadata of its own is
-    /// refused: an entry carries it only as sections.
-    pub fn from_entry(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
+/// A batch carried by a continuing entry.
+#[derive(Debug)]
+pub enum EntryBatch {
+    Application(ResolvedTransact),
+    Trust(TrustRevocations),
+}
+
+impl EntryBatch {
+    /// Reads the batch, preserving application metadata from the owner sections for replay's staging check.
+    pub fn read(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
         if entry.section("rtdb.fold.AnchorAttempts").is_some() {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
@@ -491,10 +498,10 @@ impl TransactionRecord {
             }
             return Ok(None);
         };
-        if trust_only_batch(entry, &batch)?.is_some() {
-            return Ok(None);
+        if let Some(edit) = trust_only_batch(entry, &batch)? {
+            return Ok(Some(Self::Trust(edit)));
         }
-        let Self::Tx(mut tx) = Self::decode(&batch.payload, facts)?;
+        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload, facts)?;
         if !tx.metadata.is_empty() {
             return Err(invalid_record());
         }
@@ -503,7 +510,7 @@ impl TransactionRecord {
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);
-        Ok(Some(Self::Tx(tx)))
+        Ok(Some(Self::Application(tx)))
     }
 }
 
@@ -518,11 +525,10 @@ pub fn trust_only_entry(edit: &TrustRevocations) -> Result<Entry> {
     Entry::single(&TxBatch { payload, objects: Vec::new() })
 }
 
-pub fn read_trust_only(entry: &Entry) -> Result<Option<TrustRevocations>> {
-    match entry.decode_section::<TxBatch>()? {
-        Some(batch) => trust_only_batch(entry, &batch),
-        None => Ok(None),
-    }
+/// Identifies the canonical trust carrier for the writer's queue and append classification.
+pub fn is_trust_only_entry(entry: &Entry) -> Result<bool> {
+    let Some(batch) = entry.decode_section::<TxBatch>()? else { return Ok(false); };
+    Ok(trust_only_batch(entry, &batch)?.is_some())
 }
 
 fn trust_only_batch(entry: &Entry, batch: &TxBatch) -> Result<Option<TrustRevocations>> {

@@ -42,7 +42,7 @@ mod unique_claims;
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
 mod entry;
-pub use entry::{Metadata, MetadataSections, read_trust_only, trust_only_entry};
+pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 
@@ -1213,7 +1213,7 @@ pub struct ResolvedTransact {
     /// [`ResolvedTransact::with_kept_owner`] where a shard folds a share or a global; absent from every record a log holds.
     kept_owner: Option<u32>,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
-    /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
+    /// §3.4): set only by [`EntryBatch::read`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
     appended: Option<MetadataSections>,
 }
