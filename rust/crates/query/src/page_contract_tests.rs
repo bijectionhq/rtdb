@@ -9,6 +9,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
+use rtdb_query_operators::BatchInput;
 use rtdb_query_operators::{RuntimeSchema, expression_execution::OuterRows};
 
 struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,failure: Option<usize>,memory: Arc<MemoryBudget> }
@@ -72,7 +73,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
         otherwise: Box::new(Expr::Literal(Value::Null)),
     };
     let mut cursor = BatchUnnest::new(
-        single_batch(Some(input), Arc::clone(&execution.context)), expr, schema, false,
+        BatchInput::native(single_batch(Some(input), Arc::clone(&execution.context))), expr, schema,
         Some("n".into()), true, execution.expressions(),
     );
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -120,7 +121,7 @@ async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vect
     let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
     let expr = Expr::List(fields.iter().map(Field::expression).collect());
     let mut cursor = BatchUnnest::new(
-        single_batch(Some(batch), Arc::clone(&execution.context)), expr, schema, false,
+        BatchInput::native(single_batch(Some(batch), Arc::clone(&execution.context))), expr, schema,
         Some("n".into()), false, execution.expressions(),
     );
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -186,7 +187,7 @@ async fn union_and_distinct_keep_complete_nonempty_source_selections() {
     let runtime = RuntimeSchema::fixed(&schema(), &execution.context.memory).unwrap();
     let baseline = execution.context.memory.used_bytes();
     let input = Box::new(BatchUnion::new(left, right));
-    let mut cursor = BatchDistinct::new(input, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>, false, execution.context.spill_access()).unwrap();
+    let mut cursor = BatchDistinct::new(BatchInput::native(input), Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>, execution.context.spill_access()).unwrap();
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -208,7 +209,7 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let (right,_) = input(vec![vec![],vec![1,2]],&execution);
         let baseline = execution.context.memory.used_bytes();
         let mut cursor = BatchSet::new(
-            (left, false), (right, false), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>,
+            BatchInput::native(left), BatchInput::native(right), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>,
             execution.context.spill_access(),
         );
         let mut observed = Vec::new();
@@ -227,7 +228,7 @@ async fn distinct_spill_never_reemits_a_key_from_a_streamed_page() {
     let keys = (0..4096).collect::<Vec<_>>();
     let pages = keys.chunks(128).map(<[i64]>::to_vec).chain(keys.chunks(128).map(<[i64]>::to_vec)).collect();
     let (source, polls) = input(pages, &execution);
-    let mut distinct = BatchDistinct::new(source, runtime.clone(), context.clone(), false, context.spill_access()).unwrap();
+    let mut distinct = BatchDistinct::new(BatchInput::native(source), runtime.clone(), context.clone(), context.spill_access()).unwrap();
     let mut actual = values(distinct.next_batch().await.unwrap().unwrap());
     assert_eq!(polls.load(Ordering::SeqCst), 1);
     assert_eq!(actual, keys[..128]);
@@ -259,7 +260,7 @@ async fn set_operations_spill_under_tight_memory_and_preserve_multiplicities() {
         let baseline = context.memory.used_bytes();
         let (left, _) = input(pages(0..4096, 2), &execution);
         let (right, _) = input(pages(2048..6144, 1), &execution);
-        let mut cursor = BatchSet::new((left, false), (right, false), operator, all, Arc::clone(&runtime),
+        let mut cursor = BatchSet::new(BatchInput::native(left), BatchInput::native(right), operator, all, Arc::clone(&runtime),
             context.clone(), context.spill_access());
         let mut actual = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() { actual.extend(values(page)); }
