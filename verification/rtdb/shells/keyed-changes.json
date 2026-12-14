@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "require": {
+        "a firing cursor ends in a live window and cannot authenticate an empty prefix": "(?s)fn contains_firing_cursor.*?let last = through\\.receipt\\(\\)\\.map\\(\\|receipt\\| \\(through\\.version\\(\\), receipt\\)\\);.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?last\\.map_or_else\\(\\|\\| after\\.unconsumed\\(\\), Bound::Included\\).*?self\\.keyed_windows\\(table, place, key, windows, through\\)\\.next\\(\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/row_deadlines.rs"],
+      "require": {
+        "the writer checks prefix retention and owed firing bounds at its accepted predecessor": "(?s)if matches!\\(lane\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{.*?let oldest = current\\.retained_after\\(\\)\\.version\\(\\);\\s*lane\\.predecessor\\.check_not_undone\\(oldest\\.0\\)\\?;\\s*lane\\.predecessor\\.check_retained_version\\(oldest\\)\\?;\\s*if !lane\\.receipts\\.contains_keyed_firing_cursor\\(&lane\\.address\\.row\\(\\)\\.table, lane\\.place_digest, key, current, through\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/embedded/src/memory/deadlines.rs"],
+      "require": {
+        "embedded firing requires an owed retained posting through its exact bound": "(?s)fn require_firing_cursor.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?if through\\.ordinal\\(\\)\\.is_some\\(\\) \\{ Bound::Included\\(last\\) \\}.*?if !postings\\.read_windows\\(windows, last\\)\\.any\\(\\|\\(version, _\\)\\| self\\.retained\\(version\\)\\.is_ok\\(\\)\\).*?LaneCommit::CheckFiring \\{ \\.\\. \\} => db\\.require_firing_cursor\\(address, key, lane, through\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-api/src/typed/changes/keyed.rs"
       ],

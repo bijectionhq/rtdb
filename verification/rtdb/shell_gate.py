@@ -19891,6 +19891,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
+    def test_keyed_firing_prefix_mutants(self):
+        for law, original, mutant in (
+            ("a firing cursor ends in a live window and cannot authenticate an empty prefix",
+             "last.map_or_else(|| after.unconsumed(), Bound::Included)", "after.unconsumed()"),
+            ("a firing cursor ends in a live window and cannot authenticate an empty prefix",
+             "self.keyed_windows(table, place, key, windows, through).next().is_some()", "true"),
+            ("embedded firing requires an owed retained posting through its exact bound",
+             "LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through)",
+             "LaneCommit::CheckFiring { .. } => db.require_lane_cursor(address, key, lane, through)"),
+            ("the writer checks prefix retention and owed firing bounds at its accepted predecessor",
+             "lane.predecessor.check_retained_version(oldest)?;", ""),
+        ):
+            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
+
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
         receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"

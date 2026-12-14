@@ -2,7 +2,7 @@ use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
-use rtdb_typed::changes::{KeySelector, WriterChangeCursor};
+use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
 use rtdb_value::{
     cell::{CellMask, KeyHashRange}, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
@@ -79,6 +79,18 @@ impl RowAddressHistory {
                 let addresses = &self.commits[&version];
                 (version, addresses.keyed_row(receipt).expect("a keyed posting keeps its signed address"))
             })
+    }
+
+    pub(crate) fn contains_firing_cursor(
+        &self, table: &TableRef, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
+        through: WriterChangeCursor,
+    ) -> bool {
+        let last = through.receipt().map(|receipt| (through.version(), receipt));
+        let windows = lane.windows().filter(|(_, after)| *after < through).map(|(range, after)| {
+            let first = last.map_or_else(|| after.unconsumed(), Bound::Included);
+            (range, first)
+        });
+        self.keyed_windows(table, place, key, windows, through).next().is_some()
     }
 
     pub(crate) fn newest_keyed(
@@ -253,6 +265,41 @@ mod tests {
             .map(|(version, row)| (version, row.writer_receipt)).collect::<Vec<_>>();
         assert_eq!(read(WriterChangeCursor::event(at, [4; 32])), [(at, [4; 32])]);
         assert_eq!(read(WriterChangeCursor::commit(at)), [(at, [4; 32]), (at, [5; 32])]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_firing_cursor_cannot_end_on_an_already_consumed_receipt_in_a_merged_lane() -> Result<()> {
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+
+        let table = TableRef::new("app", "jobs");
+        let place = Iid([8; 16]);
+        let at = Version(4);
+        let receipts = [(3, 1), (5, u32::MAX)];
+        let slots = receipts.into_iter().map(|(receipt, _)| RowSlot {
+            table: table.clone(), writer_receipt: [receipt; 32],
+        }).collect();
+        let rows = receipts.into_iter().map(|(receipt, hash)| KeyedRowAddress {
+            writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
+            row_hash: hash, column_coordinates: Default::default(),
+        }).collect();
+        let mut history = RowAddressHistory::default();
+        history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
+
+        let split = Layout { generation: Version(2), count: LaneCount::try_from(2)? };
+        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(1)));
+        let owed = WriterChangeCursor::event(at, [3; 32]);
+        let settled = WriterChangeCursor::event(at, [5; 32]);
+        let upper = progress.lane(split, split.count.covering(u32::MAX).start()).unwrap();
+        let progress = progress.advance(split, &upper, settled, Version(5))?;
+        let merged = Layout { generation: Version(6), count: LaneCount::ONE };
+        let lane = progress.lane(merged, 0).unwrap();
+        let accepts = |through| history.contains_firing_cursor(&table, place, &KeySelector::RowId, &lane, through);
+        assert!(accepts(owed));
+        assert!(accepts(WriterChangeCursor::commit(at)));
+        assert!(!accepts(settled));
+        assert!(!accepts(WriterChangeCursor::event(at, [4; 32])));
+        assert!(!accepts(WriterChangeCursor::commit(Version(3))));
         Ok(())
     }
 }

@@ -2993,13 +2993,12 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     let key = KeySelector::DeclaredColumn("body".into());
     let count = LaneCount::try_from(2).unwrap();
     let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key.clone(), count).unwrap();
-    assert!(matches!(apply(&mut db, 2, vec![
-        put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrolled)),
-    ]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 3, vec![put(1, "same", b"fixture/a")]), Evidence::Applied { .. }));
     let scope = ReaderScope::Unrestricted;
     let edit = |commit| Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction, place: b"one".to_vec(), commit }));
     let dues = |db: &MemoryDatabase| db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
-    db.fire_due_deadlines(Timestamp(2)).unwrap();
+    db.fire_due_deadlines(Timestamp(3)).unwrap();
     let fired = dues(&db);
     assert_eq!(fired.len(), 1);
     assert_eq!(fired[0].role, REACTION_PURPOSE);
@@ -3017,21 +3016,32 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     ).unwrap() else { panic!("expected a lane page"); };
     let through = db.writer_change_cursor(groups[0].events[0].receipt.cursor()).unwrap();
 
-    assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
+    let before_firing = db.head;
+    let empty_prefix = rtdb_typed::changes::WriterChangeCursor::commit(Version(2));
+    assert!(ChangeCursor::Commit(Version(2)) > lookup.lane.retained_after());
+    let empty = Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![7; 16],
+        guards: Vec::new(), alternative: None, within: None,
+        ops: vec![put(2, "unapplied", b"fixture/a"), edit(LaneCommit::CheckFiring { lane: guard, firing: event, through: empty_prefix })],
+    };
+    assert!(matches!(db.submit(&empty, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)), Err(Refusal::Reaction(_))));
+    assert_eq!(db.head, before_firing);
+
+    assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(dues(&db)[0].slot.armed.event_id, event);
     assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, guard).unwrap(), lookup.lane);
-    assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
 
-    let child = db.fork([2; 16], 3, [8; 32], None).unwrap();
-    let child_guard = LaneGuard { layout_generation: Version(3), revised_at: Version(3), ..guard };
+    let child = db.fork([2; 16], 4, [8; 32], None).unwrap();
+    let child_guard = LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard };
     assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
-        ChangeCursor::Commit(Version(3)));
+        ChangeCursor::Commit(Version(4)));
     assert!(dues(&child).is_empty());
 
-    let restored = db.restore(3, Timestamp(5)).unwrap().basis.version();
+    let restored = db.restore(4, Timestamp(6)).unwrap().basis.version();
     let reopened = LaneGuard { layout_generation: restored, revised_at: restored, ..guard };
     assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, reopened).unwrap().windows().collect::<Vec<_>>(),
         lookup.lane.windows().collect::<Vec<_>>());
@@ -3044,9 +3054,9 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     let repartition = request(Mutation::Reaction(ReactionMutation::Repartition {
         id: reaction, expected_generation: restored, lane_count: LaneCount::ONE,
     }));
-    assert!(matches!(db.submit(&stale, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(6)),
+    assert!(matches!(db.submit(&stale, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(7)),
         Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
-    assert!(matches!(db.submit(&repartition, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(6)),
+    assert!(matches!(db.submit(&repartition, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(7)),
         Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::Invalid))));
 }
 

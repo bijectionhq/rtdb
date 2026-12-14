@@ -358,6 +358,15 @@ impl IndexHead {
         self.row_addresses.keyed_windows(table, place, key, windows, through)
     }
 
+    /// An exact event bound must still be owed in its own window, and a complete cut must cover owed work.
+    pub fn contains_keyed_firing_cursor(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
+        through: rtdb_typed::changes::WriterChangeCursor,
+    ) -> bool {
+        self.row_addresses.contains_firing_cursor(table, place, key, lane, through)
+    }
+
     /// One owner receipt proving a successor lane has work after its own frontiers.
     pub fn newest_keyed_lane_row_address(
         &self, table: &TableRef, place: rtdb_value::id::Iid,

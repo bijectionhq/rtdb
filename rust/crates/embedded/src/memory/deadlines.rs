@@ -201,6 +201,27 @@ impl MemoryDatabase {
         Ok(())
     }
 
+    fn require_firing_cursor(
+        &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, through: ChangeCursor,
+    ) -> Result<()> {
+        use std::{num::NonZeroU64, ops::Bound};
+
+        self.retained(lane.retained_after().version().0)?;
+        let (place, _) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
+        let table = TableName::new(&address.row().table.schema, &address.row().table.table).ok_or_else(stale_lane)?;
+        let postings = self.keyed_history.0.get(&(table, place.to_vec(), key.clone())).ok_or_else(stale_lane)?;
+        let position = |cursor: ChangeCursor| (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
+        let last = position(through);
+        let windows = lane.windows().filter(|(_, after)| *after < through).map(|(range, after)| {
+            let first = if through.ordinal().is_some() { Bound::Included(last) } else { Bound::Excluded(position(after)) };
+            (range, first)
+        });
+        if !postings.read_windows(windows, last).any(|(version, _)| self.retained(version).is_ok()) {
+            return Err(stale_lane());
+        }
+        Ok(())
+    }
+
     fn newest_lane_receipt(
         &self, address: &ReactionAddress, key: &KeySelector, lane: &Lane<ChangeCursor>, at: Version, feed: &[StoredChange],
     ) -> Result<Option<(u32, ChangeCursor)>> {
@@ -416,7 +437,10 @@ impl State {
                     LaneCommit::CheckFiring { lane: guard, firing, through: db.embedded_cursor(through)? },
             };
             let staged = LanePublication::stage(layout, &progress, commit, at, slot,
-                |lane, through| db.require_lane_cursor(address, key, lane, through),
+                |lane, through| match commit {
+                    LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through),
+                    LaneCommit::Advance { .. } => db.require_lane_cursor(address, key, lane, through),
+                },
                 |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
             if let Some(staged) = staged {
                 self.deadlines.replace(lane_address.row().clone(), staged.successor);

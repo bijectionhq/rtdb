@@ -831,7 +831,14 @@ impl DeadlineEdits {
                     let through_version = through.version();
                     lane.predecessor.check_not_undone(through_version.0)?;
                     lane.predecessor.check_retained_version(through_version)?;
-                    if let Some(receipt) = through.receipt()
+                    if matches!(lane.commit, LaneCommit::CheckFiring { .. }) {
+                        let oldest = current.retained_after().version();
+                        lane.predecessor.check_not_undone(oldest.0)?;
+                        lane.predecessor.check_retained_version(oldest)?;
+                        if !lane.receipts.contains_keyed_firing_cursor(&lane.address.row().table, lane.place_digest, key, current, through) {
+                            return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
+                        }
+                    } else if let Some(receipt) = through.receipt()
                         && !lane.receipts.keyed_row_addresses(
                             &lane.address.row().table, lane.place_digest, current.range(), key,
                             std::ops::Bound::Included((through_version, receipt)), through_version,

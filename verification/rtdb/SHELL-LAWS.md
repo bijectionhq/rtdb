@@ -721,6 +721,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | NEW | A transport callback identified by its compiled request trait must be classified even when a profile omits it. The controls add peer, extension, adapter, Flight and tonic callbacks outside the inventory, then check that classified callbacks still cannot bypass an authority consumer. | `test_call_graph.CallGraphTests.test_mutant_protocol_callbacks_escape_the_profile_inventory` on `compiled_graph` |
 | NEW | A compiled C ABI function starts a fresh authority path even when reachable only through the ABI table. The controls omit calling convention evidence, omit a private cursor callback from the profile, and route that callback directly to a protected external sink. | `test_call_graph.CallGraphTests.test_mutant_a_function_table_callback_escapes_the_profile_inventory` on `compiled_graph` |
 
+## Keyed firing prefix
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | A checked firing ends at an exact owed receipt or at a complete cursor over an owed prefix. The controls accept an earlier receipt in place of the terminal receipt, accept an empty prefix, skip predecessor retention, or reuse the ordinary embedded advance gate. | `keyed-changes` on `contains_firing_cursor` and both owner paths |
+
 ## Native receipt birth binding
 
 | Classification | Law and control | Binding |
