@@ -5909,3 +5909,16 @@ The selftest controls follow `d6c90114bc`, which moved purge settlement, retired
 | `purge-receipt`: a receipt never reads a wake or a peer reply. | Strengthened. The forbid now also covers `erasure/src/settlement.rs`, where the receipt reads moved. | The family-resolution read is planted in `family_receipt`. |
 | `erased-units`: the family receipt includes each settled position's evidence and counts each log once; a family member's ledger read closes every named unit. | MOVED to `MemberPurge::read(self, …)`, `ErasureRecords`' store fields and `ledger.masks`. | Existing mutants re-pointed. |
 | `shard-routers`: purge status checks the original issuer for router retirements. | MOVED to `ErasureRecords::retired_routers`. | The mutant substitutes a zero issuer. |
+
+## Gate debt 2: typed unit sets, planned marks and erasure custody
+
+The selftest controls follow `8e2a8127ad` (typed published unit sets and index backfills), `c1f3db7218`, `b66b1d223d` and the fork-cut refusal's move to `rtdb_fold_persisted::errors`.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `erasure-removal` K11: a unit set is written with its file, never added to a live file by a derived publication. | MOVED. A derived file must now be intrinsic entity-history for one trie, so a unit set can no longer appear as a derived artefact. | Mutants disable or invert the derived-file kind check. |
+| `erasure-removal` K11: a flushed and a compaction descriptor name their unit set. | MOVED to the typed `unit_set` and `unit_count` fields. | Mutants drop the unit set or its count from either descriptor. |
+| `erasure-removal`: compaction opens sealed inputs as recorded by the catalog. | Strengthened. The law now binds both the current-thread `PrimaryData::stored` path added by `b66b1d223d` and the `cached` path. | One mutant per path substitutes an unrecorded expected object. |
+| `page-successors`: missing marks count as old. | MOVED to `planned_before`, where a missing mark leaves no newest entry. | The mutant counts a missing mark as new. |
+| `segment-unit-filter`: a merge re-admits the giver's live file with its whole descriptor. | Strengthened. The law had matched any of three `admit` calls; it now binds the giver's re-admission and the whole-file insert inside `Leaves::admit`. | Mutants replace or drop the inserted file, or re-admit a default file. |
+| `terminal-disposal`: erasure rewrites against the ledger deadline; fork admission leaves the hold's deadline untouched. | MOVED to the checkpointing `match` on `swap.rebuild` and to the `rtdb_fold_persisted` cut-retired refusal. | Existing mutants re-pointed. |

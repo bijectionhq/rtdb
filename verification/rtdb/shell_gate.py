@@ -3531,8 +3531,8 @@ class ShellTests(unittest.TestCase):
              'u64::from_le_bytes(*digest.first_chunk::<8>().expect("a unit digest has 32 bytes"))',
              ('u64::from_le_bytes(*digest.last_chunk::<8>().expect("a unit digest has 32 bytes"))',)),
             ('a unit set is written with its file, never added to a live file by a derived publication (K11)',
-             'if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| file.is_unit_set()) {',
-             ('if false {', 'if derivations.iter().flat_map(Derivation::artefacts).all(|(_, file)| file.is_unit_set()) {')),
+             'if record.kind() != crate::derived::entity_history::DESCRIPTOR.id.as_str()',
+             ('if false', 'if record.kind() == crate::derived::entity_history::DESCRIPTOR.id.as_str()')),
             ('an entry read records the legal deadline of each unit it closes (K11)',
              'erased.due_units(self.units.iter().copied(), self.erase_by);',
              ('',)),
@@ -3543,14 +3543,15 @@ class ShellTests(unittest.TestCase):
              'rtdb_catalog::put_unit_set(store, names.next(), &evidence.set).await?;',
              ('None;',)),
             ('a flushed descriptor names its unit set (K11)',
-             'artefacts: unit_set.into_iter().collect(),',
-             ('',)),
+             'unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),\n        unit_set,',
+             ('unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),\n        unit_set: None,',
+              'unit_count: None,\n        unit_set,')),
             ('a compaction output writes its exact unit set beside it (K11)',
              'rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;',
              ('None;',)),
             ('a compaction descriptor names its unit set (K11)',
-             'artefacts: unit_set.into_iter().collect(),',
-             ('',)),
+             '                unit_set,\n                unit_count,',
+             ('                unit_set: None,\n                unit_count,',)),
             ('a closed attachment loses its payload even without an exact report (X20)',
              'units.iter().any(|unit| masks.closes(&unit.0))',
              ('units.iter().all(|unit| masks.closes(&unit.0))',)),
@@ -3710,7 +3711,11 @@ class ShellTests(unittest.TestCase):
             ('a redaction origin uses the authenticated input digest and the original page',
              'data_digest: input.data_digest()', ('data_digest: metadata_object.sha256',)),
             ('compaction opens sealed inputs or authenticated page views as recorded by the catalog',
-             'data_object.as_ref(), spill,', ('Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
+             'PrimaryData::stored(&self.store, &data_key, data_object.as_ref(), spill,',
+             ('PrimaryData::stored(&self.store, &data_key, Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
+            ('compaction opens sealed inputs or authenticated page views as recorded by the catalog',
+             'PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,',
+             ('PrimaryData::cached(&self.store, &data_key, Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
             ('a redaction origin uses the authenticated input digest and the original page',
              'event, input.data_digest, page, |event|', ('event, input.data_digest, row, |event|',)),
             ('mixed output admits origins and encodes every page with the chosen position layout',
@@ -11849,8 +11854,10 @@ class ShellTests(unittest.TestCase):
     def test_a_re_admitted_file_keeps_its_whole_descriptor_and_so_its_unit_filter(self):
         law = "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)"
         for original, replacement in (
-            ("leaf.live.insert(name, file.clone());", "leaf.live.insert(name, LiveFile::new(Default::default()).unwrap());"),
-            ("leaf.live.insert(name, file.clone());", ""),
+            ("leaf.live.insert(name, file);", "leaf.live.insert(name, LiveFile::new(Default::default()).unwrap());"),
+            ("leaf.live.insert(name, file);", ""),
+            ("let leaf = next.leaves.admit(file.clone(), Life {",
+             "let leaf = next.leaves.admit(LiveFile::new(Default::default()).unwrap(), Life {"),
         ):
             self.check_rejected_replacements("segment-unit-filter", law, original, (replacement,))
 
@@ -12946,7 +12953,7 @@ class ShellTests(unittest.TestCase):
             ("the writer overrides every artefact mark and missing marks count as old",
              "artefact.planned = Some(planned.clone());", ("artefact.planned.get_or_insert(planned.clone());",)),
             ("the writer overrides every artefact mark and missing marks count as old",
-             "let Some(planned) = &self.planned else { return true };", ("let Some(planned) = &self.planned else { return false };",)),
+             "newest.is_none_or(|newest| newest < position)", ("newest.is_some_and(|newest| newest < position)",)),
             ("the shared view patch carries the union of artefacts from all subtree members",
              "let carried = self.carried(&reading, &tables).await?;", ("let carried = self.carried(&reading[..1], &tables).await?;",)),
         ):
@@ -15871,14 +15878,14 @@ class ShellTests(unittest.TestCase):
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
-        rewrite = "swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;"
+        rewrite = "swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {"
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
-        result = ('            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, '
+        result = ('            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, '
                   '"The fork cut is below the sealed parent\'s restorable floor"));\n'
                   '        }\n'
                   '        Ok(true)')
