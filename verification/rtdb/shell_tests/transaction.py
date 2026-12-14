@@ -1,0 +1,4883 @@
+"""Mutation controls for the transaction shells (spec/transaction.allium): typed transactions, submission and sessions."""
+
+from shell_tests.base import ShellCase
+
+
+class TransactionShellTests(ShellCase):
+    def test_retained_trust_predecessor_mutants(self):
+        for law, original, mutant in (
+            ("trust opening requires both earlier exact identities",
+             "predecessor.require::<PrincipalRevocationCheckpoint>()", "Ok(())"),
+            ("covered trust opens against the checked physical predecessor",
+             "at <= *through", "at < *through"),
+            ("covered trust opens against the checked physical predecessor",
+             "covered.as_ref().map(|admitted| &admitted.map)",
+             "Some(state.transactions.head().meta.admitted_schemas())"),
+            ("the checked prefix only advances after candidate residency and the final fold",
+             "        candidate.previous = None;", ""),
+            ("the admitted trust arm is decoded only after predecessor validation",
+             "            admit_trust()?;", ""),
+            ("active trim keeps a published basis at the successor floor predecessor",
+             ".take_while(|end| protected_bases.contains(end))", ""),
+        ):
+            self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
+
+    def test_persisted_carrier_freeze_mutants(self):
+        for law, original, mutant in (
+            ("the frozen standalone Stage fixture proves time advances without a root change",
+             "assert_eq!(meta.publication_order_time(), Timestamp(40));",
+             "assert_eq!(meta.publication_order_time(), Timestamp::MIN);"),
+            ("receipt freeze compares the stored bytes and checks redacted key occupancy",
+             "assert_eq!(decoded.receipt, original.receipt);\n    assert_eq!(decoded.fingerprint.digest(), None);",
+             "assert_eq!(decoded.fingerprint.digest(), None);"),
+        ):
+            self.check_rejected_replacements("persisted-carrier-freeze", law, original, (mutant,))
+
+    def test_bound_frame_payload_and_granted_position_mutants(self):
+        for law, original, mutants in (
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
+             "(None, None) if !required => Ok(()),", ("(None, None) => Ok(()),",)),
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
+             "&& *cells == expected => Ok(()),", ("=> Ok(()),",)),
+            ("native bound block effects follow their durable block holder",
+             "runtime.block_holder(view, holder) == owner", ("holder == owner",)),
+            ("commit-position terms use the granted position when it skips the predecessor",
+             "let position = granted;",
+             ("let _ = granted;",)),
+            ("the hosted resolver supplies the append position to the same judge",
+             "Some(Version(position)), adapter.work.as_ref(),",
+             ("None, adapter.work.as_ref(),",)),
+        ):
+            shell = "bound-judge" if law.startswith(("a fenced record", "native bound block")) else "adapter-judge-step"
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
+        shell = "one-placer"
+        for law, original, mutants in (
+            ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
+             "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),",
+             ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, b\"\")),")),
+            ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
+             'u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))',
+             ('u32::from_be_bytes(digest[4..8].try_into().expect("a row digest contains four bytes"))',
+              "u32::from_be_bytes([digest[3], digest[2], digest[1], digest[0]])")),
+            ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
+             "self.derive_digest(Self::IID_DOMAIN, table, tag, payload)", ("[0; 32]",)),
+            ("the lineage row coordinate and stored iid use the same derived key",
+             "self.0.ids.iid.row_coordinate(table, key)", ("0",)),
+            ("the locator's cell is the placer's cell of the place it locates",
+             "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
+             ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
+            ("a declared row's cell is the placer's cell of its declared place",
+             "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),",
+             ("Some((name, _)) => cell_in(snapshot.lineage_keys(), table, Place::Home, key),",)),
+            ("a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's",
+             "bytes[..8].copy_from_slice(&base.0[..8]);\n        bytes[8..].copy_from_slice(&digest[..8]);",
+             ("bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&base.0[..8]);",
+              "bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&digest[8..16]);")),
+            ("a placed row's cell is its iid's first eight bytes read big-endian",
+             "bytes.copy_from_slice(&self.0[..8]);\n        u64::from_be_bytes(bytes)",
+             ("bytes.copy_from_slice(&self.0[8..]);\n        u64::from_be_bytes(bytes)", "bytes.copy_from_slice(&self.0[..8]);\n        u64::from_le_bytes(bytes)")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_client_admission_commitment_mutants(self):
+        for law, original, mutant in (
+            ("the canonical request commits the versioned payload as a digest",
+             "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
+            ("the client tag commitment covers the original opaque bytes",
+             ".chain_update(&self.0).finalize().into()", ".finalize().into()"),
+            ("the peer must open the commitment with the actual payload",
+             "if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest)", "if false"),
+            ("ordered typed retries compare the admitted tag digest",
+             "ordered_fingerprint(adapter, submit, request.client_admission_digest())", "ordered_fingerprint(adapter, submit, None)"),
+            ("the retained publication intent retains the same tag commitment",
+             "retained_intent(adapter.publication_intent?, adapter.custody_edep, self.client_admission_digest())",
+             "retained_intent(adapter.publication_intent?, adapter.custody_edep, None)"),
+        ):
+            self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
+
+    def test_binding_copy_vacancy(self):
+        for law, original, mutants in (
+            (
+                "UB5 a binding create copy checks its own predecessor before staging",
+                "super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;",
+                ("let _ = (&view, &effects);",),
+            ),
+        ):
+            self.check_rejected_replacements("binding-copy-vacancy", law, original, mutants)
+
+    def test_hold_gate_and_trail_mutants(self):
+        for shell, law, original, mutants in (
+            ('hold-gate-exempt-frames', 'HG1 the Control stream cannot enter the hold gate',
+             'if *stream == FrameStream::Control {', ('if *stream == FrameStream::Home {',)),
+            ('hold-gate-exempt-frames', 'HG1 only a data transaction, committing Xact, or restore enters the hold gate',
+             'else { return Ok(None) };\n        Ok(Some(GatedFrame::Transaction',
+             ('else { return Ok(Some(GatedFrame::Restore)) };\n        Ok(Some(GatedFrame::Transaction',)),
+            ('hold-gate-exempt-frames', 'HG1 exempt groups take no lease or guard (REDESIGNED \u00a72.10-H.1.2)',
+             'if frames.is_exempt() { return Ok(GateCheck::Exempt); }', ('if false { return Ok(GateCheck::Exempt); }',)),
+            ('hold-gate-per-unit', 'HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase (REDESIGNED \u00a72.10-H.18: the union over the applicable instances, every unit while a publication applies)',
+             'GatedFrame::Transaction(writes) if gating.meets(writes) => return Err(fenced())', ('GatedFrame::Transaction(_) => return Err(fenced())',)),
+            ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
+             'written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));', ('written.touches_all = false;',)),
+            ('hold-gate-per-unit', 'HG2 K9 checks written units while masking units participate only in fence matching',
+             '=> Some(&writes.units),', ('=> Some(&writes.masked),',)),
+            ('hold-gate-per-unit', 'HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)',
+             'if units.iter().any(|unit| (mask.closes)(unit)) {', ('if !units.is_empty() {', 'if false {')),
+            ('hold-gate-per-unit', 'HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)',
+             'if mask.mark <= mark_read(*index, *ancestor) { continue; }',
+             ('if false { continue; }', 'if mask.mark <= mark_read(0, *ancestor) { continue; }')),
+            ('hold-capture-awaits-descendant-terminals', 'HX a committing decision touching a held unit never appends',
+             'return Err(hold_gated());', ('return Ok(());',)),
+            ('hold-trail-floor', 'the retired mixed family is refused before checkpoint family claims (seam decision 17 Q1, P11)',
+             'ReservationRegister::refuse_retired_snapshot(snapshots)?;', ('',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hold_exact_p_and_historical_capture_mutants(self):
+        """\u00a72.10-H-g (H.2.4, H.14, H.15.0, H.15.7, H.19 G9): each law rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-capture-large', "H.15.7 a held copy's key is deterministic: hold, source table, source key, source version and writer database (§2.10-H.15.7)",
+             '        digest.update(database.0);\n    }\n    let id: Digest',
+             ('        digest.update(database.0);\n    }\n    digest.update(uuid::Uuid::new_v4().as_bytes());\n    let id: Digest',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hold_precopy_mutants(self):
+        """\u00a72.10-H-g2 (H.15.7, H.19 U10, G9 on pre-copies): each law rejects its mutant."""
+        large = 'hold-capture-large'
+        older = 'hold-after-older-erase'
+        for shell, law, original, mutants in (
+            # inline everything (TooLarge)
+            # non-deterministic copy key (duplicate copies)
+            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
+             '                        if version.presence != crate::submit::CopyPresence::Absent { continue; }\n',
+             ('',)),
+            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
+             'if !precopied.contains(&(source.table.clone(), source.row.key(), source.version)) {',
+             ('if true {',)),
+            (large, 'H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (\u00a72.10-H.15.7)',
+             'presence: adapter::CopyPresence::PresentLocal,',
+             ('presence: adapter::CopyPresence::Present,',)),
+            # U10: own freeze refuses its pre-copy
+            # G9 on pre-copies
+            (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
+             '    units.insert(hold_unit(&hold.id));\n',
+             ('',)),
+            (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
+             '.filter(|unit| GenerationUnit::from_unit(unit).is_some()).cloned().collect();',
+             ('.cloned().collect();',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_scoped_erase_registration_anchors_and_carries(self):
+        """SHARD-v2 §5.1 (R56) X12, K2, K3, K13: registration, the anchor path, routing and the Place carry."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ('an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)',
+             'if self.refuses_attach().is_some() {\n                        return refuse("An anchor under a freeze or a closure registers no place");\n                    }\n                    next.places.insert(*place);',
+             ('next.places.insert(*place);',)),
+            ('an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)',
+             'if erasing.plan != *plan || !attempt.zip(erasing.attempt).is_some_and(|(new, old)| new.supersedes(old)) {\n                        return refuse("A freeze rewrite requires a later attempt by the same coordinator for the same plan");',
+             ('if !attempt.zip(erasing.attempt).is_some_and(|(new, old)| new.supersedes(old)) {\n                        return refuse("A freeze rewrite requires a later attempt by the same coordinator for the same plan");',)),
+            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
+             'set.anchors.insert(*unit, head.unit_anchor(unit).cloned());',
+             ('set.anchors.insert(*unit, None);',)),
+            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
+             'let marked = head.unit_marked(unit, *cell);', ('let marked = false;',)),
+            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
+             'let premise = head.binding_premise(point, *carrier);', ('let premise = None;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_withdrawing_an_observed_suffix_ends_its_generation(self):
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ("withdrawing an observed decision suffix ends the Home writer's generation",
+             'pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.next_generation();',
+             ('pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {',)),
+            ("a new speculative generation is greater in the same writer incarnation and invalidates earlier snapshots",
+             'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+             ('self.generation.generation = self.generation.generation.checked_add(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+              'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_scoped_erase_jobs_freeze_clear_and_compaction(self):
+        """SHARD-v2 §5.1 (R56) K4, §2: the stale-freeze clear and the post-purge compaction."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ('a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)',
+             'Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() }',
+             ('Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..self.clone() }',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_scoped_erase_jobs_run_on_dues_owned_by_their_owner(self):
+        """SHARD-v2 §5.1 (R56): the freeze clear and the compaction are dues of the issuer targeted at their owner, on the keeper-witnessed clock."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
+             'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Purged(_)))',
+             ('Ok(true)', 'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Pending))')),
+            ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
+             'match self.settlement(position, entry).await? {\n            Settlement::Purged(settled) => settled,',
+             ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_arm_observations_only_join_the_selected_read_set(self):
+        for law, original, mutants in (
+            ("the shared judge requires the selected observations before settling its outcome",
+             "require_arm_observations(&judged, head, submit, &outcome)?;",
+             ("let _ = &outcome;",)),
+            ("only the selected arm contributes observation dependencies",
+             "let mut observations = submit.arm_observations(selected).peekable();",
+             ("let mut observations = submit.all_guards().peekable();",
+              "let mut observations = submit.arm_observations(Branch::Primary).peekable();")),
+            ("hosted first-round guard reads contain only common and selection premises",
+             "for guard in submit.selection_guards() {",
+             ("for guard in submit.all_guards() {",)),
+            ("hosted resolution loads only the arm whose observations the judge requests",
+             "predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;",
+             ("predecessor.read_guards(adapter, submit.all_guards(), assigned, answer_replays, BTreeSet::new())?;",)),
+            ("a decision keeps the condition reads along with only its selected observations",
+             "self.selection_guards().chain(self.arm_observations(branch))",
+             ("self.guards.iter().chain(self.arm_observations(branch))",
+              "self.selection_guards().chain(self.all_ops().filter_map(Mutation::observation))")),
+            ("embedded conflict overlap uses the deciding guard scope",
+             "submit.conflict_guards(failed).map(|guard| match guard",
+             ("submit.all_guards().map(|guard| match guard",)),
+        ):
+            self.check_rejected_replacements("arm-observations", law, original, mutants)
+
+    def test_shard_arm_observations_only_collect_the_requested_owner_evidence(self):
+        for law, original, mutants in (
+            ("selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)",
+             "submit.selection_guards().filter(move |_| arm.is_none())",
+             ("submit.all_guards().filter(move |_| arm.is_none())",)),
+            ("lazy opening of a round does not redeem a seal from either unused guard scope (SHARD-v2 R42)",
+             ".filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))",
+             (".filter(|_| true)",)),
+            ("the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)",
+             "Read::Requested(_) => Err(super::db_writer::need_reads()),",
+             ("Read::Requested(_) => Ok(true),",)),
+        ):
+            self.check_rejected_replacements("shard-arm-observations", law, original, mutants)
+
+    def test_ordered_write_admission_mutants(self):
+        for law, original, mutant in (
+            ("the ordered decision takes admission only from trusted authority and actual application effects",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();",
+             "tx.write_admission = input.request.admission.clone();"),
+            ("the ordered stage and replay stage each use the record admission",
+             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
+             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: None,"),
+            ("the ordered stage and replay stage each use the record admission",
+             "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: tx.write_admission.as_ref(),",
+             "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: None,"),
+            ("admission is authenticated by the application entry without changing its transaction batch",
+             "entry.push(Framed::encode(admission)?.into_untyped());", ""),
+            ("only an authenticated entry or owner share opens recorded admission",
+             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
+             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
+            ("only an authenticated entry or owner share opens recorded admission",
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.check_write_admission()?;",
+             "tx.write_admission = None;\n        tx.check_write_admission()?;"),
+            ("stage stamps only application events and excludes engine bookkeeping",
+             "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
+            ("Arrow puts carry only the ordered application admission",
+             "write_admission.filter(|_| application_event_table(effect).is_some())", "write_admission"),
+            ("Arrow puts carry only the ordered application admission",
+             "buffer.append_funded_put_document(table, document, header, admission)?;",
+             "buffer.append_funded_put_document(table, document, header, None)?;"),
+            ("a write admission section cannot be replayed as a standalone operation",
+             "entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none()", "false"),
+        ):
+            self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
+
+    def test_ordered_admission_custody_mutants(self):
+        for law, original, mutant in (
+            ("fresh resolution verifies recorded tag custody before staging a new application event",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();\n            tx.check_write_admission()?;",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();"),
+            ("ordered and replayed records match presence and bytes to the canonical request commitment",
+             "actual.as_ref().map(rtdb_value::admission::ClientAdmissionTag::commitment) != expected",
+             "actual.is_some() != expected.is_some()"),
+            ("ordered and replayed records match presence and bytes to the canonical request commitment",
+             "admission.client_tag.as_ref().map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", "Ok(None)"),
+        ):
+            self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
+
+    def test_exact_replica_admission_mutants(self):
+        for law, original, mutant in (
+            ("exact replica admission proves tenant membership before checking rights",
+             "if !target.access.admits(principal.tenant_member()) {",
+             "if false {"),
+            ("exact replica capability admission shares the cell pool and birth decision",
+             "if capability.cell() != &target.cell {",
+             "if false {"),
+            ("exact replica capability admission shares the cell pool and birth decision",
+             "target.pool.as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),",
+             "capability.pool().as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),"),
+            ("native compares the replica to the exact target before opening it",
+             "|| replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))",
+             ""),
+            ("native reopens the same replica target and read port before release",
+             "if current.target != replica.target || !Arc::ptr_eq(&current.read, &replica.read) {",
+             "if !Arc::ptr_eq(&current.read, &replica.read) {"),
+        ):
+            self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
+
+    def test_reaction_debt_controls(self):
+        shell = "reaction-debt"
+        exact_place = "every reaction-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
+        counts = "the common fold subtracts the old state and adds the new armed or fired state"
+        bounded = "hosted reads the exact count and at most one first due at the same slot root through the shared observation"
+        custody = "hosted checks live custody and returns the same slot root and cut that supplied both states"
+        hosted_scope = "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering"
+        embedded = "embedded admits unrestricted visibility and uses the same bounded exact-place observation"
+        reconstruction = "embedded slot replacement and retention update the captured projection and restore rebuilds it"
+        for law, original, mutants in (
+            (exact_place, "None => ReactionDebtAddress::Ordinary,", ("None => return None,",)),
+            (exact_place, "Some((_, _, generation, start)) => ReactionDebtAddress::Keyed(generation, start),",
+             ("Some((_, _, generation, start)) if generation == current => ReactionDebtAddress::Keyed(generation, start),",)),
+            (exact_place, "ReactionDebtSelection::new(row.table.clone(), place, id)?",
+             ('ReactionDebtSelection::new(row.table.clone(), b"place", id)?',
+              "ReactionDebtSelection::new(table.clone(), place, id)?")),
+            (exact_place, "match slots.get(REACTION_PURPOSE)?", ('match slots.get("ordinary")?',)),
+            (counts, "ReactionDebtSlot::Fired => &mut self.fired", ("ReactionDebtSlot::Fired => &mut self.armed",)),
+            (counts, "*count = count.checked_sub(1)?;", ("",)),
+            (counts, "*count = count.checked_add(1)?;", ("",)),
+            ("the shared observation requires a due exactly when armed debt exists",
+             "self.has_armed() == earliest_armed_at_micros.is_some()", ("true",)),
+            ("the persisted fold applies debt edits to the same slot root as the slot replacements",
+             "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
+             ("", "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
+            ("conversion retires the superseded slot and stages its successor rows in one fold",
+             "rows.insert(wake.row, slots);", ("",)),
+            ("conversion retires the superseded slot and stages its successor rows in one fold",
+             "BTreeMap::from([(old_address.row().clone(), Slots::default())])", ("BTreeMap::new()",)),
+            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
+             "self.stage_rows(child, slots).await", ("Ok(child)",)),
+            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
+             "self.edit_rows(base.as_ref(), plan.rows, DeadlineTransition::Transaction, true, &mut edits).await?;", ("",)),
+            (bounded, "let counts = self.debt_counts(&root, place).await?;",
+             ("let _ = self.all_slots(roots).await?;\n        let counts = self.debt_counts(&root, place).await?;",)),
+            (bounded, "let earliest = if counts.has_armed() { self.first_armed_due(&root, place).await? } else { None };",
+             ("let earliest = self.first_armed_due(&root, place).await?;",
+              "let earliest = if counts.has_armed() { self.first_armed_due(other, place).await? } else { None };")),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "edits.insert(due_key(change, at), None);", ("",)),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "key.extend_from_slice(&ordered_instant(at));", ("key.extend_from_slice(&ordered_instant(!at));",)),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "key.extend_from_slice(&start.to_be_bytes());", ("",)),
+            ("the due seek takes the first entry within the exact place prefix", "prefix_keys(prefix.clone())",
+             ("prefix_keys(vec![REACTION_DEBT])",)),
+            ("the due seek takes the first entry within the exact place prefix",
+             "first = Some((at ^ (1 << 63)) as i64);\n            Ok(false)",
+             ("first = Some((at ^ (1 << 63)) as i64);\n            Ok(true)",)),
+            ("no missing counter certifies zero for an uncovered legacy enrollment",
+             "if counts.is_none() && !self.debt_covered(&root).await?", ("if false",)),
+            ("legacy coverage is built from the same authoritative slot projection before count edits",
+             "apply_change(counts.entry(change.place.clone()).or_default(), &change, edits)?;", ("",)),
+            (embedded, "self.counts.get(place).copied().unwrap_or_default()", ("self.rows.iter().fold(ReactionDebtCounts::default(), fold)",)),
+            (embedded, ".next().filter(|(selected, _, _)| selected == place)", (".last().filter(|(selected, _, _)| selected == place)", ".next()")),
+            (embedded, "rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;\n        self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",
+             ("self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",)),
+            (reconstruction, "state.deadlines = DeadlineSlots::from_rows(restored);", ("",)),
+            (reconstruction, "ReactionDebtChange::between(row, &before, next)", ("None",)),
+            (hosted_scope, "rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
+            (hosted_scope, "if self.sealed_read_scope(database).await? != (pool, scope)", ("if false",)),
+            (custody, "let roots = read.roots;", ("let roots = unverified_roots;",)),
+            (custody, "through: head.cut(), slots_root: roots.slots", ("through: current_cut, slots_root: roots.slots",)),
+            (custody, "        read.confirm().await?;\n        read.handle.require_current_family(&InflightBasis::of(&head)).await?;", ("",)),
+            ("the wire cut uses the database identity and cut of the selected holder",
+             "database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()),",
+             ("database_id: Bytes::copy_from_slice(&request.database.0),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
+        shell = "text-statistics-epoch"
+        for law, original, mutant in (
+            ("erasure applies the signed live transition after the bounded sample subtractions",
+             "let (next, live) = self.correct_erasure_samples(at, corrections)?;",
+             "let (next, live) = (self.clone(), BTreeMap::new());"),
+            ("erasure applies the signed live transition after the bounded sample subtractions",
+             "self.documents.values.subtract(range, step.count)", "()"),
+            ("an inherited erase corrects matching source evidence at the unchanged row cut",
+             "if decision <= at || at < self.through()",
+             "if decision < at || at < self.through()"),
+            ("an inherited erase corrects matching source evidence at the unchanged row cut",
+             "next.update_partitions(head.into(), floor, live, PartitionUpdate::InheritedErasure)?",
+             "next.update_partitions(decision.into(), floor, live, PartitionUpdate::InheritedErasure)?"),
+            ("reflecting a mask installs its corrected samples and retires only unbacked images",
+             "for (key, place) in self.unbacked.clone() {", "for (key, place) in self.images.keys().cloned() {"),
+            ("reflecting a mask installs its corrected samples and retires only unbacked images",
+             "index.text_epochs.retire_unbacked();", "index.text_epochs = TextEpochs::default();"),
+            ("an unsharded lineage mask signs its correction against the same captured ancestor prefix",
+             "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?;",
+             "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), None, through).await?;"),
+            ("mask replay installs correction and census before rebasing the unchanged cut",
+             "self.install_lineage_mask(frame_version, &erases, evidence)?;",
+             "self.install_lineage_mask(frame_version, &erases, None)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_numeric_sql_erase_needs_no_before_image_with_complete_checkpoints(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "exact SQL erase replay prefetches locality history only for legacy invalidation",
+            "evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)",
+            ("evidence.has_sources()", "false"),
+        )
+        self.check_rejected_replacements(
+            shell, "complete numeric SQL erase evidence bypasses legacy locality history",
+            "if corrected.is_some_and(|evidence| evidence.has_sources()) && !meta.has_unbacked_text_checkpoints(table) {",
+            ("if false {", "if corrected.is_some() {"),
+        )
+
+    def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
+        for shell, law, original, mutants in (
+            ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
+             "        self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
+             ("        Ok(cut.position())",)),
+            ("captured-erasure", "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)",
+             "            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\n        ).await\n    }",
+             ("            rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,\n        ).await\n    }",
+              "            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\n        ).await.and_then(|masks| masks.unresolved().is_empty().then_some(masks).ok_or_else(rtdb_log::no_writer))\n    }")),
+            ("captured-erasure", "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)",
+             "        let masks = self.writes.read_masks().await?;\n        Ok(ReadAdmission { floor, masks })",
+             ("        let masks = self.writes.read_masks().await?;\n        let masks = if masks.unresolved().is_empty() { masks } else { return Err(follower_unavailable()) };\n        Ok(ReadAdmission { floor, masks })",)),
+            ("captured-erasure", "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)",
+             "    pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {\n        self.writes.read_masks().await\n",
+             ("    pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {\n        Ok(LineageErasures::none())\n",)),
+            ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
+             "                self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n", ("",)),
+            ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
+             "            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)", ("            Ok(page)",)),
+            ("captured-erasure", "a decoded redaction preserves its original event without the payload",
+             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event })",
+             ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_held_erasure_preserves_subject_copies_and_masks_holds_and_exact_generations(self):
+        for law, original, mutant in (
+            ("a new held image retains the hold and the source generations that stay open",
+             "source.row.units.difference(closing)", "source.row.units.iter()"),
+            ("a new held image retains the hold and the source generations that stay open",
+             "units.insert(hold_unit(&hold.id));", ""),
+            ("the erase writes the original image before applying source masks",
+             "Value::Binary(held_image(&source.row))", "Value::Binary(Vec::new())"),
+            ("the erase writes the original image before applying source masks",
+             "let table = legal_hold_definition().table;\n                    emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
+             "emitted.extend(copies.into_iter().map(|row| Write::Put { table: source_table.clone(), row }));"),
+            ("the erase writes the original image before applying source masks",
+             "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
+            ("held reads are governed by hold ID",
+             'Visibility { column: "hold".into() }', 'Visibility { column: "_place".into() }'),
+            ("held reads are governed by hold ID",
+             "table.is_legal_hold().then(|| &*HELD)", "Some(&*HELD)"),
+            ("held reads are governed by hold ID",
+             "table.is_legal_hold().then(|| &*HELD)", 'table.table.starts_with("held").then(|| &*HELD)'),
+            ("generation selection binds both the protection and the exact generation",
+             "[Self::DOMAIN, &self.protection, &self.generation.to_be_bytes()].concat()",
+             "[Self::DOMAIN, &self.protection].concat()"),
+            ("a row has one generation per protection and bounds both attachment kinds",
+             "if !protections.insert(generation.protection) { return false; }",
+             "protections.insert(generation.protection);"),
+            ("held read membership is the hold unit",
+             "Cow::Owned([hold_unit(hold)].into())", "Cow::Borrowed(&row.units)"),
+            ("unit posting membership uses the same held selection",
+             "entries.extend(row.units.iter()", "entries.extend(BTreeSet::new().iter()"),
+            ("the erase judge selects held versions by the unit posting set",
+             "!version.row.units.is_disjoint(&erase.units)", "true"),
+            ("hosted erase decisions recheck the posting candidates by the same membership",
+             "|row| !row.units.is_disjoint(units)", "|_| true"),
+            ("a version's stored attachment digest is taken from its attachment cell",
+             "Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None",
+             "Value::Binary(_) => None, _ => None"),
+            ("a matching hold unit or exact generation masks the held copy without a member's exact report",
+             "units.iter().any(|unit| masks.closes(&unit.0))",
+             "units.iter().all(|unit| masks.closes(&unit.0))"),
+            ("K11 persists the shared operation using the held attachment selection",
+             "erasure_units_of(&job.table, event, &self.memory)", "event_units(event, &self.memory)"),
+            ("R53 patches each retained file using that file's held attachment selection",
+             "&site, file_subjects, source, &routers", "&site, &subjects, source, &routers"),
+        ):
+            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
+
+    def test_embedded_retained_hold_capture_seeks_only_selected_unit_postings(self):
+        law = "embedded retained hold capture seeks only the selected unit posting prefixes"
+        for original, mutant in (
+            ("for event in table.unit_events(&digests)", "for event in table.rows.values().flatten()"),
+            ("self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
+             "self.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
+        ):
+            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
+
+    def test_member_resolution_requires_an_exact_attachment_digest(self):
+        law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
+        for original, mutants in (
+            ("units.iter().map(index::digest_entries).collect();\n    carrying_versions",
+             ("Vec::new();\n    carrying_versions",)),
+            ("|row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))",
+             ("|_| true", "|row| row.units.iter().all(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))")),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
+    def test_fusion_cannot_drop_one_projections_dependencies(self):
+        law = "fusion carries the witnessed dependencies of every component read"
+        self.check_rejected_replacements(
+            "derived-read-footprint", law,
+            "footprints.push(page.footprint);",
+            ("if component.weight.0 == 0.0 { continue; }\n            footprints.push(page.footprint);",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law,
+            ".map(|(left, right)| left.combine(right))",
+            (".map(|(left, _)| left)", ".map(|(_, right)| right)"),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law,
+            "footprints.iter().map(|footprint| footprint.derived.clone())",
+            ("footprints.iter().take(2).map(|footprint| footprint.derived.clone())",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law, "if self.shares_fuse_selection() {",
+            ("if true {",),
+        )
+
+    def test_opening_a_derived_read_witness_needs_its_seal_and_read_context(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint",
+            "the shared witness opener authenticates before decoding either representation",
+            "let payload = open_read_token::<DerivedReadToken>(database, keys, token).await?;",
+            ("let payload = token;",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint",
+            "read witness redemption authenticates the envelope before opening its evidence and checks its context",
+            "let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;\n        witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;",
+            ("let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;\n        let _ = (incarnation, scope);",),
+        )
+
+    def test_compact_witnesses_keep_the_same_evidence_on_both_paths(self):
+        exact = "the compact witness retains the exact footprint and the existing length bound"
+        for law, original, mutants in (
+            (exact, "self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)", ("Ok(None)",)),
+            (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
+            (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
+            ("the writer opens the same sealed evidence as the live reader",
+             "let opened = match tokens::open_derived_witness(database, keys, sealed).await {",
+             ("let opened = match rtdb_index::witness::WitnessEvidence::decode(sealed) {",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint", "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)",
+            "matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck",
+            ("false", "matcher.commit(&writes, new_member, |_, _| false, |_| true) == Matched::Recheck",
+             "matcher.commit(&writes, false, |_, _| true, |_| true) == Matched::Recheck"),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
+            "let context = witness.check_context(head.basis.database_id(), incarnation, scope);",
+            ("let context = Ok(());",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
+            "Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,",
+            ("Some(Ok(OpenedWitness::Derived(_))) => WitnessCheck::Checked { first: None, expiry: None },",),
+        )
+
+    def test_witness_admission_requires_its_cut_above_both_floors(self):
+        law = "both witness modes require a retained floor and the authenticated exact cut"
+        for original, mutants in (
+            ("meta.raised_floor().is_some_and(|floor| since < floor.position)", ("false",)),
+            ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
+            ("match view.exact(at.basis) {", ("match Ok(at) {",)),
+            ("if confirmed != at {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_an_oversized_witness_tries_intermediate_covers_before_places(self):
+        law = "an oversized witness tries intermediate covers before covering places"
+        for original, mutants in (
+            ("while covered.footprint.merge_neighbours() {", ("while false {",)),
+            ("if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }", ("let _ = covered.try_encode();",)),
+            ("if covered.footprint.cover_places() { return covered.try_encode(); }", ("return Ok(None);",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_live_summaries_bind_the_exact_scope_and_net_the_whole_commit(self):
+        live = "live summaries use the signed answer matcher on their exact candidate ranges"
+        count = "counts compare cardinality and occurrence evidence after the complete commit"
+        groups = "groups compare the value after the complete commit and totals use their own matcher"
+        totals = "totals compare the value after the complete commit"
+        for law, original, mutants in (
+            (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
+            (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
+            (count, "delta += entry.signed_summary().rows;", ("delta += i128::from(entry.summary.rows);",)),
+            (count, "delta += entry.signed_summary().rows;\n                    after = after.combine(ContributorDigest::signed(entry));",
+             ("delta += entry.signed_summary().rows;\n                    after = *contributors;",)),
+            (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
+            (groups, "answer(inputs) != before", ("true",)),
+            (groups, "Self::Total(total) => return total.commit(entries, kept_rows)", ("Self::Total(_) => return Effect::Stable",)),
+            (totals, "rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow)", ("before != after",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_live_aggregate_contributor_witnesses(self):
+        groups = "group witnesses compare the admitted contributor digest even when all group deltas net to zero"
+        totals = "total witnesses compare both value and contributor changes after netting all signs"
+        seed = "summary clock seeds preserve the originating version when deriving each slice"
+        for law, original, mutants in (
+            (groups, "return if after == *contributors { Effect::Stable } else { Effect::Recheck };",
+             ("return Effect::Stable;", "return Effect::Recheck;")),
+            (groups, "answer(inputs) != before || after != *contributors", ("answer(inputs) != before",)),
+            (totals, "let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;",
+             ("let mut changed = true;", "let mut changed = delta.rows + kept_rows != 0;")),
+            (seed, "let image = Image { row, version };", ("let image = Image { row, version: synthetic };",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_complete_groups_restore_the_value_matcher_from_the_authenticated_recipe(self):
+        groups = "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence"
+        held = "held aggregate state stays in the authenticated recipe and is restored only after the erasure check"
+        restore = "held live restoration replaces the matcher on the original authenticated section ranges"
+        for law, original, mutants in (
+            (groups, "&& !ordered {\n            return Err(invalid_predicate(\"No admitted ordered index covers the complete groups\"));",
+             ("&& false {",)),
+            (groups, "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {",)),
+            (held, "serialize_into(&mut recipe, &(operands, summary))", ("serialize_into(&mut recipe, &operands)",)),
+            (held, "check_erasure(&self.erasure)?;", ("",)),
+            (held, "if held.recipe != recipe_digest(recipe)", ("if false",)),
+            (held, "if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()",
+             ("if held.witness.footprint().memberships().next().is_none()",)),
+            (restore, "Sections::OrderedRanges(key) if key == &section)", ("Sections::OrderedRanges(_))",)),
+            (restore, "projection.sections = Arc::new(Sections::Summary(section, summary));", ("let _ = summary;",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_count_contributors_bind_the_admitted_signed_occurrence(self):
+        identity = "count contributors bind their places and immutable originating versions with both signs"
+        capture = "the complete signed count captures and seals the digest of its admitted summary"
+        for law, original, mutants in (
+            (identity, "digest.update(place);", ("digest.update([]);",)),
+            (identity, "digest.update(entry.version.to_bytes());", ("digest.update(Version::default().to_bytes());", "")),
+            (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
+            (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
+            (capture, "let (rows, selected) = read.count(range, window);\n            contributors = contributors.combine(selected);",
+             ("let (rows, selected) = read.count(range, window);\n            contributors = selected;",)),
+            ("a complete count crosses every ordinary section frontier in its signed fold",
+             "if !complete && examined == SECTION_PAGE_WORK {", ("if examined == SECTION_PAGE_WORK {", "if false {")),
+            (capture, "count, contributors,", ("count, contributors: Default::default(),",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_an_indexed_family_depends_on_its_admitted_membership_group(self):
+        read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
+        commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
+        routing = "only the membership table owner contributes its group after the data route is filtered"
+        interval = "membership observes only its ordered interval and nets signed coverage inside its fixed valid window"
+        for law, original, mutants in (
+            (read, "footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));",
+             ("footprint.derived = Some(data);",
+              "footprint.derived = Some(memberships.into_iter().take(1).fold(data, DerivedFootprint::with_membership));")),
+            (read, "keys.insert(key);\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n        }\n        Some(BTreeSet::new())",)),
+            (read, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
+            (read, "dependency.members_at(&visible, cut.system_time)", ("dependency.members_at(&visible, Timestamp::MAX)",)),
+            (interval, "ordered_keys(read, &self.range, ScanDirection::Forward, temporal)", ("ordered_keys(read, &self.range, ScanDirection::Forward, None)",)),
+            (interval, "key >= self.range.1.as_slice()", ("false",)),
+            (interval, "0..column", ("0..0",)),
+            (interval, "ordered_member(key, self.member_column, &self.family)", ("ordered_member(key, 0, &self.family)",)),
+            (interval, "rtdb_index::derive::entry_row(key, self.arity)", ("self.member(key)",)),
+            (read, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
+            (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
+             ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
+            (interval, "width * entry.signed_summary().rows", ("width * entry.summary.rows",)),
+            (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
+            (commits, "!predicate.families.is_empty() && !indexed &&", ("!predicate.families.is_empty() &&",)),
+            (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
+            (commits, "scope, owns)? else { return stale(conflict); };", ("scope, owns)? else { continue; };",)),
+            (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
+            (routing, "owns(&table, place, None)", ("true",)),
+            (routing, "keys.retain(|key| owned_row(key));", ("",)),
+            (routing, "owns(table, place, Some(key))", ("owns(table, place, None)", "true")),
+            (routing, "registries.entry(&membership.section.table).or_default().push(membership);",
+             ("registries.insert(&membership.section.table, vec![membership]);",)),
+            (routing, "let visibility = view.meta().visibility(table);\n    let access = scope.for_table(visibility.is_some());",
+             ("let visibility = view.meta().visibility(table);\n    let access = scope.for_table(false);",)),
+            ("one complete commit is compared against each selector independently", "membership.changed(entries)", ("Effect::Stable",)),
+            ("a typed read deduplicates all selector results before judging its one answer",
+             "let mut members = BTreeSet::new();\n    for place in predicate.exact_destinations() {",
+             ("let mut members = Vec::new();\n    for place in predicate.exact_destinations() {",
+              "let mut members = BTreeSet::new();\n    for place in std::iter::empty::<&Vec<u8>>() {",)),
+            ("a typed read deduplicates all selector results before judging its one answer",
+             "members.extend(places);\n        dependencies.push(dependency);",
+             ("members = places;\n        dependencies.push(dependency);", "members.extend(places);")),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_membership_interval_sets_enforce_order_and_bind_each_family(self):
+        law = "membership interval sets reject reversed and overlapping key ranges and keep each family"
+        for original, mutants in (
+            ("previous > lower", ("previous < lower", "false")),
+            ("if lo >= hi { return Err(invalid(", ("if lo > hi { return Err(invalid(",)),
+            ("(!intervals.is_empty()).then_some(Self(intervals))", ("Some(Self(intervals))",)),
+            ("intervals.iter().map(move |interval| (interval.family.as_slice(), MembershipOperand",
+             ("intervals.iter().take(1).map(move |interval| (interval.family.as_slice(), MembershipOperand",
+              "intervals.iter().map(move |interval| (b\"other\".as_slice(), MembershipOperand")),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_unsigned_and_positioned_membership_witnesses_keep_the_same_selection(self):
+        for law, original, mutants in (
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "DerivedFootprint::rows(places, expiry)", ("DerivedFootprint::place_selection()",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "places.extend(members.iter().cloned());", ("",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "membership.as_ref().is_none_or(|(places, _)| places.contains(&row.place))", ("true",)),
+            ("positioned membership events read captured data destinations, never the registry place or an empty whole table",
+             "Some(places) => (places, BTreeSet::new()),", ("Some(places) => (places, selection.families.clone()),",)),
+            ("positioned membership events read captured data destinations, never the registry place or an empty whole table",
+             "Some(places) if places.is_empty() => return None,", ("",)),
+            ("positioned witnesses drain the observation before invalidation ends their row stream",
+             "witness.interest.drained(position, after_event.is_some(), observed)", ("position >= observed",)),
+            ("partial positioned cursors still owe rows at the invalidating commit",
+             "(position == observed && !partial)", ("position == observed",)),
+            ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
+             "interest.drained(cursor.version().0, cursor.ordinal().is_some(), at.0)", ("cursor.version() >= at",)),
+            ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
+             "interest.rows(), interest.evidence.selection().valid, scope", ("interest.rows(), ValidSelect::All, scope",)),
+            ("positioned pages without row interests preserve the cursor and read progress at the witness head",
+             "request.after, request.after_event.is_some()", ("request.after, false",)),
+            ("positioned pages judge a witnessed interest independently of its row receipt",
+             "if request.interests.has_witnesses() {",
+             ("if request.after_event.is_none() && request.interests.has_witnesses() {",)),
+            ("positioned pages judge a witnessed interest independently of its row receipt",
+             "self.opened.poll_changes(request, head.as_ref()).await",
+             ("self.opened.poll_changes(request, None).await",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_kept_counts_join_their_own_admitted_commit(self):
+        selected = "a selected kept count joins its own commit once inside the valid window"
+        ordered = "the live ordered judge combines retained kept counts under the same place authority"
+        for law, original, mutants in (
+            (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
+            (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
+            (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
+            (ordered, "!owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)",
+             ("!owned(place)", "!rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)")),
+            (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
+            (ordered, "kept_commits.insert(position, kept);", ("drop(kept);",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_the_parts_of_a_witness_are_merged_and_bounded_by_the_cut(self):
+        shell = "derived-read-footprint"
+        merged = "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)"
+        at_cut = "an owner's part above the pinned cut cannot invalidate it"
+        coalesced = "the commits of one version across owners are one commit"
+        self.check_rejected_replacements(
+            shell, merged,
+            "first_recheck(witness, Use::Live, merged)",
+            ("first_recheck(witness, Use::Live, BTreeMap::new())",),
+        )
+        self.check_rejected_replacements(
+            shell, merged, "for part in parts {",
+            ("for part in parts.into_iter().take(1) {",),
+        )
+        self.check_rejected_replacements(
+            shell, at_cut,
+            ".filter(|(position, _)| *position <= through.0)",
+            (".filter(|(position, _)| *position >= through.0)", ".filter(|(_position, _)| true)"),
+        )
+        for kind in ("router", "epoch"):
+            self.check_rejected_replacements(
+                shell, at_cut, f"part.{kind}.filter(|version| *version <= through)",
+                (f"part.{kind}",),
+            )
+        self.check_rejected_replacements(
+            shell, "a part's stale definition, erase or restore invalidates at any version",
+            "if conflict.is_some() {\n        return Ok(super::LiveWitness::Invalidated);",
+            ("if conflict.is_none() {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, "a witness minted above the pinned cut is invalid there",
+            "if witness.cut().basis.position() > through.0 {",
+            ("if witness.cut().basis.position() < through.0 {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, coalesced,
+            "let slot = merged.entry(position).or_default();",
+            ("let slot = &mut (BTreeMap::new(), false);",),
+        )
+        self.check_rejected_replacements(
+            shell, coalesced, "slot.0.entry(key).or_default().extend(entries);",
+            ("slot.0.insert(key, entries);",),
+        )
+        self.check_rejected_replacements(
+            shell, coalesced, "slot.1 |= new_member;", ("slot.1 = new_member;",),
+        )
+
+    def test_ordered_membership_guards_use_the_complete_predecessor(self):
+        shell = "derived-read-footprint"
+        law = "the ordered guard judges every admitted owner with the unchanged matcher"
+        self.check_rejected_replacements(
+            shell, law, "first_recheck(witness, Use::Unchanged, commits)",
+            ("first_recheck(witness, Use::Live, commits)", "first_recheck(witness, Use::Unchanged, BTreeMap::new())"),
+        )
+        self.check_rejected_replacements(
+            shell, law, "let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);",
+            ("let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, Version(u64::MAX));",),
+        )
+
+    def test_an_owners_part_reads_only_its_places_and_a_sharded_part_is_judged_by_the_cut(self):
+        shell = "derived-read-footprint"
+        self.check_rejected_replacements(
+            shell, "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)",
+            "let part = owns.is_some();",
+            ("let part = false;",),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's part reports only the places it owns at the cut (SHARD-v2 ix-guard)",
+            "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| owned(&place)));",
+            ("entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(_place, _)| true));",
+             "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| !owned(&place)));"),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's expiring rows and router changes are its own places' only",
+            "if !owned(&row.place) { return None; }",
+            ("if !owned(&row.place) { return Some(Timestamp(0)); }",),
+        )
+        self.check_rejected_replacements(
+            shell, "an unsharded witness is still refused where the database is placed",
+            "|| (!part && meta.placed())",
+            ("|| false",),
+        )
+
+    def test_live_witness_registration_and_matching_use_admitted_evidence(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint", "live registration redeems the seal under its own authority before admitting its read",
+            "let witness = attachment.read_tokens().open_witness(",
+            ("let witness = unchecked_open(",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "live registration redeems the seal under its own authority before admitting its read",
+            "sealed, head.incarnation(), &admission.scope,",
+            ("sealed, 0, &admission.scope,",),
+        )
+        for law, original, mutants in (
+            ("a placed answer seals only eligible committed place-set evidence (R43, R66)",
+             "(read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))",
+             ("true", "(read.local_sections || indexed_members || exact_destinations || placed_summary)", "read.local_sections",
+              "(read.local_sections || ((indexed_members || placed_summary) && speculative.is_none()))",
+              "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
+            ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
+             "let mut scanned = observed.min(witnessed.unwrap_or(observed));", ("let mut scanned = observed;",)),
+            ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
+             "watch.touched(fold, scanned, local) || self.applied_router_touches(&watch, fold, scanned, local).await",
+             ("watch.touched(fold, observed, local)",)),
+            ("witness progress is the judged version and advances separately from the row cursor (R43)",
+             "witness_position = witness_position.max(observed);", ("witness_position = position;",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
+            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, false)",
+            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None, false)", "Ok(None)"),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
+            "judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)",
+            ("judge_witness_parts(witness, Vec::new(), head.cut().basis.version(), now)",),
+        )
+
+    def test_a_live_summary_compares_the_net_clock_and_commit(self):
+        fixed = "a fixed-window clock nets expirations at a commit with the signed writes before comparing"
+        merged = "all owners' summary expirations and commits reach the same live clock fold"
+        moving = "a moving valid instant schedules both signed ends on the frame clock"
+        seed = "moving totals seed only owned visible slices and retained kept counts at their captured cut"
+        for law, original, mutants in (
+            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.from)", ("None",)),
+            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.to)", ("None",)),
+            (seed, ".summary_places().filter(|place| owned(place))", (".summary_places()",)),
+            (seed, "!event_after(event, at)", ("true", "event.system_from <= at.system_time")),
+            (seed, "&& owned_row(&rtdb_value::place::row_key(&row.place, &row.id))", ("",)),
+            (seed, "places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))",
+             ("places.iter()",)),
+            (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
+            (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
+            (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
+            (fixed, "self.due(time, entries);", ("0;",)),
+            (merged, "summary_slices.extend(part.summary_slices);", ("drop(part.summary_slices);",)),
+            (merged, "clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck", ("false",)),
+            (merged, "clock.advance(now, &mut matcher) == Matched::Recheck", ("false",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the corpus delta counts each posting once under its sign and place",
+            "*delta.corpus.frequencies.entry(term).or_default() += sign;",
+            ("*delta.corpus.frequencies.entry(term).or_default() += sign * i128::from(entry.summary.length);",
+             "*delta.corpus.frequencies.entry(term).or_default() += 1;"),
+        )
+
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
+            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, Some(&mut automatic_expiries))?;",
+            ("let index = IndexDelta::new();",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the authenticated root validates the epoch checkpoint at its own cut",
+            "text_epochs.validate(cut.basis.version())?;",
+            ("text_epochs.validate(Version(u64::MAX))?;", ""),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
+            "captured.text_statistics(&key, place, &terms, access, remaining)",
+            ("captured.text_statistics(&key, place, &terms, RowAccess::All, remaining)",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "whole-corpus admission spends the same budget at every place",
+            "let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };\n        budget.spend(&local.epochs);",
+            (
+                "let Some(local) = select(place, access, 64)? else { return Ok(None); };\n        budget.spend(&local.epochs);",
+                "let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };",
+                "let Some(local) = select(place, access, budget.remaining())? else { continue; };\n        budget.spend(&local.epochs);",
+            ),
+        )
+        epoch = "the same guard and live matcher include authenticated epoch advances"
+        for mode, commits in (("Unchanged", "commits"), ("Live", "merged")):
+            recheck = f"first_recheck(witness, Use::{mode}, {commits}).into_iter().chain(router)"
+            self.check_rejected_replacements(
+                "text-statistics-epoch", epoch, f"{recheck}.chain(epoch).min()", (f"{recheck}.min()",),
+            )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", epoch,
+            "if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }",
+            ("", "if !meta.admits_text_statistics(&section.table, erasures) { return None; }"),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", epoch, "if router.is_some() || epoch.is_some() || expiry.is_some_and",
+            ("if router.is_some() || expiry.is_some_and",),
+        )
+
+        self.check_rejected_replacements(
+            "fold-subfolds", "restore adds its cap and rewinds versioned subfolds",
+            "        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;\n",
+            ("",),
+        )
+
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "erasures.erase_version(table, *iid, *version, (cut.system_time, cut.basis.position()));",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "an erase with complete source evidence never clears or rebuilds its typed place",
+            "if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }",
+            ("", "if corrected.is_some() { continue; }"),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "meta.clear_text_place_epochs(table, &place);",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
+            "if !head.meta.admits_text_statistics(&key.table, erasures) {",
+            ("if false {",),
+        )
+
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the authenticated root validates the epoch checkpoint at its own cut",
+            'None => return Err(invalid("The admitted text statistics snapshot is absent")),',
+            ("None => TextEpochs::default(),",),
+        )
+
+    def test_text_statistics_axis_publication_and_exact_postings(self):
+        for law, original, mutants in (
+            ("a SQL validity transition applies the signed difference under ordinary drift",
+             "previous.apply(cut, delta.corpus, floor)?",
+             ("CorpusEpochs::from_corpus(cut, delta.corpus)?",)),
+            ("a SQL validity transition applies the signed difference under ordinary drift",
+             "documents: live.map_or(0, |live| live.documents),", ("documents: 0,",)),
+            ("each scoring denominator independently checks its own drift and zero boundary",
+             "advance_count(&mut next.length, cut, counts.length);",
+             ("advance_count(&mut next.length, cut, counts.documents);", "")),
+            ("only frequent terms publish and each changed term checks its own drift and threshold",
+             "advance_frequency(axis, cut, live);", ("", "axis.publish(cut, Some(live));")),
+            ("only frequent terms publish and each changed term checks its own drift and threshold",
+             "match (axis.latest(), live >= FREQUENT_TERM_THRESHOLD) {",
+             ("match (axis.latest(), live != 0) {",)),
+            ("replay validates cut ordering and the drift of every live and published frequency axis",
+             "self.terms.keys().chain(live.terms.keys()).all(term_admitted)",
+             ("live.terms.keys().all(term_admitted)",)),
+            ("a witness observes changes only to the frequent terms it read and its scoring denominators",
+             "earliest = earliest.into_iter().chain(axis.first_after(since)).min();", ("",)),
+            ("a witness observes changes only to the frequent terms it read and its scoring denominators",
+             "for (term, at) in &selected.terms {", ("for (term, at) in &BTreeMap::new() {",)),
+            ("a witness rejects a correction to the original value of any named axis",
+             "if axis_values(n, l, values) != selected.values {", ("if false {",)),
+            ("a witness rejects a correction to the original value of any named axis",
+             "let values = axis_values(n, l, selected_terms.iter().map(|(term, (_, df))| (*term, *df)));",
+             ("let values = axis_values(n, l, []);",)),
+            ("signed changes keep the owner clock with the live sample and each publication",
+             "self.values.insert(cut.at, Sampled { clock: cut.clock, value });",
+             ("self.values.insert(cut.at, Sampled { clock: None, value });",)),
+            ("signed changes keep the owner clock with the live sample and each publication",
+             "live.clock = cut.clock;", ("", "live.clock = None;")),
+            ("restore copies the original clock with each retained axis value",
+             "if result.latest() != sample.value { result.values.insert(at, sample); }",
+             ("if result.latest() != sample.value { result.values.insert(at, Sampled { clock: None, ..sample }); }",)),
+            ("restore clips the sample tree at its retained cap",
+             "result.values.keep(Version(0)..=cap);", ("",)),
+            ("erasure applies the signed live transition after the bounded sample subtractions",
+             "next.apply(at, cut.system_time.0, live, floor)",
+             ("Ok(next)", "next.apply(at, cut.system_time.0, BTreeMap::new(), floor)")),
+            ("sample subtraction checks the subtree minimum and retires newly rare samples",
+             "if amount > minimum { return Err(invalid()); }", ("",)),
+            ("sample subtraction checks the subtree minimum and retires newly rare samples",
+             "return Self::less(node, amount);", ("return Ok(Arc::clone(node));",)),
+            ("sample subtraction checks the subtree minimum and retires newly rare samples",
+             "Sampled { value, ..*sample }", ("*sample",)),
+            ("sample tree serialization and lookup preserve each effective value at its original clock",
+             "visit(self.first, Sampled { clock: sample.clock, value: sample.value.subtract(removed) });",
+             ("visit(self.first, *sample);", "visit(self.first, Sampled { clock: None, value: sample.value.subtract(removed) });")),
+            ("erase evidence is bound to the applying timed cut and its named place checkpoints",
+             "if cut != self.head() { return Err(invalid()); }",
+             ("", "if cut.basis != self.head().basis { return Err(invalid()); }")),
+            ("erase evidence is bound to the applying timed cut and its named place checkpoints",
+             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
+             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
+              "let previous = self.text_epochs(&SectionKey { generation: 0, ..key.clone() }, &place).ok_or_else(invalid)?;\n"
+              "            if let Some(edit) = sources.remove")),
+            ("the source directory points only to places that retain this exact row identity",
+             "locations.remove(&location);", ("",)),
+            ("erase resolves native text sources from declared locality or the exact row identity directory",
+             "base.meta.text_locations_of(table, iid).map(|(_, place)| place.to_vec()).collect()",
+             ("BTreeSet::new()",)),
+            ("an inherited erase corrects only retained source versions covered by its ledger suffix",
+             "*through = (*through).max(Some(mark));", ("*through = Some(mark);",)),
+            ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
+             "head.ledger_erase_slot(boundary, source).is_some()", ("boundary.time >= source.time",)),
+            ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
+             "held.iter().copied().filter(|version| {", ("self.exact.iter().copied().filter(|version| {",)),
+            ("source-backed replay verifies the numeric evidence before installing retired sources",
+             "if &expected != corrections { return Err(invalid()); }",
+             ("", "if false { return Err(invalid()); }")),
+            ("source-backed replay verifies the numeric evidence before installing retired sources",
+             "let mut next = self.fold_erasure(cut, corrections, floor)?;\n        next.sources = Some(sources);",
+             ("let next = self.fold_erasure(cut, corrections, floor)?;",)),
+            ("erase corrects each original source interval and subtracts remaining live contribution once",
+             "let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));",
+             ("let through = last;",)),
+            ("erase corrects each original source interval and subtracts remaining live contribution once",
+             "delta.subtract(live.edits());", ("",)),
+            ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
+             "sample.count <= 0 || sample.from > sample.through || sample.through >= version",
+             ("sample.count == 0", "sample.count <= 0 || sample.from > sample.through")),
+            ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
+             "if codec().serialize(&value).map_err(|_| invalid())? != bytes {",
+             ("if false {",)),
+            ("text erase replay checks the section admission and the erase cut before folding",
+             "|| evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })",
+             ("",)),
+            ("text erase replay checks the section admission and the erase cut before folding",
+             "id == TextEraseCorrections::ID",
+             ("true",)),
+            ("text erase replay checks the section admission and the erase cut before folding",
+             "family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID",
+             ("id == TextEraseCorrections::ID",
+              "family == TextEraseCorrections::NAME && (id == TextEraseCorrections::ID || !evidence.has_sources())")),
+            ("transaction evidence owns the complete typed text statistics transition of its named place",
+             "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
+             ("", "if text_erase.is_some() { continue; }")),
+            ("transaction evidence owns the complete SQL text statistics transition of its named place",
+             "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
+             ("", "if text_erase.is_some() { continue; }")),
+            ("the authenticated checkpoint persists the sampled axis values across reopen",
+             "let bytes = &snapshot.partitions_with_source_histories;",
+             ("let bytes = &snapshot.partitions_with_axes;", "let bytes = &snapshot.partitions_with_sample_clocks;")),
+            ("source provenance and its label corpus apply the same signed transition",
+             "history.apply(at, &changes)?;",
+             ("", "history.apply(at, &SourceDeltas::new())?;")),
+            ("the ordered writer carries typed source transitions and replay consumes that evidence",
+             "RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),",
+             ("RecordTextWrites::Author if !authored.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),",
+              "RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => None,")),
+            ("the ordered writer carries typed source transitions and replay consumes that evidence",
+             "RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),",
+             ("RecordTextWrites::Carried(Some(updates)) => TextPublication::Derived,",)),
+            ("ordered text source transitions publish at the maintained projection without masked before-images",
+             "if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {",
+             ("if false {",)),
+            ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
+             "planned.get(place).is_none_or(|expected| expected.retired != edit.retired)",
+             ("false",)),
+            ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
+             "before.prepare_text_erase(cut, retiring)",
+             ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
+            ("same-cut writes at a corrected place join the source evidence before publication",
+             "edit.changes = changes;", ("",)),
+            ("rare and mixed document frequencies include exactly the admitted posting contributions",
+             "if mode.admits(label) { df += 1; }", ("df += 1;",)),
+            ("SQL reads rare document frequencies from admitted postings at the pinned place",
+             "if mode.admits(label) { *count += 1; }", ("*count += 1;",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
+
+    def test_text_statistics_epoch_visibility_cannot_be_widened(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "a restricted corpus selects only readable label digests",
+            "epochs.select(at, clock.0, allowed, &terms, limit)",
+            ("epochs.select(at, clock.0, None, &terms, limit)",),
+        )
+        self.check_rejected_replacements(
+            shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
+            "if !selected.all || selected.versions.contains_key(label) { return None; }",
+            ("if selected.versions.contains_key(label) { return None; }",),
+        )
+        self.check_rejected_replacements(
+            shell, "only touched partitions publish from a complete signed label delta",
+            "let previous = self.images.partitions.get(&label);",
+            ("let previous = self.images.partitions.get(&None);",),
+        )
+        self.check_rejected_replacements(
+            shell, "each sign uses the visibility of the version that produced it",
+            "partitions.entry(*label).or_default().push(entry);",
+            ("partitions.entry(None).or_default().push(entry);",),
+        )
+        self.check_rejected_replacements(
+            shell, "typed statistics admit each signed contribution under its exact source version and keyed label",
+            "places.entry(place).or_default().insert(version, (*label, delta));",
+            ("places.entry(place).or_default().insert(version, (None, delta));", ""),
+        )
+
+    def test_text_statistics_epoch_respects_deadlines_and_sweeps(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "due unswept documents in an admitted partition require exact statistics",
+            ".is_some_and(|expiry| expiry <= now))",
+            (".is_some_and(|expiry| expiry < now))",),
+        )
+        self.check_rejected_replacements(
+            shell, "only touched partitions publish from a complete signed label delta",
+            "previous.apply(cut, delta.corpus, floor)",
+            ("previous.start(cut, delta.corpus)", "previous.apply(cut, CorpusDelta::default(), floor)"),
+        )
+        self.check_rejected_replacements(
+            shell, "a signed change shares unaffected label and deadline state",
+            "partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,",
+            ("partitions: BTreeMap<TextLabel, Arc<CorpusEpochs>>,",),
+        )
+        self.check_rejected_replacements(
+            shell, "a signed change shares unaffected label and deadline state",
+            "live: Option<OrdMap<i64, i128>>,",
+            ("live: Option<BTreeMap<i64, i128>>,",),
+        )
+        self.check_rejected_replacements(
+            shell, "deadline pruning keeps the last baseline at or below the floor",
+            ".filter(|at| *at < baseline)",
+            (".filter(|at| *at <= baseline)",),
+        )
+
+    def test_text_statistics_epoch_uses_current_slices_and_maintained_generations(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "non-temporal corpus changes fold only the slices current at the cut",
+            "if time < slice.from || time >= slice.to { continue; }",
+            ("", "if time <= slice.from || time > slice.to { continue; }"),
+        )
+        self.check_rejected_replacements(
+            shell, "a non-temporal text read selects physical slices at the pinned cut",
+            "else { ValidSelect::At(cut.system_time.0) };",
+            ("else { ValidSelect::All };",),
+        )
+        self.check_rejected_replacements(
+            shell, "staged text projections publish from the maintained generation at apply and replay",
+            "let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();",
+            ("let mut indexes: Vec<_> = active_targets(defined, generation, time).collect();",
+             "let mut indexes: Vec<_> = index_targets(defined, generation, i64::MIN).collect();"),
+        )
+        self.check_rejected_replacements(
+            shell, "the text witness observes signed slices current at the applying commit",
+            "if current_text { slice.from <= entry.time && entry.time < slice.to }",
+            ("if current_text { true }",),
+        )
+
+    def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
+        self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;",
+            ("", "crate::index_projection::admit_kept_totals(def, &uncovered_fields).ok();"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "if !lease.valid_at(identity.time.0) { return Err(invalid()); }",
+            ("if false { return Err(invalid()); }",),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "let target = def.evolution(&committed.def).map_err(|_| incompatible())?;",
+            ("let target = def.clone();",),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
+            "AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
+            ("", "AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
+        )
+        for law, original, replacement in (
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "expiry <= self.cut.system_time.0", "expiry < self.cut.system_time.0"),
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "mark.ordinal == version.ordinal", "true"),
+            ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
+             "let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;", "let group = None;"),
+            ("a grouped live carry requires its exact event in the record",
+             "family::typed::kept_group_of(group, &source.place)", "family::typed::kept_group_of(group, b\"anywhere\")"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             "|| !event.unexpired_at(at.system_time.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             "(event.version.system_from, event.version.version) >= (at.system_time.0, event.ended_at)", "event.version.system_from >= at.system_time.0"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             ".filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor)", ".filter(|((_, _, at, _, _), _)| at.0 < floor)"),
+        ):
+            self.check_rejected_replacements("kept-total-erasure", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
+            "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;",
+            ("let place = key.as_slice();",),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
+            "meta = meta.keep_total_count(table, place, projection, 1, floor)?;",
+            ("", "meta = meta.keep_total_count(table, key, projection, 1, floor)?;",
+             "meta = meta.keep_total_count(table, place, projection, 2, floor)?;"),
+        )
+        kept_reads = (
+            "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)\n"
+            "            .chain(projection.sums.iter().map(SumColumn::name));"
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "kept totals exclude every field covered by erasable units, including keys",
+            kept_reads,
+            (
+                kept_reads.replace(".chain(group_by)", ""),
+                kept_reads.replace("\n            .chain(projection.sums.iter().map(SumColumn::name))", ""),
+            ),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "whole-row unit coverage includes every application field",
+            "Self::WholeRow => true,", ("Self::WholeRow => false,",),
+        )
+        self.check_forbidden_replacements(
+            "kept-total-erasure", "a carry never reads the erased row identity",
+            "let mut group = ordered_place(row.place());",
+            ("let mut group = ordered_place(row.id());", "let mut group = row.version().iid.to_vec();"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "the purge seal binds every kept total identity",
+            "put_bytes(&mut hash, &total.projection);", ("let _ = &total.projection;",),
+        )
+
+    def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
+        retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
+        self.check_rejected_replacements(
+            "row-deadline-head", "the seal clears active slots, freezes pending slots and removes the append reservation",
+            retire, (retire.replace("slots: None", "slots: roots.slots"), retire.replace("fired: roots.fired", "fired: None")),
+        )
+
+    def test_publishing_a_row_due_cannot_clear_the_pending_slot(self):
+        self.check_rejected_replacements(
+            "row-deadline-head", "firing replaces the armed slot with the same event still pending",
+            "*slot = Slot::FiredPending(fired);", ('self.0.remove(role);',),
+        )
+
+    def test_lineage_attachment_mutants(self):
+        for law, original, mutant in (
+            ("LW the exact descendant witness precedes ordered closure and attachment",
+             "if attachment.is_none() {", "if true {"),
+            ("LW adoption removes the corresponding subject record only when it creates a binding",
+             "emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All });",
+             "let _ = key;"),
+            ("LW replay requires the exact recorded anchor-owner verdict",
+             "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
+            ("LW embedded shares exact probe admission before recording evidence",
+             "check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;", ""),
+            ("LW embedded proves linked membership and checks labels before reading the exact retained point",
+             "!visibility.admits_write_label(&binding.place)", "false"),
+            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
+             "let tables = [binding::table(), binding::attachment_table()];",
+             "let tables = [binding::table()];"),
+            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
+             "(position.part, position.after.clone())", "(position.part, None)"),
+            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
+             "Some(MemberSubjectPosition { table, part, after: page.next })",
+             "Some(MemberSubjectPosition { table, part, after: None })"),
+            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
+             "Some(MemberSubjectPosition { table: 1, part: 0, after: None })",
+             "None"),
+            ("LW the hosted scan resumes candidates or advances past the exhausted place",
+             "owner.incarnation_at(cut.basis.position()), after, rows,",
+             "owner.incarnation_at(cut.basis.position()), None, rows,"),
+            ("LW the hosted scan resumes candidates or advances past the exhausted place",
+             "place.as_slice() > after", "place.as_slice() >= after"),
+            ("LW the hosted scan resumes candidates or advances past the exhausted place",
+             "after.map(|after| successor(&ordered_place(after)))",
+             "after.map(ordered_place)"),
+        ):
+            self.check_rejected_replacements("unit-lineage-attach", law, original, (mutant,))
+
+    def test_prepared_execution_carries_bound_settings_and_claims_into_the_context(self):
+        shell = "prepared-execution"
+        self.check_rejected_replacements(
+            shell, "prepared rows bind and resolve settings before the execution context starts",
+            "reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));",
+            ("let _ = reads;",),
+        )
+        self.check_rejected_replacements(
+            shell, "prepared Arrow execution starts with bound settings and records the claim before a fast projection",
+            "let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;",
+            ("let settings = StatementSettings::default();",),
+        )
+        self.check_rejected_replacements(
+            shell, "prepared Arrow execution starts with bound settings and records the claim before a fast projection",
+            "reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);",
+            ("let _ = reads;",),
+        )
+
+    def test_sql_preparations_are_carried_by_the_idle_session_image(self):
+        shell = "sql-preparation-handoff"
+        for law, original, replacement in (
+            ("the idle session captures and restores its own SQL preparations",
+             "self.sql_preparations = preparations;", "drop(preparations);"),
+            ("SQL EXECUTE and its description resolve the definition from the session",
+             "let inner = self.statement_for_sql(&name).await?",
+             "let inner = self.statements.get(&name).map(|entry| Arc::clone(&entry.prepared))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_aligned_replay_turns_multiplexed_at_the_first_multiplexed_frame(self):
+        shell = "aligned-switch"
+        for law, original, replacement in (
+            ("a replay folds a frame's witness into its fold metadata",
+             "            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;",
+             "            let _ = witness;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_owner_binding_refuses_closed_and_reuses_live_incarnation(self):
+        closed = "(_, BindingState::Closed) => Err(BindingRefusal::Closed)"
+        live = "(_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit))"
+        conflict = "(_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current })"
+        vacant = "(BindingIntent::Propose(unit), BindingState::Vacant) =>"
+        for law, original, mutant in (
+            ("a binding never attaches a closed or nonmatching incarnation", closed,
+             "(_, BindingState::Closed) => Ok(BindingDecision::Create(proposed))"),
+            ("a binding never attaches a closed or nonmatching incarnation", live, live.replace("unit == proposed", "true")),
+            ("a binding never attaches a closed or nonmatching incarnation", conflict,
+             conflict.replace("Err(BindingRefusal::Conflict { current })", "Ok(BindingDecision::Existing(current))")),
+            ("a binding retry uses the live incumbent and creation requires vacancy", live,
+             live.replace("Existing(unit)", "Create(unit)")),
+            ("a binding retry uses the live incumbent and creation requires vacancy", vacant,
+             "(BindingIntent::Propose(unit), _) =>"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
+    def test_ordered_binding_opens_only_the_admitted_minting_address(self):
+        for law, original, mutant in (
+            ("placement opens a binding address under its exact write grant",
+             "access: WriterAccess::Scoped(right), purpose: WriterPurpose::Serving,",
+             "access: WriterAccess::Scoped(Right::Read), purpose: WriterPurpose::Serving,"),
+            ("the binding mint address write exception is limited to the exact admitted key",
+             "&& visibility.admits_write_label(place)", "&& true"),
+            ("the binding mint address write exception is limited to the exact admitted key",
+             "if *table == rtdb_typed::erase::binding::table()", "if true"),
+            ("opening the minting cell reads only the captured catalog",
+             "let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)",
+             "let binding = self.read_unit_binding(key).await?;\\n        let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
+    def test_binding_preserves_the_sealed_proposal_through_replay(self):
+        shell = "erased-units"
+        self.check_rejected_replacements(
+            shell, "canonical requests carry the sealed proposal bytes",
+            "proposed_unit: Some(binding.intent.unit().bytes()),", ("proposed_unit: None,",),
+        )
+        self.check_rejected_replacements(
+            shell, "replay binds the carrier to exactly the selected sealed proposals and its other units",
+            "applied.units == expected", ("!applied.units.is_empty()",),
+        )
+
+    def test_selected_binding_is_atomic_at_its_owner(self):
+        for law, original, mutant in (
+            ("binding write authority is checked before observing the point",
+             ".any(|binding| !judged.visibility.admits_write_label(&binding.place))", ".any(|_| false)"),
+            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
+             "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
+             "if let Mutation::PutBound { bindings, .. } = op {"),
+            ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
+             "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;",
+             "let _ = bindings;"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "evidence.decide(intent, issued.get(&key).copied())",
+             "evidence.decide(binding.intent, None)"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "issued.insert(key, unit);", "let _ = key;"),
+            ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
+             "if closing.contains(&bytes) { return Err(closed()); }", ""),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
+    def test_r97_unit_anchor_and_admission(self):
+        self.check_rejected_replacements(
+            "erased-units",
+            "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes",
+            "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
+            (
+                "let prefix = unit.last_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
+                "let prefix = unit.first_chunk::<8>().unwrap_or(&[0; 8]);\n    Ok(u64::from_be_bytes(*prefix))",
+                "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_le_bytes(*prefix))",
+            ),
+        )
+        self.check_rejected_replacements(
+            "erased-units",
+            "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition",
+            "validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))",
+            ("validate_unit_ids(&self.ops, &[])",),
+        )
+        for law, original, mutant in (
+            ("R97 binds the raw prefix to the complete closure digest of the same unit",
+             "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(&unit[..8])))"),
+            ("R97 retained registration uses stored attachments and skips held postings",
+             "if event.header().op != EventOp::Put || is_held_units(table) {", "if event.header().op != EventOp::Put {"),
+            ("R97 retained registration uses stored attachments and skips held postings",
+             "read_put_column(event, UNITS, memory)? else", "read_put_column(event, \"image\", memory)? else"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
+    def test_binding_premise_is_positive_and_invalidated_by_closure(self):
+        shell = "erased-units"
+
+    def test_home_binding_at_the_selected_carrier(self):
+        for law, original, mutant in (
+            ("UB8 a missing Home binding reads the exact reference and carrier at the same predecessor",
+             "predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?",
+             "predecessor.read_unit_binding(&binding, &request.key, &binding_locator, assigned.ok_or_else(invalid_record)?)?"),
+            ("UB8 a conflict names the exact reference at its carrier-local index",
+             "binding_ref_index,\n                binding_ref: binding.clone(),",
+             "binding_ref_index: 0,\n                binding_ref: binding.clone(),"),
+            ("UB8 a conflict names the exact reference at its carrier-local index",
+             "current,\n                binding_ref_index,\n                binding_ref: binding.clone(),",
+             "current,\n                binding_ref_index,\n                binding_ref: bindings[0].clone(),"),
+            ("UB8 a closure names the exact reference at its carrier-local index",
+             "binding_ref_index,\n            binding_ref: binding.clone(),",
+             "binding_ref_index: 0,\n            binding_ref: bindings[0].clone(),"),
+        ):
+            self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
+
+    def test_blind_binding_freeze_stays_internal(self):
+        shell = "erased-units"
+        for law, original, mutant in (
+            ("both binding intents take the internal park while the anchor is frozen",
+             "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
+            ("a frozen incumbent parks before a different proposal can disclose it",
+             "BindingState::Freezing => BindingEvidence::Freezing,",
+             "BindingState::Freezing => BindingEvidence::Live { point, unit: proposed },"),
+            ("a selected binding park does not produce an ordered refusal",
+             "Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),",
+             "Err(Refusal::BindingParked) => return Err(unit_erasing()),"),
+            ("a parked Submit uses the typed caller deadline",
+             "binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant)",
+             "binding_caller_end(None, grant)"),
+            ("a parked Publish uses the typed caller deadline",
+             "super::binding_caller_end(within, admission.grant)", "super::binding_caller_end(None, admission.grant)"),
+            ("a parked binding uses the earliest caller deadline and never extends its park",
+             "before.into_iter().chain(grant.map(|grant| grant.expiry)).min()", "before"),
+            ("a parked binding uses the earliest caller deadline and never extends its park",
+             "previous_end.map_or(end, |previous| previous.min(end))", "end"),
+            ("a parked binding times out with ordinary incomplete Busy",
+             "if now >= end { return Err(expired); }", "if false { return Err(expired); }"),
+            ("a parked binding times out with ordinary incomplete Busy",
+             'Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")',
+             'Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING, "The unit is frozen")'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
+        shell = "erased-units"
+        for law, original, replacement in (
+            ("fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
+             "self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
+             "self.database.erasure_work().refresh_ledgers().await?;\n        Ok(cut.position())"),
+            ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
+             "if ledger.is_erased(unit)? {", "if false && ledger.is_erased(unit)? {"),
+            ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
+             "if ledger.is_erased(unit)? {", "if ledger.is_erased(unit).unwrap_or(false) {"),
+            ("a unit marker lives in the reserved xt schema",
+             'TableRef::new("xt", "erased_units")', 'TableRef::new("public", "erased_units")'),
+            ("the unit digest hashes the unit under its dedicated domain",
+             '    digest.update(b"rtdb.erased-unit.v1\\0");\n', ""),
+            ("no transaction writes the xt schema, so only an erase by unit closes a unit",
+             'matches!(schema, "xt" | ', 'matches!(schema, '),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
+            ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
+             "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if self.view.head.snapshot().lineage_erasures().closes(&[0; 32]) {"),
+            ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
+             "inflight_micros, units, resolves,\n        kept_totals,",
+             "inflight_micros, units: Vec::new(), resolves,\n        kept_totals,"),
+            ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
+             "entry.read_into(store, domain, &mut ledger.masks, *db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
+            ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
+             "entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
+            ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
+             "erased.close_units(self.units.iter().copied(), deadline);", ""),
+            ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
+             "            self.close_units([unit], deadline);\n", ""),
+            ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
+             "self.bulk.entry(key).or_insert_with(|| mask.clone());", "let _ = (key, mask);"),
+            ("a unit is closed exactly when an erase of the chain named its digest (R5b)",
+             "self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())",
+             "self.closed.is_empty() && unit.is_empty()"),
+            ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
+             "    let owed = OwedNotice::with_units(owed, at, t_e, units);\n", ""),
+            ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
+             "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase(erase_by()?)?;\n                }\n", ""),
+            ("the owed ledger entry carries the units the erase closed (R5b)",
+             "units: owed.units(),", "units: &[],"),
+            ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
+             "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
+             "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
+            ("local member resolution uses ordered apply and marks the result (R56 K12)",
+             "for erase in self.database.erasure_reader.current().unresolved() {", "for erase in [] {"),
+            ("local member resolution uses ordered apply and marks the result (R56 K12)",
+             "                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
+            ("a serial write decision holds the family closure before it reads (R5b)",
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
+             "self.database.require_speculative_basis(basis)?;"),
+            ("a serial write decision holds the family closure before it reads (R5b)",
+             "closure?;\n        let mut admission", "let _ = closure;\n        let mut admission"),
+            ("a grouped decision holds the family closure before any of its writes (R5b)",
+             "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
+            ("a grouped decision holds the family closure before any of its writes (R5b)",
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_census_moment = None;",
+             "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_census_moment = None;"),
+            ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
+             "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
+            ("a record closes the units whose marker rows it puts into the marker table",
+             "if *put == table =>", "if *put != table =>"),
+            ("an erase by unit closes each of its units in its own decision",
+             "                        self.close_unit(&unit)?;\n", "                        let _ = unit;\n"),
+            ("a submit's erases close their units before any of its rows are lowered",
+             "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
+            ("a typed submit reads the marker of every unit it puts in its first round",
+             "    for unit in submit.put_units() {\n        keys.insert(",
+             "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
+            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included",
+             "        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
+             ""),
+            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
+             "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(&write);\n            append(&mut overlay, &mut writes, write)?;",
+             "            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(&write);\n            append(&mut overlay, &mut writes, write)?;"),
+            ("a put whose units meet the batch's own erases is refused whatever the order",
+             "if let Some(unit) = row.units.intersection(closing).next() {",
+             "if let Some(unit) = row.units.intersection(closing).next().filter(|_| false) {"),
+            ("a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it",
+             "                            keys.extend(unit_markers(lineage_keys, Some(units)));\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_the_family_purge_receipt_covers_each_members_work_and_counts_each_log_once(self):
+        shell = "erased-units"
+        work = "the family receipt includes the evidence of every position it settled from, and the work attributed to the erase (SHARD-v2 R53)"
+        logs = "the family receipt counts a log once after every job's punctures are accounted for"
+        for law, original, replacement in (
+            (work, "purge.include(MemberPurge::read(self, at, evidence).await?)?;", "let _ = (at, evidence);"),
+            (work, "purge.attribute(receipt.work);", ""),
+            (work, "self.progress.patched = work.patched;", "self.progress.patched += work.patched;"),
+            (work, "self.progress.keyrings.extend(member.progress.keyrings);", ""),
+            (work, "self.progress.audited.extend(member.progress.audited);", ""),
+            (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
+            (work, "self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right))", "self.progress.settled.max(member.progress.settled)"),
+            (logs, "unlogged_punctures(records.store, records.domain, records.issuer, database).await?",
+             "unlogged_punctures(records.store, records.domain, records.issuer, records.issuer).await?"),
+            (logs, ".and_modify(|settled| *settled &= logged).or_insert(logged)", ".or_insert(logged)"),
+            (logs, "purge.logs.values().filter(|logged| **logged).count()", "purge.logs.len()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_home_s_own_timed_global_write_ships_at_its_one_record(self):
+        shell = "timed-global"
+        for law, original, replacement in (
+            ("SHARD-v2 §6 and R127 judge an append deadline at its granted instant",
+             "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
+            ("a write decided at or past its deadline is refused rtdb/window-expired",
+             "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(time) == crate::time_window::WindowFit::Inside"),
+            ("a caller error is refused with no effects and no metadata and still appended",
+             "Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),",
+             "Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, request_effects(request)),"),
+            ("a conflict is a caller error",
+             "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
+             "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
+            ("a decided transaction's frame holds its transaction's entry alone",
+             "            sections: entry,\n", "            sections: rtdb_history::Entry::default(),\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_label_change_subtracts_under_the_old_label_and_adds_under_the_new(self):
+        shell = "text-labels"
+        for law, original, replacements in (
+            ("a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1)",
+             "    Some((version_of(event), label))\n}", ("    Some((version_of(event), None))\n}",)),
+            ("a label change is subtract-then-add: each source version's signed delta targets that version's own label (SHARD-v2 R57 §3.1)",
+             "let label = labels.get(&version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
+            ("a label change is subtract-then-add in the label partitions too: each signed entry targets its own version's label (SHARD-v2 R57 §3.1)",
+             "let label = labels.get(&entry.version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
+            ("a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 §3.1)",
+             "let labels = before.iter().flatten().chain(&events)", ("let labels = events.iter()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_inherited_erase_reflection_preserves_both_version_lines(self):
+        for law, original, mutants in (
+            ("a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position",
+             "self.applied_lineage_erases.insert((issuer, through), at);",
+             ("self.applied_lineage_erases.insert((issuer, through), Version(through));",)),
+            ("a newly reflected issuer prefix holds its receiving version and lookup selects the first prefix covering the issuer position",
+             ".range((issuer, position)..=(issuer, u64::MAX)).next()",
+             (".range((issuer, position)..=(issuer, u64::MAX)).next_back()",)),
+            ("reflection compaction keeps each issuer's last earlier prefix and every prefix on the retained line",
+             "**at >= floor || baseline.get(issuer) == Some(through)",
+             ("**at >= floor", "**at > floor || baseline.get(issuer) == Some(through)")),
+            ("an issuer position is local only on the common prefix across all intervening forks",
+             "*through = (*through).min(ancestor.forked_at);", ("*through = ancestor.forked_at;",)),
+            ("an issuer position is local only on the common prefix across all intervening forks",
+             "|through| position <= through", ("|_| true", "|through| position < through")),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
+    def test_inherited_text_erasure_resolves_each_issuer_at_the_applying_cut(self):
+        for law, original, replacements in (
+            ("an inherited erase corrects only retained source versions covered by its ledger suffix",
+             "let applying = self.record_lineage_masks(cut.basis.version(), erases);",
+             ("let applying = self.clone();",)),
+            ("an inherited erase corrects only retained source versions covered by its ledger suffix",
+             "let retired = marks.retired(&applying, issuer, &versions);",
+             ("let retired = marks.retired(&applying, erases[0].0, &versions);",)),
+            ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
+             "|| (shared.is_some_and(|through| source.version <= through) && self.exact.contains(&source))",
+             ("|| self.exact.contains(&source)",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, replacements)
+
+    def test_a_generation_activates_only_when_every_owner_s_signed_sections_cover_it(self):
+        shell = "section-coverage"
+        for law, original, replacements in (
+            ("SQL ordered reads use the claimed range and captured temporal bounds",
+             "partition.index_clock(), |place| [range(place)]",
+             ("partition.index_clock(), |_| [(Vec::new(), Vec::new())]",)),
+            ("Shared SQL reads seek signed entries with their captured temporal bounds",
+             "read.entries_bitemporal(range, ScanDirection::Forward, bounds, now)",
+             ("read.entries_bitemporal(&(Vec::new(), Vec::new()), ScanDirection::Forward, bounds, now)",)),
+            ("bitemporal entries net both signs within the half-open system window",
+             "if first < system_to && entry.time <= first",
+             ("if first <= system_to && entry.time <= first",)),
+            ("bitemporal entries net both signs within the half-open system window",
+             "net += amount * i128::from(entry.sign.factor());",
+             ("net += amount;",)),
+            ("a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)",
+             "pub fn complete(&self) -> bool { self.counts().complete() }",
+             ("pub fn complete(&self) -> bool { self.missing == 0 }", "pub fn complete(&self) -> bool { self.owners > 0 }")),
+            ("coverage counts preserve every field of the admitted observation",
+             "rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: self.missing, owners: self.owners }",
+             ("rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: 0, owners: 1 }",
+              "rtdb_index::lifecycle::SectionCoverage { held: 1, missing: self.missing, owners: self.owners }")),
+            ("coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)",
+             "missing: self.missing.saturating_add(other.missing),\n            owners: self.owners.saturating_add(other.owners)",
+             ("missing: self.missing.min(other.missing),\n            owners: self.owners.saturating_add(other.owners)",
+              "missing: self.missing.saturating_add(other.missing),\n            owners: self.owners.max(other.owners)")),
+            ("a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)",
+             "let overlay = u64::from(!snapshot.covers_overlay_sections(key));", ("let overlay = 0u64;",)),
+            ("an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)",
+             "FileSection::Missing => {\n                missing += 1;", ("FileSection::Missing => {",)),
+            ("compaction opens each selected run or discards the partial input before repair",
+             "sections.truncate(before);", ("",)),
+            ("a segment begun above the cut, or ended before the index's generation, owes no section",
+             "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)\n                && segment.meets_generation(key)",
+             ("segment.meets_generation(key)", "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) < cut) && segment.meets_generation(key)")),
+            ("a segment begun above the cut, or ended before the index's generation, owes no section",
+             "self.last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation)",
+             ("self.last_rows_at.get(&key.table).is_some_and(|last| *last > key.generation)",)),
+            ("an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)",
+             "if segment.complete_section(key).is_some() { held += 1 } else { missing += 1 }", ("held += 1",)),
+            ("an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)",
+             "self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)",
+             ("self.sections.get(key).map(|section| &section.entries)",)),
+            ("repair and coverage enumerate live sources at the same cut with the same completeness check",
+             "for segment in self.section_sources_at(key, cut)", ("for segment in self.segments()",)),
+            ("repair and coverage examine the same overlays and preserve missing projection evidence",
+             "self.index_overlays(key).all(|section| section.is_some())",
+             ("self.index_overlays(key).any(|section| section.is_some())", "true")),
+            ("an adopted coverage is the conjunction of every owner read at the basis (SHARD-v2 ix-guard)",
+             "Some(kept) => kept.and(coverage),", ("Some(kept) => *kept,",)),
+            ("a coverage read is answered from the signed sections at the cut, files and live segments",
+             "crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::index::SectionCoverage { held: 1, missing: 0, owners: 1 }",)),
+            ("a write to the table touches its coverage read",
+             "if written.iter().any(|write| write.meets_table(table)) {\n                touched.insert(ReadKey::Coverage",
+             ("if false {\n                touched.insert(ReadKey::Coverage",)),
+            ("an index's activation carries the owners' section coverage into the decision (SHARD-v2 ix-guard)",
+             "Ok(((table.clone(), identity), coverage.counts()))",
+             ("Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: 1 }))",
+              "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))")),
+            ("the adapter predecessor returns the guarded coverage for the requested projection (SHARD-v2 ix-guard)",
+             "self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)",
+             ("Ok(SectionCoverage { held: 1, missing: 0, owners: 1 })",)),
+            ("an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)",
+             "if !preparation.allows_activation(coverage) {",
+             ("if !live {", "if !live || coverage.held == 0 {", "if !coverage.complete() {")),
+            ("typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)",
+             "pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }",
+             ("pub fn complete(self) -> bool { self.missing == 0 }", "pub fn complete(self) -> bool { self.held > 0 }")),
+            ("SQL activation checks complete coverage and a matching lease on populated generations",
+             "!preparation.allows_activation(coverage[&target.key].counts())",
+             ("!coverage[&target.key].complete()", "!staged && coverage[&target.key].held != 0")),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "coverage.complete() && match self",
+             ("match self",)),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "Self::SqlDeclarationWithoutStage => coverage.held == 0,",
+             ("Self::SqlDeclarationWithoutStage => true,", "Self::SqlDeclarationWithoutStage => false,")),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "Self::TypedEvolutionWithoutStage => false,",
+             ("Self::TypedEvolutionWithoutStage => true,",)),
+            ("preparation ends at the exclusive history-time deadline",
+             "decision_time < expires_at_micros",
+             ("decision_time <= expires_at_micros",)),
+            ("SQL activation matches the exact staged definition at the deciding time",
+             "stage.lease.valid_at(time.0) && stage.declaration.same_definition(declaration)",
+             ("stage.lease.valid_at(time.0)", "stage.declaration.same_definition(declaration)")),
+            ("an explicit SQL preparation checks its lease and installs stage metadata",
+             "if held.is_some_and(|prior| prior.lease.owner != lease.owner) {",
+             ("if false {",)),
+            ("a refused record carries no metadata, and write effects only beside its typed frame",
+             "&& (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))",
+             ("&& (tx.adapter_frame.is_none() && !tx.effects.is_empty()))", "&& !tx.metadata.is_empty())")),
+            ("a coverage request not held is a miss the next round reads",
+             "self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;",
+             ("",)),
+            ("the SQL declarations at a cut are those of the table definitions in force at its version (SHARD-v2 ix-cut)",
+             "meta.tables_at_version(version).flat_map(", ("meta.tables_at(Timestamp::MAX).flat_map(",)),
+            ("typed and SQL declarations are resolved together at the same cut (SHARD-v2 ix-cut)",
+             "rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version())", ("rtdb_fold_persisted::index::declarations_at(&head.meta, Timestamp::MAX)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(
+            shell, "no activation judges one head's files alone",
+            "let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;",
+            ("let _ = rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &SectionKey { table: table.table_ref(), identity, generation });\n        let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;",))
+        self.check_forbidden_replacements(
+            shell, "coverage reads no row count",
+            "    let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);",
+            ("    let (live_held, live_missing) = (snapshot.live().row_count().min(1), 0);",))
+
+    def test_watch_coverage_keeps_the_exact_diagnostic_label_in_its_scope(self):
+        shell = "section-coverage"
+        self.check_rejected_replacements(
+            shell, "Watch admits the same diagnostic label lengths as Prepare",
+            "scope.lease_owner.len() <= StageLease::MAX_OWNER_BYTES",
+            ("(1..=StageLease::MAX_OWNER_BYTES).contains(&scope.lease_owner.len())", "true"))
+        self.check_rejected_replacements(
+            shell, "Watch binds the entire selector to its echoed cursor scope",
+            "after.scope.as_ref() == Some(scope) && after.revision.len() == 32",
+            ("after.revision.len() == 32",))
+        self.check_rejected_replacements(
+            shell, "Watch validates the selector before opening the writer route",
+            "if !valid_selector(scope, body.after.as_ref()) {",
+            ("if false {",))
+        self.check_rejected_replacements(
+            shell, "Watch matches the diagnostic label exactly even when it is empty",
+            "stage.owner.as_slice() == selected.lease_owner.as_ref()",
+            ("(selected.lease_owner.is_empty() || stage.owner.as_slice() == selected.lease_owner.as_ref())",))
+
+    def test_index_activation_reads_coverage_at_the_guarded_basis(self):
+        shell = "index-prefetch"
+        self.check_rejected_replacements(
+            shell, "adapter activation uses guarded section coverage",
+            "Ok(((table.clone(), identity), coverage.counts()))",
+            ("Ok(((table.clone(), identity), SectionCoverage { held: 1, missing: 0, owners: 1 }))",
+             "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))"))
+        for original, replacements in (
+            ("resident = head.make_resident(&missing).await?;\n        &resident\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",
+             ("let _ = &resident;\n        head\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",)),
+            ('if !head.unresident([table]).is_empty() {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
+             ('if false {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
+            ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
+        ):
+            self.check_rejected_replacements(
+                shell, "section coverage is read at the prefetched decision basis with the catalog resident",
+                original, replacements)
+        self.check_rejected_replacements(
+            shell, "coverage evidence cannot be reused at another decision basis",
+            "if self.cut != at {\n            self.coverages.clear();",
+            ("if self.cut == at {\n            self.coverages.clear();", "if self.cut != at {\n            let _ = &self.coverages;"))
+        self.check_rejected_replacements(
+            shell, "unrecorded index building has a retryable decision kind",
+            "Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>\n            Outcome::Refused { error: index_building() }",
+            ("Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) => Outcome::Then",))
+        self.check_rejected_replacements(
+            shell, "local coverage includes speculative rows",
+            "let overlay = u64::from(!snapshot.covers_overlay_sections(key));",
+            ("let overlay = 0;",))
+
+    def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
+        shell = "index-prefetch"
+        self.check_forbidden_replacements(
+            shell, "no adopted frame applies without its index reads",
+            "self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;",
+            ("self.transactions.apply(frame_version.0, record)?;",))
+        self.check_rejected_replacements(
+            shell, "a decided write applies only after its index reads are prefetched",
+            "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply_staged(position, record)",
+            ("self.apply_staged(position, record)",
+             "let applied = self.apply_staged(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
+
+    def test_a_witness_is_judged_over_every_owner_of_its_data_and_membership_under_one_cut(self):
+        shell = "witness-owners"
+        self.check_rejected_replacements(
+            shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
+            "Some(Ok(OpenedWitness::Derived(_))) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
+
+    def test_an_answer_guard_is_judged_over_every_owner_and_sums_every_owners_signed_partial(self):
+        shell = "answer-owners"
+        for law, original, mutants in (
+            ("the decision takes the owners' judgment of an answer guard's witness in place of its own head's",
+             "request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",
+             ("None, request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",)),
+            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
+             "if let Some(owners) = owner_kept {", ("if let Some(owners) = None::<&dyn super::OwnerKept> {",)),
+            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
+             "return places.into_iter().try_fold(0, |count, place| {",
+             ("return places.into_iter().take(1).try_fold(0, |count, place| {",)),
+            ("an owner's timeline is refused rather than left out",
+             "owners.timeline(section, &place, through)?.into_iter()", ("owners.timeline(section, &place, through).unwrap_or_default().into_iter()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_routed_owner_sections_keep_all_selected_evidence(self):
+        law = "owner metadata sections keep the selected text and row addresses and default the other fields"
+        original = "Self { text_erase, text_writes, row_addresses, routed: true, ..Self::default() }"
+        for shell in ("adopted-replay", "share-row-addresses"):
+            self.check_rejected_replacements(shell, law, original, (
+                original.replace("routed: true", "routed: false"),
+                original.replace("text_erase,", "text_erase: None,"),
+                original.replace("text_writes,", "text_writes: None,"),
+                original.replace("row_addresses,", "row_addresses: None,"),
+            ))
+
+    def test_a_share_and_an_adopted_copy_carry_the_original_writer_receipts(self):
+        shell = "share-row-addresses"
+        for law, original, mutants in (
+            ("a record applies only the addresses of its own version and database (SHARD-v2 R61)",
+             "addresses.version().0 != position || addresses.database() != receipt.basis.database_id()",
+             ("false", "addresses.version().0 != position")),
+            ("the share's row addresses are one additive optional field (SHARD-v2 R61)",
+             "optional OwnerSection row_addresses = 11;",
+             ("optional OwnerSection row_addresses = 10;", "repeated OwnerSection row_addresses = 11;")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_receipt_handoff_flag_is_not_stored(self):
+        shell = "receipt-handoff"
+        for law, original, replacement in (
+            ("the receipt flag is not encoded, so every record a log holds decodes it clear",
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
+            ("publish stages the receipt row only where the receipt is not elsewhere",
+             "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a record message that carries the receipt flag",
+            "  optional bytes adapter_frame = 9;\n",
+            ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 10;\n",))
+        self.check_forbidden_replacements(
+            shell, "a constructor that sets the receipt flag",
+            "request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false,",
+            ("request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: true,",))
+
+    def test_replay_bounds_rooted_versions_and_derives_row_cells(self):
+        shell = "adopted-replay"
+        rooted = "a version is rooted iff it is at or below the opened root's frontier"
+        row_cell = "a home table's row lies at Home, a placed table's at its iid's cell"
+        for law, original, replacement in (
+            (rooted, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
+             'self.rooted_through().is_some_and(|through| version.0 < through)'),
+            (row_cell, 'if class.is_home() {\n        return Ok(RowCell::Home);',
+             'if false {\n        return Ok(RowCell::Home);'),
+            (row_cell, 'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell())',
+             'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell().next())'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind(self):
+        """SHARD-v2 §6, R55: the store picks the instant, and the one judgement of a window is at the grant."""
+        shell = "time-window"
+        half_open = "a window is half-open: an instant at or past before is late, and one below not_before is early"
+        for law, original, replacement in (
+            (half_open, "at >= before", "at > before"),
+            (half_open, "at < not_before", "at <= not_before"),
+            ("a typed submission's window is its within, and a plain write's is its before only: not_before stays the witnessed bound's",
+             "None => Self { not_before: None, before: request.window.before },",
+             "None => Self { not_before: request.window.not_before, before: request.window.before },"),
+            ("the sequencer judges the instant it assigned against the submission's window at grant, once",
+             "request.window.fit(time)", "WindowFit::Inside"),
+            ("a grant request carries the window of its own submission",
+             "window: TimeWindow::of(request), ..Self::observed", "window: TimeWindow::OPEN, ..Self::observed"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_home_s_log_keeps_version_order_along_each_stream(self):
+        shell = "stream-order"
+        for law, original, replacement in (
+            ("at one shard only home's aligned nonnegative offset is accepted",
+             "if self.offset >= 0 && self == Self::aligned(self.offset) {", "if self == Self::aligned(self.offset) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_home_s_multiplexed_log_replays_per_stream(self):
+        shell = "multiplexed-replay"
+        for law, original, replacement in (
+            ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
+             "receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;", "receipt = self.transactions.apply_prefetched(&self.buffers, self.stream.version(lsn)?.0, record).await?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_placed_rows_are_keyed_alike_by_the_decision_and_by_staging(self):
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("a decision reads a row at the iid it keyed, else at row_iid under the head's class",
+             "if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }\n", ""),
+            ("a table the arm touched, or one holding rows or a definition, is not placed",
+             "|| self.touched.contains(table) || !self.entities(table)?.is_empty()", "|| !self.entities(table)?.is_empty()"),
+            ("staging declares a Place effect's placement before the effects after it",
+             "buffer.declare_placement(table.clone(), placement.clone())?;", ""),
+            ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
+             "if cells.is_none() && !class.placed_by_id() {", "if false {"),
+            ("staging writes puts and deletes by their _id and a placed delete at its iid",
+             "buffer.put(table.clone(), cells.clone(), *valid)?;", "buffer.delete(table.clone(), &EntityId::Null, *valid)?;"),
+            ("staging writes puts and deletes by their _id and a placed delete at its iid",
+             "buffer.delete_iid(table, *iid, *valid)?,", "buffer.delete_iid(table, Iid::default(), *valid)?,"),
+            ("staging erases by _id at row_iid and an EraseIid at its iid",
+             "buffer.erase_iid(table, *iid)?;", "buffer.erase_iid(table, Iid::default())?;"),
+            ("staging erases by _id at row_iid and an EraseIid at its iid",
+             "buffer.erase(table.clone(), id)?;", "Interval::ALL, buffer.delete(table.clone(), &EntityId::Null, *valid)?;"),
+            ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
+             "None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },",
+             ""),
+            ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
+             'let by_column = self.placement(table).column().is_some_and(|column| column != "_id");',
+             "let by_column = self.placement(table).column().is_some();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_placed_row_is_erased_at_its_place(self):
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("a row's iid at its locality value is the table's iid at that value's place",
+             "self.iids.at(self.iids.place_of(&self.class, locality), id)",
+             "self.iids.of(id)"),
+            ("a column-placed row is erased at the iid the decision keyed it at, every other row by its _id",
+             'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },',
+             ""),
+            ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
+             "Some(iid) => self.view.reads.note_placed(table, id, iid),",
+             "Some(_) => self.view.reads.note_placed(table, id, keys.table(table).of(id)),"),
+            ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
+             "None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),", "None => Ok(()),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_placed_row_is_deleted_at_its_place(self):
+        # RTDB.Writer.PlacedDelete laws and Controls.
+        shell = "placed-row-keys"
+        keying = "key_placed_delete keys a home or id-placed row as key_placed does, and a column-placed row as a delete at its named locality value, else only where the decision keyed it"
+        for law, original, replacement in (
+            ("delete_at pushes a DeletePlaced at the keyed iid",
+             "self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });",
+             "self.effects.push(Effect::Delete { table: table.clone(), id, valid });"),
+            (keying,
+             "let iid = match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {",
+             "let iid = match locality.and_then(|_| Some(keys.table(table).of(id))) {"),
+            (keying,
+             "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,",
+             "None => Some(keys.table(table).of(id)).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,"),
+            (keying, "};\n        self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;\n        Ok(Some(iid))",
+             "};\n        Ok(Some(iid))"),
+            ("a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id",
+             "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
+             "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
+            ("the buffer deletes a placed row at the iid it is given",
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
+            ("a placed delete never masks",
+             "Effect::Place { .. } | Effect::DeletePlaced { .. }\n        | Effect::CensusIndex { .. } => false,",
+             "Effect::Place { .. }\n        | Effect::CensusIndex { .. } => false,\n        Effect::DeletePlaced { .. } => true,"),
+            ("a placed delete commits beyond erasure",
+             "Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,",
+             "Effect::Place { .. } | Effect::CensusIndex { .. } => true,\n            Effect::DeletePlaced { .. } => false,"),
+            ("a placed delete's row is a row the transaction writes",
+             "Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok(",
+             "Effect::DeletePlaced { .. } => None,\n            Effect::Delete { table, id, .. } => Some(Ok("),
+            ("a session delete of a row with a known locality value lowers to DeletePlaced, else to Delete by _id",
+             "_ => rows.push(RowEffect::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
+             "_ => rows.push(RowEffect::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_placed_row_moves_as_a_delete_and_a_put(self):
+        # RTDB.Writer.PlacedMove laws and Controls.
+        shell = "placed-row-keys"
+        keyed = "note_keyed leaves the row keyed at the iid it accepts"
+        moves = "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval"
+        for law, original, replacement in (
+            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
+             "if write == PlacedWrite::Put && row.vacated.is_none() {"),
+            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
+             "if write == PlacedWrite::Put && row.deleted {"),
+            ("a put keys its row as a put, every other write as neither put nor delete",
+             "let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };",
+             "let write = PlacedWrite::Other;"),
+            ("vacated_iid reads the iid a moved row left", ".and_then(|row| row.vacated)", ".and(None)"),
+            ("a moved row counts as present before at the place it left",
+             "let before = vacated || in_range(&self.view.history(table, id)?);",
+             "let before = in_range(&self.view.history(table, id)?);"),
+            ("a column-placed table's put stages its moves' deletes before its puts",
+             "    if rows.locality_column().is_some() && let Some(read_at) = read_at {\n        stage_moves(buffer, table, page.as_record_batch(), read_at)?;\n    }\n    stage_put_with_iids(buffer, table, &page, memory)",
+             "    stage_put_with_iids(buffer, table, &page, memory)"),
+            ("a column-placed table's put stages its moves' deletes before its puts",
+             "    if rows.locality_column().is_some() && let Some(read_at) = read_at {\n        stage_moves(buffer, table, page.as_record_batch(), read_at)?;\n    }\n    stage_put_with_iids(buffer, table, &page, memory)",
+             "    stage_put_with_iids(buffer, table, &page, memory)?;\n    if rows.locality_column().is_some() && let Some(read_at) = read_at {\n        stage_moves(buffer, table, page.as_record_batch(), read_at)?;\n    }\n    Ok(())"),
+            ("a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval",
+             "OutputColumn::new(batch.schema_ref().field(read_at), batch.column(read_at).as_ref())?",
+             "mutation_column(batch, \"_iid\")?"),
+            (moves, "if iid == iids.iid(row)? { continue; }", "if iid != iids.iid(row)? { continue; }"),
+            (moves, "iid, system_from, valid_time,\n            operation: StoredOperation::Delete,",
+             "iid, system_from, valid_time: Interval::ALL,\n            operation: StoredOperation::Delete,"),
+            ("an update that may move a column-placed row takes the row-by-row path",
+             "            return Ok(ArgumentTable::Unsupported);\n        }\n\n        let memory",
+             "        }\n\n        let memory"),
+            ("an update's put keeps the iid each row was read at",
+             "put_columns(input, true, returning.as_ref())", "put_columns(input, false, returning.as_ref())"),
+            ("an update's put keeps the iid each row was read at",
+             "rows(table, input, RowKind::Put { read_at }, returning.map", "rows(table, input, RowKind::Put { read_at: None }, returning.map"),
+            ("an update's put keeps the iid each row was read at",
+             "field.name == name && is_write_column(field, returning)).map(Field::expression)",
+             "field.name == name).map(Field::expression)"),
+            ("an update's put keeps the iid each row was read at",
+             "expressions.extend(returned_expressions(returning));\n    Ok((Arc::new(input.project(expressions)?), read_at))",
+             "expressions.splice(..0, returned_expressions(returning));\n    Ok((Arc::new(input.project(expressions)?), read_at))"),
+            ("the batched path is told whether the put is an update's",
+             "                        read_at.is_some(),", "                        false,"),
+            ("an update's put stages its moves at the column of the field its rows were read at",
+             "mutation, read_at, memory)?", "mutation, None, memory)?"),
+            ("an update's put stages its moves at the column of the field its rows were read at",
+             "(0..at).collect::<Vec<_>>()", "(0..at).rev().collect::<Vec<_>>()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_control_stream_reader_laws(self):
+        for shell, law, original, replacement in (
+            ("control-stream-sites", "Control reserves its own stream ordinal",
+             "Self::Control => Self::CONTROL_ORDINAL,", "Self::Control => 0,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_staging_release_retirement_preserves_the_floor_and_retry_window(self):
+        self.check_rejected_replacements(
+            "staged-publication", "staging release retirement scans a bounded prefix strictly below the History floor",
+            "release_retirement_key(floor, &[])", ("release_retirement_key(floor.saturating_add(1), &[])",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "staging release retirement scans a bounded prefix strictly below the History floor",
+            "Ok(candidates.len() < limit)", ("Ok(true)",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "retirement preserves a release retained under its retry window and deletes both exact ledger entries",
+            "Ok(()) => break,", ("Ok(()) => {},",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "retirement preserves a release retained under its retry window and deletes both exact ledger entries",
+            "retired_keys.sort_unstable();", ("",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "release records and their retirement index are written in one sorted edit",
+            "rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));", ("",),
+        )
+
+    def test_control_stream_preserves_version_indexed_readers(self):
+        for law, original, replacement in (
+            ('exact Home evidence compares versions only on the Home stream',
+             'let found = frame.checked_home_version(database, at, facts)?;',
+             'let found = Version(at.0);'),
+        ):
+            self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
+
+    def test_adapter_retries_use_the_recorded_receipt_anchor(self):
+        for law, original, mutants in (
+            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
+             "StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())",
+             ("StoredReceipt::decode(&row.encoded, Place::Home, reads.record_facts())",)),
+        ):
+            self.check_rejected_replacements("anchored-receipts", law, original, mutants)
+
+    def test_anchored_receipts_are_read_where_they_are_written(self):
+        shell = "anchored-receipts"
+        for law, original, replacement in (
+            ("TableIids::at is of at Home and placed at a place",
+             "Place::At(place) => self.placed(place, id),", "Place::At(_) => self.of(id),"),
+            ("a receipt row is staged at its anchor's iid of its id",
+             "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
+            ("from_cells recovers the anchor from _id alone",
+             "Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),",
+             "Some(Value::Binary(_)) => Some(Place::Home),"),
+            ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
+             "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
+             "Place::At(_) => payload,"),
+            ("the anchor tag begins with a byte no protobuf key takes",
+             'b"\\xffrtdb.place.anchor.v1\\0"', 'b"\\x0artdb.place.anchor.v1\\0"'),
+            ("the request's key is its message's first field",
+             "message GuardedWrite {\n  optional bytes key = 1;", "message GuardedWrite {\n  optional bytes key = 9;"),
+            ("an admission reads the request's key by its field number alone",
+             "message RequestKey {\n  optional bytes key = 1;", "message RequestKey {\n  optional bytes key = 2;"),
+            ("an admitted record's receipt key is its canonical request's key",
+             "if key != self.receipt.key || !time_matches {", "if !time_matches {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_publication_ingress_preserves_the_admitted_target_and_submit_envelope(self):
+        for law, original, replacement in (
+            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
+             "}, wire_bytes).map_err(|error| match error {", "}, 0).map_err(|error| match error {"),
+            ("hosted AdmitPublicationPart lowers its part through the Submit envelope",
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes)?;",
+             "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0)?;"),
+            ("publication routing passes the admitted target to the local call",
+             "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
+            ("static Publish input and rebound refusals are definite",
+             ".map_err(|reason| refusal(Verb::Publish, reason, false))?;",
+             ".map_err(publish_refusal)?;"),
+            ("unknown publication targets retain their definite routing refusal",
+             "if static_error { error } else { unsettled_write_status(error) }",
+             "unsettled_write_status(error)"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (replacement,))
+
+    def test_publish_classifies_the_receipt_before_fresh_admission(self):
+        refresh = "self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;"
+        for gate in (
+            "self.begin_publication(admission, id).await?;",
+            "self.require_publication_order(admission).await?;",
+            "self.require_current_turn(&turn)?;",
+            "self.require_dedicated_turn()?;",
+        ):
+            self.check_forbidden_replacements(
+                "staged-publication", "fresh publication admission cannot precede receipt lookup",
+                refresh, (refresh + "\n        " + gate,),
+            )
+        self.check_rejected_replacements(
+            "staged-publication", "Publish classifies the key on its refreshed serving database before checking fresh order",
+            "self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
+            ("self.require_publication_order(admission).await?;",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "paged Publish routes by the serving writer and preserves early typed failures",
+            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
+            (
+                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
+                "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await?",
+            ),
+        )
+
+    def test_every_recorded_publication_outcome_closes_the_key(self):
+        shell = "staged-publication"
+        self.check_rejected_replacements(
+            shell, "every recorded adapter outcome takes publication intent from its canonical request",
+            "let publication_intent = if receipt.adapter.is_some() {",
+            (
+                "let publication_intent = if tx.metadata.staging().is_some() {",
+                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))) {",
+                "let publication_intent = if receipt.adapter.is_some() && !matches!(&receipt.adapter, Some(Evidence::Refused(Refusal::Fence(_)))) {",
+            ),
+        )
+        self.check_rejected_replacements(
+            shell, "every occupied publication receipt key closes Stage",
+            "if find_receipt(reads, key, None)?.is_some() {",
+            ("if find_receipt(reads, key, None)?.is_some_and(|row| row.publication_intent.is_some()) {",),
+        )
+        vacant = "let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };"
+        for refusal in ("OutsideWindow", "Fence"):
+            self.check_forbidden_replacements(
+                shell, "a present Publish receipt cannot become vacant", vacant,
+                (vacant + f"\n            if matches!(stored.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
+            )
+        stage_closure = "self.require_staging_units_open(units).await?;"
+        self.check_rejected_replacements(
+            shell, "Stage rechecks receipt closure after upload before comparing the install root",
+            stage_closure + "\n                self.require_open_publication(id).await?;", (stage_closure,),
+        )
+        self.check_rejected_replacements(
+            shell, "same-body Stage rechecks receipt closure against the held root before acknowledging",
+            "None => StagingRootEdit::new(predecessor.clone(), predecessor),",
+            ("None => return Ok(staged),",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missing Publish intent occupies its key and returns the original position as unverifiable",
+            "None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },",
+            ("None => return Ok(None),",),
+        )
+
+    def test_publication_replay_binds_the_manifest_and_fence_premises(self):
+        condition = "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)"
+        self.check_rejected_replacements(
+            "staged-publication", "replay checks every typed record's fingerprint against the manifest and premises in its request",
+            condition, (
+                "",
+                "|| (manifest.is_some() && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint))",
+                condition.replace("!=", "=="),
+            ),
+        )
+        for original, mutant in (
+            ("submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
+             "submission_fingerprint(submit, None, submission.publication_intent)"),
+            ("bind_fence_fingerprint(base, fences), custody_edep", "base, custody_edep"),
+            ("bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep)", "bind_fence_fingerprint(base, fences)"),
+        ):
+            self.check_rejected_replacements(
+                "staged-publication", "ordered fingerprints bind the manifest, fences and erasure dependency", original, (mutant,),
+            )
+
+    def test_staged_bindings_do_not_expose_an_undecided_erase(self):
+        for law, original, mutant in (
+            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
+             "if resolved { crate::errors::binding_replan() } else { error }", "error"),
+            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
+             "bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)", "true"),
+            ("Stage parks outside the ordering loop under the same deadline as Publish",
+             "let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));",
+             "let mut reordering = super::Reordering::new(None);"),
+            ("Stage parks outside the ordering loop under the same deadline as Publish",
+             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n"
+             "                    self.reorder(&mut reordering, &mut applied, error).await?;\n"
+             "                }\n                result => return result,",
+             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
+             "                result => return result,"),
+            ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
+             "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease).await?;"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+
+    def test_staged_publication_folds_a_bound_manifest_and_judges_all_parts(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("stage and publish address the exact publication and keyed cell part",
+             "key.extend_from_slice(&address.cell.encode());", ""),
+            ("the staged byte charge replaces the replaced part's charge",
+             ".and_then(|bytes| remaining.checked_add(bytes))", ".and_then(|bytes| root.charged_bytes().checked_add(bytes))"),
+            ("publish binds the exact manifest before assembling the joint decision",
+             "let entries = self.require_manifest(root, id, expected).await?;", "let entries = self.entries(root, id).await?;"),
+            ("every part contributes guards, mutations and conditional effects to one decision",
+             "condition.append(member)?;", ""),
+            ("every part contributes guards, mutations and conditional effects to one decision",
+             "on_false.extend_from_slice(&part.on_false);", ""),
+            ("a publication with any false-arm mutations must have a joint condition",
+             "Self::None => return Err(PartError::MissingCondition),", "Self::None => return Ok(None),"),
+            ("open publications share the staging stock",
+             "if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {", "if next_charge > limit {"),
+            ("acknowledged abandonment compares the exact manifest and releases all of its charge",
+             "remaining = remaining.checked_sub(charge).ok_or_else(|| invalid(\"The staged parts exceed their staging balance\"))?;", ""),
+            ("acknowledged abandonment compares the exact manifest and releases all of its charge",
+             "let parts = self.require_manifest(root, id, expected).await?;", "let parts = self.entries(root, id).await?;"),
+            ("the rooted part decoder requires canonical body bytes",
+             "if part.encode() != bytes { return Err(PartError::InvalidEncoding); }", ""),
+            ("publication fingerprints commit to the manifest and ordered submission",
+             ".chain_update(manifest).chain_update(submit)", ".chain_update(submit)"),
+            ("ordinary submits and publication receipts use distinct keys",
+             "Some(_) => crate::publication::receipt_key(principal, key),",
+             "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
+            ("an exact Publish retry answers before opening released staging pages",
+             "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
+            ("the retained Publish intent must match before the original receipt is returned",
+             "Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),",
+             "Some(_) => return Ok(Some(replay(&stored.receipt))),"),
+            ("only a successful publication settles its directory at the transaction cut",
+             "decided.metadata.settle_staging(settlement.clone());", ""),
+            ("the sealed receipt and the ordered request bind the same manifest",
+             "|| frame.publication_manifest() != manifest", ""),
+            ("stage settlement folds in the same transaction metadata as the receipt",
+             "meta = meta.fold_control(&section, cut.basis.position())?;", ""),
+            ("a staging directory edit folds against the exact predecessor",
+             "&self.predecessor != held || (self.next == self.predecessor && self.time.is_none())", "self.next == self.predecessor"),
+            ("a checkpoint records a held staging directory and its charge",
+             "sections.push(Framed::encode(&self.staging)?.into_untyped());", ""),
+            ("a staging directory install compares the predecessor and spends only the balance increase",
+             "> staging_limit.saturating_sub(charged)", "> staging_limit"),
+            ("a directory only opens a publication's exact nonempty manifest",
+             "parts.is_empty() || manifest(&parts) != expected", "parts.is_empty()"),
+            ("a part load authenticates the body size and digest",
+             "if Self::digest_body(&body) != self.digest {", "if false {"),
+            ("a part load authenticates the body size and digest",
+             "|| remaining != 0", ""),
+            ("the complete part tree must have the declared page sequence",
+             "|| row.value.len() != remaining.min(BODY_PAGE_BYTES)", ""),
+            ("the complete part tree must have the declared page sequence",
+             "(index != 0 && remaining == 0) || ", ""),
+            ("protected staged pages authenticate each chunk against its reference",
+             " || cow_page::digest(&bytes) != page.digest", ""),
+            ("protected staged pages form one complete ordered sequence of distinct allocations",
+             " || !allocations.insert(page.address)", ""),
+            ("protected staged pages form one complete ordered sequence of distinct allocations",
+             "    if remaining != 0 {", "    if false {"),
+            ("an Abandon retry compares the retained manifest and returns the original release",
+             "if prior.manifest != manifest {\n                let kind = Kind::Conflict(ConflictKind::KeyConflict);",
+             "if false {\n                let kind = Kind::Conflict(ConflictKind::KeyConflict);"),
+            ("Abandon records its retry evidence in the same root edit that releases the parts",
+             "edit.next = edit.next.with_releases(ledger);",
+             "edit.next = edit.next.with_releases(None);"),
+            ("release replay skips positions undone by restore and applies the shared receipt expiry",
+             "if head.undone_restore(position).is_some() {", "if false {"),
+            ("release replay skips positions undone by restore and applies the shared receipt expiry",
+             "rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;", ""),
+            ("restoring clears pending stock and retains the release ledger",
+             "Self { open: None, release_ledger: self.release_ledger.clone() }", "Self::EMPTY"),
+            ("the closing record installs K6 before submission to the log",
+             "self.database.settle_erased_staging(writer_epoch, &mut write).await", "Ok(())"),
+            ("a staging edit installs the custody tree with the directory and charge",
+             "StagingRoot::new(directory, charge, releases, custody)", "StagingRoot::new(directory, charge, releases, None)"),
+            ("the part's authenticated bytes must match its unit descriptor",
+             "if decoded.units() != part.units", "if false"),
+            ("staging reachability includes the unit custody tree",
+             "self.release_ledger().into_iter().chain(self.unit_custody())", "self.release_ledger().into_iter()"),
+            ("staging reachability includes the unit custody tree",
+             "if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }",
+             "let _ = root;"),
+            ("both sides of a staging edit use the current root decoder",
+             "StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,",
+             "StagingRoot::EMPTY,"),
+            ("both sides of a staging edit use the current root decoder",
+             "StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,",
+             "StagingRoot::EMPTY,"),
+            ("a publication manifest binds the cell range independently of the part name",
+             "        digest.update(key.cell.encode());\n", ""),
+            ("each staged row address must lie within the claimed cell range",
+             "!scope.contains(cell)", "false"),
+            ("Publish rechecks every opened part's cell range before preparing settlement",
+             "            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved(PublicationMoveCause::Placement))?;\n", ""),
+            ("publication commands use the ordered after-cut actor queue",
+             "self.call_after_cut(|reply| AfterCutControl::StagePart", "self.call_control(|reply| AfterCutControl::StagePart"),
+            ("the ordered writer supplies its staging stock to Stage",
+             "let staging_limit = db.options.staging_stock_bytes;", "let staging_limit = u64::MAX;"),
+            ("publication ingress checks the database and binds the ordinary writer",
+             "if target.database != self.database_id() {", "if false {"),
+            ("publication ingress checks the database and binds the ordinary writer",
+             "let binding = self.bind_writer(scope_epoch).await.map_err(pre)?;", ""),
+            ("publication ingress checks the database and binds the ordinary writer",
+             "let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };",
+             "let scope_epoch = target.writer_epoch;"),
+            ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
+             "self.scope_at(scope_epoch).await?;\n        let writer = self.attachment().adapter_writer(&self.cancellation).await;",
+             "let writer = self.attachment().adapter_writer(&self.cancellation).await;"),
+            ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
+             "self.scope_at(scope_epoch).await?;\n        let writer = writer.map_err", "let writer = writer.map_err"),
+            ("the staged body passes through the shared submit envelope before lowering",
+             "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
+            ("the staged body passes through the shared submit envelope before lowering",
+             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;",
+             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::Submission)?.bytes;"),
+            ("hosted Stage refuses erasure before queueing",
+             "if part.carries_erasure() {", "if false {"),
+            ("Submit ingress selects the submission envelope",
+             "append::framing(request, wire_bytes, AppendMode::Submission)",
+             "append::framing(request, wire_bytes, AppendMode::PublicationPart)"),
+            ("only a staged false arm may omit its condition while keeping its mutation charge",
+             ".saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))", ""),
+            ("only a staged false arm may omit its condition while keeping its mutation charge",
+             "&& !alternative.on_false.is_empty()", ""),
+            ("only a staged false arm may omit its condition while keeping its mutation charge",
+             "mutations(&alternative.on_false, &mut budget)?;", ""),
+            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
+             "AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal)",
+             "AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal)"),
+            ("hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure",
+             "self.publish_scope(writer.epoch.0).await?;\n        self.check_reader_authority().await.map_err(publish_refusal)?;",
+             "self.check_reader_authority().await.map_err(publish_refusal)?;"),
+            ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
+             "lower_part(Verb::Publish, &target, part, wire_bytes)", "lower_part(Verb::Publish, &target, part, 0)"),
+            ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
+             "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
+            ("hosted Publish forwards the admitted terminal part unchanged to the writer",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
+            ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
+            ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
+             "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
+            ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
+             "digest.update(StagingPartRef::digest_body(&tail.encode()));", "digest.update([0; 32]);"),
+            ("Publish classifies the key on its refreshed serving database before checking fresh order",
+             "let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "let order = self.require_publication_order(admission).await?;"),
+            ("queued publication checks both the bound epoch and grant expiry",
+             "self.require_grant_unexpired(expiry)?;\n                Ok(TransactionOrder::Granted { epoch, expiry, erases })",
+             "Ok(TransactionOrder::Granted { epoch, expiry, erases })"),
+            ("queued publication checks both the bound epoch and grant expiry",
+             "                self.write_view().require_adapter_epoch(admission.writer.epoch)?;\n", ""),
+            ("staging reachability follows the authenticated directory's part references",
+             "let part = StagingPartRef::decode(&row.value)?;", ""),
+            ("protected staged page inventory needs no payload key",
+             "if !visit(ObjectKey::new(chunk.object_key())?)", "if false"),
+            ("current roots protect staging while historical birth roots exclude it",
+             "if !historical {\n            if !BoundedCatalog::visit_staging_objects",
+             "if historical {\n            if !BoundedCatalog::visit_staging_objects"),
+            ("checkpoint retirement compares the old and new staging graphs",
+             "into.retired.extend(old.difference(&new).cloned());", ""),
+            ("the staging keyring publishes before ordering the root edit",
+             "            Some(edit) => {\n                pages.finish().await?;\n                edit",
+             "            Some(edit) => {\n                edit"),
+            ("Abandon publishes its keyring before ordering its release",
+              "        pages.finish().await?;\n        self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;",
+             "        self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;"),
+            ("staging root installation rechecks publication admission before append",
+             "let order = self.begin_publication(admission, id).await?;\n        let staging_limit = match install",
+             "let order = TransactionOrder::Local;\n        let staging_limit = match install"),
+            ("a protected Stage checks closures before allocation and again at installation",
+             "self.require_staging_units_open(&staged_units).await?;\n        let unchanged_prefix",
+             "let unchanged_prefix"),
+            ("a protected Stage checks closures before allocation and again at installation",
+             "                self.require_staging_units_open(units).await?;\n", ""),
+            ("a protected Stage checks closures before allocation and again at installation",
+             "if units.is_empty() { return Ok(()); }\n        self.erasure_work().refresh_ledgers_now().await?;",
+             "if units.is_empty() { return Ok(()); }\n        self.erasure_work().refresh_ledgers().await?;"),
+            ("a tail claim protects each stage allocation before its sealed upload",
+             "records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;",
+             ""),
+            ("protected payload keys are registered before uploading sealed pages",
+             "records.claim_staged_payload(\n                self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },\n            ).await?;", ""),
+            ("protected payload keys are registered before uploading sealed pages",
+             "StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() }", "StagedPayloadKey { address, epoch: self.epoch, seal, units: ProtectedUnits::new(Default::default()).unwrap() }"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }", ""),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address))",
+             "held.as_ref().is_some_and(|held| held.contains(&payload.address))"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address))",
+             "payload.epoch > epoch"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "held = Some(root.protected_payloads(&reader).await?);", "held = Some(BTreeSet::new());"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "if payload.seal.lineage != lineage {", "if false {"),
+            ("only a settled root can release an unheld staged payload at or below the writer epoch",
+             "authority.epoch.0, self.options.units.lineage(), &root).await", "u64::MAX, self.options.units.lineage(), &root).await"),
+            ("an erased staged part is removed from the ordered root before puncture",
+             "write.entry.sections = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;", ""),
+            ("staged payload custody survives until the puncture has settled in both regions",
+             "self.store.puncture_object(&object, payload.seal).await?;", ""),
+            ("staged payload custody survives until the puncture has settled in both regions",
+             "if !matches!(self.store.keys().settle(ring).await?, KeyringRegions::Live | KeyringRegions::Retired) {", "if false {"),
+            ("an acknowledged abandonment retires keys from the installed root even on retry",
+             "        self.retire_staged_payload_keys().await?;\n        Ok(released)", "        Ok(released)"),
+            ("a unit erase retires closed staging before it publishes its ledger entry",
+             "            self.retire_staged_payload_keys().await?;\n            self.erasure().write_owed_ledger_entry", "            self.erasure().write_owed_ledger_entry"),
+            ("the part descriptor authenticates and charges its decision fold set",
+             "            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes)", ""),
+            ("the part descriptor authenticates and charges its decision fold set",
+             "part.decision_fold_set = decision_fold_set;", ""),
+            ("the fold set retains the mark and exact folded copies above it",
+             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();", "let copies = BTreeSet::new();"),
+            ("the fold set retains the mark and exact folded copies above it",
+             " || self.copies.contains(&at)", ""),
+            ("the staging stock admits growth before writing a part's body",
+             "> limit.saturating_sub(root.charged_bytes())", "> limit"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_staged_closure_capture_uses_the_installed_codec_and_exact_copies(self):
+        for law, original, mutant in (
+            ("the fold set retains the mark and exact folded copies above it",
+             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();",
+             "let copies = closures.into_iter().collect();"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+
+    def test_scoped_erasure_removes_staged_unit_custody(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("scoped erasure confirms each reverse hit in the directory before releasing it",
+             "matches.entry(key).or_default().insert(unit);", "matches.entry(key).or_default();"),
+            ("scoped erasure confirms each reverse hit in the directory before releasing it",
+             "if !indexed.is_subset(&part.units) {", "if false {"),
+            ("scoped erasure binds each affected manifest and stock delta to the edit",
+             "release_fact(manifest(&before), released, position, decided_at, StagingDisposition::Erased)?",
+             "release_fact(manifest(&before), 0, position, decided_at, StagingDisposition::Erased)?"),
+            ("scoped erasure binds each affected manifest and stock delta to the edit",
+             "StagingRootEdit::new(predecessor.clone(), edit.next.with_releases(ledger))",
+             "StagingRootEdit::new(predecessor.clone(), edit.next)"),
+            ("an erased staged part is removed from the ordered root before puncture",
+             "write.entry.sections = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;",
+             "let _ = edit;"),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "remaining = remaining.checked_sub(charge)", "remaining = remaining.checked_sub(0)"),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "            custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));\n", ""),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "if !keys.insert(key) {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "scoped erasure opens no staged body while preparing removal",
+            "            retired.push((key, address, part));",
+            ("            self.read_body(&part).await?;\n            retired.push((key, address, part));",),
+        )
+
+    def test_staged_guard_prefix_only_restricts_the_change_suffix(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("Stage charges and persists the checked guard prefix on its part leaf",
+             "references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)", "references"),
+            ("Stage charges and persists the checked guard prefix on its part leaf",
+             "part.unchanged_prefix = unchanged_prefix;", ""),
+            ("Publish passes the verified parts' own guard prefixes to the joint judge",
+             ".reuse_staged_guards(prefixes)?", ".reuse_staged_guards([])?"),
+            ("a staged prefix certifies only guards that passed through the staged predecessor",
+             "&& changes.images.iter().all(|(at, row)| at.0 <= through && (at.0 <= *since || !predicate.matches(row)))", ""),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "&& mask == view.head.snapshot().lineage_erasures().read_fingerprint()", ""),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "place_changes_after(view, defined, predicate, since, Version(through))?",
+             "place_changes_after(view, defined, predicate, Version(through), Version(through))?"),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),",
+             "Ok(changes) => return Ok(Ok(changes)),"),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "changed_rows(view, &def.table, predicate, changed_after)?",
+             "changed_rows(view, &def.table, predicate, since)?"),
+            ("Stage certifies only a proven absence on its local public non-expiring definition",
+             "&& !sought_rows(view, def, predicate)?.iter().any(|row| predicate.matches(row))", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| mask != view.head.snapshot().lineage_erasures().read_fingerprint()", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| view.meta().restores().iter().any(|restore| restore.at > through)", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| !definition_at_or_before(view, &table, through)", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;",
+             "let keys = changed_rows(view, &predicate.table, predicate, Version(0))?;"),
+            ("an invalidated absence prefix uses the ordinary range judge",
+             "None => sought_rows(view, def, predicate)?,", "None => Vec::new(),"),
+            ("a checked absence ordinal can only certify its corresponding range guard",
+             "if predicate.pinned_keys().is_some() { return Err(invalid_record()); }", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("Stage registrations are opaque digests at exact cells",
+             "let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;",
+             "let anchor = UnitAnchorKey::of(b\"shared unit\").map_err(|_| PartError::UnitIdTooShort)?;"),
+            ("Stage registrations are opaque digests at exact cells",
+             "let cell = crate::typed::placer::cell_for_key(keys, class, &table, &key)", "let cell = rtdb_value::cell::Cell::Home"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter().chain(&self.on_false)",
+             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter()"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,",
+             "Mutation::Put { .. } => {},"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "let mut attached = row.units.clone();", "let mut attached = BTreeSet::new();"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "attached.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));", ""),
+            ("the staging directory includes every sealed proposal in its protected unit set",
+             "units.extend(self.stage_binding_refs().map(|(_, binding)| binding.intent.unit().bytes()));", ""),
+            ("the staging directory includes every sealed proposal in its protected unit set",
+             "op.binding_refs().iter().enumerate().map(move |(index, binding)|",
+             "op.binding_refs().iter().take(1).enumerate().map(move |(index, binding)|"),
+            ("each carrier supplies all its original references to Submit and Stage",
+             "Self::PutBound { bindings, .. } => bindings,", "Self::PutBound { bindings, .. } => &bindings[..1],"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create)?;\n        }\n", ""),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "if self.carries_erasure() {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_saturating_adds_read_the_right_state_and_record_every_result(self):
+        shell = "saturating-adds"
+        select = "a bounded add's headroom and refusal read the evolving state"
+        record = "every selected bounded add records its result, including a zero delta, before its write"
+        for law, original, replacement in (
+            ("the effective delta is saturatingDelta computed in 128 bits",
+             "requested.min((i128::from(max) - current).max(0))",
+             "requested.min(i128::from(max.wrapping_sub(current as i64)).max(0))"),
+            (select, "let current = overlay.row(&add.table, &row_key(&add.place, &add.id))?;\n                let expires",
+             "let current = view.row(&add.table, &row_key(&add.place, &add.id))?.cloned();\n                let expires"),
+            (select, "Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),",
+             "Overflow::Clamp => effective_delta(0, add.delta, add.min, add.max),"),
+            (record, "                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });",
+             "                if delta != 0 { adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta }); }"),
+            ("inverted bounds are refused",
+             "    if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }\n    if add.expires",
+             "    if add.expires"),
+            ("inverted bounds are refused",
+             "checked_add(&def, add, mutation)?;\n                let current = overlay",
+             "let current = overlay"),
+            ("a decoded frame keeps ordered results",
+             "\n                    || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)", ""),
+            ("replay returns the committed frame's recorded results",
+             "adds: adds.clone(), row_deadlines: row_deadlines.clone(),",
+             "adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
+            ("replay returns the committed frame's recorded results",
+             "condition_adds: condition_adds.clone(),", "condition_adds: Vec::new(),"),
+            ("the selected successful condition records every delta by group ordinal",
+             "condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });",
+             "condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: 0 });"),
+            ("only the primary branch runs the add condition",
+             "(Branch::Primary, Some(Condition::Adds(group))) => group.adds(),",
+             "(_, Some(Condition::Adds(group))) => group.adds(),"),
+            ("recorded condition deltas agree with every member of the authenticated condition",
+             "condition_adds.len() != condition.len()", "condition_adds.len() > condition.len()"),
+            ("recorded condition deltas agree with every member of the authenticated condition",
+             "result.effective_delta != spec.delta", "result.effective_delta > spec.delta"),
+            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
+             "conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?",
+             "conditional_adds(view, group.adds())?"),
+            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
+             "if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }",
+             "cause"),
+            ("an already located or protected-row refusal keeps its original disclosure",
+             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,",
+             "Self::At { .. } | Self::BoundUnread { .. } => self,"),
+            ("the public submission reply carries the refusal site alongside the existing reason",
+             "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
+            ("a counter created from zero starts with its supplied erasure units",
+             "units: add.units_on_create.clone(),", "units: Default::default(),"),
+            ("counter creation units are included in unit closure prefetch for either arm and the condition",
+             "condition_adds.iter().flat_map(|add| add.units_on_create.iter().cloned()).collect()",
+             "BTreeSet::new()"),
+            ("counter creation units are included in unit closure prefetch for either arm and the condition",
+             "Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),",
+             "Mutation::Add(_) => {}"),
+            ("counter creation units are included in unit closure prefetch for either arm and the condition",
+             "new_units(self.all_ops(), self.selected_adds(Branch::Primary))",
+             "new_units(self.ops.iter(), &[])"),
+            ("condition bounds read the predecessor and the resulting writes compose within each row",
+             "let row = added_row(accumulated.or(live), add, next, expires);",
+             "let row = added_row(live, add, next, expires);"),
+            ("condition bounds read the predecessor and the resulting writes compose within each row",
+             "let live = view.row(&add.table, &key)?;", "let live = rows.get(&address).cloned();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_expired_row_is_absent_to_every_read_and_decision_and_no_write_lands_one(self):
+        shell = "row-expiry"
+        for law, original, replacement in (
+            ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
+             "judged.require_label(overlay.label_column(table), row)?;", ""),
+            ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
+             "intervals.insert(overlap);", "intervals.insert(valid);"),
+            ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
+             ".filter(|row| row.live_at(identity.time.0))", ".filter(|_| true)"),
+            ("an arm with no writes or results validates at the predecessor",
+             "&& writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()",
+             "&& writes.is_empty()"),
+            ("an interval delete ends a deadline only if it covers the commit instant",
+             "Write::Delete { valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) => {}",
+             ""),
+            ("replay compares a bounded delete with the selected arm at its assigned time",
+             ".is_some_and(|requested| requested.intersection(*valid) == Some(*valid))",
+             ".is_some_and(|requested| requested.overlaps(valid))"),
+            ("a row is live strictly before its expiry and always without one, by one rule",
+             "expires.is_none_or(|expires| expires > at)", "expires.is_none_or(|expires| expires >= at)"),
+            ("a row is live strictly before its expiry and always without one, by one rule",
+             "expires.is_none_or(|expires| expires > at)", "expires.is_some_and(|expires| expires > at)"),
+            ("a row's liveness is the one expiry rule",
+             "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }",
+             "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(None, at) }"),
+            ("the judge reads the predecessor's rows only live at the commit's time",
+             "self.view.row(table, key)?.filter(|row| row.live_at(self.time))", "self.view.row(table, key)?"),
+            ("the judge reads the predecessor's rows only live at the commit's time",
+             ".filter(|row| row.live_at(self.time)).collect();", ".collect();"),
+            ("the judge's view is at the batch's assigned time",
+             "let judged = AtCommit { view, visibility, work, generations, time: time.0 };", "let judged = AtCommit { view, visibility, work, generations, time: observed.0 };"),
+            ("the batch's overlay answers a row only live at the commit's time",
+             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
+            ("an unchanged guard conflicts at the head with a matching row expired since its basis",
+             "\n                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))", ""),
+            ("a row the predicate matches that has expired by the commit went absent since the basis",
+             "changes.expiring.iter().filter(|row| !row.live_at(self.time))", "changes.expiring.iter().filter(|row| row.live_at(self.time))"),
+            ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
+             "Some(requested.map_or(*stored, |requested| (*stored).max(requested)))", "requested.or(Some(*stored))"),
+            ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
+             "Some(Row { expires: None, .. }) => None,", "Some(Row { expires: None, .. }) => requested,"),
+            ("an add writes its row expiring at its resulting expiry", "    row.expires = expires;\n", ""),
+            ("an add's expiry is admitted only in a table with a lifetime",
+             "if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }", ""),
+            ("a condition whose add would write a row expired at the commit is false",
+             "if !expiry_live_at(expires, view.time) { return Ok(None); }", ""),
+            ("a put already expired at the commit refuses Expired",
+             "if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
+            ("an add whose row would be expired at the commit refuses Expired",
+             "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
+            ("an unchanged guard's changes carry the rows live with an expiry at its basis",
+             "changes.expiring = expiring_rows(view, defined, predicate, basis, after)?.into_iter().map(|(_, row)| row).collect();", ""),
+            ("an unchanged guard's expiring inputs are live at its basis",
+             "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
+            ("an unchanged guard's expiring inputs are live at its basis",
+             "!event_after(event, basis)).collect();", "event.system_from <= live_at).collect();"),
+            ("a typed change read drops a row expired at its batch's time",
+             "if visible && matches(after) {", "if visible && selection.matches(after) {"),
+            ("the hosted change projection takes its batch time from the touch position",
+             ".select_valid_with(selection, read.interests.valid(interest), touch.visible, time.0, Arc::as_ref)", ".select_valid_with(selection, read.interests.valid(interest), touch.visible, 0, Arc::as_ref)"),
+            ("the hosted change projection takes its batch time from the touch position",
+             "times.get(&touch.at).ok_or_else(incomplete)?", "times.get(&read.after).ok_or_else(incomplete)?"),
+            ("a before image must also be live at the batch's time",
+             "self.before.retain(matches);",
+             "self.before.retain(|row| selection.matches(row));"),
+            ("a typed read answers only rows live at its evaluation time", "if row.live_at(live_at.0) {", "if true {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_no_deadline_is_armed_on_an_absent_row(self):
+        shell = "row-lifetime"
+        for law, original, replacement in (
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }", ""),
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "Some(table) => overlay.row(&table, &key.bytes)?.is_some(),", "Some(table) => overlay.stored(&table, &key.bytes)?.is_some(),"),
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
+            ("the batch's overlay answers a row only live at the commit's time",
+             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
+            ("an absent row is refused on the wire as RowAbsent naming the edit",
+             "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
+             "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
+        shell = "row-settle"
+        for law, original, replacement in (
+            ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
+             "index.removed(roots, &self.removals)", "index.removed(roots, &Default::default())"),
+            ("an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)",
+             "let removed = edits.removals.removes(&RowAddress { table: table.clone(), row_key: row_key.clone() });",
+             "let removed = false;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
+        for law, original, replacement in (
+            ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
+             "    let TransactionRecord::Tx(tx) = share_transaction(share, facts)?;\n    Ok(Some(tx))",
+             "    let TransactionRecord::Tx(tx) = share_transaction(&[], facts)?;\n    Ok(Some(tx))"),
+            ("Home deadline settlement uses the transaction from its own frame",
+             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
+             "return Ok(None);"),
+        ):
+            self.check_rejected_replacements("row-settle", law, original, (replacement,))
+
+    def test_a_fired_deadline_page_filters_before_it_merges_and_a_held_copy_follows_its_place(self):
+        shell = "shard-holder-reads"
+        gate = "if !admits.admits(&due).await? { continue; }"
+        for law, original, mutants in (
+            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
+             gate, ("", "examined += 1;\n                " + gate, "if false && !admits.admits(&due).await? { continue; }")),
+            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
+             "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
+            ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
+             "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)",
+            "                dues.push(due);\n                if dues.len() >= limit {",
+            ("                if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? { continue; }\n"
+             "                dues.push(due);\n                if dues.len() >= limit {",),
+        )
+
+    def test_text_epochs_are_published_and_read_under_one_cap(self):
+        shell = "shard-text-epochs"
+        r36 = "SHARD-v2 ix-stats, R36"
+        placed = "!meta.placed()"
+        for law, original, mutants in (
+            (f"each owner publishes the label epochs of the places it holds in its own head on apply, placed or not ({r36})",
+             "let epoch_eligible = !defined.def.valid_time;",
+             (f"let epoch_eligible = !defined.def.valid_time && {placed};", "let epoch_eligible = false;")),
+            (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
+             "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
+             ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
+            (f"a reader whose admitted labels exceed the cap over the read's places reads the exact summary ({r36})",
+             "if per_place.saturating_mul(places) > remaining { return Err(PartitionLimit); }",
+             ("if per_place > remaining { return Err(PartitionLimit); }", "")),
+            (f"a place's admitted epochs are charged against the whole read's cap ({r36})",
+             "self.remaining = self.remaining.saturating_sub(epochs.len());",
+             ("self.remaining = self.remaining.saturating_sub(0);", "")),
+            (f"a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap ({r36})",
+             "epochs.select(at, clock.0, allowed, &terms, limit)",
+             ("epochs.select(at, clock.0, None::<[Option<[u8; 32]>; 0]>, &terms, limit)",
+              "epochs.select(at, clock.0, allowed, &terms, usize::MAX)",
+              "epochs.select(at, system_time.0, allowed, &terms, limit)")),
+            (f"a single database's read sums through the same function as an owner of a pinned cut ({r36})",
+             "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,",
+             ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, limit,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, usize::MAX,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), head.cut().system_time, limit,")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            (f"text epoch publication is never gated on the database being unplaced ({r36})",
+             "let epoch_eligible = !defined.def.valid_time;",
+             (f"let epoch_eligible = !defined.def.valid_time && {placed};",)),
+            (f"an erase republishes the replacement epochs on a placed owner too ({r36})",
+             "if places.is_empty() { return Ok(()); }",
+             ("if places.is_empty() || meta.placed() { return Ok(()); }",)),
+            (f"an owner's prefetch reads the history its epochs bootstrap from, placed or not ({r36})",
+             "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",
+             ("        if self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }\n"
+              "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
+            (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
+             "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",
+             ("let erase_statistics = self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_a_held_copy_and_its_entries_have_one_owner_and_their_addresses_name_its_source_row(self):
+        shell = "shard-holder-reads"
+        for law, original, mutants in (
+            ("the held tables are sys.held and its own index tables alone (SHARD-v2 R33, R75)",
+             "rtdb_value::id::matches_legal_hold_table(&table.schema, base)",
+             ("table.is_legal_hold()", 'table.table.starts_with("held")')),
+            ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             'pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");',
+             ('pub const LEGAL_HOLD_TABLE: (&str, &str) = ("public", "held");',
+              'pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "other");')),
+            ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             "(schema, table) == LEGAL_HOLD_TABLE",
+             ("table == LEGAL_HOLD_TABLE.1", "schema == LEGAL_HOLD_TABLE.0")),
+            ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             "matches_legal_hold_table(&self.schema, &self.table)",
+             ("matches_legal_hold_table(&self.schema, self.table.split('$').next().unwrap())",)),
+            ("the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             "rtdb_value::id::matches_legal_hold_table(&self.schema, &self.name)",
+             ('self.name == "held"',)),
+            ("the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)",
+             "schema: rtdb_value::id::LEGAL_HOLD_TABLE.0.to_owned()",
+             ('schema: "public".to_owned()',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_router_generation_is_its_place_s_and_its_owner_orders_it_and_every_holder_retires_its_copy(self):
+        shell = "shard-routers"
+        for law, original, replacements in (
+            ("a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3)",
+             "self.require_router_purge(erased_at, model).await?;", ("",)),
+            ("the router surface requires a post-erase issuer retirement for every affected model",
+             "retirement.database == issuer &&", ("true &&",)),
+            ("a retirement counts only after the erase (SHARD-v2 ix-routers I3)",
+             "retirement.retired_at > erased_at", ("retirement.retired_at >= Version(0)",)),
+            ("a router follow-up requires issuer coverage and regional settlement",
+             "evidence.covered.contains_key(&issuer)", ("true",)),
+            ("a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)",
+             "if !retirement_ready(issuer.0, &evidence) {", ("if false {",)),
+            ("purge status checks the original issuer for router retirements",
+             "evidence.retired_routers(*self.issuer.as_bytes()", ("evidence.retired_routers([0; 16]",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_sql_epoch_publication_and_erasure_use_the_signed_place(self):
+        for law, original, mutants in (
+            ("SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication",
+             "let labels = partitions.entry(place).or_default();",
+             ("let labels = partitions.entry(Vec::new()).or_default();",)),
+            ("SQL publishes epochs under the same place that keys the term counts",
+             "meta.install_text_epochs(target.key.clone(), place, next);",
+             ("meta.install_text_epochs(target.key.clone(), Vec::new(), next);",)),
+            ("SQL publishes epochs under the same place that keys the term counts",
+             "key_terms(&mut delta.corpus, snapshot, key, &place);",
+             ("key_terms(&mut delta.corpus, snapshot, key, b\"\");",)),
+            ("SQL due partitions fold the exact version-local replacement as a signed delta",
+             "let changes = previous.reconcile_sources(&due, changes, observed)?;",
+             ("let changes = changes;", "let changes = previous.reconcile_sources(&BTreeSet::new(), changes, observed)?;")),
+            ("SQL replay consumes its numeric transitions without re-deriving a covered place",
+             "if carried.is_some_and(|updates| updates.contains_key(&place)) { continue; }",
+             ("", "if carried.is_some() { continue; }")),
+            ("a named SQL erase clears the epochs under the erased put's canonical locality",
+             "let place = sql::put_place(table, class, cells)?;",
+             ("let place = Vec::new();",)),
+            ("a source-backed SQL erase keeps the corrected checkpoint at its locality",
+             "if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {",
+             ("if true {",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
+
+    def test_sql_activation_uses_guarded_coverage_and_preparation(self):
+        guarded = "!preparation.allows_activation(coverage[&target.key].counts())"
+        self.check_rejected_replacements(
+            "sql-stage-shares", "SQL activation checks complete coverage and a matching lease on populated generations",
+            guarded,
+            ("!staged && coverage[&target.key].held != 0", "!coverage[&target.key].complete()"),
+        )
+        self.check_forbidden_replacements(
+            "sql-stage-shares", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
+            guarded,
+            (f"placed_activation || {guarded}",),
+        )
+
+    def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
+        shell = "placed-row-keys"
+        for law, original, mutants in (
+            ("row_iid keys a home row by TableIids::of and a placed row at the place of its locality value (via locality_value)",
+             "Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),",
+             ("Some(locality) => keys.table(table).of(id),", "Some(_) => keys.table(table).at(Place::Home, id),")),
+            ("locality_value is none at Home, the id where placed by _id, else the put's locality column value",
+             'if column == "_id" { return Ok(Some(id.clone())); }', ('if column == "_id" { return Ok(None); }', "")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_typed_table_is_placed_by_one_declaration_one_placer_and_never_changes_its_placement(self):
+        shell = "typed-place"
+        v = "SHARD-v2 typed place_by"
+        for law, original, mutants in (
+            (f"a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused ({v})",
+             'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
+             ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
+            (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
+             "if def.place_by.is_some() || placed(&table) {", ("if placed(&table) {", "if def.place_by.is_some() && false {")),
+            (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
+             "Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },",
+             ("Some((place, _)) if false => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },",)),
+            (f"an index entry of a placed table carries the place cell its locality is read from ({v})",
+             "if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }")),
+            (f"an erase of an index entry of a placed table names its row's place ({v})",
+             "index::Entry::Erase { index, key, place } if placed => {", ("index::Entry::Erase { index, key, place } if false => {",)),
+            (f"a record declares only the placements its frame's defines declare ({v})",
+             "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
+            (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",
+             "let typed_point = |table: &TableRef, key: &[u8]| {\n        let placement = class(table);\n        typed_point(lineage_keys, &placement, table, key)\n    };",
+             ("let typed_point = |table: &TableRef, key: &[u8]| point(lineage_keys, table, &entity_id(key));",)),
+            (f"the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value ({v})",
+             "keys.place_of(class, &EntityId::Binary(name.to_vec()))", ("Place::Home", "keys.place_of(&PlacementClass::Home, &EntityId::Binary(name.to_vec()))")),
+            (f"the declared placement of a table is read from the head's catalog ({v})",
+             "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
+             ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
+            ("a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)",
+             "locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes())",
+             ("locality_value(table, class, id, document)?.map_or_else(Vec::new, |_| Vec::new())",
+              "locality_value(table, class, id, document)?.map_or_else(|| vec![0], |locality| locality.handle_bytes())")),
+            ("a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)",
+             "Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),",
+             ("Ok(locality) if !key.is_empty() => Place::Home,", "Ok(locality) if !key.is_empty() => keys.place_of(class, &EntityId::Binary(key.to_vec())),")),
+            ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
+             "sql_place_key(table, class, &id, Some(cells))", ("Ok(Vec::new())", "Ok(id.handle_bytes())")),
+            ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
+             "fn place(&self) -> &[u8] { &self.place }", ("fn place(&self) -> &[u8] { &[] }",)),
+            ("the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)",
+             "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
+            ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
+             "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
+            ("staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)",
+             "if foreign_deadlines.contains(&row) {\n                continue;\n            }", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, f"a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower ({v})",
+            "pub struct TableDef {",
+            ("fn declares() { let _ = Declaration::Place(PlacementClass::Home); }\npub struct TableDef {",),
+        )
+        self.check_forbidden_replacements(
+            shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",
+            "pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {",
+            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {",
+             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {"),
+        )
+
+    def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):
+        shell = "placed-typed-reads"
+        for law, original, mutants in (
+            ("owner authority decodes the place from the signed key and propagates errors",
+             "match owns(&place) {", ("match Ok(true) {",)),
+            ("owner authority decodes the place from the signed key and propagates errors",
+             "failure.map_or(Ok(sections), Err)", ("Ok(sections)",)),
+            ("a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)",
+             'let partials: Vec<_> = reads.into_iter().map(|read| {',
+             ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
+            ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
+             'let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);',
+             ('let total = partials[0].clone();',)),
+            ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
+             'let summed = rtdb_index::total::finish(total, *overflow)?;',
+             ('let summed = rtdb_index::total::finish(total, Overflow::Clamp)?;',)),
+            ("each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)",
+             '.any(|held| *held == touch)',
+             ('.any(|held| false)',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ('the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)',
+             'Ok(vec![self.sections(key, range, &[], budget).await?])',
+             ('Vec::<u8>::new().sort();\n        Ok(vec![self.sections(key, range, &[], budget).await?])', 'let _ = std::collections::BinaryHeap::<u8>::new();\n        Ok(vec![self.sections(key, range, &[], budget).await?])')),
+            ("a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)",
+             'let summed = rtdb_index::total::finish(total, *overflow)?;',
+             ('let summed = rtdb_index::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_a_shard_decides_a_typed_write_at_its_granted_time_and_refuses_an_expired_one_everywhere(self):
+        shell = "shard-expiry"
+        judged = ("a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time "
+                  "and never at a caller's clock (SHARD-v2 §6)")
+        answered = ("a judge refusal, an Expired among them, is an answer that writes nothing, so a cross-shard decision "
+                    "refuses it (SHARD-v2 X3)")
+        for law, original, replacement in (
+            (judged, "time.assigned().map_err(Refusal::from)", "Ok(now)"),
+            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
+             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
+            (answered,
+             "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
+             "return Err(invalid_record());"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_embedded_apply_and_backfill_index_the_original_commit_version(self):
+        for law, original, mutants in (
+            ("memory index images include the commit version during apply (SHARD-v2 R60)",
+             "let mut row = self.stored_row(def)?;\n        if let Ok(written) = i64::try_from(self.at) {",
+             ("let mut row = self.stored_row(def)?;\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
+            ("memory index images include the commit version during apply (SHARD-v2 R60)",
+             "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "event.image(&table.def)).flatten();", ("event.stored_row(&table.def).map(|row| Image { row, version: event.version })).flatten();",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();",
+             ("let image = event.image(&table.def);",)),
+            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+             "Some((event.at, event.version.system_from)), &missing, delta",
+             ("Some((at, time)), &missing, delta",)),
+        ):
+            self.check_rejected_replacements("version-ordinal-index", law, original, mutants)
+
+    def test_an_ordered_index_may_order_by_the_version_filled_at_commit(self):
+        shell = "version-ordinal-index"
+        for law, original, mutants in (
+            ("an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60)",
+             "column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))", ("fits(column, &ColumnType::ordered))", "column == WRITTEN_COLUMN)")),
+            ("a row names no column it does not declare, but the version filled at commit is read back, never written (SHARD-v2 R60)",
+             "name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()", ("def.column(name).is_none()", "true")),
+            ("the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)",
+             "None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),", ("None if name == WRITTEN_COLUMN => Some(&WRITTEN_TYPE),", "None => None,")),
+            ("a table reads its version when an active index orders by it (SHARD-v2 R60)",
+             "self.indexes.iter().any(IndexDef::reads_written)", ("false", "true")),
+            ("index images are projected for active and live staged indexes (SHARD-v2 R60)",
+             "active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))",
+             ("active.filter(move |(.., key)| seen.insert(key.identity))",)),
+            ("an order or a filter may name the version filled at commit where the table reads it (SHARD-v2 R60)",
+             "Self::Field(name) => def.readable_type(name).map(Some)", ("Self::Field(name) => def.column(name).map(|column| Some(&column.ty))",)),
+            ("a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)",
+             "if def.reads_written() && let Some(written)", ("if false && let Some(written)", "if let Some(written)")),
+            ("hosted index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
+             "if let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
+             ("if defined.def.reads_written() && let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
+              "if let Ok(written) = i64::try_from(event.commit_position) {")),
+            ("the version filled at commit is never stored as a column (SHARD-v2 R60)",
+             "if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {", ("if !value.is_null() {",)),
+            ("the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)",
+             "if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hosted_submit_binds_write_visibility_and_the_authenticated_principal(self):
+        law = "a typed submit places the admitted principal scope on the writer decision"
+        self.check_rejected_replacements(
+            "decisions-refuse", law,
+            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write\n"
+            "            && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())\n        {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "decisions-refuse", law, "let principal = self.receipt_principal();",
+            ("let principal = [0; 32];",),
+        )
+
+    def test_anchored_receipt_recovery_rejects_substitution(self):
+        for law, original, mutants in (
+            ("recovery compares the exact unexpired adapter receipt at the requested anchor",
+             "if stored.fingerprint != fingerprint {", ("if false {",)),
+            ("recovery compares the exact unexpired adapter receipt at the requested anchor",
+             "if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {\n                    return Err(unknown_receipt());",
+             ("if false {\n                    return Err(unknown_receipt());",)),
+            ("the read-only database port carries the exact request fingerprint to anchored status",
+             "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
+             ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+            ("anchored status carries the recorded coordinator opening into and out of the database port",
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
+        ):
+            self.check_rejected_replacements("anchored-receipts", law, original, mutants)
+
+    def test_exact_settlement_lapses_all_native_blocks(self):
+        for law, original, mutants in (
+            ("Exact settlement lapses only the complete set of native blocks",
+             "block.lapse(i64::MIN);\n        }\n        self.mode = Mode::Exact;",
+             ("block.lapse(i64::MAX);\n        }\n        self.mode = Mode::Exact;",)),
+        ):
+            self.check_rejected_replacements("bound-judge", law, original, mutants)
+
+    def test_bound_denials_bind_ordered_attribution_and_replay(self):
+        for law, original, mutants in (
+            ('an above-bound reply records the chosen arm at its decided cut',
+             'return Ok(BatchOutcome::Refused(cause.at(branch.into())))', ('return Err(cause)',)),
+            ('only actual positive operation changes contribute at their submitted site (P11)',
+             'group.steps.iter().filter(|step| step.delta > 0)', ('group.steps.iter()',)),
+            ('each group records its first refusable crossing using the signed prefix (P11)',
+             '&& first.is_none()', ('&& true',)),
+            ('exposure and the signed prefix cross only on a strictly positive refusable debit (P11)',
+             'let next = self.delta.checked_add(delta)?;', ('let next = delta;', 'let next = self.delta.checked_add(delta.max(0))?;')),
+            ('exposure and the signed prefix cross only on a strictly positive refusable debit (P11)',
+             'let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered > i128::from(max);',
+             ('let crossing = delta > 0 && ordered > i128::from(max);',
+              'let crossing = disposition == BoundDisposition::Refuse && ordered > i128::from(max);',
+              'let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered >= i128::from(max);')),
+            ("initial exposure includes every listed owner's committed spend (P11)",
+             'let mut spent = 0u64;',
+             ('let mut spent = parent.free;',)),
+            ("initial exposure includes every listed owner's committed spend (P11)",
+             'spent = spent.checked_add(block.spent)', ('spent = Some(block.spent)', 'spent = spent.checked_add(block.granted())')),
+            ('the earliest crossing across groups wins before net settlement with canonical tie breaking (P11)',
+             '(denial.order, &group.key) < (other.order, &previous.key)',
+             ('denial.order > other.order', 'denial.order < other.order', 'false')),
+            ('intermediate groups contribute judged steps independently of final net effects (P11)',
+             'if delta == 0 { continue; }', ('if delta == 0 || !self.active.values().any(|live| *live == index) { continue; }',)),
+            ('intermediate groups contribute judged steps independently of final net effects (P11)',
+             '*delta = delta.checked_add(sign * quantity(total.bound, row)).ok_or_else(invalid)?;',
+             ('*delta = delta.checked_add(quantity(total.bound, row)).ok_or_else(invalid)?;',)),
+            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
+             'site if site == SubmitSite::from(branch) => (', ('_ => (',)),
+            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
+             'debit.group == group && debit.disposition == BoundDisposition::Refuse',
+             ('debit.group == group', 'debit.disposition == BoundDisposition::Refuse')),
+            ('capacity denials round trip through the ordered submit frame',
+             'Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
+            ('a denied Publish retry preserves the exact recorded terminal outcome',
+             'Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),',
+             ('Some(original) if original == intent => return Ok(None),',)),
+            ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
+             'contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
+             ('contributing_condition_add_indices: Vec::new(),',)),
+            ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
+             'first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {',
+             ('first_crossing: None, /*',)),
+        ):
+            self.check_rejected_replacements("bound-attribution", law, original, mutants)
+
+    def test_fit_requires_authority_complete_named_evidence_and_selected_arm(self):
+        for law, original, mutants in (
+            ('fit admission requires a write grant and exact preserved groups (P11)',
+             'if authority != BoundAuthority::Write {', ('if false {',)),
+            ('fit admission requires a write grant and exact preserved groups (P11)',
+             'if !valid_group(def, group) { return Err(invalid()); }', ('',)),
+            ('fit admission requires a write grant and exact preserved groups (P11)',
+             'name == group.index && next_bound == bound', ('name == group.index',)),
+            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
+             'crate::bound::require_fit_authority(submit, visibility.bound_authority())?;', ('',)),
+            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
+             'crate::bound::require_admitted_fit(submit, view)?;', ('',)),
+            ('a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)',
+             'require_fit_authority(submit, request.visibility.bound_authority()).is_err()',
+             ('require_fit_authority(submit, request.visibility.bound_authority()).is_ok()',)),
+            ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
+             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);', ('let fit = submit.fit_condition();',)),
+            ('only named groups can select the false arm and any unread target delays its selection (P11)',
+             'plan.iter().filter(|group| named.contains(&group.key))', ('plan.iter()',)),
+            ('only named groups can select the false arm and any unread target delays its selection (P11)',
+             'Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(keys)) => unread.extend(keys),',
+             ('Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(_)) => {},',)),
+            ('an effect-free fit denial still appends its audit receipt (R59)',
+             '&& fit_denials.is_empty()', ('',)),
+            ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
+             'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),', ('fit_denials: Vec::new(),',)),
+            ('replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)',
+             'if fit_denials.is_empty() || !in_request_order.eq(fit_denials)',
+             ('if !in_request_order.eq(fit_denials)', 'if fit_denials.is_empty()')),
+        ):
+            self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
+
+    def test_the_commit_judge_spends_a_bounded_total_and_refuses_capacity_only_after_a_reclaim(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
+             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit, reclaims) {",
+             ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
+            ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
+             "if writes_bounds(op) {", ("if false {",)),
+            ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
+             "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
+            ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
+             "(denial.order, &group.key) < (other.order, &previous.key)",
+             ("(denial.order, &group.key) > (other.order, &previous.key)",)),
+            ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
+             "let exact = reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;",
+             ("let exact = false;",)),
+            ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
+             "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
+            ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
+             "predecessor.read_bound_rows(view, keys)?;", ("return Err(invalid_record());",)),
+            ('a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)',
+             'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),',
+             ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(family::typed::value).collect(),\n                full: Some(true),')),
+            ('a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)',
+             'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),',
+             ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(true),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: Vec::new(),\n                full: Some(disclosure.full),')),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_bound_disposition_and_debt_settlement_preserve_exact_arithmetic(self):
+        shell = "bound-judge"
+        disposition = "the exact positive operation debit carries its explicit disposition and only Write may owe debt (P11)"
+        commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
+        no_bit = "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)"
+        debt = "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)"
+        lapse = "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)"
+        owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
+        bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
+        for law, original, mutants in (
+            (disposition, "self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt)",
+             ("false",)),
+            (disposition, "                supplied.disposition\n", ("                BoundDisposition::OweDebt\n",)),
+            ("a cleared group has positive presence and full token support (R64)",
+             "self.presence > 0 && self.support == self.presence",
+             ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
+            (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
+            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
+            (debt, "if parent.overdraw(owner, &mut block, add).is_none() {",
+             ("if false {",)),
+            (lapse, "block.lapse(i64::MIN);\n            others.values_mut().for_each(|other| other.lapse(i64::MIN));",
+             ("let _ = &mut block;", "block.lapse(i64::MIN);\n            let _ = &mut others;")),
+            (owed, "candidate.debt = candidate.debt.checked_add(add - taken)?;",
+             ("candidate.debt = candidate.debt.checked_add(taken)?;",)),
+            (owed, "if !candidate.accounts()?.conserved() { return None; }",
+             ("",)),
+            (bit, "pub const fn full(&self) -> bool { self.spent >= self.max }",
+             ("pub const fn full(&self) -> bool { true }", "pub const fn full(&self) -> bool { self.spent + self.delta > self.max }")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority(self):
+        for shell, law, original, mutants in (
+            ("system-xact", "only the commit judge can write a bound table",
+             "if writes_bounds(op) {", ("if false {",)),
+            ("system-xact", "the retired system movement keeps its number and name reserved",
+             'reserved 11;\n  reserved "move_bounds";', ("reserved 11;", 'reserved "move_bounds";')),
+            ("system-xact", "a decoded mutation without an admitted kind is refused",
+             '''let kind = required(mutation.kind, "a mutation's kind")?;''',
+             ("let kind = mutation.kind.unwrap();",)),
+            ("system-xact", "the retired Data movement refusal keeps its number and name reserved",
+             'reserved "slice_coordinate_malformed", "iid_collision", "shard_moved",',
+             ('reserved "slice_coordinate_malformed", "iid_collision",',)),
+            ("system-xact", "the retired error kind keeps its number and name reserved",
+             'reserved 101;\n  reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";', ('ERROR_KIND_CONFLICT_SHARD_MOVED = 101;',)),
+            ("owner-single-log", "MB5 Home owns every window on the single-log line",
+             "hint.is_some_and(|hint| hint != HOME_OWNER)", ("false",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_bound_lives_as_long_as_the_definition_that_declares_it(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("a definition deletes every bound it ends in its own commit, before any spend starts one afresh (SHARD-v2 R59)",
+             "let ended = bounds::ended(judged, &overlay, &writes)?;", ("let ended: Vec<Write> = Vec::new();",)),
+            ("an ended bound's parent is deleted with every block it lists, each where its key names (SHARD-v2 R59)",
+             "deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));",
+             ("deletes.extend(parent.owners().take(0).map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));",)),
+            ("an ended bound's parent is deleted with every block it lists, each where its key names (SHARD-v2 R59)",
+             "deletes.push(delete(bound::bounds_table().table, key.parent_key()));", ("",)),
+            ("a drop, or a define anew, ends every bound of the table's committed definition (SHARD-v2 R59)",
+             "let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };",
+             ("let next = overlay.definition(table)?;",)),
+            ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
+             "let before = if overlay.fresh.contains(table) {", ("let before = if false {",)),
+            ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
+             "let fresh = overlay.fresh.contains(table);\n        for total in totals.iter().filter", ("let fresh = false;\n        for total in totals.iter().filter",)),
+            ("a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)",
+             "self.parent = Some(BoundRow::new(self.max));\n            return Ok(BoundRow::new(self.max));",
+             ("self.parent = None;\n            return Ok(BoundRow::new(self.max));",)),
+            ("an emptied block is deleted, never written empty, so a parent lists every block row there is (SHARD-v2 R59)",
+             "let write = if block.granted() == 0 {", ("let write = if false {",)),
+            ("a redefine ends each bound it no longer declares under the same sum and scope, and moving the maximum ends none (SHARD-v2 R59)",
+             "kept == *index && bound.evolves_to(now)", ("kept == *index", "bound.evolves_to(now)")),
+            ("a table's bound parents are one key range: a bound's identity starts with its table's prefix (SHARD-v2 R59)",
+             "id[..TABLE_PREFIX].copy_from_slice(&table_prefix(&self.table));", ("let _ = table_prefix(&self.table);",)),
+            ("the resolver reads every parent of a bounded table a definition names before judging it (SHARD-v2 R59)",
+             "predecessor.sought.extend(sought);", ("let _ = sought;",)),
+            ("a definition's first round reads its table's bound parents (SHARD-v2 R59)",
+             "keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));",
+             ("let _ = table;",)),
+            ("a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)",
+             "if !rtdb_typed::bound::is_bound_table(table) {\n                    entries(&mut ops, index::removal_entries(",
+             ("if true {\n                    entries(&mut ops, index::removal_entries(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_total_declares_an_optional_escrowed_bound_that_a_redefine_moves_but_never_re_keys(self):
+        shell = "total-bound"
+        valid = "a total's bound is validated against the total it is declared on (SHARD-v2 R59, R45)"
+        maximum = "a declared total bound admits an Int64 sum or the count, a distinct scope within the group and any nonnegative Int64 maximum (R59)"
+        redefine = "a redefine moves a bound's maximum and never its sum or its scope, which its parents are keyed by (SHARD-v2 R59)"
+        fixed = "a bound's sum and scope are the whole of what a redefine keeps fixed: the maximum is free, so lowering it reclaims (SHARD-v2 R59)"
+        additive = "a total without a bound encodes as it did before (SHARD-v2 R59, additive)"
+        data = "data.v1 carries a total's bound both ways, additively (SHARD-v2 R59)"
+        recorded = "a recorded definition carries a total's bound both ways (SHARD-v2 R59)"
+        for law, original, mutants in (
+            (valid, "bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums,", ("bound.as_ref().is_none_or(|bound| true || bound.fits(group_by, sums,",)),
+            (maximum, "&& i64::try_from(self.max).is_ok()",
+             ("&& self.max > 0\n            && i64::try_from(self.max).is_ok()", "&& true")),
+            (maximum, "&& self.scope.iter().all(|scoped| group_by.contains(scoped))", ("&& true",)),
+            (redefine, "if !was.evolves_to(now) {", ("if false {",)),
+            (fixed, "self.sum == next.sum && self.scope == next.scope", ("self.sum == next.sum", "true")),
+            (additive, "#[serde(default, skip_serializing_if = \"Option::is_none\")]\n        bound: Option<TotalBound>", ("#[serde(default)]\n        bound: Option<TotalBound>",)),
+            (data, "bound: total.bound.as_ref().map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+            (data, "bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {", ("bound: None, /* proto::index_def::total::Bound {",)),
+            (recorded, "bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {", ("bound: None, /* proto::typed_index_def::total::Bound {",)),
+            (recorded, "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, bound.max, bound.scope))",
+             ("bound: None", "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, 0, bound.scope))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_receipt_extension_keeps_the_wire_and_runtime_route(self):
+        for law, original, mutant in (
+            ("retained transaction framing copies the extension bytes exactly",
+             "bytes.extend(extension);", "bytes.extend([0; 32]);"),
+            ("base replay asks the installed runtime for the receipt route and counter owner",
+             "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
+            ("the installed record facts supply the retained receipt extension boundary",
+             "let end = facts.receipt_extension_len(bytes)?;", "let end = (bytes[15] as usize) * 4 + 16;"),
+            ("stored receipt reads verify a retained opening through the installed facts",
+             "facts.validate_receipt_extension(extension, receipt.basis.position())?;", ""),
+        ):
+            self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
+
+    def test_the_mark_fold_inputs_incarnation_tables_pruning_and_n1(self):
+        """R79 §3.1, §6, CR6, CR8: the fold's incarnation, placed tables and pruning, and N = 1 header bytes."""
+        for law, original, mutants in (
+            ("the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)",
+             "cap_position: restored.position,", ("cap_position: coordinates.version(marker_position)?,",)),
+            ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
+             "        if header.requires_extension() {\n            broken.push(", ("        if false {\n            broken.push(",)),
+        ):
+            self.check_rejected_replacements("mark-fold-inputs", law, original, mutants)
+
+    def test_live_keyed_receipts_preserve_effect_and_namespace(self):
+        for shell, law, original, mutants in (
+            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
+             "principal.receipt_namespace_for(database.database_id(), birth_key, coverage)",
+             ("principal.receipt_namespace_for(database.database_id(), &[], coverage)",
+              "principal.receipt_namespace_for(database.database_id(), birth_key, &LabelCoverage::All)")),
+            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
+             "if *authority.reader_scope() == ReaderScope::PublicOnly {",
+             ("if right == Right::Read && *authority.reader_scope() == ReaderScope::PublicOnly {",)),
+            ("anchored-receipts", "labelled admission treats an unavailable birth key as retryable",
+             "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                        \"The database's authenticated birth key is unavailable\"",
+             ("rtdb_auth::errors::CAPABILITY,\n                        \"The database's authenticated birth key is unavailable\"",)),
+            ("reservation-order", "only the keyed order conversion makes an undone reservation indeterminate (F1)",
+             "        error.with_prior_use_unknown()\n    } else {",
+             ("        error\n    } else {",)),
+            ("reservation-order", "the retained Submit compares at the witnessed cutoff with the canonical request fingerprint (F1)",
+             "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))", ("|| Ok([0; 32]))",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_typed_decisions_refuse_unreadable_versions(self):
+        for law, original, replacement in (
+            ("typed guards and read-modify-write require the same effective visibility",
+             "for row in &rows { self.require_visible(table, row)?; }", ""),
+            ("typed guards and read-modify-write require the same effective visibility",
+             "self.view.require_label(self.label_column(table), row)?;", ""),
+            ("typed guards and read-modify-write require the same effective visibility",
+             "self.require_label(self.view.label_column(table), row)", "self.require_label(None, row)"),
+            ("typed guards and read-modify-write require the same effective visibility",
+             "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
+             "self.visibility.get(table).map(String::as_str)"),
+            ("a typed submit places the admitted principal scope on the writer decision",
+             "visibility, turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation"),
+        ):
+            self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
+
+    def test_sql_writes_use_the_principal_decision_projection(self):
+        for dispatch in (
+            "crate::connection::submit_placed_write(&database, operations, options, open, visibility,",
+            "crate::connection::open_placed_write(&database, options, visibility,",
+        ):
+            self.check_rejected_replacements(
+                "decisions-refuse", "SQL write admission uses the same decision visibility for open and submit",
+                dispatch, (dispatch.replace("visibility,", "rtdb_value::labels::DecisionVisibility::unrestricted(),"),),
+            )
+
+    def test_native_decisions_refuse_unreadable_versions(self):
+        for law, original, replacement in (
+            ("a native point guard checks version visibility before deciding",
+             "require_version(visibility, rows.meta(), table, version)?;\n                }",
+             "let _ = version;\n                }"),
+            ("an OCC conflict checks visibility before judging changes in the history",
+             "require_version(visibility, rows.meta(), table, version)?;\n        }",
+             "let _ = version;\n        }"),
+            ("native transactions carry the admitted principal scope",
+             "ports.principal.decision_visibility(ports.database.name())",
+             "rtdb_value::labels::DecisionVisibility::unrestricted()"),
+        ):
+            self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
+
+    def test_a_terminal_head_cannot_keep_live_slots_or_discard_the_frozen_fired_index(self):
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "terminal and split heads expose the frozen fired index",
+            "Self::Frozen { through: *end, fired: roots.fired }",
+            ("Self::Open(roots)", "Self::Frozen { through: *end, fired: None }"),
+        )
+
+    def test_a_row_deadline_fire_cannot_remove_the_pending_slot_at_publication(self):
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "firing replaces the armed slot with the same event still pending",
+            "*slot = Slot::FiredPending(fired);",
+            ("self.0.remove(role);", ""),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the fired slot is included in the prepared index roots",
+            "self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?",
+            ("self.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await?",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the row due notice shares the fired roots' head CAS",
+            "self.compare_row_deadline_roots(observed, next).await",
+            ("Ok(observed)",),
+        )
+        self.check_rejected_replacements(
+            "row-deadline-head",
+            "the pool feed derives row due changes from the committed fired root in the head annex",
+            "return FeedChangeKind::RowDue { fired_root };",
+            ("",),
+        )
+
+    def test_a_reaction_slot_coalesces_changes_and_rearms_when_the_cursor_is_behind(self):
+        coalescing = "a matching commit coalesces into one reaction slot at its custody address (R73)"
+        rearm = "consuming the exact firing re-arms immediately if the cursor is behind (R73)"
+        for law, original, mutants in (
+            (coalescing, "match self.0.entry(REACTION_PURPOSE.to_owned())",
+             ("match self.0.entry(changed_at.to_string())",)),
+            (coalescing, "*observed_through = (*observed_through).max(changed_at);",
+             ("*observed_through = changed_at;", "")),
+            (rearm, "if fired.armed.event_id != event_id { return Err(Refusal::StaleEvent); }",
+             ("",)),
+            (rearm, "if consumed_through >= observed_through {", ("if true {", "if false {")),
+            (rearm, "let armed = Armed { at_micros: 0, event_id };",
+             ("let armed = Armed { at_micros: i64::MAX, event_id };",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_an_owner_cannot_defer_the_reaction_slot_outside_its_commit(self):
+        law = "the owner frame stages one reaction per custody key before the same append binds its roots (R73)"
+        for original, mutants in (
+            ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
+             ("roots = before;",)),
+            ("let append = bind(roots)", ("let append = bind(before)",)),
+            ("if let Some(armed) = edit.apply(reactions.version(), slots)? {", ("if let Some(armed) = None {",)),
+            ("index.stage_rows_ending(roots, rows, self.transition)",
+             ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+        transition = "both decisions observe their own rows before consuming the exact reaction firing (R73)"
+        for original, mutants in (
+            ("slots.observe_reaction(version.0, || self.next_event)",
+             ("Ok(None)", "slots.observe_reaction(0, || self.next_event)")),
+            ("slots.consume_reaction(event, through.0, || self.next_event)", ("Ok(None)",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", transition, original, mutants)
+
+    def test_a_reaction_is_decided_with_its_source_append(self):
+        law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
+        for original, mutants in (
+            ("owner.decide(&tx, write.reaction_edits)?", ("ReactionDecision::new(write.version)",)),
+            ("reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
+            ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
+        for law, original, mutants in (
+            ("Put reserves the singular attachment and carries generations only in the repeated field",
+             'reserved 4;\n  reserved "generation_unit";',
+             ('GenerationUnit generation_unit = 4;', 'reserved 4;')),
+            ("write frames reject retired fields before Prost discards them",
+             "check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;",
+             ("",)),
+            ("retired fields are taken from the message reserved ranges",
+             "if schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32))) {",
+             ("if false {",)),
+            ("the retired attachment check descends through all declared message fields",
+             "check(body, &SCHEMAS[nested], mode, remaining)?;",
+             ("",)),
+            ("submit ingress uses the write frame codec",
+             "streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },\n                CheckedRequestCodec::default()",
+             ("streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },\n                ProstCodec::default()",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "proto::AdmitPublicationPartReply, CheckedRequestCodec::default())",
+             ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "proto::SubmitReply, CheckedRequestCodec::default())",
+             ("proto::SubmitReply, ProstCodec::default())",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                CheckedRequestCodec::default()",
+             ("server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                ProstCodec::default()",)),
+            ("the relay surfaces the rejected input after the preceding admitted replies",
+             "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
+             ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
+        ):
+            occurrences = 2 if original.startswith("check_request_fields::<M>") else 1
+            self.check_rejected_replacements("generation-floor", law, original, mutants, occurrences=occurrences)
+
+    def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
+        shell = "held-copy-subject-erase"
+        self.check_rejected_replacements(
+            shell, "every judged held put checks attachment membership before its unit closures",
+            "if table.is_legal_hold() && !valid_held_attachments(row)", ("if false", "if !valid_held_attachments(row)"),
+        )
+        law = "held attachment membership requires the hold and permits only exact image generations alongside it"
+        self.check_rejected_replacements(shell, law, "row.units.contains(&owner) && ", ("",))
+        self.check_rejected_replacements(
+            shell, law, "GenerationUnit::from_unit(unit).is_some() && image.units.contains(unit)",
+            ("image.units.contains(unit)", "GenerationUnit::from_unit(unit).is_some()"),
+        )
+
+    def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
+        shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
+        judged = "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    "
+        put = judged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
+        filtered_put = judged + (
+            "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()"
+            ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();"
+        )
+        for suffix, original, mutants in (
+                        (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
+             "Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
+             ("Effect::Put { .. } => Vec::new().into_iter()",)),
+            (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
+             "for unit in unit_anchor_keys_of(table, event, memory)? {",
+             ("for unit in rtdb_catalog::event_units(event, memory)? {",)),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, mutants)
+        self.check_rejected_replacements(
+            shell, "an ordinary write checks every unit it lands, including the units of a held row",
+            put, (filtered_put, judged + "let units = Vec::new();"))
+        staged = "self.key_placed(&table, &id, Some(&cells))?;\n                    "
+        self.check_rejected_replacements(
+            shell, "an ordinary write checks every unit it lands, including the units of a held row",
+            staged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));",
+            (staged + "let units = Vec::new();",))
+        self.check_forbidden_replacements(
+            shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put, (filtered_put,))
+        self.check_rejected_replacements(
+            shell, "held attachment membership requires the hold and permits only exact image generations alongside it",
+            "image.units.contains(unit)", ("true",))
+
+    def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
+        self.check_rejected_replacements(
+            "held-image-erasure", "native row and catalog effects cannot bypass the typed hold judge",
+            "effects.tables().any(crate::typed::hold_places::is_legal_hold_storage)",
+            ("effects.rows.iter().map(RowEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
+             "effects.catalog.iter().map(CatalogEffect::table).any(crate::typed::hold_places::is_legal_hold_storage)",
+             "false"),
+        )
+
+    def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
+        law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"
+        for original, mutants in (
+            ("self.select_edits(principal, ops, &mut decision)?;", ("",)),
+            ("self.after(&decision.enrollments, at)", ("self.after(&[], at)",)),
+            ("observe(&registry.as_ref().unwrap_or(self).interests, &mut decision)?;", ("observe(&self.interests, &mut decision)?;",)),
+            ("entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));", ("",)),
+            ("entries.remove(id);", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_reaction_cursor_guard_binds_the_enroller_and_selected_frame(self):
+        law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
+        self.check_rejected_replacements("row-deadline-head", law,
+            "let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",
+            ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",))
+        guard = "the reaction advance uses the same enroller and slot guard in both decisions (R73)"
+        for original, mutants in (
+            ("entry.require_principal(principal)?;", ("",)),
+            ("decision.consume(address, *event, *through)?;", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", guard, original, mutants)
+        self.check_rejected_replacements("row-deadline-head", "the owner principal must match the charged reaction enrollment (R73)",
+            "if enroller != principal {", ("if false {",))
+
+    def test_a_reaction_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
+        law = "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
+        for original, mutants in (
+            ("index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?",
+             ("(roots, BTreeMap::new())",)),
+            ("index.record_reaction_cut(next, reactions.version()).await?", ("next",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
+        law = "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)"
+        self.check_rejected_replacements(
+            "row-deadline-head", law,
+            "self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root))",
+            ("self.fork_birth_roots(&next.db, [0; 32])", "None"),
+        )
+
+    def test_a_reaction_has_one_public_submit_path(self):
+        self.check_rejected_replacements(
+            "row-deadline-head", "public reaction edits lower into the selected Submit mutation (R73)",
+            "Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),",
+            ("Some(Op::Reaction(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
+        )
+
+    def test_a_reaction_interest_matches_a_group_of_changes_once(self):
+        law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
+        for original, mutants in (
+            ("groups.entry((table, place))", ("groups.entry((table, key))",)),
+            ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
+            ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
+            ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
+            ("decision.observe(address);", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_an_embedded_reaction_settles_with_its_rows_and_receipt(self):
+        shell = "row-deadline-head"
+        self.check_rejected_replacements(shell,
+            "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
+            "state.apply_reactions(prepared.position(), selected, writes, self, &mut effects.feed, &erased)", ("Ok(())",))
+        law = "the embedded owner selects and applies through the shared reaction decision (R73)"
+        for original, mutant in (
+            ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
+            ("edit.apply(observed.version(), &mut slots)?;", ""),
+            ("self.deadlines.replace(row.clone(), slots);", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
+        shell = "row-deadline-head"
+        placement = "a custody duty's rows use its placed key and have no lifetime (R63)"
+        separation = "only the duty wake owns the deadline and only the payload carries units and bytes (R63)"
+        completion = "a duty completion guards the observed wake at its read cut (R63)"
+        for law, original, mutants in (
+            (placement, "place_by: Some(PlaceBy::place()),", ("place_by: None,",)),
+            (placement, "id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: None, columns,",
+             ("id, place: vec![0], units, valid: ValidTime::ALWAYS, expires: None, columns,",
+              "id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: Some(0), columns,")),
+            (separation, "row_key(&self.place, &wake)", ("row_key(&self.place, &body)",)),
+            (separation, "row(wake, BTreeSet::new(), BTreeMap::new()),", ("row(wake, units.clone(), BTreeMap::new()),",)),
+            (separation, "row(body, units, BTreeMap::from", ("row(body, BTreeSet::new(), BTreeMap::from",)),
+            (completion, "Guard::Unchanged { predicate: self.predicate([id]), since }",
+             ("Guard::Absent { predicate: self.predicate([id]) }",)),
+            ("a duty enrollment arms in the same submission arm as both puts (R63)",
+             "[put(0), put(1), deadline]", ("[put(0), put(1)]", "[put(0), deadline]")),
+            ("a duty completion deletes both rows under the observed wake guard (R63)",
+             "let mutations = address.row_ids().map(", ("let mutations = [id].map(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
+        judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
+        appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
+        recorded = "an appended submission is recorded at its judged time and a refusal writes only its ordered escrow maintenance"
+        for law, original, replacement in (
+            (judged, "            if assigned < not_before {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }",
+             "            if false {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }"),
+            (judged, "            if assigned >= before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }",
+             "            if assigned > before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }"),
+            (judged, "} else if assigned >= before {", "} else if false {"),
+            (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
+             "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
+            (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
+             "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+            ("a selected arm attributes its materialization refusal",
+             "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
+            ("a selected arm attributes its materialization refusal",
+             "        Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,\n        _ if submit.alternative.is_some() => cause.at(branch.into()),",
+             "        _ if submit.alternative.is_some() => cause.at(branch.into()),"),
+            ("a selected arm attributes its materialization refusal",
+             "Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },",
+             "Refusal::DescendantBindingUnread { bindings, branch } => Refusal::DescendantBindingUnread { bindings, branch },"),
+            (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
+            (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
+             "let effects = Vec::new();"),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, (replacement,))
+
+    def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
+        for law, original, mutants in (
+            ("a selected deadline edit receives its commit time only after the ordered time is assigned",
+             "let time = assign_time(previous)?;",
+             ("let time = observed;",)),
+            ("a relative row deadline and a row commit term use the same commit instant resolver",
+             "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);",
+             ("let relative_instant = |plus_micros| plus_micros;",
+              "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(Timestamp(0));")),
+            ("deadline materialization reads the ordered batch identity",
+             "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
+             ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
+            ("a granted write supplies the grant's time to the same Submit judge",
+             "time.assigned().map_err(Refusal::from)",
+             ("Ok(now)",)),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, mutants)
+
+    def test_mixed_deadline_minimum_uses_the_ordered_commit_and_records_the_winning_arm(self):
+        for law, original, mutants in (
+            ("a mixed deadline minimum resolves both terms at the assigned commit time and settles the smaller instant",
+             "at_micros.min(relative_instant(plus_micros))",
+             ("at_micros.max(relative_instant(plus_micros))", "at_micros.min(plus_micros)",
+              "at_micros.min(Instant::CommitTime { plus_micros }.at_commit(Timestamp(0)))")),
+            ("a mixed deadline receipt records its selected arm with absolute winning a tie",
+             "if armed.at_micros == at_micros {",
+             ("if armed.at_micros != at_micros {",)),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, mutants)
+
+    def test_the_submission_judge_uses_the_ordered_grant_for_writes(self):
+        self.check_rejected_replacements(
+            "adapter-judge-step",
+            "the submission judge uses the ordered grant and assigns an observed time only for a validation",
+            "time.assigned().map_err(Refusal::from)",
+            ("Ok(now)",),
+        )
+
+    def test_adapter_callers_bind_the_pure_judge_step_functions(self):
+        for law, original, replacement in (
+            (
+                "HistoryWindow::between delegates bound ordering to judge_step::valid_between",
+                "crate::judge::judge_step::valid_between(not_before.0, before.0)",
+                "true",
+            ),
+            (
+                "HistoryWindow::judge delegates window checking to judge_step::judge_window",
+                "crate::judge::judge_step::judge_window(self.bounds(), assigned.0)",
+                "Ok(())",
+            ),
+            (
+                "SubmitJudge::judge_at delegates receipt replay and conflict judgement to judge_step::decide_receipt",
+                "match judge_step::decide_receipt(receipt_state) {",
+                "match judge_step::ReceiptStep::Proceed {",
+            ),
+            (
+                "SubmitJudge::judge_at delegates next position and Timestamp::MAX refusal to judge_step::next_position",
+                "judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))",
+                "Some(head.cut.through.0 + 1)",
+            ),
+            (
+                "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::WindowDecision::Admitted {",
+            ),
+            (
+                "guard_conflict delegates Unchanged basis ordering to judge_step::check_unchanged_basis",
+                "if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {",
+                "if let Err(predecessor) = Ok::<(), u64>(()) {",
+            ),
+            (
+                "selected delegates primary guard folding to judge_step::fold_guards",
+                "judge_step::fold_guards(&checks)",
+                "Ok(())",
+            ),
+            (
+                "table_changes delegates readable-window basis retirement to judge_step::retired_basis",
+                "if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
+                "if false {",
+            ),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
+
+    def test_embedded_indexed_guard_uses_the_retained_registry_dependency(self):
+        law = "embedded indexed guards capture the same retained registry basis and judge its ordered dependency"
+        for original, mutant in (
+            ("let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
+            ("if at < db.retention.floor {", "if false {"),
+            ("table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))",
+             "table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |_| false))"),
+            ("db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)",
+             "Ok(None)"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
+    def test_indexed_guards_use_one_retained_selection(self):
+        shell = "adapter-judge-step"
+        for law, original, replacement in (
+            ("indexed absence checks only the resolved data destinations",
+             "let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };",
+             "let data = predicate;"),
+            ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
+             "let selection = indexed(predicate, Some(since))?;", "let selection = indexed(predicate, None)?;"),
+            ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
+             ".chain(registry_changed)", ""),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "else { view.reads.range(&table, &lo, &hi)? };", "else { view.reads.seek(&table, &lo, &hi)? };"),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "return Ok(owners.cloned().unwrap_or(Err(History(ChangeError::Unavailable))));",
+             "return Ok(owners.cloned().unwrap_or(Ok(IndexedGuardSelection { data: None, registry_changed: None })));"),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_ordered_membership_replay_uses_the_admitted_registry_selection(self):
+        law = "membership replay uses its ordered interval, fixed valid window and registry scope"
+        for original, replacement in (
+            (".filter_map(|key| membership.member(&key))", ""),
+            ("columns.len() == membership.arity", "columns.len() == 1"),
+            ("&& membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))", ""),
+            ("&& access.admits(visibility.and_then(|column| row.visibility_label(column))))",
+             "&& true)"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_submit_refusal_work_follows_the_admitted_attempt(self):
+        for law, original, replacement in (
+            ("submit work counts only reached guards and mutations",
+             "if let Some(work) = view.work { work.guard_checked(); }", ""),
+            ("submit work counts only reached guards and mutations",
+             "if let Some(work) = judged.work { work.mutation_checked(); }", ""),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()", "true"),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "&& attachment.adapter_scope(writer.epoch.0, pool).await.is_ok()", ""),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "!matches!(reason, Reason::ProtectedRowUnreadable(_) | Reason::Unauthorized(_))", "true"),
+            ("submit work is attached only to a refusal",
+             "mutation_checks: work.mutation_checks,", "mutation_checks: 0,"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
+
+    def test_recorded_answer_selection_and_custody(self):
+        for law, original, replacement in (
+            ("the held address authenticates the captured erasure dependencies",
+             "erasure: self.erasure.clone(),", "erasure: AnswerErasure::default(),"),
+            ("both custody routes bind the live evidence to the authenticated recipe or the indexed membership",
+             "Self::open_recorded(handle, body, recipe)?.into_live_witness(check_erasure)", "Ok((decode_recorded_body(body)?.0.witness, None))"),
+            ("the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership",
+             "check_erasure(&held.erasure)?;", ""),
+            ("the held interest dependency matches the presented cut and scoped erase premise and carries indexed membership",
+             "|| held.witness.footprint().memberships().next().is_none()", ""),
+            ("answer guards seal and open only replayable selections",
+             "Self::can_record(query) && selectors.all(|(family, membership)| {",
+             "Self::can_record(query) || selectors.all(|(family, membership)| {"),
+            ("answer guards seal and open only replayable selections",
+             "}) && dependencies.next().is_none()", "})"),
+            ("answer guards seal and open only replayable selections",
+             "let indexed = held.witness.footprint().memberships().next().is_some();", "let indexed = true;"),
+            ("answer guards seal and open only replayable selections",
+             "if held.recipe != recipe_digest(recipe)", "if false"),
+            ("the recorded body authenticates both its original address and its recorded position",
+             "if AnswerHandle::from_body(handle.position, body) != handle", "if false"),
+            ("answer guards seal and open only replayable selections",
+             "query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })",
+             "query.staged.is_empty()"),
+            ("the held address authenticates the captured erasure dependencies",
+             "AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes)",
+             "AnswerHandle::from_body(self.witness.cut().basis.position(), &recipe)"),
+            ("both custody routes bind the live evidence to the authenticated recipe or the indexed membership",
+             "Self::open_held_membership_witness(handle, body, check_erasure)?",
+             "decode_recorded_body(body)?.0.witness"),
+            ("the recorded body authenticates both its original address and its recorded position",
+             "if held.witness.cut().basis.position() != handle.position", "if false"),
+            ("hosted count redemption authenticates both tokens charges custody and checks their binding",
+             "RecordedAnswer::open_recorded(handle, &retained, &recipe)",
+             "RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)"),
+            ("the recorder authenticates the answer-purpose seal before decoding evidence",
+             "RecordedAnswer::open_recorded(handle, &held, &recipe)",
+             "RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &held), &held, &recipe)"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_held_answer_erase_premise_uses_admitted_dependencies(self):
+        for law, original, replacement in (
+            ("hosted answers gather erase dependencies while the answering cut and scope are held",
+             "RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;", "None;"),
+            ("the same held erasure premise applies to staged-free recipe registration",
+             "check_erasure(&self.erasure)?;", ""),
+            ("the family purge retires held ranges before recording settlement",
+             "|unit| closed_units.contains(&unit.0)", "|_| true"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_answer_ranges_omit_live_summary_values(self):
+        for law, original in (
+            ("answer guards retain candidate ranges without the live summary values", ".into_answer_ranges()"),
+            ("answer range projection drops summary values and retains original keys and clocks",
+             "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, ("",))
+
+    def test_embedded_held_answers_follow_the_answer_units(self):
+        for law, original, replacement in (
+            ("embedded held answers refuse a closure intersecting the admitted digests",
+             "held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;", ""),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "let erasure = answer.erasure().clone();", "let erasure = AnswerErasure::default();"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "scope, &component, input).await?;", "scope, query, answer).await?;"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "records.push(record.map(|record| self.hold_read_answer(record)).transpose()?);", "records.push(None);"),
+            ("embedded purge retires exactly the intersecting held answers",
+             ".retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));", ".clear();"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_held_answer_changes_uses_authenticated_and_charged_membership_evidence(self):
+        for law, original, replacement in (
+            ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
+             "charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;", ""),
+            ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
+             "let body = self.answers.redeem(handle).await?;", "let body = address;"),
+            ("a recipe-backed interest authenticates the recipe and opens the retained answer",
+             "Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?)", "Some(recipe)"),
+            ("a recipe-backed interest authenticates the recipe and opens the retained answer",
+             "charge.grow_to(charge.bytes().saturating_add(recipe.len().saturating_mul(4)))?;", ""),
+            ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
+             "interest.evidence.check_context(self.id, self.state.incarnation, scope)?;", ""),
+            ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
+             "erasure.check(|unit| erased.contains(unit), |_, _| false);", "Ok(());"),
+            ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
+             "admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,", "admission, &answer.handle, None, positioned, reservation, report,"),
+            ("a held answer enters the same positioned Changes witness index under its own authority",
+             "port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?", "port.admit_witness(admission, sealed, positioned, report).await?"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_held_count_contributor_admission_and_page_boundaries(self):
+        for law, original, mutants in (
+            ("count redemption binds its exact cut scope selection and replay",
+             "witness.check_context(cut.database_id(), incarnation, scope)", ("Ok(())",)),
+            ("count redemption binds its exact cut scope selection and replay",
+             "if !observation.same_count_selection(&replay)", ("if false",)),
+            ("count redemption binds its exact cut scope selection and replay",
+             "request.staged != recipe.staged || request.section_after != recipe.section_after", ("false",)),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "upper.is_none_or(|upper| key.as_slice() < upper)", ("true", "upper.is_none_or(|upper| key.as_slice() <= upper)")),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "observation.erasure().contains_version(&table_ref, &version)", ("true",)),
+            ("count contributor projection checks both fragment bounds and the admitted occurrence",
+             "selected.push((row.clone(), None));", ("selected.push((row.clone(), Some(staged_occurrence)));",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             "request.columns.contains(name)", ("true",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             ".take(PAGE_OCCURRENCES)", ("",)),
+            ("count contributor pages bound projected columns occurrences and bytes",
+             "if bytes.saturating_add(size) > PAGE_BYTES { break; }", ("if false { break; }",)),
+            ("hosted count redemption authenticates both tokens charges custody and checks their binding",
+             "&request.answer_recipe).await?;", ("&request.handle).await?;",)),
+            ("hosted count redemption checks erasure before the shared scoped page",
+             "head.fold().check_answer_erasure(observation.erasure())?;", ("",)),
+            ("embedded count redemption uses the same page and checks the family before delivery",
+             "observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;", ("",)),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, mutants)
+
+    def test_answer_guard_replays_signed_aggregate_page_boundaries(self):
+        for law, original, replacement in (
+            ("aggregate capture and replay evaluate the same bounded signed prefix page",
+             "read.first_counted_key(&remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
+            ("aggregate capture and replay evaluate the same bounded signed prefix page",
+             "let through = successor(next);", "let through = next.clone();"),
+            ("only an observation flagged by its matcher requests a signed comparison",
+             "let agrees = replays.request(key,", "let agrees = agree_without_read(key,"),
+            ("an aggregate page matches prefix changes independently of valid time",
+             "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
+            ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
+             "system_time: self.time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
+            ("single-head signed sections are read at the head's own predecessor position",
+             "return repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await;",
+             "return repaired_sections_at(resident.snapshot(), buffers, key, range, 0, Repair { memory, derivation }).await;"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_answer_guard_replays_text_from_the_signed_predecessor(self):
+        for law, original, replacement in (
+            ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
+             "RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),", "RankBoundary::Recorded(_) => window_without_cursor(),"),
+            ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
+             "text.score(source, &corpus, &query.staged, partition)?;", "Vec::new();"),
+            ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
+             "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
+            ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
+             "vec![Part { head: head.make_resident(std::slice::from_ref(&table)).await?, owns: None, anchors: None }]",
+             "vec![Part { head: head.clone(), owns: None, anchors: None }]"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_signed_answer_guard_replays_vector_and_fused_rank_evidence(self):
+        for law, original, replacement in (
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "Self::Recorded(cut) => query.vector_replay_rank(def, cut),", "Self::Recorded(cut) => query.vector_rank(def, cut, generation),"),
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "query.fuse_rank(cut, None, answers)",
+             "query.fuse_rank(cut, Some([0; 32]), answers)"),
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "for component in query.fuse_queries().expect(\"fusion has components\") {",
+             "for component in query.fuse_queries().expect(\"fusion has components\").take(1) {"),
+            ("a fused guard resumes at its original logical cursor",
+             "None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(),",
+             "None => RankedWindow::replay(RankOrder::Fused, cut.basis, None,"),
+            ("a router model or calibration change can reach a scoped ranked observation without changing rows",
+             "router_model_change(view, answer)?", "None"),
+            ("a router model or calibration change can reach a scoped ranked observation without changing rows",
+             "if selected && footprint.sections().any",
+             "if footprint.sections().any"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_temporal_signed_rank_replays_effective_slices_and_logical_boundaries(self):
+        for law, original, replacement in (
+            ("temporal ranked replay loads all admitted predecessor slices",
+             "let slices = if def.def.valid_time { usize::MAX } else { 1 };", "let slices = 1;"),
+            ("signed ranked continuations compare the valid start ahead of physical origin",
+             ".then_with(|| row.valid.from.cmp(&position.valid_from))", ""),
+            ("signed ranked continuations compare the valid start ahead of physical origin",
+             "(valid_from, version, ordinal)", "(version, ordinal, valid_from)"),
+            ("signed ranked continuations compare the valid start ahead of physical origin",
+             "(valid_from, version, ordinal)", "(valid_from, ordinal, version)"),
+            ("text scores each effective slice of a posting once",
+             "scores.entry((id, place, entry.version, slice))", "scores.entry((id, place, entry.version))"),
+            ("the signed candidate hydrates only its own valid slice in vector and text scoring",
+             "defined.def.valid_time.then_some(candidate.slice)", "None"),
+            ("the signed candidate hydrates only its own valid slice in vector and text scoring",
+             "passing.remove(&(partition, version, defined.def.valid_time.then_some(slice)))", "passing.remove(&(partition, version, None))"),
+            ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
+             "selection.with_members(members)", "selection.with_members([])"),
+            ("signed replay enumerates current family members through the selected place index ranges",
+             "seeks(view, &Index::Places.of(table), selection.family_ranges())?", "Vec::new()"),
+            ("a denied or deleted version still covers earlier valid slices during rank hydration",
+             "cover(&mut covered, lo, hi);", "let _ = (lo, hi);"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_typed_page_comparator_and_cut_intents(self):
+        for law, original, replacement in (
+            ("ranked window order and position exclusion share the full comparator",
+             "After::Version(position) => compare(position),",
+             "After::Version(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),"),
+            ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
+             "self.common().is_some_and(|previous| previous != cut)", "false"),
+            ("typed continuation batches keep agreement and ranked staleness as distinct decisions",
+             "if !matches!(self.0, Some(CursorCut::Ranked(_))) {", "if true {"),
+            ("adapter reduces every decoded cut before checking the exact selector",
+             "cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;",
+             "cuts.include(intent, None).map_err(|_| invalid(CUT_AGREEMENT))?;"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_unit_reads_never_fall_back_to_table_rows(self):
+        for law, original, replacement in (
+            ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
+             "let ranges = keys.map(|key| index::row_point(&key)).collect();", "let ranges = vec![index::whole_range()];"),
+            ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::Units(_))"),
+            ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
+             "lower = index::row_point(&index::units_key(unit, after)).1;", "lower = index::units_key(unit, after);"),
+            ("unit pages resume past the row key with a bounded index seek and point hydration (R75)",
+             "vec![(lower, upper.clone())], Some(wanted), budget", "vec![(lower, upper.clone())], None, budget"),
+            ("hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)",
+             "if !ordered_live {", "if true {"),
+            ("hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)",
+             "let mut keys = segment.binary_ids(lo, hi);", "let mut keys = segment.binary_ids(&[], &[]);"),
+            ("unlimited typed seeks resolve a bounded live prefix at a time (R75)",
+             "seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
+             "seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
+            ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
+             "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
+            ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
+             "if let Some(unit) = crate::read::query_unit(&self.query)", "if let Some(unit) = None"),
+        ):
+            self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
+
+    def test_a_placed_summary_is_certified_across_owners_and_held_past_the_inline_cap(self):
+        law = "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)"
+        for original, replacement in (
+            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
+            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
+            ("!selection.places.is_empty() || !selection.families.is_empty()", "true"),
+            ("!selection.places.is_empty() || !selection.families.is_empty()", "!selection.places.is_empty()"),
+            ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
+             "(indexed_members || exact_destinations) && speculative.is_none()"),
+            ("if (indexed_members || placed_summary || complete_aggregates[number]) && witness.is_none() && !recordable {",
+             "if indexed_members && witness.is_none() && !recordable {"),
+        ):
+            self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
+
+    def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
+        window = "a Rows window cannot materialize beyond the limit plus one block"
+        reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
+        for law, original, replacement in (
+            (window, "Self { unread: rows, unretained: rows, unexamined_history: rows }",
+             "Self { unread: usize::MAX, unretained: rows, unexamined_history: rows }"),
+            (reader, "allowance.read(1)?;", "let _ = allowance;"),
+            (reader, "allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
+            (reader, "allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
+            (reader, "allowance.retain()?;", "let _ = allowance;"),
+            (reader, "allowance.examine_history_header()?;", "let _ = allowance;"),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
+
+    def test_primary_row_page_stops_after_the_window_in_both_sources(self):
+        for law, original, replacement in (
+            ("primary Rows seek a bounded window after the storage key",
+             "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
+            ("primary Rows seek a bounded window after the storage key",
+             "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse)",
+             "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, None, reverse)"),
+            ("primary Rows seek a bounded window after the storage key",
+             "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
+             "Some(_) => erasure.add_units(&row, budget)?,"),
+            ("primary Rows seek a bounded window after the storage key",
+             "Self::Partial(cursor) => (Some(cursor), None),",
+             "Self::Partial(cursor) => (Some(cursor), Some(erasure)),"),
+            ("primary Rows seek a bounded window after the storage key",
+             "if !more_keys { return Ok(Self::Exhausted); }",
+             "if more_keys { return Ok(Self::Exhausted); }"),
+            ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
+             "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
+             "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted)"),
+            ("embedded primary Rows hydrate only the bounded ordered prefix",
+             ".take(remaining) {", ".take(usize::MAX) {"),
+            ("ordinary Rows selects a bounded row plan before the scalar read ranges",
+             "if matches!(operators[number], PageOperator::PrimaryRows) {", "if false {"),
+            ("ordinary Rows selects a bounded row plan before the scalar read ranges",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
+             "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::PrimaryRows)"),
+            ("recorded Rows carry their bounded erasure evidence without a second data seek",
+             "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {", "if access != RowAccess::Hidden {"),
+            ("recorded Rows carry their bounded erasure evidence without a second data seek",
+             "let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };",
+             "let erasure = answer.row_erasure.clone().unwrap_or_default();"),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
+
+    def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
+        for law, original, replacement in (
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "let cut = TimedCut { system_time: time, ..self.db.cut() };", "let cut = self.db.cut();"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "MemorySections::new(self.db, cut, self.scope, state, self.reflected, self.erased)",
+             "MemorySections::new(self.db, cut, self.scope, state, self.reflected, &no_erases)"),
+            ("embedded signed section replay applies the captured version mask",
+             "self.state.erased_events(self.erased)", "self.state.events().filter(|_| false)"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access)", "answer_without_replay()"),
+            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
+             "if !possible { return Ok(None); }", "if false { return Ok(None); }"),
+            ("only staged additions observed at the cut can expire out of the answer",
+             "|| corpus && self.query.predicate.valid.admits(&row.valid)", ""),
+            ("only staged additions observed at the cut can expire out of the answer",
+             "admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)",
+             "admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_embedded_total_replay_uses_current_cleared_members(self):
+        for law, original, replacement in (
+            ("embedded total replay admits carries only from current cleared members",
+             " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "\n                        && *at <= through", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "registry.visible(events, |event| event.erased(self.erased))",
+             "registry.visible(events, |_| false)"),
+            ("embedded total replay admits carries only from current cleared members",
+             "&& rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)", ""),
+            ("embedded total replay admits carries only from current cleared members",
+             "places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place))",
+             "places.into_iter()"),
+            ("embedded total replay admits carries only from current cleared members",
+             "self.reflected.grouped_carries_at(section, &prefix, through, until, width)?",
+             "self.reflected.grouped_carries_at(section, &prefix, Timestamp::MAX, until, width)?"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_signed_answer_guard_reads_every_sealed_place_set_before_replaying(self):
+        law = "signed comparison uses the current members from every sealed registry dependency"
+        for original, replacement in (
+            ("members.extend(places);", "let _ = places;"),
+            ("Some(places) => places,\n            None => {", "Some(_) => query.predicate.places.clone(),\n            None => {"),
+            ("membership, registry_rows.iter(), scope.for_table(label.is_some()), label,", "membership, registry_rows.iter(), RowAccess::All, label,"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
+        shell = "answer-guard"
+        for law, original, replacement in (
+            ("spatial replay scores admitted rows after applying the staged overlay",
+             "probe.row_score(row)", "Some(F64(0.0))"),
+            ("spatial observations compare logical positions and scores",
+             "(position.score, position.id.as_slice(), position.place.as_slice())",
+             "(position.score, position.id.as_slice(), &[])"),
+            ("vector replay uses the exact ranked scorer and keeps its candidate count",
+             "rank.add(row, &(), None)?;", ""),
+            ("vector replay uses the exact ranked scorer and keeps its candidate count",
+             "AnswerValue::ExactVector { rows, resume, examined: served.examined }", "AnswerValue::ExactVector { rows, resume, examined: 0 }"),
+            ("an approximate vector observation captures and replays only the scoped exact-flat path",
+             "|| matches!(access, RowAccess::Labels(_))", "|| true"),
+            ("an approximate vector observation captures and replays only the scoped exact-flat path",
+             "|| !Self::admits_vector_mode(&self.query, access)", ""),
+            ("an approximate vector observation captures and replays only the scoped exact-flat path",
+             "Answer::Nearest { page, served } if served.exact =>", "Answer::Nearest { page, served } =>"),
+            ("an approximate vector observation captures and replays only the scoped exact-flat path",
+             "recall, bound: served.bound, examined: served.examined", "recall, bound: served.bound, examined: 0"),
+            ("a spatial answer replay excludes the same logical cursor row",
+             "After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),",
+             "After::Row(position) => compare(position),"),
+            ("the recorder authenticates the answer-purpose seal before decoding evidence",
+             "tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await",
+             "Ok(sealed)"),
+            ("the recorder authenticates the answer-purpose seal before decoding evidence",
+             "tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await",
+             "Ok(recipe)"),
+            ("a stable signed dependency skips re-evaluation",
+             "if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {",
+             "if false {"),
+            ("a stable signed dependency skips re-evaluation",
+             " && !answer.staged_expired_at(time, access, label)", ""),
+            ("a total guard preserves the valid-time offset of a moving frame",
+             "=> frame.live_at,", "=> assigned,"),
+            ("a total guard preserves the valid-time offset of a moving frame",
+             "i128::from(live_at.0) - i128::from(frame.live_at.0)", "0"),
+            ("a total guard preserves the valid-time offset of a moving frame",
+             "&& valid.admits(&row.valid) && live(row)", "&& live(row)"),
+            ("a total guard compares both the signed contribution and admitted carries at the correct clocks",
+             "let live_at = self.clock_at_ordering(time);", "let live_at = time;"),
+            ("a total guard compares both the signed contribution and admitted carries at the correct clocks",
+             "carries(&key, Timestamp(window.to))?", "carries(&key, Timestamp::MAX)?"),
+            ("a total guard compares both the signed contribution and admitted carries at the correct clocks",
+             "let count = total::add_kept(total.count, kept)?;", "let count = total.count;"),
+            ("a total guard compares both the signed contribution and admitted carries at the correct clocks",
+             "Ok(digest(&answer)? == Some(self.digest)),", "Ok(true),"),
+            ("ordered replay reads only places in the current membership",
+             "places: places.clone(), families: BTreeSet::new(), filter: selection.row_filter().cloned()",
+             "places: places.clone(), families: query.predicate.families.clone(), filter: selection.row_filter().cloned()"),
+            ("ordered replay reads only places in the current membership",
+             "for membership in memberships {",
+             "for membership in memberships.take(1) {"),
+            ("section replay hydrates candidates before the residual filter",
+             "if answer.reads_ordered_candidates(&defined.def, access) {\n        selection.filter = None;\n    }", ""),
+            ("a partial row page witnesses the candidates remaining after its work bound",
+             "let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();",
+             "let ranges = bounds.iter().filter_map(|bound| bound.through(stop.suffix, stop.place, plan.reverse)).collect();"),
+            ("a partial row page witnesses the candidates remaining after its work bound",
+             "if !row_work.strict && candidates.peek().is_none() { break; }",
+             "if candidates.peek().is_none() { break; }"),
+            ("a partial row page witnesses the candidates remaining after its work bound",
+             "position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: stop.place.to_vec() },",
+             "position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: Vec::new() },"),
+            ("section replay and serving share the exclusive ordered cursor plan",
+             "plan.after_candidate(suffix.clone(), place.clone());", ""),
+            ("ordered section replay groups and caps candidates before filtering",
+             "if examined == SECTION_PAGE_WORK {\n                let (suffix, place) = previous",
+             "if false {\n                let (suffix, place) = previous"),
+            ("ordered total replay admits carries only from current cleared members",
+             " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
+            ("only a different logical answer conflicts after re-evaluation",
+             "Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))",
+             "Ok(conflict(true))"),
+            ("the recorded answer applies the same staged overlay at ordering",
+             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places)",
+             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), std::iter::empty(), &(), self.spans_places)"),
+            ("only staged additions observed at the cut can expire out of the answer",
+             "self.witness.cut().system_time, access, visibility", "time, access, visibility"),
+            ("a staged edit suppresses the committed timeline at that key",
+             "let committed = committed.filter(move |(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()));",
+             "let committed = committed;"),
+            ("staged additions obey the time and the reader's visibility",
+             "query.staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column)))",
+             "query.staged.additions(time.0).filter(move |_row| true"),
+            ("the typed answer codec round trips the opaque recorded answer",
+             "answer.recorded_answer.clone().unwrap_or_default(),", "Bytes::new(),"),
+            ("the typed answer codec round trips the opaque recorded answer",
+             "recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),", "recorded_answer: None,"),
+            ("an answer without sections rechecks writes only in admitted places and visibility",
+             "if access.admits_cell(label.and_then(|column| stored.get(column)))))",
+             "if true))"),
+            ("an answer without sections rechecks an admitted row that expires",
+             "if place_selection { return Some(Timestamp(expiry)); }",
+             "if place_selection { return None; }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_expiry_fold_moves_an_ended_count_in_the_same_record(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("a folded total keeps its live signed count across elapsed expiry",
+             "let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };",
+             "let expiry = image.expires().unwrap_or(i64::MAX);"),
+            ("a fold carries only the original event expired at ordering",
+             "view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time))",
+             "view.stored_row(table, &key)?"),
+            ("a fold carries only the original event expired at ordering",
+             "expiry_fold_projections(defined, view.time)", "expiry_fold_projections(defined, i64::MIN)"),
+            ("a record publishes the folded event once under its original logical place",
+             "table: table.clone(), generation, projection: *projection, place: place.clone(),",
+             "table: table.clone(), generation, projection: *projection, place: Vec::new(),"),
+            ("a record publishes the folded event once under its original logical place",
+             "None => meta.settle_kept_event(&identity, floor)?,",
+             "None => meta.keep_total_count(&identity.table, &identity.place, identity.projection, 1, floor)?,"),
+            ("an expiry fold authenticates the exact predecessor event before authoring an effect",
+             "if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)?",
+             "if false"),
+            ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
+             "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
+             "iid: event.iid.0, system_from: event.system_from.0, ordinal: 0,"),
+            ("a logged folded count exactly matches its submit frame",
+             "|| !effects_match || folded != applied_folds",
+             "|| !effects_match"),
+            ("a family resolution transfers only its current expired event into the same lowered effects",
+             ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
+             ".filter(|_| true)"),
+            ("a family resolution transfers only its current expired event into the same lowered effects",
+             "expired_put(&key, ended, at)?", "expired_put(&key, ended, Timestamp::MAX)?"),
+            ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
+             "cells::expiry(stored)?.filter(|expiry| *expiry <= at.0)",
+             "cells::expiry(stored)?"),
+            ("a family resolution transfers only its current expired event into the same lowered effects",
+             "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
+            ("the family resolution applies the carry at the assigned erase cut",
+             "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
+             "resolution_ops(view, &resolution.erase.units, now)?"),
+            ("the family resolution applies the carry at the assigned erase cut",
+             "candidate.execute_adapter(ops)?;",
+             "candidate.execute_adapter(Vec::new())?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_placed_signed_answers_replay_over_every_owner_at_the_pin(self):
+        """SHARD-v2 R38 (needs-batch-b2): a signed answer of a placed database replays over every owner at the pin, merged."""
+        shell = "answer-owners"
+        for law, original, mutants in (
+            ("a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)",
+             "None => return Ok(WitnessCheck::Invalid),\n            },", ("None => Vec::new(),\n            },",)),
+            ("a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)",
+             "observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission)",
+             ("observation.compare(head, buffers, &self.memory, admission)",)),
+            ("a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)",
+             "parts.push(held.retaining_places(|place| (owner.owns)(place))?);", ("parts.push(held);",)),
+            ("every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)",
+             "let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position,",
+             ("let held = repaired_sections_at(resident.snapshot(), buffers, key, range, owner.head.cut().basis.position(),",)),
+            ("a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)",
+             "held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });",
+             ("held.push(sections);",)),
+            ("a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)",
+             "Some((place, _)) => part.owns(place)?,", ("Some((place, _)) => true,",)),
+            ("a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)",
+             "self.parts.iter().find(|part| part.anchors(place).unwrap_or(false))", ("self.parts.first()",)),
+            ("a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)",
+             "if part.owns(&router.generation.id().scope.place)? { routers.push(router); }", ("routers.push(router);",)),
+            ("every owner is read at the one pinned position (SHARD-v2 R38)",
+             "repaired_sections_at(part.head.snapshot(), self.buffers, key, range, self.position,",
+             ("repaired_sections_at(part.head.snapshot(), self.buffers, key, range, part.head.cut().basis.position(),",)),
+            ("a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)",
+             "recorded_answers.push(recorded);",
+             ("recorded_answers.push(recorded.filter(|answer| local_sections || !answer.requires_local_signed_replay()));",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
+        shell = "bound-judge"
+        for law, original, replacement in (
+            ("unique prefix counts require signed coverage from every owner at their decision basis",
+             "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
+            ("unique conditions run on the selected arm after materializing its overlay",
+             "check_unique(&overlay, condition, mutation)", "Ok::<(), Refusal>(())"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "match check_unique(&overlay, tuple, 0) {", "match Ok::<(), Refusal>(()) {"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "if duplicate {\n            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);",
+             "if duplicate {\n            return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity, reclaims);"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "Err(cause) => return Err(cause.at(SubmitSite::Condition)),", "Err(cause) => return Err(cause),"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "for tuple in condition.unique_conditions() {", "for tuple in condition.unique_conditions().iter().take(1) {"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }", ""),
+            ("unique conditions clear the whole tuple domain before reading its signed count",
+             "overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;", ""),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_sub(0);"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "matches(&overlay.view.view.versions(table, key)?)", "matches(after)"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_add(0);"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "if count > 1 { return Err(Refusal::Duplicate", "if count > 2 { return Err(Refusal::Duplicate"),
+            ("a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant",
+             "ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal)",
+             "ordered_keys(&sections.read(), &range, ScanDirection::Forward, None)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_grouped_expiry_transfers_are_derived_from_the_authorized_predecessor(self):
+        for law, original, replacement in (
+            ("uncovered fields are fixed at the birth of their table generation",
+             "if uncovered_fields != &current.uncovered_fields => return Err(incompatible()),", "if false => return Err(incompatible()),"),
+            ("uncovered fields are fixed at the birth of their table generation",
+             "(_, Some(current)) => current.uncovered_fields.clone(),", "(_, Some(_)) => BTreeSet::new(),"),
+            ("the replayed definition row carries the coverage named by the ordered write",
+             "&stored.uncovered_fields != uncovered_fields", "false"),
+            ("an expiry transfer authenticates its group as well as its source version and deadline",
+             "event.group = expiry_group(&defined, projection, at, ended, &event)?;", "event.group = claim.group.clone();"),
+            ("an expiry prefix merges admitted grouped residue before narrowing its sums",
+             "grouped = grouped.add_expiry(&carry)?;", "let _ = carry;"),
+            ("live matching cancels an expiry retraction only at its authenticated transfer cut",
+             "meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))", "meta.kept_event_admitted_at(&identity).is_some()"),
+            ("live matching cancels an expiry retraction only at its authenticated transfer cut",
+             "meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))",
+             "meta.kept_event_admitted_at(&identity).is_some_and(|(time, _)| time == Timestamp(entry.time))"),
+            ("live matching cancels an expiry retraction only at its authenticated transfer cut",
+             "if !owned(&place) || !rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), &place) { return None; }",
+             "if !owned(&place) { return None; }"),
+        ):
+            self.check_rejected_replacements("expiry-folded-total", law, original, (replacement,))
+
+    def test_grouped_expiry_carries_preserve_admission_scope_and_wide_summaries(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "event.unexpired_at(ended_at.0)", "event.unexpired_at(at.0)"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "(event.version.system_from, event.version.version) >= (ended_at.0, event.ended_at)", "event.version.system_from >= ended_at.0"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "carry.projection() != event.projection", "false"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "is_some_and(|(place, _)| place == event.place)", "is_some_and(|_| true)"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "self.settle_kept(event, at, floor, |section|", "self.admit_without_settlement(event, at, floor, |section|"),
+            ("a grouped history compacts a whole ordered group strictly below the floor",
+             "!live_erase && at.0 < floor) {",
+             "!live_erase && at.0 <= floor) {"),
+            ("grouped expiry checkpoints preserve signed wide coefficients",
+             "summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec())", "summary.sums.iter().map(|_| vec![0; 32])"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             ".filter(|((_, _, at, _, _), _)| *at <= through)\n            .try_fold", ".try_fold"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             "if at.0 < valid_until {", "if at.0 <= valid_until {"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             ".filter(|((_, _, at, _, _), _)| *at <= through)\n            .try_fold",
+             ".filter(|((_, _, at, _, _), _)| at.0 <= through.0)\n            .try_fold"),
+            ("a fork inherits the grouped residues only through its parent's selected cut",
+             "grouped_expiry_carries: grouped_expiry_carries.through(selected),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_keyed_placed_erasure_mutants(self):
+        shell = "keyed-placed-erasure"
+        self.check_rejected_replacements(shell, "ordinary Changes seeks only the bounded writer phase of a routed commit",
+            "let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);",
+            ("let upper = receipts.len();",))
+
+    def test_generation_floor_mutants(self):
+        shell = "generation-floor"
+        for law, original, mutant in (
+            ("a generation publication expires at its exclusive cutoff",
+             "now < self.before", "now <= self.before"),
+            ("a wrapping unit requires live evidence naming its exact generation",
+             "current != Some(unit.generation)", "false"),
+            ("embedded adjudication checks the same generation evidence at its ordered time",
+             "lease.and_then(|lease| lease.at(time))", "None"),
+            ("the ordered generation decision uses a live clock observation",
+             "} else if request.has_generation_lease() {", "} else if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "a fork starts with the birth root's generation floors",
+            ".map(|child| child.with_generation_floors(&generation_floors.0))",
+            (".map(|child| child)",),
+        )
+        self.check_rejected_replacements(
+            shell, "a write below its current generation floor never commits",
+            "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if !floor.admits(unit.generation) {",
+            ("let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if false {",
+             "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if floor.admits(unit.generation) {"),
+        )
+        self.check_rejected_replacements(
+            shell, "the selected arm checks new wrapping units before staging a put",
+            "raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
+            ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
+        )
+        self.check_rejected_replacements(
+            shell, "the selected arm checks new wrapping units before staging a put",
+            "if let Write::Put { table, row } = &write && !table.is_legal_hold() {",
+            ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
+            occurrences=2,
+        )
+        append = "an accepted selected reaction appends even without row writes or results"
+        requires_append = (
+            "Mutation::Reaction(_) | Mutation::Fence(_) | "
+            "Mutation::SetGlobal { .. } | "
+            "Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,"
+        )
+        self.check_rejected_replacements(
+            shell, append, requires_append,
+            tuple(
+                f"{operation} => true, {requires_append.replace(operation + ' | ', '')}"
+                for operation in ("Mutation::Reaction(_)", "Mutation::AddOwnerCounter(_)")
+            ) + (
+                requires_append.replace(" | Mutation::SettleOwnerCounter(_) => false,", " => false, Mutation::SettleOwnerCounter(_) => true,"),
+            ),
+        )
+        self.check_rejected_replacements(
+            shell, append,
+            "&& ops.iter().all(may_validate_without_append)",
+            ("&& !ops.iter().any(|op| matches!(op, Mutation::Reaction(_)))",
+             "&& ops.iter().all(|_| true)"),
+        )
+        self.check_rejected_replacements(
+            shell, append,
+            "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {",
+            ("if writes.is_empty() && submit.unique_conditions().is_empty() {",),
+        )
+        self.check_rejected_replacements(
+            shell, "commit admission joins the local floor with the captured family purge",
+            ".including_purge(self.family_erasures.purged_generation(protection))",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "merging family purges keeps the highest generation closed for each protection",
+            "*closed = (*closed).max(generation);",
+            ("*closed = generation;", "*closed = (*closed).min(generation);"),
+        )
+        self.check_rejected_replacements(
+            shell, "the committed erase ledger restores the purged generations",
+            "erased.close_generations(&self.purged_generations);",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "an exact generation purge raises only that protection to its successor",
+            "self.raise(unit.protection, GenerationFloor::after(unit.generation));",
+            ("self.raise(unit.protection, GenerationFloor::AtLeast(unit.generation));",),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's generation floor never decreases",
+            "let raised = current.max(minimum);",
+            ("let raised = minimum;", "let raised = current.min(minimum);"),
+        )
+        self.check_rejected_replacements(
+            shell, "a fork starts with the birth root's generation floors",
+            ".with_generation_floors(&generation_floors.0)",
+            (".with_generation_floors(&Default::default())",),
+        )
+
+    def test_expiry_counts_only_compact_history_outside_retention(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("only expiry-folded counts are compacted at checkpoint",
+             "at.0 < floor && Projection::is_expiry_folded_count(&section.identity)", "at.0 < floor"),
+            ("compaction combines an exact count per place strictly below the floor",
+             "kept.range(start..end)", "kept.range(start..=end)"),
+            ("compaction combines an exact count per place strictly below the floor",
+             "kept.insert(newest, total);", "kept.insert(newest, total - 1);"),
+            ("checkpoint compaction uses the catalog's surviving read floor",
+             "head.compact_expiry_carries(next.root.fold.read_floor())", "head.compact_expiry_carries(head.head().system_time)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_capacity_conditions_share_the_unadorned_refusal(self):
+        shell = "capacity-refusal"
+        for law, original, replacement in (
+            ("an ordered range bound uses the shared fit or full refusal",
+             "if !self.count_at_most(range, cut.system_time)? {", "if false {"),
+            ("an ordered grouped bound uses the shared fit or full refusal",
+             "if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {", "if true {"),
+            ("the capacity refusal carries only the fit or full bit",
+             'Self::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")',
+             'Self::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), format!("Full at {range}"))'),
+            ("the pin quota only charges a new key and shares the capacity refusal",
+             "if count >= limit { return Err(Anomaly::capacity_exceeded()); }",
+             "if count > limit { return Err(Anomaly::capacity_exceeded()); }"),
+            ("the pin quota only charges a new key and shares the capacity refusal",
+             "None => admit_new_pin(pin, count, limit, witnessed),\n    }\n}",
+             "None => Ok(pin),\n    }\n}"),
+            ("the ordered pin fold charges only live keys",
+             "self.expire_pins(witnessed_lo);\n        let pin = fold_pin", "let pin = fold_pin"),
+            ("ordinary pins and cursor enrollments read keyed membership and count under the same witness",
+             "for (key, pin) in pins {\n        if pin.holds(witnessed) {", "for (key, pin) in pins {\n        if true {"),
+            ("ordinary pins and cursor enrollments read keyed membership and count under the same witness",
+             "None => admit_new_pin(pin, count, limit, witnessed),\n                // SHARD-v2 R62",
+             "None => Ok(pin),\n                // SHARD-v2 R62"),
+            ("the ordered cursor fold uses the same pin register",
+             "fold_cursor_pin(&name, pin, self.pins.iter(), limit, position, witnessed_lo)?",
+             "fold_cursor_pin(&name, pin, std::iter::empty(), limit, position, witnessed_lo)?"),
+            ("the register capacity backstop exposes the same pin refusal",
+             "None if retention.pins.len() > limits.pins => Err(Anomaly::capacity_exceeded()),",
+             "None if retention.pins.len() > limits.pins => Ok(()),"),
+            ("every affected constraint is cleared before a fit or full result",
+             "require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;", ""),
+            ("every affected constraint is cleared before a fit or full result",
+             "self.check_grouped_clearance(visibility)?;", ""),
+            ("a grouped constraint can narrow its domain only by equality on the governed label",
+             "rule.equals.get(&label.column)", "rule.equals.values().next()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
+        shell = "embedded-reservation"
+        for law, original, replacement in (
+            ("only a strictly earlier intersecting turn blocks a reserved attempt",
+             "own_turn.is_none_or(|own| sequence < own)", "own_turn.is_none_or(|own| sequence != own)"),
+            ("only a strictly earlier intersecting turn blocks a reserved attempt",
+             "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied))", "true"),
+            ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
+             "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
+            ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
+             "dependency.matcher(Use::Unchanged).commit(delta, invalidated || row_changed, |_, _| true, |_| true) == Effect::Recheck", "true"),
+            ("answer footprints come only from an authenticated observation of the conflicting submission",
+             "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
+            ("answer footprints come only from an authenticated observation of the conflicting submission",
+             "let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;",
+             "let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
+            ("answer footprints come only from an authenticated observation of the conflicting submission",
+             "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, guard, visibility.read_scope()),",
+             "self.id, principal, 0,\n                        self.reservation_footprint(request, guard, visibility.read_scope()),"),
+            ("the embedded conflict constructor keeps the deciding attempt identity and its guard footprint",
+             "Self { database, principal, incarnation, footprint, deciding: None }",
+             "Self { database, principal, incarnation, footprint: Ok(Vec::new()), deciding: None }"),
+            ("lapse is the earlier of the deadline and attempt lease",
+             "deadline.min(Timestamp(now.0.saturating_add(lease)))", "deadline"),
+            ("a lapsed ticket refuses before looking up an admitted turn",
+             "if ticket.lapse <= now { return Err(Refusal::Expired); }", ""),
+            ("the serving order boundary preserves the lapsed turn's expiry kind",
+             'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired))',
+             'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Conflict))'),
+            ("a deferred attempt publishes neither a receipt nor the candidate state",
+             "return Ok(OrderedDecision::Deferred { until });", ""),
+            ("a deferred attempt publishes neither a receipt nor the candidate state",
+             "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
+            ("a recorded retry precedes reservation admission",
+             "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
+            ("a recorded retry precedes reservation admission",
+             "return match self.submit_stamped(request, principal, visibility, time, cover, lease)",
+             "return match self.submit(request, principal, visibility, time)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_r94_global_expectations(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("a mismatched folded generation refuses the guard before staging (R87 R94)",
+             "view.view.global_generation(record) != Some(*generation)", ("false",)),
+            ("a selected named global emits a write at the decision (R87 R94)",
+             "emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });", ("drop(key);",)),
+            ("an empty named globals map writes no section (R87 R94 N1)",
+             "if !self.global_generations.is_empty() {", ("if true {",)),
+            ("the predecessor uses the line position immediately below the decision (R87 R94)",
+             "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r94_placed_global_guard_ordinal(self):
+        self.check_rejected_replacements(
+            "global-expectation", "the placed judge preserves the complete request guard ordinal (R94)",
+            "Some(index)\n    }\n\n\n    fn generation_floor",
+            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n\n    fn generation_floor",
+             "Some(0)\n    }\n\n\n    fn generation_floor"),
+        )
+
+    def test_r94_atomic_publication_globals(self):
+        shell = "global-expectation"
+        self.check_rejected_replacements(
+            shell, "a staged global mutation is restricted to the Home part (R94)",
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. }))",
+            ("Mutation::Erase(_)))",),
+        )
+        self.check_rejected_replacements(
+            shell, "the selected global shares the publication's transaction metadata and row effects (R94)",
+            "decided.metadata.set_globals(writes);", ("let _ = writes;",),
+        )
+
+    def test_r94_publication_global_premises(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("the shared judge refuses the wrong incarnation before the predecessor is judged (R94)",
+             "fence_gate.require_incarnation(adapter.fences.expected_incarnation)", ("fence_gate.require_incarnation(None)",)),
+            ("only incarnation-bound common global guards join a publication (R94)",
+             "part.require_expected_incarnation()?;\n        guards.extend_from_slice(&part.guards);",
+             ("guards.extend_from_slice(&part.guards);", "part.require_expected_incarnation()?;")),
+            ("the canonical part authenticates its required incarnation (R94)",
+             "expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),",
+             ("expected_incarnation: None,",)),
+            ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
+             "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
+            ("stage and publish send global expectations through the shared append envelope (R94)",
+             "terminal.get_or_insert_with(Default::default).expect_global.extend(expectations);",
+             ("let _ = expectations;",)),
+            ("even a conditionless staged fragment lowers all common expectations (R94)",
+             "let guards = lower_common_guards(request)?;", ("let guards = Vec::new();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r94_top_level_publish_preserves_the_terminal_envelope(self):
+        self.check_rejected_replacements(
+            "staged-publication", "hosted Publish bounds and admits the terminal part before queueing it with the manifest",
+            "publication_terminal(request.terminal, request.expect_global, target.expected_incarnation)",
+            ("request.terminal",),
+        )
+
+    def test_r94_held_global_generations(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("the retained projection uses the generation and incarnation at its cut (R94)",
+             "meta.global_generation_at(record, version)", ("meta.global_generation_at(record, meta.head().basis.version())",)),
+            ("the retained projection uses the generation and incarnation at its cut (R94)",
+             "marker: Version(meta.incarnation_at(version.0)),", ("marker: Version(meta.incarnation_at(meta.head().basis.position())),",)),
+            ("only unrestricted readers can project Home generations (R94)",
+             "if *authority.scope != ReaderScope::Unrestricted {", ("if false {",)),
+            ("the pool seal authenticates the complete evidence and selection (R94)",
+             "Sha256::digest(canonical.encode_to_vec())", ("Sha256::digest(cut.encode_to_vec())",)),
+            ("the pool seal authenticates the complete evidence and selection (R94)",
+             "|| cut.database_id != request.database_id || request.at.is_some_and(|at| at != cut.position)",
+             ("|| cut.database_id != request.database_id",)),
+            ("the projection is sealed and delivered under the bound scope (R94)",
+             "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok(reply)",
+             ("Ok(reply)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_escrow_parent_placement_and_legacy_refusal(self):
+        for shell, law, original, mutants in (
+            ("escrow-parent-placed", "home stages only its own bound deletes of a global definition (R87 §2.7.1)",
+             "definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)", ("definition_delete(base, effect).is_some_and(|_| false)",)),
+            ("bounds-parents-placed-iid", "the system definition places parent IIDs from creation (R87 §2.7.2)",
+             "def.place_by = Some(PlaceBy::place());", ("def.place_by = None;",)),
+            ("bounds-parents-placed-iid", "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)",
+             "return &BOUND_PARENT;", ("return &HOME;",)),
+            ("bounds-parents-placed-iid", "a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)",
+             "iid != event.iid) || event.iid.0[..4] != prefix", ("iid == event.iid) || event.iid.0[..4] != prefix",)),
+            ("bounds-parents-placed-iid", "a retained put refuses to replay without the authored placed IID (R87 §2.7.2)",
+             "if !tx.row_addresses().is_some_and(|addresses| addresses.has_keyed_iid(table, iid)) {", ("if false {",)),
+            ("bounds-parents-placed-iid", "opening checks the checkpoint before replaying its rows (R87 §2.7.2)",
+             "crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r123_publication_scoped_cover_mutants(self):
+        for law, original, mutants in (
+            ('R123 the mask opens and stores the authenticated cover',
+             'erased.record_custody_edep(*issuer.as_bytes(), position, dependency);', ('',)),
+            ('R123 a framed cover must match the admitted request after owner shaping',
+             'if self.custody_edep() != expected {', ('if false {',)),
+        ):
+            self.check_rejected_replacements("edep-publish-scoped-cover", law, original, mutants)
+
+    def test_r123_lifecycle_cover_mutants(self):
+        for law, original, mutants in (
+            ("R123 a fork or a successor joins the client cover at the new stream's first version",
+             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;',
+             ('let first = state.stream.version(first_lsn)?;',
+              'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;',
+              'let first = state.stream.version(first_lsn)?;\n                let first = Version(1);\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;')),
+            ('R123 a created database joins the optional cover at genesis',
+             'head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);', ('head.meta = Arc::new(meta);',)),
+            ('PO-1 the client-cover birth envelope is omitted when unenrolled',
+             'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
+        ):
+            self.check_rejected_replacements("edep-birth-stamp", law, original, mutants)
+
+    def test_r91_ordered_tuple_key(self):
+        for law, original, mutants in (
+            ("an ordered tuple encodes the place and indexed values (R87 §5)",
+             "let mut key = ordered_place(place);\n    for value in values {",
+             ("let mut key = Vec::new();\n    for value in values {",
+              "let mut key = ordered_place(place);\n    for value in values.into_iter().skip(1) {")),
+            ("equality seeks and row postings use the same tuple before the row identity (R87 §5)",
+             "let mut key = ordered_tuple_key(&row.place, values)?;",
+             ("let mut key = ordered_place(&row.place);",)),
+            ("unique counts seek the same tuple as equality reads (R87 §5)",
+             "let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
+             ("let prefix = place.clone();",)),
+        ):
+            self.check_rejected_replacements("ordered-tuple-key", law, original, mutants)
+
+    def test_placed_stage_parks_binding_checks_before_installing(self):
+        shell = "placed-stage-binding"
+        for law, original, mutant in (
+            ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
+             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
+             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
+            ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
+             "if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)",
+             "if let Some(location) = bindings.keys().next().copied()"),
+            ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
+             "binding_ref_index: Some(location.binding_ref_index),", "binding_ref_index: None,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r87_control_mark_header_time_is_sealed_but_is_not_a_batch(self):
+        shell = "control-header-time-cross-stream"
+        for law, original, mutants in (
+            ("HC3 an aligned fence counts only a committed batch",
+             "FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),",
+             ("FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Idle(time), .. }) => FenceTime::Batch(time.0),",)),
+            ("HC3 authenticates physically interleaved streams without a log-wide time order",
+             "    let start = first_batch.previous_last;",
+             ("    if openings.windows(2).any(|p| p[0].header.system_time() > p[1].header.system_time()) {\n"
+              "        return Err(malformed());\n"
+              "    }\n"
+              "    let start = first_batch.previous_last;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_dated_work_admission_mutants(self):
+        for law, original, mutant in (
+            ("the separate fixed expiry is bound to the exact authenticated request and issuance policy",
+             "expiry.identity != request || ", ""),
+            ("every selected unit needs affirmative evidence for its exact predecessor or original mint",
+             "*witnessed == predecessor", "true"),
+            ("local committed mint evidence cannot name the deciding position or later",
+             "admission.origin.basis.position() <= predecessor.position()",
+             "admission.origin.basis.position() <= decision.basis.position()"),
+            ("fresh work closes at the earlier fixed expiry and requires witnessed time",
+             "if lower >= admit_before", "if lower > admit_before"),
+            ("only first mints get a new expiry at the ordered stamp and class window",
+             "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
+            ("the transaction derives request and written units from the selected ordered effect",
+             "crate::log_entry::written_units(&self.effects).map(UnitDigest).collect();\n        let (admissions, admit_before)",
+             "crate::log_entry::written_units(&[]).map(UnitDigest).collect();\n        let (admissions, admit_before)"),
+        ):
+            self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))

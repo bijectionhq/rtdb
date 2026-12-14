@@ -1,0 +1,186 @@
+"""Mutation controls for the dependency shells checked against the pinned Logkeeper source."""
+
+from shell_gate import (
+    LOGKEEPER_FRAME_COMMITMENT, LOGKEEPER_RESTORABLE_FLOOR, LOGKEEPER_ROLL, LOGKEEPER_SEGMENT_CONTINUITY,
+    LOGKEEPER_UNBORN_RETIREMENT,
+)
+from shell_tests.base import ShellCase
+
+
+class LogkeeperShellTests(ShellCase):
+    def test_logkeeper_fence_counts_only_zone_matching_replies(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, changed in (
+            ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
+             ".is_none_or(|m| m.zone == zone)", ".is_none_or(|_| true)"),
+            ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
+             "r.state == PositionState::Fenced && r.certified(id, verifier)", "r.certified(id, verifier)"),
+            ("the member zone is checked before sending on both connections",
+             "certified(&lease, keeper, zone)?;\n                exchange(&lease, body)",
+             "exchange(&lease, body)"),
+            ("zone mismatch is a refused transport call",
+             "if *member != lease.session.zone => Err(TransportError::ZoneMismatch",
+             "if *member == lease.session.zone => Err(TransportError::ZoneMismatch"),
+            ("the TLS port checks the member and maps zone mismatch to unreachable",
+             "TransportError::ZoneMismatch { .. } => PortError::Unreachable",
+             "TransportError::ZoneMismatch { .. } => PortError::TimedOut"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-segment-continuity", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_SEGMENT_CONTINUITY,
+            )
+
+    def test_logkeeper_annex_settles_against_the_attempted_version_and_bytes(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, changed in (
+            ("the annex CAS returns the written version or a matching readback",
+             "if now.version >= current.version && now.annex == current.annex {",
+             "if now.version >= current.version {"),
+            ("a seal CAS carries the annex chosen by the envelope",
+             "annex: envelope.annex_over(&current.annex),",
+             "annex: current.annex.clone(),"),
+            ("Keep copies the predecessor annex and Set writes the digest-bound bytes",
+             "SealAnnex::Set(annex) => annex.clone(),", "SealAnnex::Set(_) => current.clone(),"),
+            ("the canonical envelope refuses changed parts under a pinned digest",
+             "if envelope.digest == digest {", "if true {"),
+            ("the canonical envelope refuses changed parts under a pinned digest",
+             "out.extend_from_slice(&control);", "out.extend_from_slice(&[0; 32]);"),
+            ("a seal runs once at its expected revision and reads back a lost CAS",
+             "let version = over(envelope.expected(), &current)?;",
+             "let version = over(current.version, &current)?;"),
+            ("a seal runs once at its expected revision and reads back a lost CAS",
+             "Ok(None) | Err(Refusal::Unreachable) => Err(WriteError::unknown(UnknownCause::Register)),",
+             "Ok(None) | Err(Refusal::Unreachable) => Err(lost_to(envelope.expected(), current).into()),"),
+            ("the move target uses the record identity and only Move changes its pool",
+             "let db = &current.db;", "let db = requested;"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-restorable-floor", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_RESTORABLE_FLOOR,
+            )
+
+    def test_logkeeper_birth_and_unborn_retirement_exclude_each_other(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, replacement in (
+            ("birth publishes the initial head by a create-only write",
+             "match self.put_head(&record, Condition::Absent, None).await? {",
+             "match self.put_head(&record, condition, None).await? {"),
+            ("unborn retirement occupies the same head key by a create-only write",
+             ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
+             ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
+            ("unborn retirement occupies the same head key by a create-only write",
+             "HeadSlot::RetiredUnborn(prior) if prior == receipt => CasOutcome::Won(prior),",
+             "HeadSlot::RetiredUnborn(prior) => CasOutcome::Won(prior),"),
+            ("the retirement receipt is derived from the child, feed key, reservation and decision at head version one",
+             "reservation: self.reservation, decision: self.decision, head_version: HeadVersion(1),",
+             "reservation: self.decision, decision: self.decision, head_version: HeadVersion(1),"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-unborn-retirement", law, original, (replacement,),
+                source=self.logkeeper, manifest=LOGKEEPER_UNBORN_RETIREMENT,
+            )
+
+    def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
+        if self.logkeeper is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, replacement in (
+            ("trim moves the original commitment before advancing the base",
+             "self.history.push_commit(record.plain_commit);", "self.history.push_commit([0; 32]);"),
+            ("trimmed and held commitments resolve at their original positions",
+             "low.checked_sub(self.genesis.base.0)", "low.checked_sub(self.base.0)"),
+            ("the signed leaf hashes the position and commitment",
+             "hash.update(at.0.to_be_bytes());", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-frame-commitment", law, original, (replacement,),
+                source=self.logkeeper, manifest=LOGKEEPER_FRAME_COMMITMENT,
+            )
+
+    def test_logkeeper_reseals_only_its_own_segment_and_reprepares_annex_moves(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for law, original, changed in (
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "if *current == segment.id => {}", "if true => {}"),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "if current.differs_only_by_annex(&head) =>", "if current.version > head.version =>"),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             ".rolling_from(segment.id)", ""),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "envelope = envelope.with_register_input(input.clone());", ""),
+            ("sixteen displaced reseals refuse Busy and consume the writer only after sending",
+             "for _ in 0..MAX_RESEAL_ATTEMPTS {", "loop {"),
+            ("sixteen displaced reseals refuse Busy and consume the writer only after sending",
+             "ResealRefusal::Retain(busy)", "ResealRefusal::Consume(busy)"),
+            ("writer reseal admits at most sixteen envelopes",
+             "pub const MAX_RESEAL_ATTEMPTS: usize = 16;", "pub const MAX_RESEAL_ATTEMPTS: usize = 17;"),
+            ("a roll must name the exact Hot predecessor segment",
+             "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(segment) => segment == from,",
+             "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(_) => true,"),
+            ("seal checks scope before reading and validates the recorded pool again on retry",
+             "self.heads.scoped_record(&current, next)?;", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+            )
+
+    def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        prepare = ("let (segment, signer, data_key) = self\n"
+                   "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
+                   "                    .await?;")
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await;"
+        self.check_rejected_replacements(
+            "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
+            prepare, (f"{cas}\n                {prepare}",), source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+        )
+
+    def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await"
+        self.check_rejected_replacements(
+            "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
+            cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
+            source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+        )
+
+    def test_logkeeper_counts_only_append_positions_on_its_writer_chain(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        append = "an append position matches the writer chain before the keeper can count toward its quorum"
+        member = "signed member positions honor the requested nonce and the certified zone"
+        for law, original, mutant in (
+            (append, "Some(&logkeeper_contract::ZERO_NONCE),", "None,"),
+            (append, "ends[index].chain == stamp.chain", "ends[index].last == *accepted"),
+            (append, "            answer = Err(PortError::Unreachable);", "            let _ = &answer;"),
+            (member, "&& nonce.is_none_or(|nonce| self.nonce == *nonce)", ""),
+            (member, "m.keeper == self.keeper && m.zone == zone", "m.keeper == self.keeper"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (mutant,),
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+            )
+
+    def test_logkeeper_certifies_its_own_fence_end(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        end = ".map(|(_, s)| s.accepted)\n            .max()"
+        verifies = "certificate.admits(segment, end, &chain, logkeeper_contract::Admit::Fenced, self.heads.verifier.as_ref())?;"
+        certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
+        move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
+        for law, original, changed in (
+            ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
+            ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
+            ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
+            ("the moved successor carries this attempt's certificate for its predecessor", move_certificate, move_certificate.replace("r.certificate", "other_certificate")),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+            )

@@ -1,0 +1,785 @@
+"""Mutation controls for the read shells (spec/read.allium): database reads, query operators and indexes."""
+
+from shell_tests.base import ShellCase
+
+
+class ReadShellTests(ShellCase):
+    def test_signed_slice_replacement_mutants(self):
+        geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
+        signs = "original retractions and surviving fragments carry the source image at the replacing position"
+        for law, original, mutant in (
+            (geometry, "from < replaced.1 && to > replaced.0", "from <= replaced.1 && to >= replaced.0"),
+            (signs, "Sign::Minus, &slices.asserted", "Sign::Minus, &ended"),
+            (signs, "Sign::Plus, &slices.surviving", "Sign::Plus, &version.remaining"),
+        ):
+            self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))
+
+    def test_place_census_reservation(self):
+        for law, original, mutants in (
+            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
+             "delta.get(&page.census.section).into_iter().flatten()",
+             ("delta.values().flatten()",)),
+            ("census reservation probes use the authenticated table generation and both passed interval bounds (R81)",
+             "&& &entry.key >= lower && (upper.is_empty() || &entry.key < upper)",
+             ("&& (upper.is_empty() || &entry.key < upper)", "&& &entry.key >= lower",
+              "&& &entry.key >= lower && (upper.is_empty() || &entry.key <= upper)")),
+            ("a census turn holds only in-range puts without predecessor occupancy and wholesale edits to its table (R81)",
+             "return wholesale || census_probes(page, delta).any(|probe| !occupied.contains(&probe));",
+             ("return true;", "return wholesale || census_probes(page, delta).next().is_some();", "return wholesale;")),
+            ("hosted ordering admits predecessor occupancy from the staged decision's basis before checking the reservation (R81)",
+             "open.snapshot(), buffers, probe.table, &probe.range(), cut.basis.position(), buffers.read_memory(),",
+             ("open.snapshot(), buffers, probe.table, &probe.range(), position, buffers.read_memory(),",
+              "base.snapshot(), buffers, probe.table, &probe.range(), cut.basis.position(), buffers.read_memory(),")),
+            ("embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)",
+             "if self.state.retains_occupancy(probe, self.head, &erased)",
+             ("if state.retains_occupancy(probe, position, &erased)",)),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
+    def test_place_census_requires_footprint_authority(self):
+        for law, original, replacement in (
+            ("Data checks footprint authority before routing a place census",
+             "self.admit(&admitted, &body.database, Right::ReadFootprint)?;", ""),
+            ("a place census checks both rights on its authenticated target before opening occupancy",
+             "RightSet::only(Right::Read).with(Right::ReadFootprint)", "RightSet::only(Right::ReadFootprint)"),
+            ("a place census checks both rights on its authenticated target before opening occupancy",
+             "capability.authorize_database(pool, attachment.database_id(), birth_key,\n",
+             "capability.authorize_database(pool, attachment.database_id(), &[],\n"),
+        ):
+            self.check_rejected_replacements("place-census", law, original, (replacement,))
+
+    def test_retained_place_census(self):
+        for law, original, mutants in (
+            ("every retained put contributes even when its table declares no indexes (R77)",
+             "if header.op == EventOp::Put {\n                let place = cells::event_binary",
+             ("if header.op == EventOp::Put && derives_images {\n                let place = cells::event_binary",)),
+            ("a filtered fork derives occupancy from all retained birth versions (R77)",
+             "let postings = occupancy_section(&events)?.into_entries();",
+             ("let postings = Vec::new();",)),
+            ("a census admits only retained versions at its cut under lineage erasure (R77)",
+             "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?",
+             ("entry.at >= cut", "entry.at <= cut && !hidden(erased, table, &entry.version)", "entry.at <= cut")),
+            ("an uncovered persisted occupancy run refuses the complete census (R77)",
+             "FileSection::Missing => return Err(uncovered()),",
+             ("FileSection::Missing => continue,",)),
+            ("the publication premise observes a place's first retained write after the census (R77)",
+             "Ok(count + u64::from(extent?.first > since))",
+             ("Ok(count + u64::from(extent?.last > since))", "Ok(count + u64::from(extent?.first >= since))", "Ok(count)")),
+            ("the ordered witnessed guard refuses newly occupied places over its predecessor (R77)",
+             "conflict: (new != 0).then_some(self.version)", ("conflict: None", "conflict: (new == 0).then_some(self.version)")),
+            ("an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)",
+             "&& premise.erasure == self.erasure", ("&& true",)),
+            ("an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)",
+             "if !self.admits(table, premise) {", ("if false {",)),
+            ("the durable single-owner guard uses the shared verdict and the ordered count (R77)",
+             "let judgment = predecessor.judge(&table, premise, since, |generation, since| {",
+             ("let judgment = bypass(&table, premise, since, |generation, since| {",)),
+            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
+             "delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);",
+             ("drop(posting);",)),
+            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
+             "let units = &row.units;\n            self.unit_keys.extend",
+             ("let units = &BTreeSet::<Vec<u8>>::new();\n            self.unit_keys.extend",)),
+            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
+             "EventOperation::Put(row) => Some(row),",
+             ("EventOperation::Put(_) => None,",)),
+            ("the embedded page uses the shared census at the retained cut (R77)",
+             "let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;",
+             ("let occupancy = self.state.occupancy_at(&request.table.table_ref(), window.range(), self.head, &erased)?;",)),
+            ("embedded occupancy masks closed units from indexed attachments (R77)",
+             "hidden.push(entry.version);", ("let _ = entry.version;",)),
+            ("the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)",
+             "let held = self.db.state.occupancy_at(table, &range, self.db.head, self.erased)?;",
+             ("let held = self.db.state.occupancy_at(table, &range, since, self.erased)?;",)),
+            ("the place premise uses complete indexed evidence at the prefetched predecessor (R77)",
+             "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, *since);",
+             ("return Ok(0);", "return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, self.cut.basis.position());")),
+            ("a continuation must name the same cut and retained selection (R77)",
+             "cursor.cut != cut || cursor.context != context", ("cursor.cut != cut", "cursor.context != context")),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
+    def test_held_place_census(self):
+        for law, original, mutants in (
+            ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",
+             "stamp.update(hold.opened.0.to_be_bytes());", ("stamp.update(hold.from.0.to_be_bytes());",)),
+            ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",
+             "cursor.cut.basis.version() > cut.version() || cursor.context != context",
+             ("cursor.context != context", "cursor.cut.basis.version() > cut.version()")),
+            ("the passed interval includes every admitted place through the last emitted key or the end of the range (R81)",
+             "let range = (self.range.0.clone(), upper);",
+             ("let range = (Vec::new(), upper);", "let range = (self.range.0.clone(), Vec::new());")),
+            ("the passed interval includes every admitted place through the last emitted key or the end of the range (R81)",
+             "let after = places.last().ok_or_else(PageToken::invalid)?.clone();",
+             ("let after = places.first().ok_or_else(PageToken::invalid)?.clone();",)),
+            ("the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)",
+             "held == Some(&premise.hold) && since >= premise.hold.from.0",
+             ("since >= premise.hold.from.0",)),
+            ("the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)",
+             "since >= premise.hold.from.0 && since <= self.version.0", ("since <= self.version.0",)),
+            ("the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)",
+             "since <= self.version.0 && self.admits(table, &premise.census)", ("self.admits(table, &premise.census)",)),
+            ("the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)",
+             "if !self.admits_range(table, premise, since, held) {", ("if false {",)),
+            ("the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)",
+             "has_new(&premise.range, generation, since)", ("has_new(&occupancy::after(None), generation, since)",)),
+            ("the census frontier never loses a smaller admitted place and merges the first version across runs (R81)",
+             "self.entries.pop_last();", ("self.entries.pop_first();",)),
+            ("the census frontier never loses a smaller admitted place and merges the first version across runs (R81)",
+             "*first = (*first).min(entry.at);", ("*first = (*first).max(entry.at);",)),
+            ("the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)",
+             "Self::new(limit.saturating_add(1))", ("Self::new(limit)",)),
+            ("the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)",
+             "if extent?.first > since", ("if extent?.last > since",)),
+            ("each held hosted continuation takes the confirmed head (R81)",
+             "if request.hold.is_some() {\n                            self.handle.confirm_head_read().await?;\n                            None",
+             ("if request.hold.is_some() {\n                            Some(cursor.cut.basis.position())",)),
+            ("opened hosted occupancy runs fill the frontier of the held window without an inventory stamp (R81)",
+             "census.held_window(resume.as_ref(), hold, limit)?",
+             ("census.window(resume.as_ref(), floor, inventory.finalize().into(), limit)?",)),
+            ("embedded held pages scan admitted versions at the fresh head (R81)",
+             "if hold.is_some() { self.head } else { cursor.cut.basis.position() }",
+             ("cursor.cut.basis.position()",)),
+            ("embedded ordered range judgment checks the held range under the admitted erase state (R81)",
+             "self.db.state.census_frontier(table, range, self.db.head, generation, self.erased, &mut frontier)?;",
+             ("self.db.state.census_frontier(table, &occupancy::after(None), self.db.head, generation, self.erased, &mut frontier)?;",
+              "self.db.state.census_frontier(table, range, since, generation, self.erased, &mut frontier)?;")),
+            ("the durable ordered range judgment reads the passed interval at the predecessor (R81)",
+             "&self.snapshot, self.storage, table, range, self.cut.basis.position(), &self.memory,",
+             ("&self.snapshot, self.storage, table, &rtdb_index::occupancy::after(None), self.cut.basis.position(), &self.memory,",
+              "&self.snapshot, self.storage, table, range, *since, &self.memory,")),
+            ("durable Submit and Publish supply the live enrollment and witnessed range to the shared judge (R81)",
+             "predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {",
+             ("predecessor.judge_range(&table, page, since, Some(&page.hold), |range, generation, since| {",)),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
+    def test_placed_place_census(self):
+        """R77 at N > 1: a placed census certifies every owner's cells and merges occupancy by cell custody."""
+        for law, original, mutants in (
+            ("the shared continuation commits to the erase state and retained inventory (R77)",
+             'stamp.update(self.erasure);\n        stamp.update(inventory);',
+             ('stamp.update(inventory);', 'stamp.update(self.erasure);')),
+        ):
+            self.check_rejected_replacements("place-census", law, original, mutants)
+
+    def test_change_feed_admission_mutants(self):
+        for law, original, mutant in (
+            ("only actual readable nonredacted events project stored admission",
+             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete)", "visible"),
+            ("the feed exposes exact admission only when the selected event remains visible",
+             "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
+            ("erased address markers never read stored admission",
+             "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
+            ("feed release decodes only canonical bounded admission bytes",
+             "if admission.encode_to_vec() != bytes {", "if false {"),
+            ("feed release decodes only canonical bounded admission bytes",
+             "open_admission_body(&admission)?;", ""),
+        ):
+            self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
+
+    def test_every_owner_read_is_admitted_under_the_committed_family_mask(self):
+        shell = "owner-family-admission"
+        for law, original, mutants in (
+            ("an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)",
+             "        masks.extend(own);\n", ("",)),
+            ("an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)",
+             "let mut masks = (**committed).clone();", ("let mut masks = (**own).clone();",)),
+            ("a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)",
+             "head.fold().admit_lineage_erasures(&self.masks).into()", ("head.clone()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "no read path of an owner consults a resolution gate (SHARD-v2 R52)",
+            "    head.fold().admit_lineage_erasures(&self.masks).into()",
+            ("    admission.require_resolved_at(head)?; head.fold().admit_lineage_erasures(&self.masks).into()",))
+        self.check_forbidden_replacements(
+            shell, "the aligned owner admission needs no resolution gate (SHARD-v2 R52)",
+            "    /// Admits the owner under the whole committed family mask",
+            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n    /// Admits the owner under the whole committed family mask",))
+
+    def test_a_purge_receipt_authenticates_the_mask_audited_over_retained_roots(self):
+        for law, original, mutants in (
+            ("a hosted receipt binds the audited mask from the committed ledger to its settled surfaces",
+             "if !evidence.audited_masks.contains(&family_mask_digest) {", ("if false {",)),
+            ("coverage under an earlier attachment rule cannot certify the current mask",
+             "let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };",
+             ("let covered = prior.covered.clone();",)),
+            ("coverage under an earlier attachment rule cannot certify the current mask",
+             "let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);",
+             ("let attested = true;",)),
+            ("the purge signature binds the mask digest after the physical settlement",
+             "put_bytes(&mut hash, &receipt.family_mask_digest);", ("",)),
+            ("the purge signature binds the retirement floor and digest",
+             "hash.update(retired.floor.to_be_bytes());", ("",)),
+            ("the purge signature binds the retirement floor and digest",
+             "put_bytes(&mut hash, &retired.digest);", ("",)),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, original, mutants)
+        self.check_rejected_replacements(
+            "owner-mask-fence",
+            "the family window classifies each member's retained roots and carries forward departed members",
+            "for catalog in plan.retained_catalogs(member).await? {",
+            ("for catalog in [Arc::clone(&member.catalog)] {",),
+        )
+
+    def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
+        gate = "check_erasure_pending(head, cut.basis, tables).await?;"
+        self.check_rejected_replacements(
+            "view-cache", "read admission selects the cut and checks erasure on the same head",
+            gate, (gate.replace("(head,", "(other_head,"), ""),
+        )
+
+    def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
+        for law, original, replacement in (
+            ("the mirror applies read admission to the same head that it returns",
+             "            Arc::new(mirrored)\n",
+             "            self.coalesced_head().await?\n"),
+            ("read admission resolves the cut on the same head",
+             "read_capture::admit(&admission.mask(&head), storage, at).await?",
+             "read_capture::admit(&admission.mask(&self.current_head().await?), storage, at).await?"),
+            ("an active query carries the captured head and its admission into its admitted read",
+             "Ok(HeldRead::from(self.placed.handle().admit_read(self.placed.files(), at).await?))",
+             "Ok(HeldRead::from(self.handle.admit_read(&self.storage, ReadSelector::latest()).await?))"),
+            ("a session write reads the admitted head and cut with every table resident",
+             "admitted.open_read(&head.all_tables()?).await.map(DatabaseRead::from)",
+             "admitted.open_read(&[]).await.map(DatabaseRead::from)"),
+            ("a query read carries the captured head and its admitted cut",
+             "AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)",
+             "AdmittedCut::from_basis(open(head, storage, selector).await?, None)"),
+            ("statement residency retains a typed read at the captured cut",
+             "&& cap < time",
+             "&& cap > time"),
+            ("the statement gives its typed read to Query",
+             "let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;",
+             "let capture = admitted.unloaded(Arc::clone(&self.storage))?;"),
+            ("the statement gives its typed read to Query",
+             "opened.cap_partitions(self.system_time_cap)?;",
+             "opened.cap_partitions(None)?;"),
+            ("the held query opens each admitted database over the stored tables its statement scans",
+             "catalog.read_view = Arc::default();",
+             ""),
+        ):
+            self.check_rejected_replacements("view-cache", law, original, (replacement,))
+
+    def test_serving_admits_pending_erasures_and_derives_statement_places(self):
+        shell = "sharded-serving"
+        for law, original, replacement in (
+            ("the read law checks pending erasures before it opens a table",
+             "    check_erasure_pending(head, cut.basis, tables).await?;\n", ""),
+            ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
+             "let places = if locality_column.is_none() {", "let places = if true {"),
+            ("the places of a statement are none where any scanned table's keys are unbounded",
+             "places.extend(keys.places()?.iter().copied());", "places.extend(keys.places().into_iter().flatten());"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_anchored_receipt_read_passes_session_admission(self):
+        shell = "view-cache"
+        read = "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session"
+        for law, original, replacement in (
+            (read, "let receipt = admitted.tx_status(request.key, anchor).await", "let receipt = database.tx_status(request.key, anchor).await"),
+            (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
+             "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
+            ("decoding a receipt anchor reads no database",
+             "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()",
+             "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose().and_then(resolve_place)"),
+            ("an admitted receipt read checks its attachment before and after the read",
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await?;\n        self.check_still_attached()?;",
+             ".tx_status(&key, anchor.as_ref(), ports.cancellation)\n            .await?;"),
+            ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
+             "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
+            ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",
+             "self.tx_status_at_via(key, namespace, place, route).await", "self.tx_status(key).await"),
+            ("the placed attachment routes a native anchored receipt read",
+             "self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await",
+             "self.handle.tx_status_anchored_via(key, namespace, anchor, None).await"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_placed_write_keeps_its_admission_and_routing(self):
+        shell = "view-cache"
+        self.check_rejected_replacements(
+            shell, "the Multi writer admits ordinary requests and submits them to its database under cancellation",
+            "cancellation.run_until_cancelled(self.0.placed.serve(async {\n            self.0.placed.transact(request).await\n        }))",
+            ("cancellation.run_until_cancelled(self.0.placed.transact(request))",))
+        self.check_rejected_replacements(
+            shell, "the placed attachment submits the admitted ordinary request with its routing authority",
+            "self.handle.transact_via(request, self.anchor_route()).await",
+            ("self.handle.transact_via(request, None).await",))
+
+    def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
+        shell = "owner-mask-fence"
+        for law, original, mutants in (
+            ("the issuer alone skips a claim only if no earlier claim named a family window",
+             "let has_claim = !alone || !earlier.is_empty();", ("let has_claim = !alone;",)),
+            ("the issuer alone skips a claim only if no earlier claim named a family window",
+             "let alone = members.iter().all(|member| member.database == issuer)", ("let alone = members.iter().any(|member| member.database == issuer)",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             "if self.retained_may_hold_units(&plan, member, units).await? {", ("if false {",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             "window.retired = earlier.iter().copied()", ("window.retired = std::iter::empty()",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             ".filter(|database| !window.holding.contains(database) && !window.clear.contains(database))", ("",)),
+            ("the family window classifies each member's retained roots and carries forward departed members",
+             "file.require_held_unit_evidence(table)?;\n                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units",
+             ("if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units",
+              "file.require_held_unit_evidence(table)?;\n                if rtdb_maintenance::unit_purge::may_hold_units",
+              "file.require_held_unit_evidence(table)?;\n                if units.is_empty() || false && rtdb_maintenance::unit_purge::may_hold_units")),
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
+             "window.staged = self.staged_holding(members, units).await?;", ("",)),
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
+             "if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {", ("if false {",)),
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
+             "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
+             ("if false {", "if page.iter().any(|payload| !held.contains(&payload.address)) {",
+              "if page.iter().any(|payload| payload.units.intersects(&closed)) {")),
+            ("a protected payload outside the member staging root blocks settlement only on an exact unit intersection",
+             "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
+             ("if page.iter().any(|payload| !held.contains(&payload.address)) {",
+              "if page.iter().any(|payload| !held.contains(&payload.address) && !payload.units.intersects(&closed)) {")),
+            ("a member owes a staged part or an unretired unheld payload carrying an erased unit",
+             "let held = root.protected_payloads(&reader).await?;", ("let held = records_of_every_payload;",)),
+            ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
+             "                if !window.staged.is_empty() {\n                    staged_pending.push((position, entry.erase_by));\n                }\n", ("",)),
+            ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
+             "return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,", ("let _ = (crate::errors::ERASE_STAGING_HELD,",)),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
+             "if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+             ("if rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+              "if false { return Ok(true); }")),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
+             "let Some(custody) = self.unit_custody() else { return Ok(false); };",
+             ("let Some(custody) = self.unit_custody() else { return Ok(true); };",)),
+            ("custody without units cannot be constructed: the set a custody record carries is non-empty by construction (SHARD-v2 R53, R37)",
+             "if units.is_empty() { None } else { Some(Self(units)) }", ("Some(Self(units))",)),
+            ("custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)",
+             "    pub units: ProtectedUnits,\n}", ("    pub units: Option<ProtectedUnits>,\n}",)),
+            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
+             "(units.len() == count).then(|| ProtectedUnits::new(units)).flatten()",
+             ("Some(ProtectedUnits::new(units)).flatten()",)),
+            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
+             "if *version != 2 {", ("if *version > 2 {",)),
+            ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
+             "if let Some(protected) = ProtectedUnits::new(units.clone()) {", ("if !units.is_empty() {",)),
+            ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
+             "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
+             ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),
+            ("a departed family member discharges only after exact disposal and regional lease expiry",
+             "receipt.lease_deadline.judge(now) == Verdict::Past", ("receipt.lease_deadline.judge(now) != Verdict::NotYet",)),
+            ("a departed family member discharges only after exact disposal and regional lease expiry",
+             "records.disposal_settled(database).await? else { return Ok(None) }", ("records.disposal_settled(database).await? else { continue }",)),
+            ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",
+             "progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;", ("",)),
+            ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
+             "if let Some(swept) = outcome.swept(pass, has_claim) {",
+             ("if let Some(swept) = outcome.swept(Uuid::new_v4().into_bytes(), has_claim) {",)),
+            ("a claimed pass with no work records completion only if it lost no pages (SHARD-v2 R53)",
+             "changed || (has_claim && self.lost.is_empty())",
+             ("changed", "changed || has_claim")),
+            ("the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53)",
+             ".write(issuer, position, &swept).await?;\n                marks.publish().await?;",
+             (".write(issuer, position, &swept).await?;",)),
+            ("a pass's work is attributed to the exact owners its own claim named (SHARD-v2 R53)",
+             "if let Some(owners) = self.rewrite_claims.get(pass) {", ("if let Some(owners) = self.rewrite_claims.values().next() {",)),
+            ("a claim without a work record is an unfinished rewrite (SHARD-v2 R53)",
+             "!self.swept_by_pass.contains_key(*pass)", ("self.swept_by_pass.contains_key(*pass)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_the_shard_layer_never_orders_ranked_results_and_applies_a_total_s_overflow_policy_once(self):
+        shell = "shard-ranked-merge"
+        fused = "Self::Fused => other.score.cmp(&score)"
+        for law, original, mutants in (
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),",
+             (".then_with(|| (table, id, place).cmp(&(other.table.as_ref(), other_id, other_place))),",
+              ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))).reverse(),",
+              ".then_with(|| (place, id).cmp(&(other_place, other_id))),")),
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             fused, ("Self::Fused => score.cmp(&other.score)",)),
+            ("the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)",
+             "Self::Fused => valid_from.cmp(&other.valid_from),",
+             ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),
+            ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
+             "if cursor.ranking != ranking {", ("if false {",)),
+            ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
+             'return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));',
+             ('return Err(stale("The ranked cursor no longer names this query, staged overlay and ranking"));',)),
+            ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
+             "finish(partial(read, ranges, window, now, sums), overflow)",
+             ("finish(partial(read, ranges, window, now, sums), Overflow::Clamp)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)",
+             "    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {",
+             ("    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {",
+              "    let _ = Overflow::Clamp;\n    ranges.iter().fold((WideSummary::zero(sums), ContributorDigest::default()), |(total, contributors), range| {")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
+        self.check_rejected_replacements(
+            "view-cache", "adapter erase requires the lifecycle role before calling it",
+            "let state = self.lifecycle()", ("let state = self.attachment()",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
+            "the catalog attachment.\nimpl WriteCall {",
+            ("the catalog attachment.\nimpl ReadCall {",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "erase records carry the writer seal type",
+            "  repeated bytes erasures = 7;", ("",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "erase records carry the writer seal type",
+            "  // An Exact seal always inlines the segment genesis.\n  SealEvidence sealed = 4;",
+            ("  // An Exact seal always inlines the segment genesis.\n",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "only a catalog write call can obtain the required lifecycle port",
+            "impl WriteCall {\n    /// The adapter's lifecycle verbs: only a catalog write call obtains them.\n    fn lifecycle",
+            ("impl ReadCall {\n    /// The adapter's lifecycle verbs: only a catalog write call obtains them.\n    fn lifecycle",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);",
+            ("pub struct AdapterLifecyclePort<'a>(pub &'a HostedDatabase);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "    async fn pin_feed(&self,",
+            ("    pub async fn pin_feed(&self,",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "    async fn erase_status(&self,",
+            ("    pub async fn erase_status(&self,",),
+        )
+
+    def test_statement_result_delivery_cannot_switch_query_cursors(self):
+        grant = "let grant = self.0.delivery_grant();"
+        self.check_rejected_replacements(
+            "view-cache", "the statement result cursor obtains the transport grant from its query cursor",
+            grant, (grant.replace("self.0", "other_cursor"),),
+        )
+
+    def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
+        self.check_rejected_replacements(
+            "view-cache", "an rtdb.v1 query finishes opening its first batch before constructing the response stream",
+            "let (opened, first) = self.open_first_batch(&call, request).await?;",
+            ("let (opened, first) = (todo!(), todo!());",),
+        )
+        self.check_forbidden_replacements(
+            "view-cache", "an rtdb.v1 query reopens the view inside the response stream",
+            "let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n",
+            ("let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n            let _reopened = service.open_first_batch(&call, proto::QueryRequest::default()).await?;\n",),
+        )
+
+    def test_writable_attachment_cannot_omit_its_writer_role(self):
+        accessor = "pub fn write(&self) -> WritePort<'_> { WritePort(self) }"
+        self.check_rejected_replacements(
+            "view-cache", "the attachment provides a concrete write port",
+            accessor, ("",),
+        )
+
+    def test_replica_delivery_has_no_default(self):
+        required = (
+            "async fn check_read_delivery(\n"
+            "        &self, generation: Option<u64>, cancellation: &CancellationToken,\n"
+            "    ) -> Result<()>;"
+        )
+        self.check_rejected_replacements(
+            "view-cache", "exact replica reads require an explicit delivery check",
+            required, (required.removesuffix(";") + " { Ok(()) }",),
+            control_id="view-cache/replica-delivery-has-no-default",
+        )
+
+    def test_replica_delivery_must_use_the_query_port(self):
+        self.check_rejected_replacements(
+            "view-cache", "the replica attachment forwards delivery to the placed database",
+            "self.placed().check_read_delivery(generation, cancellation).await", ("Ok(())",),
+            control_id="view-cache/replica-delivery-forwards-to-query-port",
+        )
+
+    def test_read_delivery_enters_writer_gate_before_releasing_plaintext(self):
+        self.check_rejected_replacements(
+            "view-cache", "read delivery enters the writer gate before releasing guarded plaintext",
+            "let admitted = self.enter()?;", ("let admitted = None;",),
+        )
+
+    def test_mirror_rejects_ignoring_either_source_of_drift(self):
+        journal = "!live.agrees_through(mirrored.committed_lsn)?"
+        ledger = "!mirrored.ledgers_unchanged().await?"
+        self.check_rejected_replacements(
+            "view-cache", "a mirrored head takes the confirmed path if the journal cannot agree through it",
+            f"if {journal} || {ledger} {{", (f"if {journal} {{", f"if {ledger} {{"),
+        )
+
+    def test_exact_mirror_rejects_stale_ledger_evidence(self):
+        self.check_rejected_replacements(
+            "view-cache", "mirror admission rejects an advanced captured ledger",
+            "return Ok(!marks.marked_past(&self.mark).await?);", ("return Ok(true);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the mirror checks every captured ledger against its live masking mark",
+            "let mark = self.read(Uuid::from_bytes(*db)).await?;",
+            ("let mark = self.leased(Uuid::from_bytes(*db)).await?;",
+             "let mark = MaskingMark { erase: *newest };"),
+        )
+
+    def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
+        confinement = "units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),"
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            confinement, (confinement.replace("founder", "db_id"),),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            "let protection = options.record_keys.protection(db_id, founder);",
+            ("let protection = options.record_keys.protection(db_id, db_id);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            "WriterCore::open(options, db_log, protection)",
+            ("WriterCore::open(options, db_log, unrelated_protection)",),
+        )
+
+    def test_residence_rejects_a_buffer_pool_over_another_store(self):
+        pool = "let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
+        self.check_rejected_replacements(
+            "view-cache", "the residence makes its buffer pool from its confined unit store",
+            pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_objects)"),),
+        )
+
+    def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
+        for law, original, replacement in (
+            ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
+             "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
+            ("opening a sealed changes reader confirms the hold before opening the closing root",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
+            ("opening a sealed reader refreshes erase and custody ledgers afresh",
+             ").await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             "database.install_committed(state);"),
+            ("cursors strictly below the pinned floor expire before reading history",
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
+             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
+            ("cursors strictly below the pinned floor expire before reading history",
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
+             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
+            ("erased puts and deletes are masked before projection and paging",
+             "StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::ErasedDelete,",
+             "StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::Delete,"),
+            ("erased puts and deletes are masked before projection and paging",
+             "StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,",
+             "StoredOperation::Redacted if disclose_redaction => AdapterChange::Delete,"),
+            ("erased puts and deletes are masked before projection and paging",
+             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
+             "if !matches!(change, AdapterChange::Erase { .. })"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;",
+             "let _ = (reader, &pool, id);"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "&request, self.sealed.pinned_floor().position)",
+             "&request, 0)"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "if request.after > terminal {",
+             "if request.after > terminal && false {"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "if current_pool != pool || current_scope != scope {",
+             "if false {"),
+            ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
+             "page.sealed = Some(exact_at(&sealed, &cut).await?);",
+             "let _ = &cut;"),
+            ("sealed change page validation requires an Exact seal with inline genesis for positive cuts",
+             "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
+             "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
+            ("production node attaches sealed changes reader from the configured writer storage",
+             "SealedChangesReader::new(pool.clone(), databases.opener().clone())",
+             "SealedChangesReader::new(pool.clone(), opener.clone())"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_indexed_sealed_changes_enforce_the_registry_frontier(self):
+        for law, original, replacement in (
+            ("the first changed registry cut stops before advancing the affirmative frontier",
+             "changed = Some(snapshot.pin);\n                break;",
+             "changed = Some(snapshot.pin);\n                through_cut = snapshot.pin.cut;\n                break;"),
+            ("indexed rows are projected only through the affirmed registry prefix",
+             "through: Some(window.through.basis.position()),",
+             "through: Some(target),"),
+            ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",
+             "previous_cut.position.checked_add(1) != Some(cut.position)",
+             "previous_cut.position > cut.position"),
+            ("embedded indexed sealed changes share the window and project only its affirmative prefix",
+             "Some(window.through.basis.position()),",
+             "Some(through),"),
+            ("hosted registry windows use the retained floor and restore bound before opening the registry",
+             "false, Some(through), min_floor, None).await?",
+             "false, Some(through), 0, None).await?"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_terminal_seals_require_a_parked_head_with_merged_history(self):
+        for law, original, mutants in (
+            ("a terminal seal certifies merged home history at the parked version it seals",
+             "self.seats.require_parked_home_history(db, expected_version).await?;",
+             ("let _ = expected_version;", "self.seats.require_parked_home_history(db, expected_version + 1).await?;")),
+            ("terminal certification checks the exact Cold head and refuses any outside history",
+             "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
+             ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),
+            ("terminal certification checks the exact Cold head and refuses any outside history",
+             "if !folded.holds_full_history() {",
+             ("if false {",)),
+            ("terminal certification checks the exact Cold head and refuses any outside history",
+             "folded.holds_full_history()",
+             ("true",)),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, mutants)
+
+    def test_placed_indexed_sealed_changes_certify_home_history(self):
+        self.check_rejected_replacements(
+            "sealed-changes", "Indexed sealed changes check that Home holds the complete history",
+            "    certify_home_history(head)?;\n    let through = match", ("    let through = match",),
+        )
+        self.check_rejected_replacements(
+            "sealed-changes", "every registry cut of a sealed window is read from home's sections after home's history is certified",
+            "    super::adapter_changes::certify_home_history(head)?;\n", ("",),
+        )
+        self.check_rejected_replacements(
+            "sealed-changes", "an aligned head holds the full history without a retired admission",
+            "!self.meta.placed()", ("true",),
+        )
+
+    def test_sorted_run_stops_only_when_the_bound_cutoff_says_its_prefix_precedes_the_bound(self):
+        decision = "Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))"
+        self.check_rejected_replacements(
+            "sort-cutoff", "a sorted run stops only when the bound cutoff says its prefix precedes the bound",
+            decision, (
+                "Ok(bound.precedes(&key, Iid::MIN))",
+                "Ok(order == bound_cutoff::Comparison::Less || row_iid.is_some())",
+                "Ok(true)",
+            ),
+        )
+        self.check_forbidden_replacements(
+            "sort-cutoff", "a cutoff decision outside the bound cutoff",
+            decision, (
+                "Ok(bound.precedes(&key, Iid::from_slice(&[0; 16])?))",
+                "Ok(direction.compare_key(&key, bound.key()).is_le())",
+            ),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the run consults its cutoff row only when the bound cutoff admits it",
+            "if !bound_cutoff::consults(", ("if false && !bound_cutoff::consults(", "if !consults("),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "only an _iid tail the bound cutoff accepts breaks key ties",
+            "if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {",
+            ("if !is_iid {", "if !bound_cutoff::iid_tie(direction.descending, direction.descending, is_iid) {"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "a sorted run stops early only when its prefix precedes the remaining bound",
+            "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?",
+            ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?)"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
+            "let bound = rank.term_bound(offset, frequency, length);",
+            ("let bound = rank.term_bound(offset, 1, length);", "let bound = rank.term_bound(offset, frequency, 1);"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
+            "partition.text_scorer.and_then(|scorer| scorer.for_ranking())",
+            ("partition.text_scorer.and_then(|scorer| Arc::new(rtdb_text::score::Scorer::new("
+             "scorer.query().clone(), rtdb_text::score::Statistics::Unit)).for_ranking())",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the shared text kernel pads the weighted contribution for a conservative bound",
+            "contribution(idf, self.average, maximum_frequency, minimum_length) * (1.0 + 16.0 * f64::EPSILON)",
+            ("contribution(idf, self.average, maximum_frequency, minimum_length)",),
+        )
+
+    def test_embedded_submit_dispatches_authenticated_census_premises(self):
+        law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
+        for original in (
+            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;",
+            "return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+            "return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);",
+        ):
+            self.check_rejected_replacements("place-census", law, original, ("return Ok(None);",))
+
+    def test_held_answer_lifetime_and_authentication(self):
+        self.check_rejected_replacements(
+            "view-cache", "the cell captures the buffer pool of the same residence as the writer",
+            "let buffers = writes.buffers();", ("let buffers = another_residence();",),
+        )
+        for law, original, mutants in (
+            ("an answer handle from before the admitted erase mask is invalid",
+             "if view.head.check_answer_erasure(answer.erasure()).is_err() {", ("if false {",)),
+            ("the family purge retires held ranges before recording settlement",
+             ".purge_matching(self.storage.object_retirement(), |body| {", ("",)),
+            ("the family purge retires held ranges before recording settlement",
+             "SpaceId::catalog(cut.basis.database)", ("SpaceId::catalog(issuer.into())",)),
+            ("the family purge retires held ranges before recording settlement",
+             "RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(true); };",
+             ("RecordedAnswer::recorded_erasure_for_purge(body)? else { return Ok(false); };",)),
+            ("recognized obsolete held-image evidence retires, and malformed current evidence is refused",
+             "if held.reads_held_images() { return Ok(None); }",
+             ("if held.reads_held_images() { return Err(AnswerReadToken::invalid()); }",)),
+            ("recognized obsolete held-image evidence retires, and malformed current evidence is refused",
+             "return Self::recorded_erasure(body).map(Some);", ("return Ok(None);",)),
+            ("recognized obsolete held-image evidence retires, and malformed current evidence is refused",
+             "    if recorded_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }\n", ("",)),
+            ("the answer token is bounded by the fixed handle and has a distinct replay purpose",
+             "const MAX_BYTES: usize = AnswerHandle::WIDTH;", ("const MAX_BYTES: usize = 16 * 1024;",)),
+            ("the database publishes the held ranges and seals only their authenticated address",
+             "let handle = self.answers.hold(handle, body).await?;", ("drop(body);",)),
+            ("the database publishes the held ranges and seals only their authenticated address",
+             "seal_read_token::<AnswerReadToken>(&handle.to_bytes())", ("seal_read_token::<AnswerReadToken>(&body)",)),
+            ("an absent held address lapses as an invalid read witness",
+             "self.find(handle).await?.ok_or_else(AnswerReadToken::invalid)", ("Ok(self.find(handle).await?.unwrap_or_default())",)),
+            ("history collection preserves only held addresses in retained cuts",
+             "self.retire(retirement, |position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(retirement, |position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("answer-guard", law, original, mutants)
+
+    def test_r94_named_global_stream(self):
+        shell = "named-global-stream"
+        for law, original, mutant in (
+            ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
+             "let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;", "let page = todo!();"),
+            ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
+             "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
+            ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
+             "index.global_generations.rewind(rtdb_value::coord::Version(position));", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_scalar_trace_characterization_preserves_its_observations(self):
+        for law, original, mutant in (
+            ("the result matrix distinguishes a null-only equality from nullable Boolean OR",
+             '("SELECT NULL IN (1)", Layout::NULL, vec![Value::Null])',
+             '("SELECT NULL IN (1)", Layout::NULLABLE_BOOL, vec![Value::Null])'),
+            ("the page-width characterization compares the two typed errors",
+             "[(1, DIVISION_BY_ZERO), (2, OVERFLOW_ERROR)]",
+             "[(1, DIVISION_BY_ZERO), (2, DIVISION_BY_ZERO)]"),
+            ("the finite-list characterization observes candidate construction across the length boundary",
+             '("1,2,3,4,5,6,7,8", Duration::from_secs(1))',
+             '("1,2,3,4,5,6,7,8", Duration::ZERO)'),
+            ("the entropy control observes one membership draw and two cloned-equality draws",
+             "[(once, true, 1), (twice, false, 2)]", "[(once, true, 1), (twice, true, 1)]"),
+            ("a prepared null-only membership is described as OID 25 before bind and execute",
+             "assert_eq!(i32::from_be_bytes(description[10..14].try_into().unwrap()), 25);",
+             "assert_eq!(i32::from_be_bytes(description[10..14].try_into().unwrap()), 16);"),
+            ("signature comparison refuses a Boolean execution schema against the null-only expectation",
+             "PgSignature::admits_logical(&[PgType::Null], &boolean).unwrap_err();",
+             "PgSignature::admits_logical(&[], &boolean).unwrap_err();"),
+            ("the oracle records a row frontier and a column-major counterexample",
+             "observe (firstRoot ++ overflow ++ division) ≠ observe (firstRoot ++ division ++ overflow)",
+             "observe (firstRoot ++ overflow ++ division) = observe (firstRoot ++ division ++ overflow)"),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, (mutant,))

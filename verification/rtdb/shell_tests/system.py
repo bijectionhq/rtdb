@@ -1,0 +1,368 @@
+"""Mutation controls for the workspace-wide shells (spec/rtdb.allium): values, wire schemas, manifests and releases."""
+
+from pathlib import Path
+import tempfile
+
+from gate import ROOT
+from shell_gate import REPOSITORY, RULES, SourceTree, check_shell
+from shell_tests.base import ShellCase
+
+
+class SystemShellTests(ShellCase):
+    def test_authz_release_notes_mutants(self):
+        for law, original, mutant in (
+            ("the release notes identify the tenant cutover and closed legacy births",
+             "have no tenant fact and stay closed after upgrade.",
+             "remain open after upgrade."),
+            ("the release notes record the deny-by-default operator contract",
+             "`/metrics` and `/system/*` require authentication",
+             "`/metrics` and `/system/*` are accessible without credentials"),
+        ):
+            self.check_rejected_replacements("authz-release-notes", law, original, (mutant,))
+
+    def test_write_admission_evidence_mutants(self):
+        for law, original, mutant in (
+            ("every recorded position has a positive epoch and exact nonzero coordinates",
+             "source == [0; 32] || incarnation == [0; 16]", "incarnation == [0; 16]"),
+            ("an opaque tag is distinct from typed authority provenance",
+             "pub client_tag: Option<ClientAdmissionTag>,", "pub client_tag: Option<PermitProvenance>,"),
+            ("proved and named origins keep their own authority evidence",
+             "encode_actor(local, v1::Proof::Named), Kind::DevelopmentRuleId", "encode_actor(local, v1::Proof::Proved), Kind::DevelopmentRuleId"),
+            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
+             "fixed(&position.incarnation)?", "[1; 16]"),
+            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
+             "wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?", "None"),
+            ("only the exact realm may open a candidate for use",
+             "opened.provenance.require_realm(realm)?;", ""),
+        ):
+            self.check_rejected_replacements("authz-write-admission-evidence", law, original, (mutant,))
+
+    def test_client_admission_contract_mutants(self):
+        for law, original, mutant in (
+            ("reject unsupported tag versions", "if version != Self::VERSION {", "if false {"),
+            ("reject oversized tags before retaining bytes", "if payload.len() > Self::MAX_BYTES {", "if false {"),
+            ("preserve all accepted payload bytes", "Ok(Self(payload.to_vec()))", "Ok(Self(Vec::new()))"),
+            ("encode the accepted bytes verbatim", "payload: tag.payload().to_vec()", "payload: Vec::new()"),
+            ("authority and tag have separate output fields", "PermitProvenance provenance = 1;", "ClientAdmissionTag provenance = 1;"),
+            ("the authority-refusal responses are definite after handoff",
+             "        | Reason::RetryBirthRebound(_)\n        | Reason::ReactionAuthorityRevoked(_)\n        | Reason::PublicationAbandoned(_)",
+             "        | Reason::PublicationAbandoned(_)"),
+        ):
+            self.check_rejected_replacements("authz-client-admission", law, original, (mutant,))
+
+    def test_signed_member_actor_mutants(self):
+        for law, original, mutant in (
+            ("the signed member actor replaces the retired unqualified principal field",
+             'reserved "principal";', 'bytes principal = 1;'),
+            ("delegated actor decoding requires the proved arm and checks the realm",
+             "wire.proof != i32::from(v1::Proof::Proved)", "wire.proof == i32::from(v1::Proof::Unspecified)"),
+            ("member admission commits actor and grant under new signature and probe domains",
+             '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
+            ("the issuing node copies only the authenticated actor after checking the proved leaf key",
+             "admitted.origin().proof.key() != Some(capability.subject_key())", "false"),
+            ("the receiver verifies the pool proof before binding the holder and stable member key",
+             "&& capability.tenant_member_key() != Some(*key_digest)", "&& false"),
+            ("descendant probes sign the same admitted actor as family pages",
+             "admission: Some(admission),", "admission: None,"),
+        ):
+            self.check_rejected_replacements("authz-member-actor", law, original, (mutant,))
+
+    def test_terraform_cell_output_cannot_name_a_deleted_ram_association(self):
+        manifest = RULES / "terraform-outputs.json"
+        sources = {
+            path.relative_to(ROOT): REPOSITORY.read(path)
+            for path in REPOSITORY.paths(["aws/terraform/rtdb-cell/*.tf"])
+        }
+        outputs = Path("aws/terraform/rtdb-cell/outputs.tf")
+        members = Path("aws/terraform/rtdb-cell/members.tf")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / outputs.parent).mkdir(parents=True)
+            for path, source in sources.items():
+                (root / path).write_text(source)
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
+            for path, original, replacement, undeclared in (
+                (outputs, "aws_ram_principal_association.member_ou,",
+                 "aws_ram_principal_association.member,", "aws_ram_principal_association.member"),
+                (members, 'resource "aws_ram_principal_association" "member_ou"',
+                 'resource "aws_ram_principal_association" "renamed"', "aws_ram_principal_association.member_ou"),
+            ):
+                with self.subTest(path=path):
+                    self.assertIn(original, sources[path])
+                    (root / path).write_text(sources[path].replace(original, replacement))
+                    failures = check_shell(SourceTree(root), manifest)
+                    self.assertEqual(len(failures), 1)
+                    self.assertTrue(failures[0].endswith(f"output pool_contract references undeclared {undeclared}"))
+                    (root / path).write_text(sources[path])
+
+    def test_terraform_output_checks_interpolation_in_its_own_module(self):
+        manifest = RULES / "terraform-outputs.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "terraform"
+            sibling = module / "other"
+            sibling.mkdir(parents=True)
+            (module / "outputs.tf").write_text('''output "example" {
+  description = "Documentation example: stale_type.old"
+  value = "${sample_type.item.name}"
+}
+''')
+            declaration = 'resource "sample_type" "item" {}\n'
+            (sibling / "main.tf").write_text(declaration)
+            self.assertEqual(check_shell(SourceTree(root), manifest), [
+                "terraform/outputs.tf:3: terraform-outputs: output example references undeclared sample_type.item"
+            ])
+            (module / "main.tf").write_text(declaration)
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
+
+    def test_aws_and_logkeeper_default_https_features_are_forbidden_in_every_manifest(self):
+        manifest = RULES / "aws-sdk-https.json"
+        sdk = "an AWS SDK default HTTPS connector"
+        logkeeper = "the Logkeeper default-https feature"
+        workspace = (
+            '[workspace.dependencies]\n'
+            'aws-sdk-s3 = { version = "1", default-features = false }\n'
+            'keeper-wire = { package = "logkeeper-net", version = "1", default-features = false }\n'
+        )
+        for path, source, law in (
+            ("Cargo.toml", workspace.replace('false }', 'false, features = ["default-https-client"] }', 1), sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naws-sdk-s3 = { workspace = true, features = ["default-https-client"] }\n', sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naliased = { package = "aws-sdk-s3", version = "1" }\n', sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naliased = { package = "aws-config", version = "1", default-features = false }\n'
+             '[features]\nhttps = ["aliased?/client-hyper"]\n', sdk),
+            ("rust/crates/outbound/Cargo.toml", '[package]\nname = "rtdb-outbound"\n'
+             '[dependencies]\naws-sdk-s3 = { workspace = true, features = ["legacy-https-client"] }\n', sdk),
+            ("bench/probe/Cargo.toml", '[target.\'cfg(unix)\'.build-dependencies]\naws-sdk-s3 = "1"\n', sdk),
+            ("Cargo.toml", workspace.replace('package = "logkeeper-net", version = "1", default-features = false',
+             'package = "logkeeper-net", version = "1", default-features = false, features = ["default-https"]'), logkeeper),
+            ("rust/crates/log/Cargo.toml", '[dev-dependencies]\nkeeper-wire = { workspace = true, features = ["default-https"] }\n', logkeeper),
+            ("entirely/new/workspace/Cargo.toml", '[dependencies]\nkeeper = { package = "logkeeper-net", version = "1", optional = true }\n'
+             '[features]\ncloud = ["keeper?/default-https"]\n', logkeeper),
+            ("bench/probe/Cargo.toml", '[package]\nworkspace = ".."\n'
+             '[dependencies]\nnetworker.workspace = true\n[features]\ncloud = ["networker/default-https"]\n', logkeeper),
+        ):
+            with self.subTest(path=path, source=source), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "Cargo.toml").write_text(workspace)
+                (root / "bench").mkdir()
+                (root / "bench/Cargo.toml").write_text('[workspace.dependencies]\nnetworker = { package = "logkeeper-net", version = "1" }\n')
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
+                driver = root / path
+                driver.parent.mkdir(parents=True, exist_ok=True)
+                driver.write_text(source)
+                self.assertTrue(any(f"{path}: {manifest.stem}: forbidden {law}" in failure
+                                    for failure in check_shell(SourceTree(root), manifest)))
+
+    def test_executable_credentials_and_ambient_logkeeper_aws_are_forbidden_in_every_manifest(self):
+        manifest = RULES / "aws-sdk-https.json"
+        for path, source, law in (
+            ("Cargo.toml", '[workspace.dependencies]\naws-config = { version = "1", default-features = false, '
+             'features = ["rt-tokio", "credentials-process"] }\n', "the aws-config executable credential source"),
+            ("rust/crates/deploy/Cargo.toml", '[dependencies]\nlogkeeper-net = { workspace = true, features = ["s3", "aws-env"] }\n',
+             "the Logkeeper ambient AWS configuration"),
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "Cargo.toml").write_text('[workspace.dependencies]\naws-config = { version = "1", default-features = false }\n')
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
+                driver = root / path
+                driver.parent.mkdir(parents=True, exist_ok=True)
+                driver.write_text(source)
+                self.assertTrue(any(f"{path}:1: {manifest.stem}: forbidden {law}" in failure
+                                    or f"{path}:2: {manifest.stem}: forbidden {law}" in failure
+                                    for failure in check_shell(SourceTree(root), manifest)))
+
+    def test_the_manifest_shell_allows_logkeeper_s3_with_injected_transport(self):
+        manifest = RULES / "aws-sdk-https.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text(
+                '[dependencies]\nlogkeeper-net = { version = "1", features = ["s3"] }\n'
+                'helper = { version = "1", features = ["default-https"] }\n'
+                'aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio"] }\n'
+            )
+            self.assertEqual(check_shell(SourceTree(root), manifest), [])
+
+    def test_an_escrowed_bound_held_in_rows_conserves_and_refuses_only_after_a_reclaim_at_one_cut(self):
+        shell = "escrow-bounds"
+        conserve = "a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)"
+        spent = "spent never expires: a fold, at lease end or in a reclaim, returns the headroom and keeps what the owner spent (SHARD-v2 R59)"
+        leased = "headroom is leased: past its lease, or lent under a higher maximum, it cannot be spent (SHARD-v2 R59)"
+        reclaim = "a spend refuses only after a reclaim of every other owner's headroom at one cut (SHARD-v2 R59)"
+        complete = "a reclaim that did not read every block the parent lists is incomplete and refuses nothing (SHARD-v2 R59)"
+        refund = "a refund or a credit is never refused: it moves spent back into headroom (SHARD-v2 R59)"
+        lower = "lowering the maximum takes what it can from free and owes the rest as debt (SHARD-v2 R59)"
+        debt = "what comes back to the parent pays the debt first (SHARD-v2 R59)"
+        half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
+        for law, original, mutants in (
+            (conserve, "self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))",
+             ("self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) <= self.max.checked_add(self.debt))",
+              "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)")),
+            (conserve, "try_fold(0u64, |sum, granted| sum.checked_add(*granted))",
+             ("try_fold(0u64, |_, granted| Some(*granted))",)),
+            (spent, "let back = block.headroom;\n        block.headroom = 0;",
+             ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
+            (leased, "if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }",
+             ("if self.lent_under <= max { self.headroom } else { 0 }", "if now < self.lease_until { self.headroom } else { 0 }")),
+            (reclaim, "if owners.is_empty() {\n            return past_full(", ("if true {\n            return past_full(", "if false {\n            return past_full(")),
+            (complete, "if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }", ("Ok(back)",)),
+            (refund, "if delta <= 0 {\n            let back = self.spent.min(delta.unsigned_abs());",
+             ("if delta < 0 {\n            let back = self.spent.min(delta.unsigned_abs());", "if false {\n            let back = self.spent.min(delta.unsigned_abs());")),
+            (lower, "self.debt = self.debt.saturating_add(cut - taken);", ("self.debt = self.debt;",)),
+            (debt, "let paid = amount.min(self.debt);", ("let paid = 0;",)),
+            (half, "let amount = need.max(parent.free / 2).min(parent.free);",
+             ("let amount = parent.free;", "let amount = need.max(parent.free).min(parent.free);")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_sql_queries_filter_and_decisions_refuse_unreadable_versions(self):
+        for shell, law, original, replacement in (
+            ("queries-filter", "read settings require the supplied scope",
+             "reader_scope, delivery_guard: None,", "reader_scope: rtdb_value::labels::ReaderScope::Unrestricted, delivery_guard: None,"),
+            ("queries-filter", "detached query construction passes the supplied scope",
+             "ReadSettings::at(current_time, timezone, reader_scope), memory, options, parent_cancellation, parent_cancellation",
+             "ReadSettings::at(current_time, timezone, rtdb_value::labels::ReaderScope::Unrestricted), memory, options, parent_cancellation, parent_cancellation"),
+            ("queries-filter", "empty-partition feed delivery takes the admitted scope",
+             "                    self.reader_scope().clone(),", "                    ReaderScope::Unrestricted,"),
+            ("queries-filter", "held wire statements compare the admitted database before catalog opening",
+             "if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }", ""),
+            ("queries-filter", "plain attached queries use the authorized scope",
+             "let settings = basis.read_settings(authority.reader_scope().clone(), Some(guard));",
+             "let settings = basis.read_settings(principal.reader_scope(database), Some(guard));"),
+            ("queries-filter", "a plain query filters a hidden winning version",
+             "Self::Query(scope) => Ok(scope.for_table(governed).admits(label)),",
+             "Self::Query(_) => Ok(true),"),
+            ("queries-filter", "a plain query skips a hidden winner before emitting its row",
+             "if !visible {\n                    return Ok(());\n                }", ""),
+            ("queries-filter", "restricted table reads use the partition visibility resolver",
+             "let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;",
+             "let accelerate = scan.nullness.is_empty() && !database.is_shared();"),
+            ("decisions-refuse", "a decision refuses a hidden winning version",
+             "Self::Decision(visibility) => visibility.require(governed, label).map(|()| true),",
+             "Self::Decision(_) => Ok(false),"),
+            ("decisions-refuse", "SQL mutation resolution opens decision reads",
+             "ReadSettings::at(time, timezone, visibility.clone()),", "ReadSettings::at(time, timezone, visibility.read_scope().clone()),"),
+            ("decisions-refuse", "a restricted decision inspects winners before content pruning",
+             "self.visibility.requires_inspection() || columns.has_redacted_assertions()", "columns.has_redacted_assertions()"),
+            ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
+             "let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));",
+             "let settings = basis.read_settings(principal.reader_scope(database).for_decision(), Some(guard));"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_d5_wire_and_scalar_register_mutants(self):
+        for shell, law, original, mutant in (
+            ("edep-wire-cutover", "D5 SubmitRequest retires 26 and carries 27",
+             "optional uint64 custody_edep = 27;", "uint64 custody_edep = 27;"),
+            ("edep-wire-cutover", "D5 RestoreRequest retires 7 and carries 8",
+             "optional uint64 custody_edep = 8;", "optional uint64 custody_edep = 7;"),
+            ("edep-wire-cutover", "D5 admits only matching cut and dependency openings",
+             "if opening.is_some_and(|expected| actual != expected) {", "if false {"),
+            ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
+             'reserved "edep_floor_unwitnessed";', ""),
+            ("edep-upper-bound", "D5 records first presence and only strict increases",
+             "if self.0.last().is_some_and(|(_, held)| *held >= stamp) {", "if self.0.last().is_some_and(|(_, held)| *held == stamp) {"),
+            ("edep-upper-bound", "D5 checkpoint validates both coordinate and dependency order",
+             "*at >= version || *held >= stamp", "*at >= version"),
+            ("edep-upper-bound", "D5 trim retains the predecessor at the floor",
+             "drain(..through - 1);", "drain(..through);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        for assertion in (
+            "assert_eq!(a.max(None), a);",
+            "assert_eq!(a.max(a), a);",
+            "assert_eq!(a.max(b), b.max(a));",
+            "assert!(a <= a.max(b));",
+            "assert_eq!(a.max(b).max(c), a.max(b.max(c)));",
+            "assert!(b > c || a.max(b) <= a.max(c));",
+        ):
+            self.check_rejected_replacements(
+                "edep-upper-bound", "D5 scalar maximum has identity, is associative and is monotone", assertion, ("",))
+
+    def test_r87_floor_receipt_names_the_binding_clamp(self):
+        shell = "floor-receipt-names-xact-and-tie-clamps"
+        for law, original, mutants in (
+            ("The signed reply preserves the original ask and effective target",
+             "raised_to: raise.raised_to,", ("raised_to: raise.requested,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_owner_page_handoff_and_time_sources(self):
+        for shell, law, original, mutants in (
+            ("owner-page-time-three-valued", "OP4 owner page time has presence and leaves the ordinary certificate tag unchanged",
+             "optional sint64 time_micros = 4;\n  CutCertificate certificate = 5;",
+             ("sint64 time_micros = 4;\n  CutCertificate certificate = 5;",)),
+            ("owner-page-time-three-valued", "OP4 wire progress matches the verified epoch and time before raising client state",
+             "if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {",
+             ("if progress.epoch != complete.epoch {", "if progress.time.map(|time| time.0) != complete.time_micros {")),
+            ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
+             "rtdb_log::checked_head(log, head)?;\n            Ok(*end)",
+             ("Ok(*end)", "rtdb_log::checked_head(log, head)?;\n            Ok(Lsn(0))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_retired_due_admission_precedes_queue_mutants(self):
+        shell = "s3e-typed-refusals"
+        admission = (
+            "        match work.marker.kind {\n"
+            "            DueKind::RowDeadline => {\n"
+            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
+            "                    row_payload(&work.marker, &payload)?;\n"
+            "                }\n"
+            "            }\n"
+            "            DueKind::AfterErase => {\n"
+            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
+            "                    after_erase_payload(&work.marker, &payload)?;\n"
+            "                }\n"
+            "            }\n"
+            "            _ => {}\n"
+            "        }\n"
+        )
+        relocation = "        if split && timers.relocate(work).await? {\n            return Ok(());\n        }\n"
+        self.check_rejected_replacements(
+            shell, "The runner checks retired payloads for this invitation before relocation or retiming",
+            admission + relocation, (relocation, relocation + admission),
+        )
+        for law, original, mutant in (
+            ("Retired erase jobs refuse during queue selection",
+             "        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }\n", ""),
+            ("Retired erase jobs refuse during queue selection",
+             "        if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }\n", ""),
+            ("Rebuild conditionally removes retired time-index entries and continues",
+             "code = %crate::errors::EXTENSION_UNSUPPORTED, %key", "code = %crate::errors::DUE_KEY, %key"),
+            ("Rebuild conditionally removes retired time-index entries and continues",
+             "&& self.store.delete_tagged(key, &tag).await?", "&& true"),
+            ("Rebuild conditionally removes retired time-index entries and continues",
+             "                    DueSelection::Retired { .. } => {",
+             "                    DueSelection::Retired { .. } => return Err(invalid_key(key)),\n                    _ => {"),
+            ("Paged repair advances using durable keys and keeps admitted work",
+             "        for key in &keys {\n            work.extend(DueWork::select(pool, shard, key)?.ready());\n        }",
+             "        for key in &keys {\n            work.push(DueWork::select(pool, shard, key)?.ready().ok_or_else(|| invalid_key(key))?);\n        }"),
+            ("Paged repair advances using durable keys and keeps admitted work",
+             "let through = keys.last().filter(|_| keys.len() == REPAIR_PAGE)\n            .map(|key| DueRepairCursor { key: key.clone(), revision: value.revision });",
+             "let through = None;"),
+            ("A retired-only repair page advances within the same range revision",
+             "cursor.as_ref().is_some_and(|cursor| cursor.revision != value.revision)\n            && earliest",
+             "earliest"),
+            ("A retired-only repair page advances within the same range revision",
+             "cursor.as_ref().is_some_and(|cursor| cursor.revision != value.revision)",
+             "cursor.is_some()"),
+            ("Range refresh keeps the first admitted deadline",
+             "if let Some(work) = DueWork::select(pool, shard, key)?.ready() {\n                    return Ok(Some(work.marker.at));\n                }",
+             "return Ok(DueWork::select(pool, shard, key)?.ready().map(|work| work.marker.at));"),
+            ("A decoded row deadline and erase follow-up must pass Home admission",
+             "    row_deadlines::require_home_target(timer.target)?;\n", ""),
+            ("A decoded row deadline and erase follow-up must pass Home admission",
+             ".ok_or_else(extension_required)?;", ".unwrap_or_else(|| default_after);"),
+            ("The admission payload belongs to the generation later compared by the claim",
+             "            .filter(|entry| entry.generation == work.generation)\n", ""),
+            ("Every explicit retired row target refuses even when it names owner zero",
+             "    if !target.is_unsharded() {", "    if matches!(target, crate::due::DueTarget::Shard(1..)) {"),
+            ("Direct row fire refuses the target before publishing a fire",
+             "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
+            ("Fired-index verification refuses a retired target before standing or forgetting",
+             "        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
+            ("Only Home router retirement and condemned rewrites decode as executable erase invitations",
+             "if !owner.is_unsharded() || placed != 0 {", "if placed != 0 {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))

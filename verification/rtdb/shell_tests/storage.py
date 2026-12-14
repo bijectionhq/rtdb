@@ -1,0 +1,335 @@
+"""Mutation controls for the storage shells (spec/storage.allium): unit store, keys and object stores."""
+
+from shell_tests.base import ShellCase
+
+
+class StorageShellTests(ShellCase):
+    def test_hold_lease_protocol_mutants(self):
+        """\u00a72.10-H-d (H.8, H.12, H.16.1, H.18, H.19 G1, G2, G5, G11, U1, U2, U5): each law of the lease protocol rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-lease-settle', 'HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)',
+             'fence_seen >= instance.added_at && through.0 >= sent_through.0',
+             ('fence_seen == instance.added_at && through.0 >= sent_through.0', 'through.0 >= sent_through.0', 'fence_seen >= instance.added_at',
+              # H.19 G1: case (c) requires the current generation (starves under slot churn)
+              'fence_seen >= slot.gating_gen && through.0 >= sent_through.0',
+              # H.19 G1: fence_seen compared with another instance's added_at
+              'fence_seen >= other.added_at && through.0 >= sent_through.0')),
+            ('hold-lease-before-fence', 'HG3 an Opening lease settles only under the fixed-tenure rule (\u00a72.10-H.8)',
+             'Some(HoldLeaseState::Opening { .. }) => false,', ('Some(HoldLeaseState::Opening { .. }) => true,',)),
+            ('hold-lease-settle', 'HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)',
+             'if after != before {', ('if true {',)),
+            ('hold-lease-settle', 'HC2 every instance has a fresh nonce compared in full (\u00a72.10-H.12)',
+             'instance: *Uuid::new_v4().as_bytes() }', ('instance: [0; 16] }',)),
+            ('hold-lease-settle', 'HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)',
+             'HoldLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,', ('HoldLeaseState::Open { .. } => None,',)),
+            ('hold-lease-settle', 'HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)',
+             '.filter(|instance| self.ancestors.contains(&instance.identity.issuer))', ('.filter(|_| true)',)),
+            ('hold-lease-settle', 'H.19 U2 a lease opens over a lower epoch in any state and never over a newer tenure',
+             'Some((lease, _)) if lease.epoch > self.epoch => return Err(fenced()),', ('Some((lease, _)) if lease.epoch < self.epoch => return Err(fenced()),',)),
+            ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
+             'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
+            ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
+             'rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0', ('base.value.recorded()',)),
+            ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
+             'let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<HoldLease> = None;',)),
+            ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
+             'let slot = SlotRecord::current(&self.store, self.family).await?;', ('let slot = SlotRecord::default();',)),
+            ('root-publication-exclusive', 'HG6 a Publishing instance is removed only after its mark is visible (\u00a72.10-H.19 U5)',
+             'if marked < position {', ('if false {',)),
+            ('root-publication-exclusive', 'H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)',
+             'if let Some(standing) = slot.instances.iter().find(|instance| instance.is_hold()) {',
+             ('if let Some(standing) = slot.instances.iter().find(|instance| false) {', 'if let Some(standing) = None::<&FenceInstance> {')),
+            ('root-publication-exclusive', 'H.16.1 a Publishing instance gates every unit',
+             'HeldUnits::All => gating.all = true,', ('HeldUnits::All => (),',)),
+            ('root-publication-exclusive', "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added",
+             'let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();', ('let mut pending: Vec<Uuid> = vec![issuer];',)),
+            ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
+             'draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));', ('draining.clear();',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hold_orchestration_switch_mutants(self):
+        """\u00a72.10-H-f (H.2, H.15.3-H.15.9, H.19 G2, G3, G4, U6): each law rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-fence-cas-binds-decision', "HC2 Granted{v} is reached only from Captured, by the instance's own identity (§2.10-H.2.3)",
+             '|phase| *phase == FencePhase::Captured, FencePhase::Granted { v }',
+             ('|_| true, FencePhase::Granted { v }',)),
+            ('hold-fence-cas-binds-decision', "HC2 a turn's close never removes a Granted{v} instance (§2.10-H.2.2, H.2.3)",
+             '                && matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured)));',
+             ('                && true));',)),
+            ('hold-fence-ticket-follows', "H.15.4 the instance's ticket is updated by CAS, below Granted only (§2.10-H.15.4)",
+             'instance.ticket = Some(ticket);',
+             ('let _ = ticket;',)),
+            ('hold-capture-remote-seat', 'H.15.9 each member is read under its own record protection (§2.10-H.15.9)',
+             'self.record_keys.protection(member, family),',
+             ('self.record_keys.protection(self.database, family),',)),
+            ('hold-sibling-issuers', 'G3 a hold becomes its publication by its full identity, never by v alone (§2.10-H.19 G3, G4)',
+             'instance.identity == self.identity && from(&instance.phase)',
+             ('from(&instance.phase)',)),
+            ('hold-sibling-issuers', 'U6 a hold of another issuer queues the request once, with no gating change (§2.10-H.19 U6)',
+             'if foreign && !queued {',
+             ('if false {',)),
+            ('hold-sibling-issuers', 'U6 a create is admitted only while the queue is empty or headed by this request (§2.10-H.19 U6)',
+             '&& !head.is_create(issuer, request)',
+             ('&& false',)),
+            ('hold-sibling-issuers', 'U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (§2.10-H.19 U6)',
+             'HoldEligibility::ExpiresAt(deadline) if now_micros >= deadline => {',
+             ('HoldEligibility::ExpiresAt(deadline) if now_micros < deadline => {',)),
+            ('hold-sibling-issuers', 'ordinary queue progress is part of the slot CAS for a hold create',
+             'slot.advance_hold_queue(now_micros(), Some((issuer, request)))',
+             ('false',)),
+            ('hold-fork-issuer-commits', 'G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2)',
+             'self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',
+             ('if !self.family_ancestors().is_empty() { return Ok(None); }\n        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;',)),
+            ('hold-fork-issuer-commits', "G2 a fork issuer's members are those of the family lineage the slot is keyed by (§2.10-H.17, H.19 G2)",
+             'if lineage_of(store, member).await? != fence.family() {',
+             ('if lineage_of(store, member).await? != database {',)),
+            ('hold-fork-issuer-commits', "HG5 the issuer's own appends are never gated by its own instances (§2.10-H.19 G2)",
+             'filter(|instance| self.ancestors.contains(&instance.identity.issuer))',
+             ('filter(|instance| true)',)),
+            ('root-publication-exclusive', "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (§2.10-H.19 G4, U5)",
+             'identity: fresh_identity(issuer, request, hold.identity.attempt), added_at: 0, phase: publishing,',
+             ('identity: hold.identity, added_at: 0, phase: publishing,',)),
+            ('root-publication-exclusive', "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (§2.10-H.19 G4, U5)",
+             'held: HeldUnits::All, subtree: hold.subtree, coordinator: None, ticket: None,',
+             ('held: hold.held, subtree: hold.subtree, coordinator: None, ticket: None,',)),
+            ('root-publication-exclusive', "H.19 G4 an N = 1 hold committed at v becomes v's publication before it publishes (§2.10-H.19 G4, H.15.8)",
+             'fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;',
+             ('let _ = fence;',)),
+            ('root-publication-exclusive', "H.19 G4 a stopped N = 1 writer's committed hold becomes its publication before the owed entry publishes (§2.10-H.19 G4)",
+             'fence.publish_hold(self.store.as_ref(), |phase| phase.is_hold(), position).await?;',
+             ('let _ = position;',)),
+            ('root-publication-exclusive', "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (§2.10-H.19 G4)",
+             'self.settle_previous_family_hold(writer_epoch).await?;\n            self.erasure_work().finish_owed_erasure().await\n        }.await;',
+             ('self.erasure_work().finish_owed_erasure().await?;\n            self.settle_previous_family_hold(writer_epoch).await\n        }.await;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for shell, law, original, mutants in (
+            ('hold-no-rest', "H.2.1 the front's hold write and its recovery hooks are gone (§2.10-H.2.1)",
+             'pub(in crate::pipeline) async fn prepare_family_hold(',
+             ('pub(crate) async fn recover_scoped_hold() {}\npub(in crate::pipeline) async fn prepare_family_hold(',)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_surviving_recovery_holds_after_a_changed_loss_view(self):
+        for law, original, mutants in (
+            ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
+             "require_same_loss_view(&first, &view)?;", ("",)),
+            ("a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry",
+             "cut.digest() != manifest_digest", ("false",)),
+            ("surviving image opening requires a checked loss cut in its exact partner region",
+             "self.region() != selected.fence().loss.partner_region", ("false",)),
+            ("the operator certificate RPC validates the exact request and withholds evidence while disabled",
+             "Err(error) => Err(error.into()),", ("Err(_) => return Ok(proto::ReadSurvivingRecoveryCertificateReply::default()),",)),
+            ("a changed Cell head, manifest or fence withholds the surviving evidence",
+             "|| first.fence != current.fence", ("",)),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, mutants)
+
+    def test_typed_register_iam_uses_the_mounted_namespace(self):
+        for law, original, mutant in (
+            (
+                "cell admin authority declares the cell scope",
+                "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,",
+                "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Pool,",
+            ),
+            (
+                "the policy uses the managed bucket root and the physical register mount",
+                "RegisterSpace::physical_prefix(&StorageRoot::root())",
+                'RegisterSpace::physical_prefix(&StorageRoot::parse("another-tenant").unwrap())',
+            ),
+            (
+                "all typed register denies reach the qualified typed namespace",
+                'format!("{}/{}/*", managed_register_prefix(), RegisterNamespace::ROOT)',
+                'format!("{}/*", RegisterNamespace::ROOT)',
+            ),
+            (
+                "register object and list paths retain the mounted prefix, scope slot and exact selection",
+                'format!("{mount}/{before_scope}{binding}{after_scope}{selection}")',
+                'format!("{before_scope}{binding}{after_scope}{selection}")',
+            ),
+        ):
+            self.check_rejected_replacements("typed-register-namespace", law, original, (mutant,))
+
+    def test_sealing_cannot_reuse_the_creation_assignment(self):
+        branch = "let (keyring, until) = if objects.created {\n            self.keyrings.lease(object, self.seal(ordinal)).await?"
+        self.check_rejected_replacements(
+            "keyring-lease", "every assignment after creation leases the ring even when its ordinal already exists",
+            branch, (branch.replace("self.keyrings.lease(object, self.seal(ordinal)).await?", "objects.first_assignment.clone()"),
+                     branch.replace("if objects.created", "if objects.created && !objects.ordinals.contains_key(name)"),
+                     branch.replace("if objects.created", "if objects.created && objects.ordinals.len() < 2")),
+        )
+
+    def test_chunk_sealers_cannot_cache_an_earlier_lease_check(self):
+        guard = "let Some(ring) = lease.current() else { return Ok(None) };"
+        self.check_rejected_replacements(
+            "keyring-lease", "each unit chunk obtains its key only under a current write lease",
+            guard, (guard.replace("lease.current()", "cached_keyring"),),
+        )
+        read = "source.read_exact(&mut buffer)?;"
+        lookup = (
+            "let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)\n"
+            "                .map_err(FrameError::Key)? else {\n"
+            "                return Ok(Err(LeaseStopped));\n"
+            "            };"
+        )
+        self.check_rejected_replacements(
+            "keyring-lease",
+            "the shared frame writer checks the chunk key after reading and stops before encryption if the lease ended",
+            f"{read}\n            {lookup}", (f"{lookup}\n            {read}",),
+        )
+
+    def test_ended_file_seal_cannot_keep_its_tempfile(self):
+        call = """let sealed = match unit::seal_stream(assigned, seal, name, &layout, reader, &mut output)? {
+            Ok(sealed) => sealed,
+            Err(ended) => return Ok(Err(ended)),
+        };"""
+        self.check_rejected_replacements(
+            "keyring-lease", "a file attempt drops incomplete output and publishes only a completed unit",
+            call, (call.replace("return Ok(Err(ended))", "unit::StreamSeal { sealed_digest: [0; 32], sealed_length: 0, plaintext_digest: [0; 32] }"),),
+        )
+
+    def test_ended_assignment_cannot_renew_without_a_key_home_read(self):
+        renewal = "self.keyrings.fresh_assignment(object, assigned.seal).await"
+        self.check_rejected_replacements(
+            "keyring-lease", "an ended assignment renews from an uncached read of the same ring", renewal,
+            ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
+        )
+        read = "let keyring = Arc::new(self.fresh(object, seal).await?);"
+        deadline = "let until = self.now() + L_KEY;"
+        check = "\n            if self.now() < until {"
+        self.check_rejected_replacements(
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", f"{deadline}\n            {read}{check}",
+            (f"{deadline}\n            let keyring = self.lease(object, seal).await?.0;{check}", f"{read}\n            {deadline}{check}",
+             f"{deadline}\n            {read}\n            if true {{"),
+        )
+
+    def test_r104_prepare_requires_durable_family_placement(self):
+        for law, original, mutant in (
+            ("placement becomes durable once by CAS on the founder",
+             "edit(store, founder, |lineage| {", "edit(store, member, |lineage| {"),
+            ("unflagged lineage bytes omit the placement flag",
+             ', skip_serializing_if = "std::ops::Not::not")', ')'),
+            ("founder disposal preserves the placement flag before removing active lineage",
+             "let tombstone = Lineage { placed_ever: true, unlinked: true, ..Lineage::default() };",
+             "let tombstone = Lineage { unlinked: true, ..Lineage::default() };"),
+        ):
+            self.check_rejected_replacements("placed-ever", law, original, (mutant,))
+
+    def test_first_split_live_scan(self):
+        shell = "first-split-live-scan"
+        for law, original, mutants in (
+            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
+             "self.live.iter().chain(self.first_split_scan.iter())", ("self.live.iter()",)),
+            ("home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))",
+             "first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),",
+             ("first_split_scan: None,", "first_split_scan: current.first_split_scan,")),
+            ("home collection walks the held scan root through the ordinary root union (R87 §8(b))",
+             "let registered = register.iter().flat_map(|register| register.walked());",
+             ("let registered = register.iter().flat_map(|register| register.live.iter());",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
+        for shell, law, original, mutants in (
+            ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
+             "let until = self.now() + L_KEY;\n            let keyring = Arc::new(self.fresh(object, seal).await?);\n            if slot.store(",
+             ("let keyring = Arc::new(self.fresh(object, seal).await?);\n            let until = self.now() + L_KEY;\n            if slot.store(",)),
+            ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
+             "if now >= until {",
+             ("if now > until {", "if false {")),
+            ("keyring-lease", "renewal reads the key home past every lease",
+             "self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await",
+             ("Ok(Some(self.lease(object, seal).await?.0.as_ref().clone()))",)),
+            ("frame-commitment", "record puncture updates the home before evicting its lease",
+             "|keyring| keyring.puncture_object(u32::from(seal.object))",
+             ("|_| Ok(())",)),
+            ("frame-commitment", "record puncture updates the home before evicting its lease",
+             "slot.clear();\n        self.keyrings.update_in_step(",
+             ("self.keyrings.update_in_step(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_family_head_mutants(self):
+        for law, original, mutant in (
+            ("both regional preparations precede the witness advance and original-outcome recovery",
+             "tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;",
+             "self.serving.prepare(header).await?;"),
+            ("a fresh family read begins with witness ReadIndex",
+             "let head = self.witness.read_index(&self.family).await?",
+             "let head = self.serving.current(&self.family).await?"),
+            ("each regional open verifies the requested scope and identity",
+             "if header.identity() != expected {", "if header.identity().revision != expected.revision {"),
+            ("each regional open verifies the requested scope and identity",
+             "bytes.strip_prefix(prefix.as_slice())", "bytes.strip_prefix(HEADER_PURPOSE)"),
+            ("a retry behind the live tip recovers the original revision and compares the candidate",
+             "self.witness.committed_at(&self.family, candidate.revision).await?", "live"),
+            ("regional custody settles only after the witness closes the original revision",
+             "self.recovery.settle(&preparation)", "self.recovery.prepare(header)"),
+            ("an open preparation epoch stays pending",
+             "if live == header.predecessor() {\n            return Ok(None);",
+             "if live == header.predecessor() {\n            return Ok(Some(AdvanceOutcome::Committed(header.identity())));"),
+        ):
+            self.check_rejected_replacements("family-head", law, original, (mutant,))
+
+    def test_family_erase_seal_mutants(self):
+        for law, original, mutant in (
+            ("the joint gate blocks production seal construction",
+             'Err(Anomaly::from_code(KEY_HOME, "Family erasure has not passed the activation gate"))',
+             "Ok(Self(()))"),
+            ("target and source preparation use the same quorum-selected header",
+             "material.prepare_sources(&head, &group, &sources).await?",
+             "material.prepare_sources(&cached_head, &group, &sources).await?"),
+            ("a source seal requires the original committed CAS outcome",
+             "self.commit(&prepared.header).await.map_err(SealRefusal::AuthorityUnavailable)?",
+             "AdvanceOutcome::Committed(prepared.header.identity())"),
+            ("the registration digest commits the full group and each source proof",
+             "digest.update(source.proof);", ""),
+            ("the registration digest commits the full group and each source proof",
+             "digest.update(group.admit_before.0.to_be_bytes());", ""),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "target.retired_through.map_or(lower, |retired| lower.max(retired))", "lower"),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "if admit_before <= bound", "if admit_before < bound"),
+        ):
+            self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
+
+    def test_replica_frozen_inventory_mutants(self):
+        for law, original, mutant in (
+            ("unknown shipment coverage cannot settle the replica surface",
+             "journal.frozen_shipments(&head, erase).await? else {\n            return Ok(Self::Pending);",
+             "journal.frozen_shipments(&head, erase).await? else {\n            return Ok(Self::Settled);"),
+            ("the exact frozen bucket is required for every settlement record",
+             "if settlement.bucket != bucket {",
+             "if settlement.bucket.database != bucket.database {"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
+    def test_bucket_signed_floor_mutants(self):
+        for law, original, mutant in (
+            ("live bucket admission preserves the inclusive signed restore floor",
+             "if through < self.signed_restorable_floor {",
+             "if through <= self.signed_restorable_floor {"),
+            ("certificate publication checks the signed floor before both regional writes",
+             "live.check_cut(bucket, self.body.through)?;",
+             "live.check(bucket)?;"),
+            ("certificate publication checks eligibility again after the exact partner readback",
+             "ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;",
+             "ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;"),
+            ("restore opens the live bucket before reading any regional bytes",
+             "live.check_cut(bucket, through)?;\n    drop(live);",
+             "live.check(bucket)?;\n    drop(live);"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
+    def test_checked_recovery_image_mutants(self):
+        for law, original, mutant in (
+            ("both registered regional readbacks and the keeper tenure precede signing",
+             "drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);", "drop(opened);"),
+            ("checked log position and database identity precede issuer replay",
+             "physical != Lsn(self.through) || logical.basis.database_id() != *self.bucket.database.as_bytes()",
+             "logical.basis.database_id() != *self.bucket.database.as_bytes()"),
+            ("checked image admission verifies every committed issuer state and later retirement",
+             "for header in chain {", "for header in chain.iter().skip(1) {"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))

@@ -1,0 +1,939 @@
+"""Mutation controls for the log shells (spec/log.allium)."""
+
+import json
+from pathlib import Path
+import tempfile
+
+from gate import ROOT
+from shell_gate import RULES, SourceTree, check_shell
+from shell_tests.base import ShellCase
+
+
+class LogShellTests(ShellCase):
+    def test_the_retained_annex_encodes_the_version_ceiling(self):
+        """R60 RV2, RV3, §8: the retained head annex version ceiling and namespace prefix."""
+        shell = "version-ceiling"
+        encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
+        decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
+        tags = "the v4, v5 and v6 tags are distinct versions of the annex"
+        wraps = "a nonempty namespace set prefixes the unchanged v4 or v5 annex with v6 and a counted ordered set"
+        unwraps = "the decoder consumes one canonical v6 namespace prefix before decoding the same v4 or v5 ceiling and body"
+        stride = "the ceiling rises in strides of 2^32"
+        for law, original, replacements in (
+            (encodes, "None => bytes.extend_from_slice(TAG),", ("None => bytes.extend_from_slice(TAG_V5),",)),
+            (encodes, "bytes.extend_from_slice(TAG_V5);", ("bytes.extend_from_slice(TAG);",)),
+            (encodes, "bytes.extend_from_slice(&ceiling.0.to_be_bytes());",
+             ("", "bytes.extend_from_slice(&ceiling.0.to_le_bytes());")),
+            (decodes, "None => (None, bytes.strip_prefix(TAG)?),",
+             ("None => (None, bytes),", "None => (Some(Version(0)), bytes.strip_prefix(TAG)?),")),
+            (decodes, "let (ceiling, body) = v5.split_first_chunk::<8>()?;", ("let (body, ceiling) = v5.split_last_chunk::<8>()?;",)),
+            (decodes, "u64::from_be_bytes(*ceiling)", ("u64::from_le_bytes(*ceiling)",)),
+            (tags, 'const TAG: &[u8] = b"rtdb/head-annex/v4\\0";', ('const TAG: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (tags, 'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
+            (tags, 'const TAG_V6: &[u8] = b"rtdb/head-annex/v6\\0";', ('const TAG_V6: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (wraps, "if !self.lineage_stamps.is_empty() {", ("if true {", "if false {")),
+            (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
+            (wraps, "bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_be_bytes());",
+             ("bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_le_bytes());",)),
+            (wraps, "for namespace in &self.lineage_stamps {\n                bytes.extend_from_slice(namespace);",
+             ("for namespace in self.lineage_stamps.iter().rev() {\n                bytes.extend_from_slice(namespace);",)),
+            (wraps, "bytes.extend_from_slice(namespace);", ("",)),
+            (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
+            (unwraps, "usize::from(u16::from_be_bytes(*count))", ("usize::from(u16::from_le_bytes(*count))",)),
+            (unwraps, "if count == 0 { return None; }\n            let (namespaces, remaining)", ("let (namespaces, remaining)",)),
+            (unwraps, "remaining.split_at_checked(count * 32)?", ("remaining.split_at_checked(count)?",)),
+            (unwraps, "lineage_stamps.last().is_some_and(|last| *last >= namespace)",
+             ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
+            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
+             ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
+            (unwraps, "            lineage_stamps,",
+             ("            lineage_stamps: BTreeSet::new(),",)),
+            (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
+            (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
+            ("a raise refuses an End head, whose ceiling is final",
+             "if let Head::End { .. } = &head.value {\n                return Err(Refusal::Ended { current: Box::new(head) }.into());\n            }\n", ("",)),
+            ("a raise is monotone: a ceiling in force at or above the one asked is answered and nothing is written",
+             "annex.version_ceiling.filter(|held| *held >= ceiling)", ("annex.version_ceiling.filter(|_| false)",)),
+            ("a committed raise answers only a ceiling at or above the one asked",
+             "return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());",
+             ("return Ok(ceiling);",)),
+            ("a successor reads only an ended head's ceiling",
+             "if !matches!(head.value, Head::End { .. }) {\n        return Err(Refusal::InvalidBasis);\n    }\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_bounded_head_annex_rejects_an_oversized_prefix(self):
+        self.check_rejected_replacements(
+            "head-annex-budget",
+            "the bounded annex prefix is at most 19 bytes and the total budget stays at 238",
+            'b"rtdb/head-annex/v10"',
+            ('b"rtdb/head-annex/v10\\0"', 'b"rtdb/head-annex/v100"'),
+        )
+
+    def test_home_restore_records_and_chains_its_marker(self):
+        shell = "restore-chain"
+        home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
+        push = "self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
+        for law, original, replacement in (
+            (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
+            (home, push, "let _ = kept;"),
+            (home, "|| self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))", "|| false"),
+            (home, "        self.kept_names.insert(child, name);", ""),
+            ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
+             ".find(|mark| mark.position < position && position < mark.at)\n    }\n\n    /// The marker position",
+             ".find(|mark| mark.position <= position && position < mark.at)\n    }\n\n    /// The marker position"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_loss_successor_restore_chain_ends_at_its_signed_birth_at_f_prime(self):
+        """SHARD-v2 R60 RV2: D′'s first restore names F′, which no Restored frame holds; the chain ends at its signed birth."""
+        producer = "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)"
+        floors = "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)"
+        verifier = 'a successor-birth end is authenticated and its F′ is the link the chain expects (SHARD-v2 R60 RV2)'
+        birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
+        aligned = "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position"
+        for shell, law, original, replacement in (
+            ("restore-chain", aligned, "|| !frame.opens_birth_of(fork.child().0)", ""),
+            ("restore-chain", aligned, "first.0 > frame.at().0", "first.0 >= frame.at().0"),
+            ("restore-chain", aligned, "start: LossStart::At(_), ..", ".."),
+            ("restore-chain", aligned, "coordinates.version(frame.at()).ok()", "coordinates.version(Lsn(1)).ok()"),
+            ("restore-scales", "a composed successor starts strictly above its physical birth position",
+             "if self.first.0 <= self.at.0", "if self.first.0 < self.at.0"),
+            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
+             "if fork.composed_root() != self.expected_composed_birth", "if false"),
+            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
+             "&& meta.birth_succession() != Some(frame_version)", "&& false"),
+            ("restore-scales", producer, "if log.facts().succession_first(&opening)? == Some(version) {",
+             "if log.facts().succession_first(&opening)?.is_some() {"),
+            ("restore-scales", floors, "crate::seal_history::Predecessor::Succession(_) => None,",
+             "crate::seal_history::Predecessor::Succession(birth) => Some(birth.witness.genesis.base),"),
+            ("restore-chain", verifier, "if expected != ExpectedLink::Marker(first) {", "if false {"),
+            ("restore-chain", birth, " || birth.child().0.as_slice() != database_id {", " {"),
+            ("restore-chain", birth, "facts.succession_first(&header).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?",
+             "header.opening().header.coordinates().and_then(|coordinates| coordinates.version(genesis.base)).map(Some).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
+        shell = "restore-chain"
+        for law, original, replacement in (
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {",
+             "ExpectedLink::Birth => {}\n            ExpectedLink::Head(_) | ExpectedLink::Marker(_) => {"),
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Marker(marker) if fields.marker_version.0 == marker => {}", "ExpectedLink::Marker(_) => {}"),
+            ("each entry is authenticated and must be the expected link, and nothing follows birth",
+             "ExpectedLink::Head(head) if fields == *head => {}", "ExpectedLink::Head(_) => {}"),
+            ("an entry expects its previous marker next, or birth",
+             "None => ExpectedLink::Birth,\n        };", "None => ExpectedLink::UnanchoredFirst,\n        };"),
+            ("a client page starts at the verified last restore, at birth, or at its marker",
+             "RestoreChainStart::FromHead(None) => ExpectedLink::Birth,", "RestoreChainStart::FromHead(None) => ExpectedLink::UnanchoredFirst,"),
+            ("a zero marker start and an invalid head are refused",
+             "ExpectedLink::Marker(0) => return Err(SealRefused::Discontinuous),", ""),
+            ("a next-marker end continues a nonempty page where its oldest entry points",
+             "if *next == 0 || verified.is_empty() || expected != ExpectedLink::Marker(*next) {", "if *next == 0 {"),
+            ("a birth end requires the chain to have reached birth",
+             "if !matches!(expected, ExpectedLink::Birth | ExpectedLink::UnanchoredFirst) {", "if false {"),
+            ("a floor end is authenticated and lies strictly above the retired marker",
+             "ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}", "ExpectedLink::Marker(stopped_at) if stopped_at <= floor_pos => {}"),
+            ("a floor end is authenticated and lies strictly above the retired marker",
+             "let floor_pos = verify_restorable_floor(database_id, floor, facts)?;",
+             "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
+            ("a restore chain read enforces the head evidence scope",
+             "_ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
+             "_ => {}\n            }\n        }\n        history.restore_chain("),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_home_definitions_are_stamped_at_the_fold_and_rewound_to_the_restore_cap(self):
+        shell = "restore-chain"
+        law1 = 'a definition is set by a cap iff it has no time or one at or below the cap'
+        law2 = 'a definition is stamped at the cut it is folded at'
+        law3 = "home's restore keeps the definitions set by the cap"
+        law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
+        for law, original, replacement in (
+            (law1, 'self.system_time.is_none_or(|set| set <= time)',
+             'self.system_time.is_none_or(|set| set < time)'),
+            (law2, 'system_time: Some(head.system_time), definition,',
+             'system_time: None, definition,'),
+            (law2, 'basis: head.basis, system_time: Some(head.system_time), definition,',
+             'basis: Basis::new(head.basis.database, 0), system_time: Some(head.system_time), definition,'),
+            (law3, 'self.tables = definitions_set_by(&self.tables, cap);',
+             'let _ = cap;'),
+            (law6, '.filter(|defined| defined.basis.position() <= cap)',
+             ''),
+            ('an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time',
+             'at <= head.basis.position() || position >= at || cap > head.system_time',
+             'at < head.basis.position() || position > at || cap >= head.system_time'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_control_writer_laws(self):
+        for law, original, replacement in (
+            ("An Unknown reseals the capability before a retry (R87 SL′)",
+             "let resealed = writer.reseal(None).await;", "let resealed = writer.append(from, Vec::new()).await;"),
+        ):
+            self.check_rejected_replacements("control-writer", law, original, (replacement,))
+
+    def test_a_shard_seat_feeds_the_nodes_capacity_estimator(self):
+        seat = "a seat counts an acknowledged append for the database it is attributed to, else the one its segment names (SHARD-v2 R46)"
+        for original, replacement in (
+            ("self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())", "stand.segment.genesis.db.db.0"),
+            ("let database = self.demand_database(&stand);", "let database = stand.segment.genesis.db.db.0;"),
+        ):
+            self.check_rejected_replacements("shard-capacity", seat, original, (replacement,))
+
+    def test_the_cell_quota_backstops_u_at_every_open(self):
+        shell = "quota-backstop"
+        pure = "the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop)"
+        writer = "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)"
+        node = "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)"
+        code = "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)"
+        open_check = "rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;"
+        for law, original, mutants in (
+            (pure, "if cell_quota >= unpublished {", ("if cell_quota > unpublished {", "if true {", "if unpublished >= cell_quota {")),
+            (writer, open_check, ("", "let _ = rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes);",
+                                  "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;")),
+            (node, "rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
+             ("", "let _ = rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes);")),
+            (code, 'Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));',
+             ('Code::new("rtdb.log/quota-below-unpublished", Kind::Fault(FaultKind::Internal));', 'Code::new("rtdb.log/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_no_setter_of_the_cell_quota_or_of_u_skips_the_backstop(self):
+        shell = "quota-backstop"
+        law = ("no path sets the cell's quota or a database's U in place, or names a setter for either: both are node configuration, constructed once and "
+               "backstopped at the node's start and at every open, so a path that lowers the quota or raises U has no place to skip the check (SHARD-v2 R59)")
+        for original, mutants in (
+            ("    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",
+             ("    limits.quota_bytes = 1;\n    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",)),
+            ("impl DatabaseSettings {\n",
+             ("impl DatabaseSettings {\n    pub fn with_unpublished_bytes(mut self, bytes: u64) -> Self { self.limits.unpublished_bytes = bytes; self }\n",
+              "impl DatabaseSettings {\n    pub fn set_quota(&mut self, quota: u64) {}\n")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_a_swap_cannot_puncture_a_keyring_it_did_not_record(self):
+        record = "intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "successor publication and puncture land in a keyring swap, after the punctured keyrings are recorded",
+            record, ("", record.replace(".await?;", ";")),
+        )
+
+    def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
+        law = "the loss witness requires a checked loss naming a successor"
+        refusal = "_ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST,"
+        self.check_rejected_replacements("lost-roots", law, refusal, (
+            "_ => Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE,",
+            "_ => Err(Anomaly::from_code(crate::errors::NOT_LOST,",
+        ))
+        kind = 'Code::new("rtdb.multi/not-lost", Kind::Incorrect(IncorrectKind::Invalid));'
+        self.check_rejected_replacements("lost-roots", "the loss witness refusal is an Incorrect caller error", kind, (
+            kind.replace("Kind::Incorrect(IncorrectKind::Invalid)", "Kind::Unavailable(UnavailableKind::Unavailable)"),
+            kind.replace("Kind::Incorrect(IncorrectKind::Invalid)", "Kind::Conflict(ConflictKind::Conflict)"),
+        ))
+
+    def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
+        for law, original, replacement in (
+            ("the release refuses an unrooted successor before any release edit",
+             "DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),",
+             "DisposalVerdict::Await(_) => {},"),
+            ("the unrooted successor refusal comes strictly from reclaim disposal_verdict",
+             "records.has_registered_root(lost.successor()).await?", "true"),
+            ("a checked drop releases only the predecessor that names it",
+             "lost.successor() != dropped.db() || ", ""),
+            ("a checked drop releases only the predecessor that names it",
+             "CollectionRecords::new(store).has_final_retirement(db_id).await?", "false"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
+
+    def test_loss_release_retry_cannot_collect_before_deregistration(self):
+        self.check_rejected_replacements(
+            "lost-roots", "an interrupted marked release finishes deregistration before collecting",
+            "records.delete_root_register(database).await?;", ("",),
+        )
+
+    def test_a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots(self):
+        law = "a fork child's objects stay claimed until the child publishes its own roots"
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            "ClaimStep::WriterEpoch(0) => has_live_roots && 0 < registered_epoch,",
+            (
+                "ClaimStep::WriterEpoch(0) => 0 < registered_epoch,",
+                "ClaimStep::WriterEpoch(0) => true,",
+            ),
+        )
+        wiring = "orphan collection judges every claim through the kernel over the registered epoch and live roots"
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "let has_live_roots = collection.has_registered_root(db).await?;",
+            ("let has_live_roots = true;",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "family.root_set.has_live_roots = has_live_roots;",
+            ("family.root_set.has_live_roots = true;",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", law,
+            "ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch,",
+            ("ClaimStep::WriterEpoch(epoch) => epoch <= registered_epoch,",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            ".filter(|(key, _)| claims.by_object[*key].iter().all(collectable))",
+            (".filter(|(key, _)| claims.by_object[*key].iter().any(collectable))",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "rooted_through.is_some_and(|through| at <= through)",
+            ("rooted_through.is_some_and(|through| at >= through)", "rooted_through.is_none_or(|through| at <= through)"),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "Claimant::WriterEpoch(epoch) => ClaimantKind::WriterEpoch(epoch),",
+            ("Claimant::WriterEpoch(epoch) => ClaimantKind::WriterEpoch(epoch.saturating_sub(1)),",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "unregistered databases report writer epoch zero",
+            "self.read_root_register(database).await?.map_or(0, |register| register.epoch)",
+            ("self.read_root_register(database).await?.map_or(1, |register| register.epoch)",),
+        )
+
+    def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
+        safety = "if let DisposalVerdict::Retire(plan) = verdict"
+        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),"
+        self.check_rejected_replacements(
+            "lost-roots", "a released loss enters disposal only after its children and edges leave",
+            safety, ("if let Some(plan) = unchecked_retirement",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "a collected loss cannot restart the release",
+            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),",),
+        )
+
+    def test_loss_collection_requires_the_marker_under_either_head_observation(self):
+        for law, original, replacement in (
+            ("a fresh lost head waits on the release marker",
+             "let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;",
+             ""),
+            ("a fresh lost head waits on the release marker",
+             "if pending_keys != 0 {", "if false {"),
+            ("a fresh lost head waits on the release marker",
+             "} else if lost {\n            return Ok(Collected::default());\n        }",
+             "}"),
+            ("a fresh lost head waits on the release marker",
+             "return match self.release_lost(lost).await {",
+             "return match Ok(Collected::default()) {"),
+            ("a fresh lost head waits on the release marker",
+             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {",
+             "if true {"),
+            ("a fresh lost head waits on the release marker",
+             ")) => Ok(Collected { deleted: 0, pending: 1 }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
+             ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
+             "                Err(error) => Err(error.into_anomaly(log.database())),"),
+            ("the collector locates the declared predecessor and obtains its checked log witness",
+             "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
+             "let Some(ended) = pool.lost_end(db).await? else { return Ok(collected) };"),
+            ("the retirement snapshot settles ordinary records before final retirement",
+             "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
+             "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),
+            ("a checked drop releases only the predecessor that names it",
+             "lost.successor() != dropped.db() || ", ""),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
+
+    def test_loss_release_cannot_sweep_a_databases_prefix(self):
+        manifest = RULES / "lost-roots.json"
+        check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)
+        relative, = check["paths"]
+        source = (ROOT / relative).read_text()
+        opening = ") -> std::result::Result<(), LossReleaseRefusal> {"
+        self.assertEqual(source.count(opening), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / relative
+            file.parent.mkdir(parents=True)
+            trial = root / manifest.name
+            trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": check["forbid"]}]}))
+            file.write_text(source)
+            self.assertEqual(check_shell(SourceTree(root), trial), [])
+            file.write_text(source.replace(opening, opening + "\n        let _ = store.list(Some(&prefix)).await?;"))
+            failures = check_shell(SourceTree(root), trial)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
+
+    def test_opaque_frame_admission_and_replay_keep_the_checked_prefix(self):
+        shell = "frame-extension"
+        for law, original, mutants in (
+            ("an opaque frame is refused only after its signed envelope and commitment verify",
+             "let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",
+             ("if commitment::StoredFrame::decode(&record.bytes).unwrap().opening.header.requires_extension() {\n"
+              "            return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
+              "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",)),
+            ("only the installed interpreter can quarantine malformed opaque contents",
+             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
+             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+              "                    return Err(self.commitment_fault(segment, at, batch.seal).await),",)),
+            ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
+             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
+             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => {\n"
+              "                    self.verified_frames.insert((segment.id, at));\n"
+              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
+              "                }",)),
+            ("frame opening and page reads stop on an uninstalled refusal before recording a verified frame",
+             "Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,",
+             ("Err(SegmentLogError::Extension { .. }) if !records.is_empty() => {\n"
+              "                        self.verified_frames.insert((segment.id, at));\n"
+              "                        break;\n"
+              "                    }",)),
+            ("an extension refusal reaches the caller without plaintext or a restore opening",
+             "let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection, purpose).await? else { return Ok(None); };",
+             ("let plain = Bytes::copy_from_slice(frame.ciphertext);",)),
+            ("an extension refusal does not authorize puncture",
+             "let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;",
+             ("let frame = commitment::StoredFrame::decode(&record.bytes)?;\n"
+              "        let protection = self.protection.as_deref().ok_or_else(crate::no_writer)?;",)),
+            ("base replay carries the authenticated prefix and exact stop position to its caller",
+             "Err(ScanError::Read(SegmentLogError::Extension { at, kind })) =>\n"
+             "                        return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) }),",
+             ("Err(ScanError::Read(SegmentLogError::Extension { .. })) => return Ok(state),",)),
+            ("a private cold rewind verifies and archives the exact source and its singleton marker",
+             "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain",
+             ("if seal.last != at || seal.chain != keeper_chain",)),
+            ("the head register preserves typed restore-evidence refusals",
+             "next.verify(db, facts).map_err(restore_read_error)?;",
+             ("next.verify(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_the_historical_terminal_register_cannot_write_a_decision_or_seal(self):
+        for key in ("terminal_key", "terminal_seal_key"):
+            self.check_forbidden_replacements(
+                "terminal-disposal",
+                "writing historical terminal decisions or evidence",
+                "impl TerminalRegisters<'_> {",
+                (f"impl TerminalRegisters<'_> {{\n        self.store.create(&Self::{key}(cell, db)?, bytes).await?;",),
+            )
+
+    def test_collection_requires_the_settled_physical_prefix(self):
+        for original, mutant in (
+            ("(settled >= bound && candidate > already_collected).then_some(candidate)",
+             "(settled.0 >= candidate.0 && candidate > already_collected).then_some(candidate)"),
+            ("segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements)",
+             "segment_collection_frontier(logkeeper_contract::Lsn(history.collected_before), now, retirements)"),
+        ):
+            self.check_rejected_replacements("restorable-floor",
+                "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
+
+    def test_archive_creation_and_recovery_use_the_physical_floor(self):
+        for law, original, mutant in (
+            ("the committed floor is the only floor that can skip a pack",
+             "let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;",
+             "let floor = Some(Lsn(RestorableFloor::from_head(head).map_err(log_error)?.position));"),
+            ("the committed floor is the only floor that can skip a pack",
+             "Ok(floor.is_some_and(|floor| end < floor))", "Ok(floor.is_some_and(|floor| end <= floor))"),
+            ("archive recovery skips a pack only below the observed annex or if already present",
+             "|| below_archive_floor(&head, end)? { continue; }",
+             "|| end.0 < RestorableFloor::from_head(&head).map_err(log_error)?.position { continue; }"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
+    def test_archive_retirement_carries_the_raised_lsn(self):
+        for law, original, mutant in (
+            ("a floor raise carries its physical bound into the same annex write",
+             "annex.floor_lsn = archive_boundary;", "annex.floor_lsn = Some(Lsn(floor.position));"),
+            ("archive retirement resolves a legacy logical floor through a signed opening",
+             "archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?",
+             "archive.cut(Lsn(floor.position)).await?"),
+            ("an archive upload at the floor is retained by its physical end",
+             "range.last < floor", "range.last <= floor"),
+            ("a floor's physical boundary has a distinct persisted annex tag",
+             "bytes.extend_from_slice(TAG_V7);\n            bytes.extend_from_slice(&at.0.to_be_bytes());",
+             ""),
+        ):
+            self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
+
+    def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
+        for law, original, mutant in (
+            ("root retirement excludes the restore basis at the floor",
+             "info.version_frontier.is_some_and(|version| version <= input.restorable_version)",
+             "info.through.0 <= input.restorable_version.0"),
+            ("root ranking admits the published version frontier with the physical root coordinates",
+             "version_frontier: Some(root.root_publish.frontier),",
+             "version_frontier: Some(Version(root.through.0)),"),
+            ("root ranking carries a typed restorable version",
+             "pub restorable_version: Version,", "pub restorable_version: u64,"),
+        ):
+            shell = "restorable-floor" if law == "root retirement excludes the restore basis at the floor" else "root-ranking-coordinates"
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_log_progress_ports_carry_physical_positions(self):
+        for law, original, mutant in (
+            ("log waiters take the applied and target LSN",
+             "fn wait_local_at_least(&mut self, target: Lsn)", "fn wait_local_at_least(&mut self, target: u64)"),
+            ("log freshness checks physical committed and masking positions",
+             "fn agrees_through(self, committed: Lsn)", "fn agrees_through(self, committed: u64)"),
+            ("writer publishes the applied LSN from the installed state",
+             "let head = state.head;\n        let advanced = self.applied", "let head = state.head.0;\n        let advanced = self.applied"),
+            ("replica publishes the applied LSN from the installed snapshot",
+             "let applied = snapshot.position;", "let applied = snapshot.position.0;"),
+            ("the mirror stores the confirmed LSN beside the versioned head",
+             "committed_lsn: Lsn,\n    pub probe:", "committed_lsn: u64,\n    pub probe:"),
+        ):
+            self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
+
+    def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
+        for law, original, mutant in (
+            ("fork birth evidence authenticates a logical version",
+             "database: [u8; 16], version: Version, time_micros: Option<i64>",
+             "database: [u8; 16], version: u64, time_micros: Option<i64>"),
+            ("restore forwards its typed cut into birth evidence",
+             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)",
+             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros, facts)"),
+            ("receipt and restore project a version through the writer's stream map",
+             "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
+             "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
+            ("fork checks project a version through the observed parent's stream map",
+             "observed: &'a HeadObservation,\n        version: Version,",
+             "observed: &'a HeadObservation,\n        version: u64,"),
+        ):
+            self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
+
+    def test_collection_cannot_delete_before_the_annex_raise_completes(self):
+        awake = (
+            "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
+            "        let reclaim = &self.database.options.reclaim;"
+        )
+        awake_early = (
+            "let raise = self.advance_history_floor(self.database.authority()?);\n"
+            "        let head = seat.log.head().await.map_err(rtdb_log::log_error)?;\n"
+            "        let reclaim = &self.database.options.reclaim;\n"
+            "        reclaim.collect(&seat.log, &head).await?;\n"
+            "        raise.await.map(drop)"
+        )
+        parked = (
+            "let raised = log.raise_restorable_floor(observed, candidate, at).await.map_err(rtdb_log::write_error)?;\n"
+            "                return self.collect_confirmed(log, &raised).await;"
+        )
+        parked_early = (
+            "let previous = observed.head.clone();\n"
+            "                let raise = log.raise_restorable_floor(observed, candidate, at);\n"
+            "                let collected = self.collect_confirmed(log, &previous).await?;\n"
+            "                raise.await.map_err(rtdb_log::write_error)?;\n"
+            "                return Ok(collected);"
+        )
+        self.check_rejected_replacements(
+            "restorable-floor", "awake collection waits for the raise and passes its returned head", awake, (awake_early,),
+        )
+        self.check_rejected_replacements(
+            "restorable-floor", "parked collection waits for the raise and passes its returned head", parked, (parked_early,),
+        )
+
+    def test_a_floor_raise_is_judged_at_the_floor_frame_log_position(self):
+        """Engine audit A9, rt-scales: the annex floor is a version; the cold cut and deadline appends it is judged against are log
+        positions, so the raise carries the floor frame's own position."""
+        phys = "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)"
+        map_ = "the signed floor uses the aligned stream position for its version"
+        parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
+        for law, original, replacement in (
+            (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
+            (phys, "append.at() <= at", "append.at().0 <= floor.position"),
+            (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
+            (parked, "                let at = boundary.position();\n", "                let at = Lsn(candidate.position);\n"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_restorable_floor_retains_its_root_and_original_batch(self):
+        for law, original, replacement in (
+            ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
+            ("root retirement excludes the restore basis at the floor",
+             "} else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {", "} else if false {"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             "&& present_recovery_basis(head, newest)?", "&& true"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()", ".signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_none()"),
+            ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
+             "self.witnessed_lower(db).await, &unconfirmed_head,"),
+            ("archive retirement uses only the confirmed annex",
+             "let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));",
+             "let archive_floor = head.map_or(Lsn(0), |head| head.value.recorded());"),
+            ("the writer passes the same log and head into reclamation", "self.reclaim.collect(self, log, head).await",
+             "self.reclaim.collect(self, log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
+            ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure(opener), log, head).await",
+             "self.reach.collect(&self.erasure(opener), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
+            ("the collection seam forwards the same log and head",
+             "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
+             "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
+            ("collection gets its database from the log whose head it used",
+             "log.check_head(&head.value).map_err(rtdb_log::log_error)?;",
+             ""),
+            ("collection gets its database from the log whose head it used",
+             "LostEnd::checked(log.database(), &head.value)",
+             "LostEnd::checked(Uuid::nil(), &head.value)"),
+            ("collection gets its database from the log whose head it used",
+             "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
+             "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
+            ("a retry reads the original receipt position",
+             "if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
+             "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
+            ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
+             "self.cut_lsn(receipt.basis.position() + 1)?"),
+            ("an annex only cas reuses the cut epoch and last seal without an event",
+             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;",
+             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal)?;"),
+            ("writes without events go directly to the per-database register",
+             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?",
+             "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), Condition::Absent).await)?"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_withdrawn_drop_holds_collection_until_readmitted_and_key_settled(self):
+        state = "a refused intent preserves its extent and cannot settle without a new admission"
+        resume = "resuming a pending drop requires regional key deletion and recovery copy retirement before it settles"
+        for law, original, replacement in (
+            (state, "record.state = SegmentRetirementState::Withdrawn;",
+             "return self.store.delete_tagged(&key, &tag).await.map(|_| ()).map_err(Into::into);"),
+            (state, "SegmentRetirementState::Withdrawn => return Err(malformed_retirement()),",
+             "SegmentRetirementState::Withdrawn => {}"),
+            (state, "if current.state != SegmentRetirementState::Withdrawn {", "if true {"),
+            ("a still-needed refusal withdraws only an attempt with no competing sender",
+             "self.store.replace(&attempt.key, &attempt.tag, SegmentDropSenders::Refused.encode()?).await?;",
+             "self.store.put(&attempt.key, SegmentDropSenders::Refused.encode()?).await?;"),
+            ("a still-needed refusal withdraws only an attempt with no competing sender",
+             "if outcome == DropDisposition::Pending && let SegmentDropSend::First(attempt) = sender {",
+             "if let SegmentDropSend::First(attempt) = sender {"),
+            ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
+             "SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,",
+             "SegmentRetirementState::Pending => true,\n            SegmentRetirementState::Withdrawn => false,"),
+            ("the collection receipt is bounded by the settled segment frontier",
+             "let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);",
+             "let settled_lsn = logkeeper_contract::Lsn(u64::MAX);"),
+            ("only settled extents can prepare a whole-log disposal receipt",
+             "let SegmentRetirementState::Settled(until) = record.state else { return None };",
+             "let until = match record.state { SegmentRetirementState::Settled(until) => until,\n"
+             "            _ => rtdb_log::WitnessedDeadline::from_micros(i64::MIN) };"),
+            ("only settled segment identities reach the writer forget callback",
+             "Ok((_, DropDisposition::Pending)) => pending += 1,", "Ok((segment, DropDisposition::Pending)) => dropped.push(segment),"),
+            (resume, "return Ok(DropDisposition::Pending) };", "return Ok(DropDisposition::Dropped) };"),
+            (resume, "self.acknowledge_segment_drop(log, extent, acknowledgement).await?;\n        Ok(DropDisposition::Dropped)",
+             "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await?;\n        Ok(DropDisposition::Dropped)"),
+            (resume, "Lsn(extent.base), Lsn(extent.end)).await?;", "Lsn(extent.base), Lsn(extent.end)).await.ok();"),
+            (resume, "Lsn(extent.base), Lsn(extent.end)).await?;", "Lsn(extent.base), Lsn(extent.base)).await?;"),
+            ("the recovery slot effect checks the acknowledgement and retires its exact segment",
+             "!acknowledgement.db.same_database(&self.db)", "false"),
+            ("the recovery slot effect checks the acknowledgement and retires its exact segment",
+             "recovery.retire(&self.db, segment, base, end).await?;", "recovery.retire(&self.db, segment, base, base).await?;"),
+            ("the recovery slot effect checks the acknowledgement and retires its exact segment",
+             "recovery.retire(&self.db, segment, base, end).await?;", "recovery.retire(&self.db, segment, base, end).await.ok();"),
+            ("raw segment slot retirement stays inside the log crate",
+             "pub(crate) async fn retire(&self, db: &DbRef", "pub async fn retire(&self, db: &DbRef"),
+            ("live key deletion uses the full Logkeeper operation",
+             "self.maintenance.drop_segment(segment, coverage).await?;",
+             "self.segment_keys.delete(&self.db, segment.id).await?;"),
+            ("covered retry verifies coverage and reopens the exact local segment before sending",
+             "&& coverage.verify(log.verifier.as_ref(), roots).is_ok()", "&& true"),
+            ("covered retry verifies coverage and reopens the exact local segment before sending",
+             "log.segment_at_base(segment, Lsn(extent.base))", "log.segment_holding(Lsn(extent.base))"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "Err(keyhome::Error::Punctured))", "Ok(None))"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "self.0.commit(&path, keyhome::Change::Keep)", "self.0.commit(&path, keyhome::Change::Retire)"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "Ok(settled) if matches!(settled.held, keyhome::Held::Retired)", "Ok(_)"),
+            ("the writer propagates the pending retry disposition",
+             "return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;",
+             "return Ok(DropDisposition::Dropped);"),
+            ("terminal deletion is confined to the checked dropped ending and its exact local extents",
+             "for candidate in local {", "for candidate in self.segment_retirements(log.database()).await? {"),
+            ("the terminal entry checks its ending and the identity of each local predecessor",
+             "older.id == *id && older.genesis.base == *base && older.members() == members.as_slice()", "true"),
+            ("raw key deletion requires a checked terminal segment",
+             "self.segment_keys.delete(&self.db, id).await.map_err",
+             "Ok(()).map_err"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
+        """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""
+        for law, original, mutants in (
+            ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
+             "if self.registration.is_some() && !records.is_empty() && self.acknowledged_registration().is_none() {",
+             ("if self.registration.is_some() && !records.is_empty() && false {", "if false {")),
+            ("an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)",
+             ".acknowledged.filter(|(registered, _)| *registered == segment)",
+             (".acknowledged",)),
+            ("the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)",
+             "genesis_digest: segment_genesis_digest(&segment.genesis.bytes()),\n        }\n    }",
+             ("genesis_digest: [0; 32],\n        }\n    }",)),
+            ("the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)",
+             "registrar.register(SegmentOpening::from(segment)).await?;",
+             ("let _ = registrar.register(SegmentOpening::from(segment)).await;",)),
+            ("the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)",
+             "if self.acknowledged_registration() == Some(binding) {",
+             ("if self.acknowledged_registration().is_some() {",)),
+            ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
+             "if registrar.register(SegmentOpening::from(&segment)).await.is_err() {",
+             ("if Ok::<(), Anomaly>(drop(registrar)).is_err() {",)),
+            ("a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)",
+             "                    stand.mark_fenced();\n                    return Err(Refusal::Fenced.into());\n                }\n                lock(registration)",
+             ("                    stand.mark_fenced();\n                }\n                lock(registration)",)),
+        ):
+            self.check_rejected_replacements("owner-segments", law, original, mutants)
+
+    def test_split_disposal_and_replay_bind_the_ordered_decision_and_its_evidence(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
+            "successors.len() == children.len() && successors.iter().zip(children)",
+            ("successors.iter().zip(children)",
+             "successors.len() == children.len() && successors.iter().zip(children.iter().rev())"),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
+            "held_digest == asked_digest", ("true",),
+        )
+        for law, original, replacement in (
+            ("a split receipt preserves the asked cause and verifies its parent Exact seal",
+             "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
+            ("a dropped terminal database replays through its retained decision",
+             "read: LifecycleRead::ReplayTerminal { db },",
+             "read: LifecycleRead::Head { db },"),
+        ):
+            self.check_rejected_replacements("terminal-split", law, original, (replacement,))
+
+    def test_terminal_replay_cannot_answer_a_deciding_record(self):
+        finalized = "TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed) => Some(sealed),"
+        self.check_rejected_replacements(
+            "terminal-disposal", "only sealed and dropped replay their recorded decision",
+            finalized, (finalized.replace("=>", "| TerminalRecord::Deciding(sealed) =>"),),
+        )
+
+    def test_terminal_memo_encoding_never_omits_its_version(self):
+        version = "bytes.push(MEMO_VERSION);"
+        self.check_rejected_replacements(
+            "terminal-disposal", "even a zero memo is encoded with its version and both fields",
+            version, (f"if !self.successor.is_nil() || self.capture_digest != [0; 32] {{ {version} }}",),
+        )
+
+    def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
+        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, .. }) if memo.is_empty() => {"
+        self.check_rejected_replacements(
+            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            empty, (empty.replace(" if memo.is_empty()", ""),),
+        )
+
+    def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
+        witnessed = "self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })"
+        self.check_rejected_replacements(
+            "terminal-disposal", "only a committed disposal or whole-database destroy releases the hold before the time check",
+            witnessed, ("Some(Witness { lower: (self.storage.options().clock)(), upper: (self.storage.options().clock)() })",),
+        )
+        for original, replacement in (
+            ("let lineage_destroyed = matches!(self.storage.families().database_destroyed(ended.db()).await, Ok(true));",
+             "let lineage_destroyed = false;"),
+            ("let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));", "let tombstone_present = false;"),
+            ("retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)", "Some(ended.retain_until()?)"),
+        ):
+            self.check_rejected_replacements(
+                "terminal-disposal", "only a committed disposal or whole-database destroy releases the hold before the time check",
+                original, (replacement,),
+            )
+
+    def test_terminal_disposal_cannot_take_the_duration_from_the_request(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "hold settlement uses the registered duration and the keepers' sealing time",
+            "Duration::from_secs(evidence.retain_for)", ("Duration::from_secs(0)",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            "retain_until: dropped.retain_until()", ("retain_until: request.retain_until",),
+        )
+
+    def test_terminal_disposal_cannot_defer_an_erasure_deadline(self):
+        judge = "swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
+            judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
+        )
+        rewrite = "swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {"
+        self.check_rejected_replacements(
+            "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
+            rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
+        )
+
+    def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
+        result = ('            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, '
+                  '"The fork cut is below the sealed parent\'s restorable floor"));\n'
+                  '        }\n'
+                  '        Ok(true)')
+        self.check_rejected_replacements(
+            "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
+            result, (result.replace("        Ok(true)",
+                                    "        self.renew_terminal_hold(parent, until).await?;\n        Ok(true)"),),
+        )
+
+    def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
+        reach = "match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {"
+        self.check_rejected_replacements(
+            "terminal-disposal", "collection keeps every swept page still reached by a current root",
+            reach, ("match RemovalDecision::Delete {",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "collection keeps every retired page still reached by another root",
+            "match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {",
+            ("match RemovalDecision::Delete {",),
+        )
+
+    def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):
+        self.check_rejected_replacements(
+            "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
+            "self.0.keys.retired(LineageId(founder.into_bytes())).await",
+            ("self.0.keys.retired(LineageId(database.into_bytes())).await",),
+        )
+
+    def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
+        law = "live registry open edges and birth roots all count as current"
+        for original, mutant in (
+            ("let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());",
+             "let pinned = std::iter::empty();"),
+            ("let registered = register.iter().flat_map(|register| register.walked());",
+             "let registered = std::iter::empty();"),
+            ("roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));",
+             "let _ = fork;"),
+            ("roots.insert((member, root.root_publish.through.0, root.root_publish.root));",
+             "let _ = root;"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (mutant,))
+
+    def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
+        guard = "if self.needs_reseal(db) {\n"
+        reseal = "            self.reseal(db).await;\n        }\n"
+        recheck = "        self.needs_reseal(db)"
+        self.check_rejected_replacements(
+            "seat-roll", "the writer tick requests reseal when the seat needs it",
+            guard + reseal + recheck,
+            ("if true {\n" + reseal + recheck, guard + "        }\n" + recheck,
+             guard + reseal + "        false"),
+        )
+
+    def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):
+        law = "an append error schedules the same reseal as the writer tick"
+        visit = "let visit = *requests == 0 || needs_reseal(seated, attachment);"
+        for binding, original, mutant in (
+            (law, visit, visit.replace(" || needs_reseal(seated, attachment)", "")),
+            (law, "visit && self.schedule(id, now)", "visit && self.schedule(id, now + MIN_TICK)"),
+            (law, "if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }\n        let Usage::Serving(requests)",
+             "let Usage::Serving(requests)"),
+            ("the last use notifies the writer tick when the schedule changes",
+             "{\n            residency.residency.rescheduled.notify_one();", "{\n            let _ = &residency;"),
+            ("parking defers while the next writer tick owes a reseal",
+             "tenancy.erase_only.is_some() != transient_erase || needs_reseal(seated, tenancy) {",
+             "tenancy.erase_only.is_some() != transient_erase {"),
+            ("the writer tick runs chores before rescheduling the seat",
+             "let again = self.chores(db).await;", "let again = false;"),
+        ):
+            self.check_rejected_replacements("seat-roll", binding, original, (mutant,))
+
+    def test_roll_cannot_install_without_calling_reseal(self):
+        reseal = "match writer.reseal(checkpoint).await {"
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            reseal, ("match Ok(writer) {",),
+        )
+
+    def test_roll_cannot_swap_the_capability_under_a_read_lock(self):
+        write = ("pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {\n"
+                 "        let mut held = self.held.write().await;")
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            write, (write.replace(".write()", ".read()"),),
+        )
+
+    def test_seat_append_retries_only_definite_expiry_once_at_the_same_position(self):
+        shell = "seat-roll"
+        law = "only a definite expiry gets a single resend at the same position"
+        expired = "Err(WriteError::Definite(Refusal::Expired))"
+        self.check_rejected_replacements(
+            shell, law, "if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}",
+            ("=> {}",),
+        )
+        self.check_rejected_replacements(
+            shell, law, f"{expired}\n                if records.iter().all(",
+            ("Err(WriteError::Definite(Refusal::Expired) | WriteError::Unknown(_))\n                if records.iter().all(",),
+        )
+        self.check_rejected_replacements(
+            shell, "the seat rejects sealed frames bound to another segment before sending",
+            "if segment != writer.segment().id {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
+        )
+        resend = "self.send_waiting(at, &records, kind).await.1?.await"
+        self.check_rejected_replacements(
+            shell, law, resend, (
+                resend.replace("at,", "Lsn(at.0 + 1),"),
+                f"match {resend} {{\n"
+                f"            {expired} => {resend},\n"
+                "            outcome => outcome,\n"
+                "        }",
+            ),
+        )
+
+    def test_roll_cannot_restore_a_tail_from_before_reseal(self):
+        latest = "let mut tail = published.tail.clone();"
+        self.check_rejected_replacements(
+            "seat-roll", "roll uses the latest published tail and installs only the capability reseal returns",
+            latest, (latest.replace("published", "stand"),),
+        )
+
+    def test_roll_initial_admission_checks_the_fence_signal(self):
+        guard = "if !seat.writer.unfenced(seat.log.segments.as_ref()).await {"
+        self.check_rejected_replacements(
+            "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
+            guard, ("if false {",),
+        )
+
+    def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):
+        for original, mutants in (
+            ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })",
+             ("Err(WriteError::Definite(Refusal::Fenced)", "Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Equivocated { .. })")),
+            ("Err(WriteError::Unknown(_)) => stand.unknown_seen.store(true, Ordering::Release),", ("Err(WriteError::Unknown(_)) => stand.mark_fenced(),",)),
+        ):
+            self.check_rejected_replacements(
+                "seat-roll", "capability observations separate an unknown append from authority loss (R87 SL′)", original, mutants,
+            )
+
+    def test_roll_checks_the_fence_signal_after_draining(self):
+        guard = "if stand.fence_seen() {\n            return Err(WriteError::Definite(Refusal::Fenced));"
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            guard, (guard.replace("stand.fence_seen()", "false"),),
+        )
+
+    def test_a_lost_roll_cannot_keep_rolling_in_place(self):
+        signal = "self.observed(Err(failed.error))"
+        self.check_rejected_replacements(
+            "seat-roll", "a CAS loser marks the old segment before returning its failed writer",
+            signal, ("Err(failed.error)",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
+            "Roll::Fenced => {}", ("Roll::Fenced => return Ok(true),",),
+        )
+
+    def test_a_rolled_head_fork_cannot_use_the_later_head(self):
+        at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().stream.version(end)?.0),"
+        self.check_rejected_replacements(
+            "seat-roll", "a head fork that rolls uses the rolled end in application coordinates",
+            at_end, ("(ForkFrom::Head, Some(_)) => ForkFrom::Head,",),
+        )
+
+    def test_covered_drop_does_not_forget_a_segment_still_needed(self):
+        self.check_rejected_replacements(
+            "seat-roll", "a covered drop advances only through full tail segments and forgets the successful drops",
+            "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {}",
+            ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => dropped.push(segment.id),",),
+        )
