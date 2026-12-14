@@ -74,11 +74,11 @@ mod tests {
         let pool = Pool::new("p");
         let db = Db(Uuid::from_u128(1));
         let family = ControlFamily::TerminalSealEvidence;
-        let legacy = family.key(cell.as_str(), &[&db.to_string()]).unwrap();
         let old_format = rtdb_store::register::RegisterFamily::new(
             family.declaration().grant_class(), family.declaration().write_discipline(),
             family.declaration().owner(), family.declaration().family(), 1,
         );
+        let legacy = old_format.key(cell.as_str(), &[&db.to_string()]).unwrap();
         store.family(old_format).create(&legacy, &json!({"database": db})).await.unwrap();
         let current = records.terminal_evidence_key(&cell, db, 7).unwrap();
         store.family(family.declaration()).create(&current, &json!({"database": db})).await.unwrap();
