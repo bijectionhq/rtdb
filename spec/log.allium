@@ -406,6 +406,8 @@ invariant DeclaredLossCoversSuffix {
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
 -- Its prefix is 19 bytes, leaving 219 bytes for flags and the simultaneous maximum of all sections.
 -- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.
+-- Cross-pool adoption passes the exact predecessor and selected Move digest to the tagged head write.
+-- A write without the explicit Move selection cannot change a Cold head's pool.
 
 -- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
 -- ScopedHeadRegisters::seal_terminal_at is the sole terminal-End writer and preserves Logkeeper's quorum judgment for Hot loss.

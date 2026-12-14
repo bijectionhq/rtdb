@@ -449,14 +449,7 @@ impl DatabaseLog {
 
     pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        if observed.head.pool == self.db.pool || !matches!(&observed.head.value, Head::Cold(_))
-            || self.move_control(&observed.head).await?.map(|(selected, _)| selected) != Some(id)
-        {
-            return Err(Refusal::InvalidBasis.into());
-        }
-        let version = observed.head.version;
-        let _move = registers.scope_move(self.db.clone(), version)?;
-        self.heads.seal(&self.db, version, Next::Move { to: self.db.pool.clone() }).await
+        registers.adopt_move_at(&self.db, observed, id, self.verifier.as_ref()).await
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {

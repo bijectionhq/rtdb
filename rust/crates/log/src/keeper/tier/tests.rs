@@ -244,8 +244,13 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     assert!(refusal(source.seal_terminal_at(fenced.head.version, crate::terminal::drop_seal(Lsn(0)), order.clone()).await.err().unwrap()));
     assert!(refusal(source.compare_control_annex(fenced.head.clone(), Bytes::new()).await.unwrap_err()));
     assert_eq!(source.head().await.unwrap(), fenced.head);
+    let unprepared = Next::Move { to: target_pool.clone() };
+    assert!(target.heads.seal(&target.db, fenced.head.version, unprepared).await.is_err());
+    assert_eq!(source.head().await.unwrap(), fenced.head);
     assert!(target.adopt_move_at(&fenced, uuid::Uuid::from_u128(89)).await.is_err());
     target.adopt_move_at(&fenced, id).await.unwrap();
+    assert!(matches!(target.adopt_move_at(&fenced, id).await,
+        Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
 
     let adopted = target.observe_head().await.unwrap();
     assert_eq!(adopted.head.pool, target_pool);

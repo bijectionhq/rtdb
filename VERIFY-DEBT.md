@@ -7008,3 +7008,7 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D18 Wave 3 review · suspension annex guard
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib an_annex_edit_can_carry_only_the_suspension_selected_by_park` and the `test_annex_only_standing_write_cannot_install_a_suspension` source mutant.
+
+## PC-D18 Wave 3 review · explicit Move adoption
+
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut` and the rebound Move predecessor, carried cut and birth-evidence source mutants.

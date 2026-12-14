@@ -51,7 +51,6 @@ struct ActiveScopes {
     rolling: Vec<(u64, SegmentId, [u8; 32])>,
     parks: Vec<(u64, ParkBinding)>,
     terminal: Vec<(u64, DbRef, Ending, PreparedTerminal)>,
-    moves: Vec<(u64, DbRef, HeadVersion)>,
     resumes: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
@@ -73,12 +72,17 @@ struct PreparedTerminal {
     control: ControlDigest,
 }
 
+#[derive(Clone, Copy)]
+enum PreparedSeal {
+    Terminal(PreparedTerminal),
+    Move { predecessor: HeadVersion, control: ControlDigest },
+}
+
 enum ScopeKind {
     Restore,
     Roll,
     ParkCut,
     Terminal,
-    Move,
     Resume,
     RestoreRowDeadlines,
     ForkRowDeadlines,
@@ -100,7 +104,6 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ParkCut => scopes.parks.retain(|(id, _)| *id != self.id),
             ScopeKind::Terminal => scopes.terminal.retain(|(id, ..)| *id != self.id),
-            ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::Resume => scopes.resumes.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
@@ -475,7 +478,7 @@ impl ScopedHeadRegisters {
         let control = self.prepare_control(db, crate::head_annex::ControlKind::Terminal, envelope).await.map_err(read_error)?;
         let prepared = PreparedTerminal { predecessor, control };
         match self.put_head(
-            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()), Some(prepared),
+            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()), Some(PreparedSeal::Terminal(prepared)),
         ).await {
             Ok(_) => Ok(Sealed::Settled(record.into())),
             Err(RegisterError::Lost) => {
@@ -504,19 +507,48 @@ impl ScopedHeadRegisters {
         })
     }
 
-    pub(crate) fn scope_move(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if scopes.moves.iter().any(|(_, target, _)| target.same_database(&db)) {
-            return Err(Refusal::Busy);
+    pub(crate) async fn adopt_move_at(
+        &self, db: &DbRef, observed: &HeadObservation, id: Uuid, verifier: &dyn IdentityVerifier,
+    ) -> WriteResult<Sealed> {
+        let unknown = || WriteError::unknown(UnknownCause::Register);
+        let bound = self.source.get().ok_or_else(unknown)?;
+        if bound.scope.cell != db.cell || bound.scope.pool != db.pool {
+            return Err(Refusal::NotInScope.into());
         }
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.moves.push((id, db, version));
-        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Move, id })
-    }
-
-    fn move_admitted(&self, db: &DbRef, version: HeadVersion) -> bool {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.moves.iter().any(|(_, target, expected)| target == db && *expected == version)
+        let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        if !record.db.same_database(db) || record.db.pool == db.pool || record.version != observed.head.version
+            || !matches!(&record.head, Head::Cold(_))
+            || self.move_control(db, &observed.head).await?.map(|(selected, _)| selected) != Some(id)
+        {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let control = HeadAnnex::decode(&record.annex)
+            .and_then(|annex| annex.selected_control(crate::head_annex::ControlKind::Move))
+            .ok_or(Refusal::Corrupted)?;
+        let predecessor = record.version;
+        let next = Next::Move { to: db.pool.clone() };
+        let root = check_seal_inputs(&record.db, &observed.head, &next, verifier, bound.roots.as_ref())?;
+        let Planned::Commit(adopted) = successor(&observed.head, next, Recovered::NotRun, root)? else {
+            return Err(Refusal::Corrupted.into());
+        };
+        check_planned(db, &adopted, verifier)?;
+        record.db = db.clone();
+        record.version = HeadVersion(predecessor.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        record.nonce = Uuid::new_v4().as_u128();
+        record.head = adopted;
+        match self.put_head(
+            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()),
+            Some(PreparedSeal::Move { predecessor, control }),
+        ).await {
+            Ok(_) => Ok(Sealed::Settled(record.into())),
+            Err(RegisterError::Lost) => {
+                let current = self.read(db, None).await.map_err(|_| unknown())?.head;
+                Err(Refusal::HeadMoved { current: Box::new(current) }.into())
+            }
+            Err(RegisterError::Ambiguous) => Err(unknown()),
+            Err(error) => Err(read_error(error).into()),
+        }
     }
 
     pub(crate) fn scope_resume(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
@@ -1464,7 +1496,7 @@ impl Objects for ScopedHeadRegisters {
 
 impl ScopedHeadRegisters {
     fn put_head<'a>(
-        &'a self, key: &'a str, bytes: Bytes, condition: Condition, terminal: Option<PreparedTerminal>,
+        &'a self, key: &'a str, bytes: Bytes, condition: Condition, prepared: Option<PreparedSeal>,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
@@ -1475,7 +1507,10 @@ impl ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
-            let terminal = terminal.or_else(|| self.terminal_binding(&next.db, &next.head));
+            let terminal = match prepared {
+                Some(PreparedSeal::Terminal(terminal)) => Some(terminal),
+                _ => self.terminal_binding(&next.db, &next.head),
+            };
             let prepared_end = matches!(&next.head, Head::End { .. });
             if prepared_end {
                 let PreparedTerminal { predecessor, .. } = terminal.ok_or(RegisterError::Ambiguous)?;
@@ -1502,8 +1537,9 @@ impl ScopedHeadRegisters {
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if head.db.pool != next.db.pool {
                     let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
-                    if !self.move_admitted(&next.db, head.version)
-                        || !annex.control_digest.is_some_and(|control| control.kind == crate::head_annex::ControlKind::Move)
+                    let Some(PreparedSeal::Move { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };
+                    if head.version != predecessor || predecessor.0.checked_add(1) != Some(next.version.0)
+                        || annex.selected_control(crate::head_annex::ControlKind::Move) != Some(control)
                     {
                         return Err(RegisterError::Lost);
                     }
@@ -1650,8 +1686,8 @@ impl ScopedHeadRegisters {
                 false
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
-            if resumed || before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
-                && self.move_admitted(&next.db, HeadVersion(next.version.0.checked_sub(1).ok_or_else(malformed)?))
+            if resumed || matches!(prepared, Some(PreparedSeal::Move { .. }))
+                && before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
             {
                 return self.commit_head(key, encoded, condition).await;
             }
@@ -1727,11 +1763,12 @@ mod tests {
         let envelope = Bytes::from_static(b"the selected ending");
         let control = registers.prepare_control(&db, crate::head_annex::ControlKind::Terminal, envelope.clone()).await.unwrap();
         let refused = registers.put_head(
-            &key, end.bytes().into(), Condition::Matches(tag.clone()), Some(PreparedTerminal { predecessor, control }),
+            &key, end.bytes().into(), Condition::Matches(tag.clone()), Some(PreparedSeal::Terminal(PreparedTerminal { predecessor, control })),
         ).await;
         assert_eq!(refused, Err(RegisterError::Lost));
         registers.put_head(
-            &key, end.bytes().into(), Condition::Matches(tag), Some(PreparedTerminal { predecessor: HeadVersion(2), control }),
+            &key, end.bytes().into(), Condition::Matches(tag),
+            Some(PreparedSeal::Terminal(PreparedTerminal { predecessor: HeadVersion(2), control })),
         ).await.unwrap();
         let ended = registers.read(&db, None).await.unwrap();
         let selected = registers.read_control_record(&db, &ended.head.annex, crate::head_annex::ControlKind::Terminal).await.unwrap();

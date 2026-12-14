@@ -11896,7 +11896,7 @@ class ShellTests(unittest.TestCase):
              "terminal_predecessor.ok_or(RegisterError::Ambiguous)?",
              "terminal_predecessor.unwrap_or(HeadVersion(next.version.0 - 1))"),
             ("the checked terminal plan passes its predecessor to one tagged CAS",
-             "Condition::Matches(register.tag.clone()), Some(predecessor),",
+             "Condition::Matches(register.tag.clone()), Some(PreparedSeal::Terminal(prepared)),",
              "Condition::Matches(register.tag.clone()), None,"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
@@ -12531,7 +12531,9 @@ class ShellTests(unittest.TestCase):
         matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
             (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
-            (matching, "if !self.move_admitted(&next.db, head.version) { return Err(RegisterError::Lost); }", ""),
+            (matching, "let Some(PreparedSeal::Move { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };", ""),
+            (matching, "if head.version != predecessor || predecessor.0.checked_add(1) != Some(next.version.0)",
+             "if head.version < predecessor || predecessor.0.checked_add(1) != Some(next.version.0)"),
             (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
             (matching, "(Head::Cold(before), Head::Cold(after)) if before == after", "(Head::Cold(_), Head::Cold(_))"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
@@ -12548,8 +12550,8 @@ class ShellTests(unittest.TestCase):
              "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
              "log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await"),
             ("a moved cut retains its time and digest from the checked source observation",
-             "encode_with_birth(epoch, cut, &bytes, birth, next.version), condition",
-             "encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version), condition"),
+             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);",
+             "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version);"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
@@ -12733,8 +12735,8 @@ class ShellTests(unittest.TestCase):
             ("a pool move carries the source's birth slot to the destination head",
              "split_birth(working).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
             ("a pool move carries the source's birth slot to the destination head",
-             "encode_with_birth(epoch, cut, &bytes, birth, next.version), condition",
-             "encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version), condition"),
+             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);",
+             "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version);"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
