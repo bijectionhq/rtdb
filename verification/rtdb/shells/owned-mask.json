@@ -38,7 +38,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)": "tries\\.files\\(\\)\\.iter\\(\\)\\.map\\(\\|file\\| \\{\\s*Ok\\(CatalogTrie::published\\(&file\\.descriptor\\)\\?\\.with_first\\(file\\.first\\)\\s*\\.with_fork_cap\\(meta\\.lineage\\(\\)\\.inherited_cap\\(file\\.capped_at\\)\\)\\s*\\.with_owned\\(file\\.serving_cells\\.clone\\(\\)\\)"
+        "every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)": "tries\\.files\\(\\)\\.iter\\(\\)\\.map\\(\\|file\\| \\{\\s*let trie = CatalogTrie::published\\(&file\\.descriptor\\)\\?\\.with_first\\(file\\.first\\)\\s*\\.with_fork_cap\\(meta\\.lineage\\(\\)\\.inherited_cap\\(file\\.capped_at\\)\\)\\s*\\.with_owned\\(file\\.serving_cells\\.clone\\(\\)\\)"
       }
     },
     {

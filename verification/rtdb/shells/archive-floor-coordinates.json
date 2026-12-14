@@ -62,7 +62,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "kept evidence paging uses the observed physical end": "fn read_page\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, start: HistoryStart, mut at: Lsn, through: Lsn, max: usize,\\s*\\)[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?;[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?"
+        "kept evidence paging uses the observed physical end": "fn read_page\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, start: &HistoryStart, mut at: Lsn, through: Lsn, max: usize,\\s*\\)[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?;[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?"
       }
     }
   ]
