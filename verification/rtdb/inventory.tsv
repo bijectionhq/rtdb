@@ -65,7 +65,7 @@ rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replace
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
 rust/crates/catalog/src/publish.rs	image-frontier	shell	retire	r-w2-fold	Live source is bound by the registered image-frontier shell; no separate Verus area	design	retired
 rust/crates/catalog/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
-rust/crates/catalog/src/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
+rust/crates/catalog/src/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
 rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/fold-persisted/src/meta/format_floor.rs	fold_format_floor	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
 rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs	retained_watch_effects	verus	retire	r-w9-retire-docs	area retained_watch_effects deleted at cfe4648e61; was: client store adapter	design	retired
@@ -854,12 +854,12 @@ verification/verus/replay_progress/laws.rs	-	verus	merge	r-w2-fold	fold	design	r
 verification/verus/replay_progress/laws.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_progress/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_progress/proof.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/replayed_reset/area.json	-	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/verus/replayed_reset/area.json	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/verus/replayed_reset/laws.rs	-	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/verus/replayed_reset/laws.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/verus/replayed_reset/proof.rs	-	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/verus/replayed_reset/proof.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
+verification/verus/replayed_reset/area.json	-	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
+verification/verus/replayed_reset/area.json	replayed_reset	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
+verification/verus/replayed_reset/laws.rs	-	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
+verification/verus/replayed_reset/laws.rs	replayed_reset	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
+verification/verus/replayed_reset/proof.rs	-	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
+verification/verus/replayed_reset/proof.rs	replayed_reset	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
 verification/verus/replayed_store_row/area.json	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/area.json	replayed_store_row	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/proof.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
