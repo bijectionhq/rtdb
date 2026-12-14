@@ -4,7 +4,7 @@ use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
 use bytes::Bytes;
 use logkeeper::{Condition, Objects, RegisterError, Tag, head_key};
 use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName, Scope, SourceIncarnation};
-use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewUpdate};
+use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewLink, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::ControlFamily;
@@ -79,8 +79,8 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let [
         register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census,
         hint_write, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
-        delta_append, advance_swap,
-    ] = <[SignedRequest; 16]>::try_from(requests).ok().unwrap();
+        delta_append, advance_swap, unavailable_directory,
+    ] = <[SignedRequest; 17]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", enrollment.as_str());
     register_read.assert_object("GET", &register_key);
     let facts = crate::iam::Facts {
@@ -128,6 +128,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     }
     assert_eq!(advance_swap.headers["if-match"], "\"view-1\"");
     assert!(!advance_swap.headers.contains_key("if-none-match"));
+    unavailable_directory.assert_object("GET", "dir/c1/d1/p2/head");
     assert!(head.starts_with("head/d1/"));
     assert!(annex.starts_with("head-annex/d1/"));
     assert!(hint.starts_with("hint/c1/"));
@@ -209,6 +210,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             ("304 Not Modified", "etag: \"view-1\"\r\n", ""),
             ("200 OK", "etag: \"delta-2\"\r\n", ""),
             ("200 OK", "etag: \"view-2\"\r\n", ""),
+            ("403 Forbidden", "", "<Error><Code>AccessDenied</Code></Error>"),
         ];
         let mut requests = Vec::new();
         for (status, response_headers, body) in replies {
@@ -282,6 +284,12 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             assert_eq!(directory.position().epoch, epoch);
             assert!(directory.current().members.contains(&member));
         }
+        let mut unopened = ViewFollower::new(Scope {
+            cell: db.cell.clone(),
+            pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()),
+        });
+        assert!(matches!(unopened.refresh(media.as_ref(), &verifier).await, Err(RegisterError::Failed(_))));
+        assert_eq!(unopened.position(), ViewLink::default());
     };
     let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();
     requests

@@ -7657,6 +7657,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - The signed capture now exercises the pinned directory's first two proposals, including each immutable delta put, the directory head's create and tagged swap, and the preceding conditional read.
   Qualify those operations and hint publication under the fleet's actual principal and pinned image.
   Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
+- The signed capture separately returns `403 AccessDenied` on a fresh directory head and requires the pinned follower to refuse without advancing.
+  Qualify the absent-head response using the actual fleet role.
+  The checked-in fleet grants object reads and writes for bound directories, while S3 requires bucket list authority to disclose a missing key on `GetObject`.
+  The first-view bootstrap under the deployed policy needs owner disposition. [S3 GetObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html#API_GetObject_RequestSyntax)
 - Written and unrun. Run `cargo test --locked -p rtdb-log --lib both_annex_objects_share_the_head_identity_and_stay_outside_its_census`.
   The fixture exercises the annex owner for control records and seal preparations, including same-domain lookup from another pool and separation from a sibling domain.
 - Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket`.
