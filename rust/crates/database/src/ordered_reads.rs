@@ -32,7 +32,7 @@ impl<'a> OrderedRanges<'a> {
     pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
         let head = head.fold();
         let table_list: Vec<_> = tables.iter().cloned().collect();
-        rtdb_fold_persisted::read::check_erasure_pending(head, cut, &table_list).await?;
+        rtdb_fold_persisted::read::check_erasure_pending(head, cut.basis, &table_list).await?;
         let missing = head.unresident(tables);
         let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&missing).await?) };
         let erasures = rtdb_fold_persisted::read::masks(&head);
@@ -209,7 +209,10 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
     let selector = at.map_or_else(ReadSelector::latest, |position| {
         ReadSelector::exact(Basis::new(head.cut().basis.database_id(), position))
     });
-    super::read_capture::resolve(head, storage, selector).await.map_err(|error| {
+    super::read_capture::resolve(head, storage, selector).await.map(|cut| Cut {
+        basis: cut.basis,
+        system_time: cut.recorded_time.unwrap_or(Timestamp::MIN),
+    }).map_err(|error| {
         match (at, &error.kind) {
             (Some(_), rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::BasisAhead)) =>
                 Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"),

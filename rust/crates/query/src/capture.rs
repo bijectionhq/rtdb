@@ -12,12 +12,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition, Read};
+use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition, Read, ReadCut};
 use rtdb_value::labels::ReaderScope;
 pub use rtdb_unit_store::ReadLease;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::TimedCut as Cut,
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -119,7 +118,7 @@ impl OverlaidCapture {
         &self.capture
     }
 
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         self.capture.cut()
     }
 
@@ -250,7 +249,7 @@ impl ReadCapture {
         }
     }
 
-    pub fn cut(&self, database: &str) -> Result<Cut> {
+    pub fn cut(&self, database: &str) -> Result<ReadCut> {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.cut()),
             Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.cut()),

@@ -1299,7 +1299,7 @@ impl HostedFollower {
         self.serving.handle.follower_head()
     }
 
-    pub async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
+    pub async fn progress(&self, cut: Basis, observe: bool, cancellation: &CancellationToken)
         -> Result<Option<MultiFollowerProgress>> {
         self.serving.serve(async {
             if !observe { return Ok(None); }

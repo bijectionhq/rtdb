@@ -319,7 +319,7 @@ impl IndexReader for SpatialReader {
             partition.partition, partition.storage, partition.memory, declaration, 0, &range,
         ).await?;
         let read = held.read();
-        let now = partition.partition.cut_time().0;
+        let now = partition.index_clock();
         let mut candidates = BTreeSet::new();
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");

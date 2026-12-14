@@ -134,10 +134,9 @@ impl Node {
         current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
     ) -> Result<crate::StatementAdmission> {
         let held = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
-        let cut = read.cut().system_time;
         let snapshot = crate::admitted_snapshot(read, held.storage())?;
         let settings = ReadSettings {
-            system_time_cap: Some(cut), reader_scope: principal.reader_scope(database),
+            reader_scope: principal.reader_scope(database),
             ..ReadSettings::at(current_time, self.default_timezone())
         };
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
@@ -153,7 +152,7 @@ impl Node {
         let driver = database.serving();
         let feed = driver.feed();
         crate::await_applied_time(
-            feed.watch_applied(), || async { Ok(driver.query().admit(ReadSelector::latest(), now, cancellation).await?.cut().system_time) },
+            feed.watch_applied(), || async { Ok(driver.query().admit(ReadSelector::latest(), now, cancellation).await?.cut().recorded_time) },
             time, deadline, monotonic.as_ref(), cancellation, cancelled,
         ).await
     }

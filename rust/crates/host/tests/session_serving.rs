@@ -72,7 +72,7 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", QueryOptions::default(), &CancellationToken::new())
         .unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
@@ -902,7 +902,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
     let (_cell, _, writer, written, _, seat) = erased_in_a_flushed_file().await;
     let head = writer.placed().handle().coalesced_head().await.unwrap();
     let notes = [TableRef::new("public", "notes")];
-    let below = rtdb_database::read_capture::exact(&head, writer.placed().files(), written).await.unwrap();
+    let below = rtdb_database::read_capture::exact(&head, writer.placed().files(), written).await.unwrap().timed().unwrap();
     head.read(below, &notes).await.unwrap();
     let unread = fixtures::lineage::without_lineage_erasures(seat.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code.name, "rtdb/erased-since-basis");
@@ -1125,7 +1125,7 @@ async fn opened_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>> 
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1157,7 +1157,7 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -4330,7 +4330,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
         assert_eq!(interior.context["cap-position"], marker.position);
         let at_marker = rtdb_database::read_capture::resolve(&head, &files, cut_at(commit)).await.unwrap();
         assert!(at_marker.basis.position() >= marker.at);
-        assert_eq!(at_marker.system_time, cap.system_time);
+        assert_eq!(at_marker.recorded_time, Some(cap.system_time));
         let exact_marker = Basis::new(db.into_bytes(), marker.at);
         assert_eq!(rtdb_database::read_capture::exact(&head, &files, exact_marker).await.unwrap().basis, exact_marker);
     };

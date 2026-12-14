@@ -50,7 +50,7 @@ impl IndexReader for VectorReader {
         let mut candidates = Candidates::new(Direction::new(false, *nulls_first), partition)?;
 
         let limits_match_cut = partition.bounds.system_time.is_point()
-            && partition.bounds.system_time.lower() == partition.partition.cut_time()
+            && partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower())
             && partition.bounds.valid_time.is_point()
             && !read.snapshot().has_overlays();
         let routers = if limit != 0 && spec.recall < 1.0 && limits_match_cut && components.is_some() {
@@ -122,7 +122,7 @@ impl IndexReader for VectorReader {
 fn entries<'read, 'section: 'read>(
     view: &'read rtdb_index::section::IndexRead<'section>, range: &KeyRange, partition: &PartitionReadContext<'_>,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    view.entries_bitemporal(range, ScanDirection::Forward, partition.bounds, partition.partition.cut_time().0)
+    view.entries_bitemporal(range, ScanDirection::Forward, partition.bounds, partition.index_clock())
 }
 
 fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {

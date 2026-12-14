@@ -13,13 +13,13 @@ pub async fn await_applied_time<Time>(
     cancelled: impl FnOnce() -> Anomaly,
 ) -> Result<()>
 where
-    Time: Future<Output = Result<Timestamp>>,
+    Time: Future<Output = Result<Option<Timestamp>>>,
 {
     let wait = async {
         let mut applied = watch.await;
         loop {
             applied.mark_seen();
-            if applied_time().await? >= time { return Ok(()); }
+            if applied_time().await?.map_or(time == Timestamp::MIN, |applied| applied >= time) { return Ok(()); }
             if monotonic.now().into_tokio() >= deadline {
                 return Err(Anomaly::from_code(crate::errors::AWAIT_TX_TIMEOUT, "Timed out awaiting indexed progress"));
             }

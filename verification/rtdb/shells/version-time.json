@@ -4,7 +4,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
-      "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
+      "note": "SHARD-v2 §6 V11 looks up time on the version line.",
       "require": {
         "shared time lookup accepts only a logical version": "pub async fn recorded_time\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version\\) -> Result<Option<Timestamp>>",
         "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*Ok\\(super::first_surviving_version_at_or_after\\(head, storage, time\\)"
@@ -231,8 +231,10 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)with_system_time_cap\\(Some\\(cut\\.system_time\\)\\)\\?\\.with_position_cap\\(cut\\.basis\\.version\\(\\)\\).*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
-        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| \\{\\s*head\\.meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\)\\s*\\}\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)RowPrefix::Capped \\{ position, time \\} => \\{\\s*let snapshot = snapshot\\.with_position_cap\\(position\\);\\s*match time \\{\\s*Some\\(time\\) => snapshot\\.with_system_time_cap\\(Some\\(time\\)\\)\\?,\\s*None => snapshot,\\s*\\}.*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
+        "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| \\{\\s*head\\.meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\)\\s*\\}\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);",
+        "the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time": "if cut\\.basis\\.version\\(\\) >= head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\) \\{\\s*Self::Whole\\s*\\} else \\{\\s*Self::Capped \\{ position: cut\\.basis\\.version\\(\\), time: cut\\.recorded_time \\}\\s*\\}",
+        "the whole row fold applies neither a version cap nor a time cap": "match rows \\{\\s*RowPrefix::Whole => snapshot,\\s*RowPrefix::Capped"
       }
     },
     {
@@ -290,6 +292,22 @@
       ],
       "require": {
         "only a positioned whole ledger mask cancels a covered deadline arm": "(?s)let source = rtdb_fold_core::erasure::EraseMark \\{ time, version, ordinal: 0 \\};.*?head\\.meta\\.ledger_erase_slot\\(boundary, source\\) == Some\\(rtdb_fold_core::erasure::Slot::Erased\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "admission keeps History's optional recorded time and selects the row prefix once": "(?s)pub fn from_basis\\(.*?let cut = ReadCut \\{ basis: opened\\.cut\\(\\), recorded_time: opened\\.recorded_time\\(\\) \\};\\s*Self::new\\(opened\\.into_coverage\\(\\)\\.clone\\(\\), cut, cap\\).*?fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(head.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*let rows = RowPrefix::at\\(&head, cut\\);\\s*Ok\\(Self \\{ head, cut, rows, basis, cap \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "Snapshot refuses a supplied time above its transaction head even for an empty fold": "if cap\\.is_some_and\\(\\|cap\\| self\\.visible\\.basis\\.is_none_or\\(\\|basis\\| cap > basis\\.system_time\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FUTURE_READ_BASIS,"
       }
     }
   ]

@@ -331,7 +331,7 @@ impl IndexReader for OrderedReader {
             partition.partition, partition.storage, partition.memory, declaration, 0, &range,
         ).await?;
         let read = held.read();
-        let now = partition.partition.cut_time().0;
+        let now = partition.index_clock();
         let mut narrow_iids = BTreeSet::new();
         let mut ordered_rows = Vec::new();
         let mut order_memory = partition.memory.reserve(0)?;

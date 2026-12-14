@@ -241,7 +241,8 @@
       ],
       "require": {
         "History refuses strictly below the selected version floor": "if version < self\\.version_floor \\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(CUT_RETIRED,",
-        "History compares recorded data time to its own inclusive floor": "fn check_time_floor\\(\\&self, time: Timestamp\\) -> Result<\\(\\)> \\{\\s*if let Some\\(floor\\) = self\\.time_floor\\s*&& time < floor\\s*\\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(HISTORY_WINDOW,[\\s\\S]*?fn finish<C>[^\\n]*\\{\\s*self\\.check_time_floor\\(recorded_time\\.unwrap_or\\(Timestamp::MIN\\)\\)\\?;"
+        "History compares recorded data time to its own inclusive floor": "fn check_time_floor\\(&self, time: Option<Timestamp>\\) -> Result<\\(\\)> \\{\\s*if let Some\\(floor\\) = self\\.time_floor\\s*&& time\\.map_or\\(floor > Timestamp::MIN, \\|time\\| time < floor\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(HISTORY_WINDOW,[\\s\\S]*?fn finish<C>[^\\n]*\\{\\s*self\\.check_time_floor\\(recorded_time\\)\\?;",
+        "AsOf checks its requested time against the same floor": "self\\.check_time_floor\\(Some\\(asked\\)\\)\\?;\\s*let recorded_time"
       }
     },
     {

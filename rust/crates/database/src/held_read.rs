@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::{EraseBasis, LineageErasures};
-use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, DatabaseCapture};
-use rtdb_value::{coord::TimedCut as Cut, error::Result};
+use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, DatabaseCapture, ReadCut};
+use rtdb_value::error::Result;
 
 use super::{
     DatabaseHandle,
-    read_capture::{self, CapturedHead},
+    read_capture,
     read_files::DatabaseFiles,
     read_selector::ReadSelector,
 };
@@ -22,18 +22,13 @@ pub struct HeldRead(AdmittedRead);
 
 impl HeldRead {
     /// The read's cut: its own at one shard, the version `v_r` across shards.
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         self.0.cut()
     }
 
     /// The admitted read, for the query engine that binds a statement against it and opens its tables.
     pub fn into_admitted(self) -> AdmittedRead {
         self.0
-    }
-
-    /// The read at `cut` of `head` (stage 1 at one head).
-    pub fn at(head: &CapturedHead, cut: Cut) -> Result<Self> {
-        read_capture::admit_cut(head, cut).map(Self::from)
     }
 
     /// One partition: the catalog part's read at its own cut, with no table resident, over `storage`'s files.

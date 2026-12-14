@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 
 use super::partition_share::PartitionShare;
-use super::{Read, check_single_log_floor, within_floor};
+use super::{Read, ReadCut, RowPrefix, check_erasure_pending, check_read_floor, read_prefix};
 use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
@@ -177,15 +177,12 @@ impl Partition {
     /// version and system time (`PinnedCut::time`, home's time of the version line) every owner is read at; the read's own cut
     /// for a read of one shard. Expiry, visibility, declarations in force, label epochs and a router's calibration are all
     /// decided at it, never at an owner head's later time.
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         match &self.pin {
-            PartitionPin::Owner(owner) => owner.cut,
+            PartitionPin::Owner(owner) => ReadCut { basis: owner.cut.basis, recorded_time: Some(owner.cut.system_time) },
             PartitionPin::Whole | PartitionPin::Missing(_) => self.read.cut(),
         }
     }
-
-    /// The system time of [`Self::cut`].
-    pub fn cut_time(&self) -> Timestamp { self.cut().system_time }
 
     /// The table incarnation at the same admitted cut as its declarations.
     pub fn definition(&self, table: &TableRef) -> Option<&crate::meta::BranchTable> {
@@ -273,17 +270,11 @@ impl CapturePins {
     }
 }
 
-/// Computes the fold-core temporal [`TemporalBasis`] for a `cut` admitted under a head whose tip is `seen`.
-pub fn temporal_basis_for(cut: Cut, seen: Cut) -> Result<TemporalBasis> {
-    let seen_time = (seen.basis.position() > 0).then_some(seen.system_time);
-    let cut_time = (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time);
-    match (cut_time, seen_time) {
-        (None, seen_time) => TemporalBasis::at_genesis(seen_time),
-        (Some(cut_time), Some(seen_time)) => {
-            let effective_seen = seen_time.max(cut_time);
-            TemporalBasis::new(cut_time, effective_seen, cut_time.next()?)
-        }
-        (Some(cut_time), None) => TemporalBasis::new(cut_time, cut_time, cut_time.next()?),
+/// Computes the fold-core temporal [`TemporalBasis`] from the selected and observed data times.
+fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result<TemporalBasis> {
+    match cut {
+        None => TemporalBasis::at_genesis(seen),
+        Some(cut) => TemporalBasis::new(cut, seen.map_or(cut, |seen| seen.max(cut)), cut.next()?),
     }
 }
 
@@ -294,13 +285,13 @@ pub fn temporal_basis_for(cut: Cut, seen: Cut) -> Result<TemporalBasis> {
 /// the snapshot's transaction basis and cap.
 pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
     let cut = read.cut();
-    let seen = read.head().cut();
+    let seen = ReadCut::row_fold(read.head().cut());
     if read.snapshot().has_overlays() && let Some(top) = read.snapshot().tx_basis() {
         let time = top.system_time;
-        return TemporalBasis::new(time, time.max(seen.system_time), time.next()?);
+        return temporal_basis_for(Some(time), seen.recorded_time);
     }
     if cut.basis.position() > 0 || seen.basis.position() > 0 {
-        return temporal_basis_for(cut, seen);
+        return temporal_basis_for(cut.recorded_time, seen.recorded_time);
     }
     if let Some(head_tx) = read.snapshot().tx_basis() {
         let seen_time = head_tx.system_time;
@@ -319,7 +310,8 @@ pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
 #[derive(Clone, Debug)]
 pub struct AdmittedCut {
     head: HeadState,
-    cut: Cut,
+    cut: ReadCut,
+    rows: RowPrefix,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
 }
@@ -328,29 +320,30 @@ impl AdmittedCut {
     pub fn from_basis(
         opened: rtdb_history::basis::OpenedBasis<&HeadState>, cap: Option<Timestamp>,
     ) -> Result<Self> {
-        let cut = Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) };
-        let head = opened.into_coverage().clone();
-        let basis = temporal_basis_for(cut, head.cut())?;
-        Ok(Self { head, cut, basis, cap })
+        let cut = ReadCut { basis: opened.cut(), recorded_time: opened.recorded_time() };
+        Self::new(opened.into_coverage().clone(), cut, cap)
     }
 
     /// Admits a selected cut against `head`, enforcing floor and restore checks before consumption.
-    pub fn from_head(head: HeadState, cut: Cut, cap: Option<Timestamp>) -> Result<Self> {
-        let floor = head.catalog().fold().read_floor();
-        within_floor(cut, floor)?;
-        check_single_log_floor(&head.meta, cut)?;
-        if cut != head.cut() {
+    pub fn from_head(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
+        check_read_floor(&head, cut)?;
+        if cut.basis != head.cut().basis {
             head.meta.check_not_undone(cut.basis.position())?;
         }
-        let basis = temporal_basis_for(cut, head.cut())?;
-        Ok(Self { head, cut, basis, cap })
+        Self::new(head, cut, cap)
+    }
+
+    fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
+        let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(head.cut()).recorded_time)?;
+        let rows = RowPrefix::at(&head, cut);
+        Ok(Self { head, cut, rows, basis, cap })
     }
 
     pub fn head(&self) -> &HeadState {
         &self.head
     }
 
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         self.cut
     }
 
@@ -406,22 +399,31 @@ pub struct AdmittedRead(AdmittedCut);
 impl AdmittedRead {
     pub fn new(cut: AdmittedCut) -> Self { Self(cut) }
 
-    pub fn cut(&self) -> Cut { self.0.cut() }
+    pub fn cut(&self) -> ReadCut { self.0.cut() }
 
     pub fn catalog(&self) -> &AdmittedCut { &self.0 }
 
     /// The catalog a statement binds against, with no table made resident.
     pub fn unloaded(&self, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
         let admitted = self.catalog();
-        let read = statement_cap(super::read(admitted.head(), None, admitted.cut())?, admitted)?;
+        let read = statement_cap(read_prefix(admitted.head(), None, admitted.cut(), admitted.rows)?, admitted)?;
         Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
     }
 
     /// Opens exactly the stored tables the bound statement scans.
     pub async fn open(&self, tables: &[TableRef], storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
         let admitted = self.catalog();
-        let read = statement_cap(super::open(admitted.head(), admitted.cut(), tables).await?, admitted)?;
+        let read = admitted.open_read(tables).await?;
         Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
+    }
+}
+
+impl AdmittedCut {
+    /// Opens the selected tables under the same row prefix established at admission.
+    pub async fn open_read(&self, tables: &[TableRef]) -> Result<Read> {
+        check_erasure_pending(self.head(), self.cut().basis, tables).await?;
+        let head = self.head().make_resident(tables).await?;
+        statement_cap(read_prefix(&head, None, self.cut(), self.rows)?, self)
     }
 }
 
@@ -435,20 +437,20 @@ impl rtdb_fold_core::erasure::EraseBasis for AdmittedRead {
     }
 }
 
-/// `read` capped at `admitted`'s cut time, lowered to its selector's cap, where it holds a committed transaction
-/// basis, leaving an empty database uncapped: a statement of a held read reads no version its cut did not.
+/// A selector's explicit cap may lower the recorded data time of the selected prefix.
 fn statement_cap(read: Read, admitted: &AdmittedCut) -> Result<Read> {
-    if read.tx_basis().is_none() {
-        return Ok(read);
+    if let (Some(cap), Some(time)) = (admitted.cap(), admitted.cut().recorded_time)
+        && cap < time
+    {
+        return read.with_system_time_cap(Some(cap));
     }
-    let cut = admitted.cut().system_time;
-    read.with_system_time_cap(Some(admitted.cap().map_or(cut, |cap| cap.min(cut))))
+    Ok(read)
 }
 
 /// One database captured at one admitted cut: `NonEmpty<Partition>` and its buffer pool; principal-free.
 #[derive(Clone)]
 pub struct DatabaseCapture {
-    cut: Cut,
+    cut: ReadCut,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
     partitions: NonEmpty<Partition>,
@@ -457,7 +459,7 @@ pub struct DatabaseCapture {
 
 impl DatabaseCapture {
     pub fn new(
-        cut: Cut,
+        cut: ReadCut,
         basis: TemporalBasis,
         cap: Option<Timestamp>,
         partitions: NonEmpty<Partition>,
@@ -481,7 +483,7 @@ impl DatabaseCapture {
     }
 
 
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         self.cut
     }
 
@@ -594,7 +596,8 @@ mod tests {
     use super::*;
     use crate::history::DbHead;
     use crate::catalog::PageCache;
-    use rtdb_value::coord::SpaceId;
+    use rtdb_value::{coord::{SpaceId, Version}, position::TxId};
+    use crate::{live::TransactionBuffer, persisted::{BasisRequest, open_basis}};
 
     fn empty_head() -> (HeadState, Arc<BufferPool>) {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -666,10 +669,10 @@ mod tests {
         let later = Cut { basis: head.cut().basis, system_time: Timestamp(head.cut().system_time.0 + 7) };
         let pins = CapturePins::new(later, BTreeMap::from([(1, lease)]));
         let owner = partition_of(&head, pins.of(1));
-        assert_eq!(owner.cut_time(), later.system_time, "an owner is judged at the pinned cut's time, not its head's");
+        assert_eq!(owner.cut().recorded_time, Some(later.system_time), "an owner is judged at the pinned cut's time");
         assert_eq!(owner.owner(), Some(1));
         let whole = partition_of(&head, PartitionPin::Whole);
-        assert_eq!(whole.cut_time(), head.cut().system_time);
+        assert_eq!(whole.cut().recorded_time, None);
         assert_eq!(whole.owner(), None);
     }
 
@@ -700,12 +703,12 @@ mod tests {
     #[test]
     fn admitted_cut_and_database_capture_construct_at_genesis() {
         let (head, storage) = empty_head();
-        let cut = head.cut();
+        let cut = ReadCut::row_fold(head.cut());
         let admitted = AdmittedCut::from_head(head.clone(), cut, None).unwrap();
         assert_eq!(admitted.cut(), cut);
         assert_eq!(admitted.basis().cut(), None);
         assert_eq!(admitted.system_limit(None), None);
-        let read = crate::read::read(&head, None, cut).unwrap();
+        let read = crate::read::read(&head, None, head.cut()).unwrap();
         let capture = DatabaseCapture::from_read(read, storage).unwrap();
         assert_eq!(capture.partitions().len(), 1);
         assert!(!capture.is_shared());
@@ -713,27 +716,81 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_admitted_untimed_prefix_reads_an_empty_snapshot() -> Result<()> {
+    async fn empty_applied_head_and_exact_read_the_whole_row_fold() -> Result<()> {
         let (head, storage) = empty_head();
-        let basis = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), 1);
-        let cut = Cut { basis, system_time: Timestamp::MIN };
-        let head = head.with_applied_version(basis.version());
-        let admitted = AdmittedRead::new(AdmittedCut::from_head(head, cut, None)?);
-
-        let unloaded = admitted.unloaded(Arc::clone(&storage))?;
-        let opened = admitted.open(&[], storage).await?;
-        for capture in [unloaded, opened] {
-            assert_eq!(capture.cut(), cut);
-            assert_eq!(capture.basis().cut(), None);
-            assert_eq!(capture.partitions().first().snapshot().system_time_cap(), None);
+        let head = head.with_applied_version(Version(2));
+        assert_eq!(head.cut().basis.version(), Version(0));
+        for request in [BasisRequest::Head, BasisRequest::Exact(Version(2))] {
+            let opened = open_basis(
+                &head, &storage, head.basis_head(), request, Version(0), head.catalog().fold().read_floor(), None, &head,
+            ).await?;
+            let selected = AdmittedCut::from_basis(opened, None)?;
+            assert_eq!(selected.rows, RowPrefix::Whole);
+            let admitted = AdmittedRead::new(selected);
+            let unloaded = admitted.unloaded(Arc::clone(&storage))?;
+            let opened = admitted.open(&[], Arc::clone(&storage)).await?;
+            for capture in [unloaded, opened] {
+                assert_eq!(capture.cut().basis.version(), Version(2));
+                assert_eq!(capture.cut().recorded_time, None);
+                assert_eq!(capture.basis().cut(), None);
+                let snapshot = capture.partitions().first().snapshot();
+                assert_eq!(snapshot.tx_basis(), None);
+                assert_eq!(snapshot.system_time_cap(), None);
+                assert!(snapshot.admits_index_version(3, Timestamp(300)));
+            }
         }
+        let snapshot = head.snapshot().clone();
+        assert_eq!(
+            snapshot.with_system_time_cap(Some(Timestamp(100))).unwrap_err().code,
+            crate::errors::FUTURE_READ_BASIS,
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn exact_prefix_on_a_timed_fold_only_caps_a_recorded_time() -> Result<()> {
+        let (head, storage) = empty_head();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let keys = head.snapshot().lineage_keys().clone();
+        let state = crate::PartitionState::empty(Default::default(), keys)?;
+        let mut meta = head.meta.as_ref().clone();
+        for (version, time) in [(2, Timestamp(200)), (3, Timestamp(300))] {
+            let tx = TransactionKey { tx_id: TxId(version as i64), system_time: time };
+            let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
+            state.apply(&buffer.stage()?)?;
+            meta = meta.advance(Cut { basis: rtdb_value::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
+        }
+        let snapshot = state.snapshot().with_system_time_cap(None)?;
+        let head = head.with_meta(Arc::new(meta)).with_snapshot(snapshot).with_applied_version(Version(4));
+        for (version, time) in [(Version(1), None), (Version(2), Some(Timestamp(200))), (Version(3), Some(Timestamp(300))), (Version(4), Some(Timestamp(300)))] {
+            let opened = open_basis(
+                &head, &storage, head.basis_head(), BasisRequest::Exact(version), Version(0),
+                head.catalog().fold().read_floor(), None, &head,
+            ).await?;
+            let selected = AdmittedCut::from_basis(opened, None)?;
+            assert_eq!(selected.cut().recorded_time, time);
+            let admitted = AdmittedRead::new(selected);
+            let unloaded = admitted.unloaded(Arc::clone(&storage))?;
+            let opened = admitted.open(&[], Arc::clone(&storage)).await?;
+            for capture in [unloaded, opened] {
+                assert_eq!(capture.basis().cut(), time);
+                let snapshot = capture.partitions().first().snapshot();
+                assert_eq!(snapshot.tx_basis().unwrap().system_time, Timestamp(300));
+                let expected_cap = time.filter(|_| version < Version(3));
+                assert_eq!(snapshot.system_time_cap(), expected_cap);
+                assert_eq!(snapshot.admits_index_version(2, Timestamp(200)), version >= Version(2));
+                assert_eq!(snapshot.admits_index_version(3, Timestamp(200)), version >= Version(3));
+            }
+        }
+        let snapshot = head.snapshot().clone();
+        assert_eq!(snapshot.with_system_time_cap(Some(Timestamp(301))).unwrap_err().code, crate::errors::FUTURE_READ_BASIS);
         Ok(())
     }
 
     #[tokio::test]
     async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
         let (head, storage) = empty_head();
-        let cut = head.cut();
+        let cut = ReadCut::row_fold(head.cut());
         let admitted = AdmittedRead::new(AdmittedCut::from_head(head, cut, None).unwrap());
         assert_eq!(admitted.cut(), cut);
         let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();

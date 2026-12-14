@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read};
+pub use rtdb_fold_persisted::read::ReadCut;
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
@@ -133,7 +134,7 @@ impl CapturedHead {
         self.0.meta.census_register_at(position)
     }
 
-    pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
+    pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
         exact(self, storage, basis).await
     }
 
@@ -164,7 +165,7 @@ impl CapturedHead {
     }
 
     pub async fn check_erasure_pending(&self, cut: Cut, tables: &[TableRef]) -> Result<()> {
-        rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut, tables).await
+        rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut.basis, tables).await
     }
 
     pub fn hides_stored_event(&self, table: &TableRef, event: &rtdb_format::event::StoredEvent) -> bool {
@@ -241,7 +242,7 @@ impl From<Read> for DatabaseRead {
 }
 
 impl DatabaseRead {
-    pub fn cut(&self) -> Cut {
+    pub fn cut(&self) -> ReadCut {
         self.0.cut()
     }
 
@@ -300,10 +301,10 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 /// The cut `selector` resolves against `head`, refused `rtdb/basis-ahead` if `floor` exceeds the resolved point
 /// and `rtdb/history-window` below `head`'s history floor.
 /// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
-pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<Cut> {
-    open(head, storage, selector).await.map(|opened| Cut {
+pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ReadCut> {
+    open(head, storage, selector).await.map(|opened| ReadCut {
         basis: opened.cut(),
-        system_time: opened.recorded_time().unwrap_or(rtdb_value::timestamp::Timestamp::MIN),
+        recorded_time: opened.recorded_time(),
     })
 }
 
@@ -332,7 +333,7 @@ async fn open<'a>(
     Ok(opened)
 }
 
-pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
+pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
     resolve(head, storage, ReadSelector::exact(basis)).await
 }
 
@@ -340,11 +341,6 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
 /// which a bound statement opens ([`rtdb_fold_persisted::read::AdmittedRead::open`]).
 pub async fn admit(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<AdmittedCut> {
     AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)
-}
-
-/// `cut` of `head`, already resolved and gated, admitted for its statements to open.
-pub fn admit_cut(head: &CapturedHead, cut: Cut) -> Result<AdmittedCut> {
-    AdmittedCut::from_head(head.fold().clone(), cut, None)
 }
 
 /// Opens a captured cut with the requested tables resident under the read law.

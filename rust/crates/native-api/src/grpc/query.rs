@@ -335,7 +335,7 @@ impl NativeService {
             .admit_sql(at, &call.database, &request.sql, now, &call.cancellation)
             .await
             .map_err(rtdb_wire::grpc::anomaly)?;
-        let cut = read_cut.system_time;
+        let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&read);
         let context = StatementAdmission::admitted(
@@ -475,7 +475,7 @@ impl NativeService {
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
             self.admit_query(&admitted, at, &request, now).await?;
-        let cut = view_cut.system_time;
+        let cut = view_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let inflight = InflightBasis::of(&read);
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {

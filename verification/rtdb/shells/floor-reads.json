@@ -13,8 +13,8 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a persisted read checks both floors before it captures the snapshot (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+check_single_log_floor\\(&root\\.meta, cut\\)\\?;\\s+let snapshot",
-        "the version floor is applied to a single-log cut and placed admission uses the global version (history.allium RaisedFloor)": "fn check_single_log_floor\\(meta: &DbHead, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if !meta\\.placed\\(\\) \\{\\s+meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+\\}\\s+Ok\\(\\(\\)\\)"
+        "a persisted read checks both floors before it captures the snapshot (history.allium RaisedFloor)": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: TimedCut\\) -> Result<Read> \\{.*?check_read_floor\\(root, selected\\)\\?;.*?read_prefix\\(root, suffix, selected, RowPrefix::at\\(root, selected\\)\\).*?fn read_prefix\\([^\\n]*\\{\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);.*?fn check_read_floor\\(head: &HeadState, cut: ReadCut\\) -> Result<\\(\\)> \\{\\s*let floor = head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*if cut\\.recorded_time\\.map_or\\(floor > Timestamp::MIN, \\|time\\| time < floor\\) \\{\\s*return Err\\(history_window\\(floor\\)\\);\\s*\\}\\s*check_single_log_floor\\(&head\\.meta, cut\\.basis\\)",
+        "the version floor is applied to a single-log cut and placed admission uses the global version (history.allium RaisedFloor)": "fn check_single_log_floor\\(meta: &DbHead, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if !meta\\.placed\\(\\) \\{\\s+meta\\.check_retained_version\\(cut\\.version\\(\\)\\)\\?;\\s+\\}\\s+Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a staged read admits its resolved version only at or above the raised floor (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+check_single_log_floor\\(&head\\.meta, cut\\)\\?;"
+        "a staged read admits its resolved version only at or above the raised floor (history.allium RaisedFloor)": "pub fn from_head\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*check_read_floor\\(&head, cut\\)\\?;\\s*if cut\\.basis != head\\.cut\\(\\)\\.basis \\{\\s*head\\.meta\\.check_not_undone\\(cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {

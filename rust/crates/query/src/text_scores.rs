@@ -186,8 +186,9 @@ async fn bind(
         }
         let system_limit = database.partition_system_limit(owner, table);
         let bounds = rtdb_query_scan::basis::bounds_at(scan, system_limit, execution).await?;
-        epoch_eligible &= bounds.system_time.lower() == owner.cut_time()
-            && bounds.valid_time.lower() >= owner.cut_time() && !read.snapshot().has_overlays();
+        epoch_eligible &= owner.cut().recorded_time.is_some_and(|time| {
+            bounds.system_time.lower() == time && bounds.valid_time.lower() >= time
+        }) && !read.snapshot().has_overlays();
         let held = if hidden || read.snapshot().placement(table).is_home() {
             None
         } else {
@@ -376,7 +377,7 @@ fn place_entries<'read, 'section>(
     let mut prefix = ordered_place(place);
     prefix.push(kind);
     if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
-    let now = source.owner.cut_time().0;
+    let now = source.owner.cut().recorded_time.unwrap_or(source.bounds.system_time.lower()).0;
     section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, source.bounds, now)
 }
 
@@ -391,12 +392,13 @@ fn select_epochs(
         let owner = source.owner;
         let read = owner.read();
         let cut = owner.cut();
+        let Some(time) = cut.recorded_time else { return Ok(None) };
         let valid_at = source.bounds.valid_time.lower();
         let mut local = Vec::new();
         for place in source.places() {
             let Some(published) = published_text_statistics_at_clock(
                 read.head(), read.snapshot().lineage_erasures(), key, place, &terms, RowAccess::All,
-                cut.basis.version(), cut.system_time, valid_at, budget.remaining(),
+                cut.basis.version(), time, valid_at, budget.remaining(),
             )? else { return Ok(None); };
             budget.spend(&published.epochs);
             local.push(published);

@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(database_capture(capture.clone()).system_limit(None), Some(Timestamp(20)));
         let capped = capture.clone().with_system_time_cap(Some(Timestamp(15))).unwrap();
         assert_eq!(database_capture(capped).system_limit(None), Some(Timestamp(15)));
-        assert_eq!(capture.cut(), cut);
+        assert_eq!(capture.cut().timed(), Some(cut));
         let range = prefix_range(ordered_place(b""));
         let capture = Partition::whole(capture);
         let held = captured_sections(&capture, &storage, &memory, &declaration, 0, &range).await.unwrap();

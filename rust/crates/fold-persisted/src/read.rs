@@ -14,18 +14,17 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
-pub use capture::{AdmittedCut, AdmittedRead, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for, temporal_basis_for_read};
+pub use capture::{AdmittedCut, AdmittedRead, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
 use std::{ops::Deref, sync::Arc};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
 use crate::snapshot::{Snapshot, history_window};
 use crate::live::StagedWrite;
 use rtdb_history::lineage::RestoreMark;
-use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::BranchTable};
 use crate::history::UNIT_UNREADABLE;
 use rtdb_fold_core::erasure::{LineageErasures, MissingPage};
@@ -52,32 +51,76 @@ pub struct Suffix<'a> {
 #[derive(Clone, Debug)]
 pub struct Read {
     head: HeadState,
-    cut: Cut,
+    cut: ReadCut,
+}
+
+/// A selected log cut and the recorded data time of that prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadCut {
+    pub basis: Cut,
+    pub recorded_time: Option<Timestamp>,
+}
+
+impl ReadCut {
+    pub fn timed(self) -> Option<TimedCut> {
+        self.recorded_time.map(|system_time| TimedCut { basis: self.basis, system_time })
+    }
+
+    /// Reads the time from the fold's stored frontier.
+    pub fn row_fold(cut: TimedCut) -> Self {
+        Self { basis: cut.basis, recorded_time: crate::persisted::trailing_data_time(cut, None) }
+    }
+}
+
+/// The row prefix made visible by a selected log cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowPrefix {
+    Whole,
+    Capped { position: Version, time: Option<Timestamp> },
+}
+
+impl RowPrefix {
+    fn at(head: &HeadState, cut: ReadCut) -> Self {
+        if cut.basis.version() >= head.meta.head().basis.version() {
+            Self::Whole
+        } else {
+            Self::Capped { position: cut.basis.version(), time: cut.recorded_time }
+        }
+    }
 }
 
 /// Reads `root`, and `suffix` above it, at `cut`.
 /// A read over a suffix reads at its top, so `cut` is then the root's head.
-pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Read> {
-    let floor = root.catalog().fold().read_floor();
-    within_floor(cut, floor)?;
-    check_single_log_floor(&root.meta, cut)?;
-    let snapshot = root.snapshot().clone().with_read_floor(floor);
+pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Result<Read> {
+    let selected = ReadCut::row_fold(cut);
+    check_read_floor(root, selected)?;
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
     }
+    if suffix.is_some() && cut != root.cut() {
+        return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
+    }
+    read_prefix(root, suffix, selected, RowPrefix::at(root, selected))
+}
+
+fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut, rows: RowPrefix) -> Result<Read> {
+    let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
-        None if cut == root.cut() => (snapshot, Arc::clone(&root.meta)),
-        None if cut.system_time == Timestamp::MIN && snapshot.tx_basis().is_none() => {
-            (snapshot.with_position_cap(cut.basis.version()), Arc::clone(&root.meta))
+        None => {
+            let snapshot = match rows {
+                RowPrefix::Whole => snapshot,
+                RowPrefix::Capped { position, time } => {
+                    let snapshot = snapshot.with_position_cap(position);
+                    match time {
+                        Some(time) => snapshot.with_system_time_cap(Some(time))?,
+                        None => snapshot,
+                    }
+                }
+            };
+            (snapshot, Arc::clone(&root.meta))
         },
-        None => (snapshot.with_system_time_cap(Some(cut.system_time))?.with_position_cap(cut.basis.version()), Arc::clone(&root.meta)),
-        Some(suffix) => {
-            if cut != root.cut() {
-                return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
-            }
-            (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
-        }
+        Some(suffix) => (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta)),
     };
     let masks = Arc::clone(snapshot.lineage_erasures());
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
@@ -99,7 +142,7 @@ fn label_columns_at(meta: &DbHead, version: rtdb_value::coord::Version) -> std::
 pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<()> {
     let masks = head.snapshot().lineage_erasures();
     for table in tables {
-        let Some(erase) = head.catalog().last_erase(table).filter(|erase| erase.0 > cut.basis.position()) else {
+        let Some(erase) = head.catalog().last_erase(table).filter(|erase| erase.0 > cut.position()) else {
             continue;
         };
         if masks.hold_erase_at(head.meta.ancestors(), erase.0) {
@@ -120,8 +163,8 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
 
 /// Opens `head` at `cut` with `tables` resident under the read law, refusing `rtdb/erased-since-basis` before
 /// exposing any table whose post-cut erase is not yet carried by the head's masks.
-pub async fn open(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Read> {
-    check_erasure_pending(head, cut, tables).await?;
+pub async fn open(head: &HeadState, cut: TimedCut, tables: &[TableRef]) -> Result<Read> {
+    check_erasure_pending(head, cut.basis, tables).await?;
     read(&head.make_resident(tables).await?, None, cut)
 }
 
@@ -198,7 +241,7 @@ pub fn published_text_statistics_at_clock(
 }
 
 impl Read {
-    pub fn cut(&self) -> Cut { self.cut }
+    pub fn cut(&self) -> ReadCut { self.cut }
 
     /// The filtered head a resolver decides against.
     pub fn head(&self) -> &HeadState { &self.head }
@@ -271,16 +314,24 @@ fn missing_page(table: &TableRef) -> Anomaly {
 
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold
 /// every version.
-pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
+pub fn within_floor(cut: TimedCut, floor: Timestamp) -> Result<()> {
     if cut.system_time >= floor { return Ok(()); }
     Err(history_window(floor))
+}
+
+fn check_read_floor(head: &HeadState, cut: ReadCut) -> Result<()> {
+    let floor = head.catalog().fold().read_floor();
+    if cut.recorded_time.map_or(floor > Timestamp::MIN, |time| time < floor) {
+        return Err(history_window(floor));
+    }
+    check_single_log_floor(&head.meta, cut.basis)
 }
 
 /// On a placed read the raised version gates the global selection.
 /// The owner batch contributing its rows may precede the global version.
 fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
     if !meta.placed() {
-        meta.check_retained_version(cut.basis.version())?;
+        meta.check_retained_version(cut.version())?;
     }
     Ok(())
 }
@@ -319,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_cut_below_the_floor_is_refused_history_window() {
-        let cut = |time| Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(time) };
+        let cut = |time| TimedCut { basis: Basis::new([1; 16], 3), system_time: Timestamp(time) };
         within_floor(cut(500), Timestamp(500)).unwrap();
         let refused = within_floor(cut(499), Timestamp(500)).unwrap_err();
         assert_eq!(refused.code.name, HISTORY_WINDOW);
@@ -331,7 +382,7 @@ mod tests {
         use crate::sections::HistoryFloorRaised;
         use rtdb_value::{coord::Version, schema::Framed};
 
-        let timed = |position| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
+        let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
         let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
         let meta = DbHead::genesis([7; 16]).advance(timed(1))?.advance(timed(2))?.fold_control(&raise, 3)?;
         let root = head();
@@ -339,9 +390,9 @@ mod tests {
         let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
 
         assert_eq!(read(&root, None, timed(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
-        assert_eq!(AdmittedCut::from_head(root.clone(), timed(1), None).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(timed(1)), None).unwrap_err().code, crate::errors::CUT_RETIRED);
         assert!(read(&root, None, timed(2)).is_ok());
-        assert!(AdmittedCut::from_head(root, timed(2), None).is_ok());
+        assert!(AdmittedCut::from_head(root, ReadCut::row_fold(timed(2)), None).is_ok());
         Ok(())
     }
 
@@ -359,7 +410,7 @@ mod tests {
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use crate::live::LiveIndex;
         use rtdb_value::position::{TransactionKey, TxId};
-        let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
+        let timed = |position, time| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
         let altered = BranchTable { generation: 2, ..BranchTable::default() };
         let meta = DbHead::genesis([7; 16]).advance(timed(1, 100))?
@@ -380,7 +431,7 @@ mod tests {
         use crate::live::LiveIndex;
         use rtdb_value::{labels::Visibility, position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}};
 
-        let timed = |position| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
+        let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
         let definition = |column: &str| BranchTable {
             visibility: Some(Visibility { column: column.into() }), ..BranchTable::default()
         };

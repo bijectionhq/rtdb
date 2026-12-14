@@ -3,18 +3,18 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::StoredOperation;
-use rtdb_fold_persisted::read::Read;
+use rtdb_fold_persisted::read::{Read, ReadCut};
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
-use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 const READ_SET_MISS: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/read-set-miss", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 /// The selected rows and total row count at one captured cut.
 pub async fn visible_rows(
-    read: &Read, cut: Cut, files: &Arc<BufferPool>, table: &TableRef, ids: &[EntityId],
+    read: &Read, cut: ReadCut, files: &Arc<BufferPool>, table: &TableRef, ids: &[EntityId],
 ) -> Result<(Vec<(EntityId, Arc<StructFields<Value>>)>, u64)> {
+    let Some(cut) = cut.timed() else { return Ok((Vec::new(), 0)) };
     let iids = read.snapshot().iids(table);
     let points = ids.iter().map(|id| (id.clone(), iids.of(id))).collect::<Vec<_>>();
     let count = ReadKey::Count { table: table.clone(), range: CountRange::Present { columns: vec!["_id".into()], valid_at: None } };

@@ -111,9 +111,9 @@ impl History {
         Ok(cut)
     }
 
-    fn check_time_floor(&self, time: Timestamp) -> Result<()> {
+    fn check_time_floor(&self, time: Option<Timestamp>) -> Result<()> {
         if let Some(floor) = self.time_floor
-            && time < floor
+            && time.map_or(floor > Timestamp::MIN, |time| time < floor)
         {
             return Err(Anomaly::from_code(
                 Code::new(HISTORY_WINDOW, Kind::Incorrect(IncorrectKind::Invalid)),
@@ -124,7 +124,7 @@ impl History {
     }
 
     fn finish<C>(&self, cut: Cut, recorded_time: Option<Timestamp>, coverage: C) -> Result<OpenedBasis<C>> {
-        self.check_time_floor(recorded_time.unwrap_or(Timestamp::MIN))?;
+        self.check_time_floor(recorded_time)?;
         Ok(OpenedBasis { cut, recorded_time, effective_cap: None, coverage })
     }
 
@@ -145,7 +145,7 @@ impl History {
                 self.head.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             )),
         };
-        self.check_time_floor(asked)?;
+        self.check_time_floor(Some(asked))?;
         let recorded_time = if version == head { head_time } else { recorded_data_time(version).await? };
         let mut opened = self.open_basis(BasisSelector::Exact(version), restores.iter().copied(), |_| Ok((recorded_time, coverage)))?;
         opened.effective_cap = Some(asked);

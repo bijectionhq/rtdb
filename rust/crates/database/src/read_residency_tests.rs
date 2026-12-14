@@ -11,9 +11,9 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, ReadCut};
 
-use super::read_capture::{CapturedHead, admit_cut};
+use super::read_capture::CapturedHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -79,8 +79,8 @@ async fn installed_head() -> HeadState {
 }
 
 fn admitted(head: HeadState) -> AdmittedRead {
-    let cut = head.cut();
-    AdmittedRead::new(admit_cut(&head.into(), cut).unwrap())
+    let cut = ReadCut::row_fold(head.cut());
+    AdmittedRead::new(AdmittedCut::from_head(head, cut, None).unwrap())
 }
 
 fn buffers() -> Arc<BufferPool> {

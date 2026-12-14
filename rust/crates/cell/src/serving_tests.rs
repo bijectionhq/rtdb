@@ -29,12 +29,13 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     let confirmed = handle.linearizable_head().await.unwrap();
     assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
-    let latest = read_capture::resolve(&confirmed, &files, ReadSelector::latest()).await.unwrap();
+    let read = read_capture::admit(&confirmed, &files, ReadSelector::latest()).await.unwrap();
+    let latest = read.cut();
     assert_eq!(latest.basis.database_id(), *id.as_bytes());
     assert_eq!(latest.basis.position(), expected_cut.position().0);
     assert!(latest.basis > confirmed.cut().basis);
-    assert_eq!(latest.system_time, confirmed.cut().system_time);
-    assert_eq!(confirmed.read(latest, &[]).await.unwrap().tx_basis(), None);
+    assert_eq!(latest.recorded_time, None);
+    assert_eq!(read.open_read(&[]).await.unwrap().tx_basis(), None);
 }
 
 #[tokio::test]

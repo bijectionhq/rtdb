@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the read law checks pending erasures before it opens a table": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
+        "the read law checks pending erasures before it opens a table": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
     {

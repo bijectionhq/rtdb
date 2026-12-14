@@ -63,6 +63,10 @@ The cursor does not bind file inventory.
 `rtdb-database` owns the serving handle, read selectors, change feeds and the `DatabaseFiles` contract used by native reads, including reads of enrolled exact-basis replicas.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
+History selects the applied Home version and supplies its recorded data time as an option.
+Admission selects `RowPrefix::Whole` at or above the row-fold version.
+An earlier cut selects `RowPrefix::Capped`, which always bounds row visibility by version and bounds it by system time when History supplied one.
+Snapshot still checks a supplied time cap against its history floor and transaction head.
 SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.
 A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
 The SQL database capture retains each partition's admitted read and owner share together through scan execution.

@@ -465,7 +465,8 @@ impl SectionSource for DurableSections<'_> {
         let meta = &head.meta;
         let through = self.cut.basis.position();
         let earliest = self.head.exact(self.storage, Basis::new(self.cut.basis.database_id(), after.0)).await?;
-        if earliest.system_time < self.head.history_floor()
+        let time_floor = self.head.history_floor();
+        if earliest.recorded_time.map_or(time_floor > Timestamp::MIN, |time| time < time_floor)
             || self.head.raised_floor().is_some_and(|floor| after.0 < floor.position)
             || meta.restores().iter().any(|restore| restore.at > after.0 && restore.position < through)
             || meta.definition_changed_between(&key.table, after, self.cut.basis)

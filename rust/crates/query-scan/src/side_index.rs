@@ -46,6 +46,13 @@ pub struct PartitionReadContext<'a> {
     pub text_scorer: Option<&'a Arc<rtdb_text::score::Scorer>>,
 }
 
+impl PartitionReadContext<'_> {
+    /// The clock for index expiration within this scan's admitted bounds.
+    pub fn index_clock(&self) -> i64 {
+        self.partition.cut().recorded_time.unwrap_or(self.bounds.system_time.lower()).0
+    }
+}
+
 /// Passive read port implemented by each side-index plug-in.
 ///
 /// Opens a claim for one captured partition before the first batch is emitted.

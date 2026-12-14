@@ -51,7 +51,7 @@ impl FollowerQuery {
         &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(HeldRead, Option<MultiFollowerProgress>)> {
         let read = self.0.admit(at, cancellation).await?;
-        let progress = self.0.progress(read.cut(), observe_progress, cancellation).await?;
+        let progress = self.0.progress(read.cut().basis, observe_progress, cancellation).await?;
         Ok((read, progress))
     }
 
@@ -78,7 +78,7 @@ impl Attachment {
                 let at = ReadSelector::linearizable();
                 let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
                 let head = CapturedHead::from(admitted.head().clone());
-                head.read(admitted.cut(), &head.all_tables()?).await
+                admitted.open_read(&head.all_tables()?).await.map(DatabaseRead::from)
             }).await.ok_or_else(interrupted)?
         }).await
     }

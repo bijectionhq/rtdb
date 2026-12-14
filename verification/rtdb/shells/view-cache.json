@@ -106,7 +106,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The statement binds against the admitted Home cut without loading tables": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(super::read\\(admitted.head\\(\\), None, admitted.cut\\(\\)\\)\\?, admitted\\)\\?;"
+        "The statement binds against the admitted Home cut without loading tables": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(read_prefix\\(admitted.head\\(\\), None, admitted.cut\\(\\), admitted.rows\\)\\?, admitted\\)\\?;"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The statement opens its selected stored tables at that same cut": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(super::open\\(admitted.head\\(\\), admitted.cut\\(\\), tables\\).await\\?, admitted\\)\\?;"
+        "The statement opens its selected stored tables at that same cut": "let admitted = self.catalog\\(\\);\\s*let read = admitted.open_read\\(tables\\)\\.await\\?;[\\s\\S]*?pub async fn open_read\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(self.head\\(\\), self.cut\\(\\)\\.basis, tables\\)\\.await\\?;\\s*let head = self.head\\(\\)\\.make_resident\\(tables\\)\\.await\\?;\\s*statement_cap\\(read_prefix\\(&head, None, self.cut\\(\\), self.rows\\)\\?, self\\)\\s*\\}"
       }
     },
     {
@@ -122,7 +122,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "statement residency retains a typed read at the captured cut": "fn statement_cap\\(read: Read, admitted: &AdmittedCut\\) -> Result<Read> \\{\\s*if read\\.tx_basis\\(\\)\\.is_none\\(\\) \\{\\s*return Ok\\(read\\);\\s*\\}\\s*let cut = admitted\\.cut\\(\\)\\.system_time;\\s*read\\.with_system_time_cap\\(Some\\(admitted\\.cap\\(\\)\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\)\\)\\s*\\}"
+        "statement residency retains a typed read at the captured cut": "fn statement_cap\\(read: Read, admitted: &AdmittedCut\\) -> Result<Read> \\{\\s*if let \\(Some\\(cap\\), Some\\(time\\)\\) = \\(admitted\\.cap\\(\\), admitted\\.cut\\(\\)\\.recorded_time\\)\\s*&& cap < time\\s*\\{\\s*return read\\.with_system_time_cap\\(Some\\(cap\\)\\);\\s*\\}\\s*Ok\\(read\\)\\s*\\}"
       }
     },
     {
@@ -139,8 +139,8 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*check_single_log_floor\\(&root\\.meta, cut\\)\\?;\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(floor\\);",
-        "read admission selects the cut and checks erasure on the same head": "pub async fn open\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
+        "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: TimedCut\\) -> Result<Read> \\{.*?check_read_floor\\(root, selected\\)\\?;.*?let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);.*?fn check_read_floor\\(head: &HeadState, cut: ReadCut\\) -> Result<\\(\\)> \\{\\s*let floor = head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*if cut\\.recorded_time\\.map_or\\(floor > Timestamp::MIN, \\|time\\| time < floor\\) \\{\\s*return Err\\(history_window\\(floor\\)\\);\\s*\\}\\s*check_single_log_floor\\(&head\\.meta, cut\\.basis\\)",
+        "read admission selects the cut and checks erasure on the same head": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
     {
@@ -299,7 +299,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write reads the admitted head and cut with every table resident": "(?s)async fn write_read\\b(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);(?:(?!\\n    \\}).)*?let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*head\\.read\\(admitted\\.cut\\(\\), &head\\.all_tables\\(\\)\\?\\)\\.await"
+        "a session write reads the admitted head and cut with every table resident": "(?s)async fn write_read\\b(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);(?:(?!\\n    \\}).)*?let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*admitted\\.open_read\\(&head\\.all_tables\\(\\)\\?\\)\\.await\\.map\\(DatabaseRead::from\\)"
       }
     },
     {

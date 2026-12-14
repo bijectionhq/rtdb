@@ -5156,7 +5156,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
-        gate = "check_erasure_pending(head, cut, tables).await?;"
+        gate = "check_erasure_pending(head, cut.basis, tables).await?;"
         self.check_rejected_replacements(
             "view-cache", "read admission selects the cut and checks erasure on the same head",
             gate, (gate.replace("(head,", "(other_head,"), ""),
@@ -5174,14 +5174,14 @@ class ShellTests(unittest.TestCase):
              "Ok(HeldRead::from(self.placed.handle().admit_read(self.placed.files(), at).await?))",
              "Ok(HeldRead::from(self.handle.admit_read(&self.storage, ReadSelector::latest()).await?))"),
             ("a session write reads the admitted head and cut with every table resident",
-             "head.read(admitted.cut(), &head.all_tables()?).await",
-             "head.read(admitted.cut(), &[]).await"),
+             "admitted.open_read(&head.all_tables()?).await.map(DatabaseRead::from)",
+             "admitted.open_read(&[]).await.map(DatabaseRead::from)"),
             ("a query read carries the captured head and its admitted cut",
              "AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)",
              "AdmittedCut::from_basis(open(head, storage, selector).await?, None)"),
             ("statement residency retains a typed read at the captured cut",
-             "admitted.cap().map_or(cut, |cap| cap.min(cut))",
-             "admitted.cap().unwrap_or(cut)"),
+             "&& cap < time",
+             "&& cap > time"),
             ("the statement gives its typed read to Query",
              "let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;",
              "let capture = admitted.unloaded(Arc::clone(&self.storage))?;"),
@@ -5194,8 +5194,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("view-cache", law, original, (replacement,))
 
+    def test_admitted_rows_keep_history_time_and_the_row_fold_boundary(self):
+        for law, original, mutants in (
+            ("admission keeps History's optional recorded time and selects the row prefix once",
+             "recorded_time: opened.recorded_time()",
+             ("recorded_time: Some(opened.recorded_time().unwrap_or(Timestamp::MIN))",)),
+            ("the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time",
+             "cut.basis.version() >= head.meta.head().basis.version()",
+             ("cut.basis.version() > head.meta.head().basis.version()",
+              "cut.basis.version() == head.meta.head().basis.version()",
+              "cut.basis.version() >= head.applied_version()")),
+            ("the whole row fold applies neither a version cap nor a time cap",
+             "RowPrefix::Whole => snapshot,",
+             ("RowPrefix::Whole => snapshot.with_position_cap(cut.basis.version()),",)),
+            ("a captured read carries the exact version into the primary snapshot and its label declarations",
+             "Some(time) => snapshot.with_system_time_cap(Some(time))?,\n                        None => snapshot,",
+             ("Some(_) | None => snapshot,",
+              "Some(time) => snapshot.with_system_time_cap(Some(time))?,\n                        None => snapshot.with_system_time_cap(Some(Timestamp::MIN))?,")),
+            ("Snapshot refuses a supplied time above its transaction head even for an empty fold",
+             "cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time))",
+             ("cap.is_some_and(|cap| self.visible.basis.is_some_and(|basis| cap > basis.system_time))", "false")),
+        ):
+            self.check_rejected_replacements("version-time", law, original, mutants)
+
     def test_captured_erases_cannot_be_bounded_by_the_read_cut(self):
-        admitted = "erase.0 > cut.basis.position()"
+        admitted = "erase.0 > cut.position()"
         self.check_rejected_replacements(
             "captured-erasure", "the capture admits erase positions through the seen head",
             admitted, (admitted.replace(">", "<="), "false"),
@@ -7805,7 +7828,7 @@ class ShellTests(unittest.TestCase):
         shell = "sharded-serving"
         for law, original, replacement in (
             ("the read law checks pending erasures before it opens a table",
-             "    check_erasure_pending(head, cut, tables).await?;\n", ""),
+             "    check_erasure_pending(head, cut.basis, tables).await?;\n", ""),
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
              "let places = if locality_column.is_none() {", "let places = if true {"),
             ("the places of a statement are none where any scanned table's keys are unbounded",
@@ -8994,7 +9017,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for name, law, original, mutant in (
             (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
-             ".with_position_cap(cut.basis.version())", ""),
+             "snapshot.with_position_cap(position)", "snapshot"),
             (shell, "a captured read carries the exact version into the primary snapshot and its label declarations",
              "meta.tables_at_version(version)", "meta.tables_at(meta.head().system_time)"),
             (shell, "both scan and covered-page pruning respect the selected position",
@@ -10887,7 +10910,8 @@ class ShellTests(unittest.TestCase):
             (f"a side-index scan of a partition requires the partition's owner pin before it reads sections ({v})",
              "partition.require_pinned(&scan.table.name.table)?;", ("", "partition.require_pinned(&scan.table.name.table).ok();")),
             ("an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)",
-             'PartitionPin::Owner(owner) => owner.cut,', ('PartitionPin::Owner(_) => self.read.cut(),',)),
+             'PartitionPin::Owner(owner) => ReadCut { basis: owner.cut.basis, recorded_time: Some(owner.cut.system_time) },',
+             ('PartitionPin::Owner(_) => self.read.cut(),',)),
             ("an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)",
              'declarations_at(&self.read.head().meta, self.cut().basis.version())', ('declarations_at(&self.read.head().meta, Timestamp::MAX)', 'declarations_at(&self.read.head().meta, self.read.cut().system_time)')),
             ("an owner validates the table incarnation at the pin before resolving its declaration",
@@ -10899,7 +10923,8 @@ class ShellTests(unittest.TestCase):
              'let mut budget = epochs::PartitionBudget::new(RowAccess::All, place_count)',
              ('let mut budget = epochs::PartitionBudget::new(RowAccess::All, 0)',)),
             ("a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)",
-             'cut.basis.version(), cut.system_time, valid_at, budget.remaining(),', ('read.cut().basis.version(), read.cut().system_time, valid_at, budget.remaining(),', 'cut.basis.version(), cut.system_time, valid_at, usize::MAX,')),
+             'cut.basis.version(), time, valid_at, budget.remaining(),',
+             ('read.cut().basis.version(), time, valid_at, budget.remaining(),', 'cut.basis.version(), time, valid_at, usize::MAX,')),
             ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",
              'owner.require_pinned(table)?;\n        let read = owner.read();', ('let read = owner.read();',)),
             ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",
@@ -10920,11 +10945,12 @@ class ShellTests(unittest.TestCase):
             ("the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly",
              "&& first.snapshot().placement(table).is_home()", ("",)),
             ("a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)",
-             'system_time: context.partition.cut_time() };', ('system_time: read.cut().system_time };',)),
+             'context.partition.cut().timed()', ('read.cut().timed()',)),
             ("a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)",
-             'partition.bounds.system_time.lower() == partition.partition.cut_time()', ('partition.bounds.system_time.lower() == read.cut().system_time',)),
+             'partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower())',
+             ('read.cut().recorded_time == Some(partition.bounds.system_time.lower())',)),
             ("a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)",
-             'let now = partition.partition.cut_time().0;', ('let now = partition.partition.read().cut().system_time.0;',)),
+             'let now = partition.index_clock();', ('let now = partition.bounds.system_time.lower().0;',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -10942,8 +10968,8 @@ class ShellTests(unittest.TestCase):
             ("SQL opens the projection through the owner section source and filters signed entries before returning it",
              "if partition.owner().is_some() && !class.is_home() {", ("if false {",)),
             ("a placed SQL scan uses the pinned time and keeps the statement cap",
-             "let cut = partition.cut_time();\n            return Some(self.system_time_cap.map_or(cut, |cap| cap.min(cut)));",
-             ("let cut = partition.read().cut().system_time;\n            return Some(cut);", "return Some(partition.cut_time());")),
+             "return partition.cut().recorded_time.map(|cut| self.system_time_cap.map_or(cut, |cap| cap.min(cut)));",
+             ("return partition.read().cut().recorded_time;", "return partition.cut().recorded_time;")),
             ("the SQL planner reads claims from the captured declarations",
              "self.partitions().iter().flat_map(Partition::index_declarations)",
              ("self.partitions().iter().flat_map(|partition| partition.snapshot().index_declarations().cloned())",)),
@@ -14165,7 +14191,7 @@ class ShellTests(unittest.TestCase):
         snap_law = "the change-feed snapshot applies erase masking before range filtering"
         self.check_rejected_replacements(
             "change-feed", snap_law,
-            "rtdb_fold_persisted::read::check_erasure_pending(head, cut, &table_list).await?;",
+            "rtdb_fold_persisted::read::check_erasure_pending(head, cut.basis, &table_list).await?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -14670,7 +14696,11 @@ class ShellTests(unittest.TestCase):
             ("restorable-floor", "History refuses strictly below the selected version floor",
              "version < self.version_floor", ("version <= self.version_floor",)),
             ("restorable-floor", "History compares recorded data time to its own inclusive floor",
-             "&& time < floor", ("&& time <= floor", "&& self.head.version().0 < floor.0")),
+             "time.map_or(floor > Timestamp::MIN, |time| time < floor)",
+             ("time.map_or(floor >= Timestamp::MIN, |time| time < floor)",
+              "time.map_or(floor > Timestamp::MIN, |time| time <= floor)", "self.head.version().0 < floor.0")),
+            ("restorable-floor", "AsOf checks its requested time against the same floor",
+             "self.check_time_floor(Some(asked))?;", ("", "self.check_time_floor(head_time)?;")),
         ):
             self.check_rejected_replacements(shell, law, original, changes)
 

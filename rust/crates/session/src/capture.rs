@@ -5,7 +5,7 @@ use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
 use rtdb_value::labels::ReaderScope;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_database::read_capture::ReadCut;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
@@ -26,7 +26,7 @@ impl<A> std::fmt::Debug for LogQueryCapture<A> {
 /// admission. Its statements open their own tables ([`DatabaseSnapshot::admitted`]).
 pub struct AdmittedQuery {
     pub read: HeldRead,
-    pub cut: Cut,
+    pub cut: ReadCut,
     pub claim: Option<Claim>,
     /// The explicit reader scope placed from auth admission; unrestricted reads carry `ReaderScope::Unrestricted`.
     pub reader_scope: ReaderScope,
@@ -75,7 +75,7 @@ impl<A> QueryCapture<A> {
     /// The clock floor of a held read: its cut's system time.
     pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
         match self {
-            Self::Log(db_log) => Some(db_log.read.cut().system_time.into()),
+            Self::Log(db_log) => db_log.read.cut().recorded_time.map(Into::into),
             Self::Transaction(_) => None,
         }
     }

@@ -173,8 +173,7 @@ impl DatabaseSnapshot {
     pub(crate) fn partition_system_limit(&self, partition: &Partition, table: &TableRef) -> Option<Timestamp> {
         let snapshot = partition.snapshot();
         if partition.owner().is_some() && !snapshot.placement(table).is_home() && !snapshot.has_overlays() {
-            let cut = partition.cut_time();
-            return Some(self.system_time_cap.map_or(cut, |cap| cap.min(cut)));
+            return partition.cut().recorded_time.map(|cut| self.system_time_cap.map_or(cut, |cap| cap.min(cut)));
         }
         self.system_limit(snapshot.system_time_cap())
     }

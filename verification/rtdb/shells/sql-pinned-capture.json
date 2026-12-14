@@ -10,7 +10,7 @@
         "an owner's pin must be held, or the read refuses (SHARD-v2 ix-cut)": "owner\\.held\\.require_held\\(\\)",
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
         "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
-        "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s+=>\\s+owner\\.cut,",
+        "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s*=>\\s*ReadCut \\{ basis: owner\\.cut\\.basis, recorded_time: Some\\(owner\\.cut\\.system_time\\) \\},",
         "an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)",
         "an owner validates the table incarnation at the pin before resolving its declaration": "PartitionPin::Owner\\(_\\) => self\\.read\\.head\\(\\)\\.meta\\.definition_at_version\\(table, self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\.filter\\(\\|definition\\| !definition\\.dropped\\)[\\s\\S]*?self\\.definition\\(table\\)\\?\\.side_indexes\\.get\\(name\\)\\.cloned\\(\\)"
       }
@@ -40,10 +40,10 @@
       ],
       "require": {
         "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let place_count = sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.places\\(\\)\\.len\\(\\)\\)\\.sum\\(\\);\\s*let mut budget = epochs::PartitionBudget::new\\(RowAccess::All, place_count\\)\\?;[\\s\\S]*?for source in sources \\{[\\s\\S]*?for place in source\\.places\\(\\) \\{[\\s\\S]*?budget\\.spend\\(&published\\.epochs\\);",
-        "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "cut\\.basis\\.version\\(\\),\\s+cut\\.system_time,\\s+valid_at,\\s+budget\\.remaining\\(\\),",
+        "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "let cut = owner\\.cut\\(\\);\\s*let Some\\(time\\) = cut\\.recorded_time else \\{ return Ok\\(None\\) \\};[\\s\\S]*?cut\\.basis\\.version\\(\\),\\s*time,\\s*valid_at,\\s*budget\\.remaining\\(\\),",
         "a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)": "let owns_table = \\|partition: &Partition\\| \\{\\s*let placement = partition\\.snapshot\\(\\)\\.placement\\(table\\);\\s*partition\\.share\\(\\)\\.of_table\\(placement\\)\\.is_some\\(\\)\\s*\\};[\\s\\S]*?for owner in database\\.partitions\\(\\) \\{\\s*if !owns_table\\(owner\\) \\{ continue; \\}\\s*owner\\.require_pinned\\(table\\)\\?;\\s*let read = owner\\.read\\(\\);",
         "an inadmissible place discards the published corpus and uses the exact pinned sections": "Ok\\(None\\) \\| Err\\(epochs::PartitionLimit\\) => \\{\\s*for source in &sources \\{\\s*let section = source\\.read\\(\\);\\s*let exact = exact_statistics\\(execution, source, &section, &terms\\)\\?;\\s*accumulate\\(&mut totals, exact\\);[\\s\\S]*?else \\{ return Ok\\(None\\); \\};\\s*budget\\.spend\\(&published\\.epochs\\);",
-        "the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly": "let system_limit = database\\.partition_system_limit\\(owner, table\\);\\s*let bounds = rtdb_query_scan::basis::bounds_at\\(scan, system_limit, execution\\)\\.await\\?;[\\s\\S]*?if query\\.has_patterns\\(\\) && epoch_eligible && first\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\{[\\s\\S]*?let now = source\\.owner\\.cut_time\\(\\)\\.0;[\\s\\S]*?section\\.entries_bitemporal\\(&prefix_range\\(prefix\\), ScanDirection::Forward, source\\.bounds, now\\)"
+        "the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly": "let system_limit = database\\.partition_system_limit\\(owner, table\\);\\s*let bounds = rtdb_query_scan::basis::bounds_at\\(scan, system_limit, execution\\)\\.await\\?;[\\s\\S]*?if query\\.has_patterns\\(\\) && epoch_eligible && first\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\{[\\s\\S]*?let now = source\\.owner\\.cut\\(\\)\\.recorded_time\\.unwrap_or\\(source\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0;[\\s\\S]*?section\\.entries_bitemporal\\(&prefix_range\\(prefix\\), ScanDirection::Forward, source\\.bounds, now\\)"
       }
     },
     {
@@ -51,7 +51,7 @@
         "rust/crates/host/src/node_assembly.rs"
       ],
       "require": {
-        "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "system_time:\\s+context\\.partition\\.cut_time\\(\\)\\s+\\};"
+        "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "let Some\\(cut\\) = context\\.partition\\.cut\\(\\)\\.timed\\(\\) else \\{ return Ok\\(Vec::new\\(\\)\\) \\};\\s*let cut = rtdb_value::coord::TimedCut \\{ basis: read\\.cut\\(\\)\\.basis, \\.\\.cut \\};"
       }
     },
     {
@@ -59,7 +59,7 @@
         "rust/crates/vector/src/read.rs"
       ],
       "require": {
-        "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.bounds\\.system_time\\.lower\\(\\)\\s+==\\s+partition\\.partition\\.cut_time\\(\\)"
+        "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.partition\\.cut\\(\\)\\.recorded_time == Some\\(partition\\.bounds\\.system_time\\.lower\\(\\)\\)"
       }
     },
     {
@@ -67,7 +67,7 @@
         "rust/crates/search/src/plugin.rs"
       ],
       "require": {
-        "a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)": "let\\s+now\\s+=\\s+partition\\.partition\\.cut_time\\(\\)\\.0;"
+        "a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)": "let now = partition\\.index_clock\\(\\);"
       }
     },
     {
@@ -86,7 +86,7 @@
         "rust/crates/query/src/context.rs"
       ],
       "require": {
-        "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.owner\\(\\)\\.is_some\\(\\) && !snapshot\\.placement\\(table\\)\\.is_home\\(\\) && !snapshot\\.has_overlays\\(\\) \\{\\s*let cut = partition\\.cut_time\\(\\);\\s*return Some\\(self\\.system_time_cap\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\);",
+        "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.owner\\(\\)\\.is_some\\(\\) && !snapshot\\.placement\\(table\\)\\.is_home\\(\\) && !snapshot\\.has_overlays\\(\\) \\{\\s*return partition\\.cut\\(\\)\\.recorded_time\\.map\\(\\|cut\\| self\\.system_time_cap\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\);",
         "the SQL planner reads claims from the captured declarations": "self\\.partitions\\(\\)\\.iter\\(\\)\\.flat_map\\(Partition::index_declarations\\)"
       }
     },
@@ -96,6 +96,14 @@
       ],
       "require": {
         "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*let handle = self\\.followers\\.follow\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*handle\\.ensure_follower_runtime\\(\\)\\?;\\s*Ok\\(handle\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/side_index.rs"
+      ],
+      "require": {
+        "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*self\\.partition\\.cut\\(\\)\\.recorded_time\\.unwrap_or\\(self\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0\\s*\\}"
       }
     }
   ]

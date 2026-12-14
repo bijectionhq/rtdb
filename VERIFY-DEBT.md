@@ -7197,3 +7197,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Extended and unrun: `cargo test --locked -p rtdb-tx --lib a_publication_part_checks_condition_and_fallback_rows_against_its_cell` compares Submit, Stage descriptor and Stage custody over every binding intent in both arms and condition-created units.
 - Run `ShellTests.test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row` in the final mutation pass, including the missing descriptor reference and truncated carrier controls.
+## S3-R11 Q1 Wave 3 · typed row prefixes
+
+- Written and unrun in `fix(read): derive row visibility from the admitted prefix`: `cargo test --locked -p rtdb-fold-persisted --lib empty_applied_head_and_exact_read_the_whole_row_fold` and `cargo test --locked -p rtdb-fold-persisted --lib exact_prefix_on_a_timed_fold_only_caps_a_recorded_time`.
+- Qualify `cargo test --locked -p rtdb-cell --lib the_placed_handle_reports_the_writer_epoch_and_confirmed_basis` and the five existing Q1 Flight regressions in the `rtdb-host` `flight` target, including `cargo test --locked -p rtdb-host --test flight query_ticket_keeps_an_empty_cut_and_the_original_clock`.
+- Also qualify the reopened Session read, scoped Native read, and SQL side-index consumers of the typed selected cut alongside the Fold Persisted regressions. Run the `test_admitted_rows_keep_history_time_and_the_row_fold_boundary` source mutants in the shell selftest during qualification.

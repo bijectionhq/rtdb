@@ -94,7 +94,7 @@ pub async fn read_applied_batches(
         tables.iter().cloned().collect()
     };
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
-    rtdb_fold_persisted::read::check_erasure_pending(head.fold(), from, &tables).await?;
+    rtdb_fold_persisted::read::check_erasure_pending(head.fold(), from.basis, &tables).await?;
     let snapshot = read_capture::read(head.fold(), current, &tables).await?;
     let snapshot = snapshot.engine_read();
     let erased = snapshot.lineage_erasures();

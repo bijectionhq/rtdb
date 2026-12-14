@@ -129,7 +129,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "None\\s+if\\s+cut\\s+==\\s+root\\.cut\\(\\)\\s+=>\\s+\\(snapshot,\\s+Arc::clone\\(&root\\.meta\\)\\),[\\s\\S]*?Some\\(suffix\\)\\s+=>\\s+\\{[\\s\\S]*?\\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?,\\s+Arc::clone\\(suffix\\.meta\\)\\)\\s+\\}\\s+\\};[\\s\\S]*?Ok\\(Read\\s+\\{\\s+head:\\s+HeadState::new\\(snapshot,\\s+Arc::clone\\(root\\.catalog\\(\\)\\),\\s+meta\\),\\s+cut\\s+\\}\\)"
+        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "(?s)if suffix\\.is_some\\(\\) && cut != root\\.cut\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUFFIX_CUT,[^;]*;\\s*\\}\\s*read_prefix\\(root, suffix, selected, RowPrefix::at\\(root, selected\\)\\).*?match suffix \\{\\s*None => \\{\\s*let snapshot = match rows \\{\\s*RowPrefix::Whole => snapshot,.*?\\(snapshot, Arc::clone\\(&root\\.meta\\)\\)\\s*\\},\\s*Some\\(suffix\\) => \\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?, Arc::clone\\(suffix\\.meta\\)\\),\\s*\\};.*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)"
       }
     },
     {
@@ -156,7 +156,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write resolves at a linearizable read with every table resident": "let at = ReadSelector::linearizable\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*head\\.read\\(admitted\\.cut\\(\\), &head\\.all_tables\\(\\)\\?\\)\\.await"
+        "a session write resolves at a linearizable read with every table resident": "let at = ReadSelector::linearizable\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*admitted\\.open_read\\(&head\\.all_tables\\(\\)\\?\\)\\.await\\.map\\(DatabaseRead::from\\)"
       }
     },
     {

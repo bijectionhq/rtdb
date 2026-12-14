@@ -1,6 +1,9 @@
 use {
     rtdb_value::labels::Visibility,
-    rtdb_fold_persisted::{history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels}, scoped_hold::ScopedHold},
+    rtdb_fold_persisted::{
+        history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels},
+        read::ReadCut, scoped_hold::ScopedHold,
+    },
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -26,14 +29,8 @@ use super::{
 pub async fn admit_scoped(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope,
     receipt_namespace: [u8; 32], hold: Option<[u8; 16]>, at: ReadSelector, now: Timestamp,
-) -> Result<(HeldRead, Cut, Basis)> {
-    let raw = match at.point {
-        ReadPoint::Head | ReadPoint::Linearizable => {
-            if let Some(projected) = at.floor {
-                storage.source_cut(head, memory, labels, projected).await?;
-            }
-            read_capture::resolve(head, storage, at.with_floor(None)).await?
-        }
+) -> Result<(HeldRead, ReadCut, Basis)> {
+    let selector = match at.point {
         ReadPoint::Exact(projected) => {
             if let Some(floor) = at.floor {
                 storage.source_cut(head, memory, labels, floor).await?;
@@ -42,29 +39,34 @@ pub async fn admit_scoped(
                 }
             }
             let source = storage.source_cut(head, memory, labels, projected).await?;
-            read_capture::exact(head, storage, source.basis).await?
+            ReadSelector::exact(source.basis)
         }
-        ReadPoint::AsOf(_) => {
+        ReadPoint::Head | ReadPoint::Linearizable | ReadPoint::AsOf(_) => {
             if let Some(floor) = at.floor {
                 storage.source_cut(head, memory, labels, floor).await?;
             }
-            read_capture::resolve(head, storage, at.with_floor(None)).await?
+            at.with_floor(None)
         }
     };
-    let basis = storage.projected(head, memory, labels, raw).await?;
+    let admitted = read_capture::admit(head, storage, selector).await?;
+    let raw = admitted.cut();
+    let basis = match raw.timed() {
+        Some(cut) => storage.projected(head, memory, labels, cut).await?,
+        None => Basis::new(raw.basis.database_id(), 0),
+    };
     if let Some(id) = hold {
         check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
     }
-    Ok((HeldRead::at(head, raw)?, Cut { basis, system_time: raw.system_time }, raw.basis))
+    Ok((HeldRead::from(admitted), ReadCut { basis, ..raw }, raw.basis))
 }
 
 pub async fn check_hold(
     head: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
-    id: [u8; 16], now: Timestamp, raw: Cut, basis: Basis,
+    id: [u8; 16], now: Timestamp, raw: ReadCut, basis: Basis,
 ) -> Result<()> {
-    let publication = match head.fold().meta.scoped_hold(id, receipt_namespace) {
-        Some(hold) => scoped_hold_publication(head, storage, hold, raw, labels).await?,
-        None => None,
+    let publication = match (head.fold().meta.scoped_hold(id, receipt_namespace), raw.timed()) {
+        (Some(hold), Some(cut)) => scoped_hold_publication(head, storage, hold, cut, labels).await?,
+        _ => None,
     };
     head.fold().meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
 }

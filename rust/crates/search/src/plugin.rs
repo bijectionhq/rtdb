@@ -314,7 +314,7 @@ impl IndexReader for SearchReader {
         ).await?;
         let read = held.read();
         let places = held.places();
-        let now = partition.partition.cut_time().0;
+        let now = partition.index_clock();
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
         match &claim.shape {
