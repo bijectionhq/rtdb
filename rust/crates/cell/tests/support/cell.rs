@@ -345,9 +345,6 @@ impl SharedLog {
     pub fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
     pub fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
 
-    pub fn sharing(&self) -> Self {
-        Self(MemoryLog::world_sharing(QUIET, self.world().identities()))
-    }
 }
 
 fn test_cell() -> CellId {
@@ -628,11 +625,6 @@ impl Node<MemoryLog> {
 }
 
 impl<L> Node<L> {
-    /// `db`'s log in the node's first pool.
-    pub fn db(&self, db: Db) -> DatabaseLog {
-        self.log.database(db.0)
-    }
-
     /// Creates a new database named `name` with `window`, born parked.
     pub async fn create(&self, name: &str, window: Duration) -> Result<Db> {
         let db = Db(uuid::Uuid::new_v4());
@@ -694,6 +686,17 @@ impl ScopedLogs {
 
     pub fn node(&self, registers: &Registers, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)
         -> Node<logkeeper::Log> {
+        self.node_with_registers(registers, storage, pools, name, me, self.heads.clone())
+    }
+
+    pub fn forged_move_view(&self) -> Arc<ForgedMoveView> {
+        Arc::new(ForgedMoveView { inner: self.heads.clone(), state: Mutex::new(MoveView::Original) })
+    }
+
+    pub fn node_with_registers(
+        &self, registers: &Registers, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str,
+        me: KeyDigest, heads: Arc<dyn logkeeper::Objects>,
+    ) -> Node<logkeeper::Log> {
         use rtdb_log::keeper::{LogTier, Placement};
 
         let logs = pools.into_iter().map(|pool| {
@@ -701,7 +704,7 @@ impl ScopedLogs {
             let pool_id = pool_id(&pool).unwrap();
             let scope = Scope { cell: cell.clone(), pool: pool_id.clone() };
             let port = self.keepers.port(me, LogNode(u128::from(me[0])), cell.clone(), pool_id.clone());
-            let tier = LogTier::new(port, self.heads.clone(), Placement::Static(self.keepers.members()),
+            let tier = LogTier::new(port, heads.clone(), Placement::Static(self.keepers.members()),
                 cell, pool_id, QUIET.as_millis() as u64, logkeeper::LogConfig::new(QUIET), self.keepers.identities(),
                 self.keys.clone(), storage.roots.clone()).unwrap();
             let log = tier.log().unwrap();
@@ -710,6 +713,44 @@ impl ScopedLogs {
             (pool, (pool_log, log))
         }).collect();
         node_with_logs(registers, storage, logs, name, me)
+    }
+}
+
+enum MoveView { Original, Armed, Forged }
+
+/// Corrupts the checkpoint certificate seen by one node while preserving the authoritative head.
+pub struct ForgedMoveView {
+    inner: Arc<logkeeper::MemoryRegisters>,
+    state: Mutex<MoveView>,
+}
+
+impl ForgedMoveView {
+    pub fn arm(&self) { *self.state.lock() = MoveView::Armed; }
+    pub fn was_read(&self) -> bool { matches!(*self.state.lock(), MoveView::Forged) }
+}
+
+impl logkeeper::Objects for ForgedMoveView {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+        Box::pin(async move {
+            let Some((bytes, tag)) = logkeeper::Objects::get(self.inner.as_ref(), key).await? else { return Ok(None); };
+            let mut state = self.state.lock();
+            if matches!(*state, MoveView::Original) { return Ok(Some((bytes, tag))); }
+            let Some(mut record) = rtdb_log::scoped_head::decode_head_record(&bytes) else { return Ok(Some((bytes, tag))); };
+            let original = record.bytes();
+            let Some(prefix) = bytes.strip_suffix(original.as_slice()) else { return Ok(Some((bytes, tag))); };
+            let forged = forged_signature(record.head.clone());
+            if forged == record.head { return Ok(Some((bytes, tag))); }
+            record.head = forged;
+            *state = MoveView::Forged;
+            let mut replaced = prefix.to_vec();
+            replaced.extend_from_slice(&record.bytes());
+            Ok(Some((replaced.into(), tag)))
+        })
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
+        -> BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+        logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
     }
 }
 

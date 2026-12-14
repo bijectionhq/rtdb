@@ -12,7 +12,7 @@ use support::cell::*;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use logkeeper_contract::{EndCause, Refusal};
+use logkeeper_contract::EndCause;
 use rtdb_cell::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
@@ -55,18 +55,12 @@ async fn two_wakes_from_one_head_install_one_writer() {
 // -------------------------------------------------------------------------------------------------
 // Gate 2: a pool move rehomes the checkpoint in its single head
 
-fn one_cell_ca() -> (SharedLog, SharedLog) {
-    let a = SharedLog::default();
-    let b = a.sharing();
-    (a, b)
-}
-
 struct MoveDispatch {
     source: Arc<LifecycleActs>,
     destination: Arc<LifecycleActs>,
     source_log: PoolLog,
     parked: Mutex<Option<Versioned<Head>>>,
-    after_prepare: Box<dyn Fn() + Send + Sync>,
+    after_prepare: Box<dyn Fn(&Versioned<Head>) + Send + Sync>,
 }
 
 #[async_trait::async_trait]
@@ -80,8 +74,8 @@ impl ActDispatcher for MoveDispatch {
         let result = acts.act(act).await?;
         if let Some(db) = prepared {
             let observed = head(&self.source_log, db).await;
+            (self.after_prepare)(&observed);
             *self.parked.lock() = Some(observed);
-            (self.after_prepare)();
         }
         Ok(result)
     }
@@ -93,7 +87,7 @@ impl ActDispatcher for MoveDispatch {
 
 async fn run_move<L>(
     registers: &Registers, source: &Node<L>, destination: &Node<L>, name: DatabaseName, db: Db,
-    after_prepare: impl Fn() + Send + Sync + 'static,
+    after_prepare: impl Fn(&Versioned<Head>) + Send + Sync + 'static,
 ) -> Result<(LifecycleOutcome, Versioned<Head>)> {
     let records = registers.control_records();
     for pool in [source.acts.pool(), destination.acts.pool()] {
@@ -127,7 +121,7 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
-    let (outcome, parked) = run_move(&registers, &x, &y, name, db, || {}).await.expect("move");
+    let (outcome, parked) = run_move(&registers, &x, &y, name, db, |_| {}).await.expect("move");
     assert!(matches!(
         outcome,
         LifecycleOutcome::PoolMoved { database, to_pool, route_generation: RouteGeneration(2), .. } if database == db && to_pool == b
@@ -158,22 +152,28 @@ async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let (a, b) = (pool("a"), pool("b"));
-    let (log_a, log_b) = one_cell_ca();
-    let x = node(&registers, &storage, vec![
-        (a.clone(), log_a.as_writer(key(1))),
-        (b.clone(), log_b.as_writer(key(1))),
-    ], "x", key(1));
-    let forged_a = log_a.as_writer(key(2));
-    let y = node(&registers, &storage, vec![
-        (b.clone(), log_b.as_writer(key(2))),
-        (a.clone(), forged_a.clone()),
-    ], "y", key(2));
+    let logs = ScopedLogs::new();
+    let forged = logs.forged_move_view();
+    let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
+    let y = logs.node_with_registers(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2), forged.clone());
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
     let name = DatabaseName::parse("n").unwrap();
-    let refused = run_move(&registers, &x, &y, name, db, move || forged_a.forge(forged_signature)).await.unwrap_err();
-    assert_eq!(refused.code.name, "rtdb/fence-certificate");
-    assert_eq!(y.db(db).head().await.unwrap().pool, pool_id(&a).unwrap());
+    let prepared = Arc::new(Mutex::new(None));
+    let refusal = run_move(&registers, &x, &y, name, db, {
+        let forged = forged.clone();
+        let prepared = prepared.clone();
+        move |head| {
+            *prepared.lock() = Some(head.clone());
+            forged.arm();
+        }
+    }).await.unwrap_err();
+    assert!(forged.was_read());
+    assert_eq!(refusal.code.name, "rtdb/fence-certificate");
+    let prepared = prepared.lock().take().expect("the source prepared the move");
+    assert_eq!(prepared.pool, pool_id(&a).unwrap());
+    assert_eq!(head(&x.log, db).await, prepared);
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
 }
 
