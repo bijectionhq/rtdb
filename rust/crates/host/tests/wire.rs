@@ -436,11 +436,13 @@ async fn a_transaction_that_read_is_refused_40001_at_commit_when_its_dml_row_cha
     assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 2").await), vec![vec![Some(b"20".to_vec())]]);
     assert_eq!(tags(&other.query("UPDATE docs SET v = 100 WHERE _id = 1").await), b"CZ");
     assert_eq!(tags(&client.query("UPDATE docs SET v = 11 WHERE _id = 1").await), b"CZ");
+    let applied = running.copy_applied_version().await;
     let commit = client.query("COMMIT").await;
     assert_eq!(tags(&commit), b"EZ");
     let (state, _, detail) = error_fields(&commit[0].1);
     assert_eq!(state, "40001");
     assert_eq!(detail["code"], "rtdb.session/serialization-failure");
+    assert_eq!(running.copy_applied_version().await, applied, "a missed resolution orders no receipt");
     assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"100".to_vec())]], "the transaction wrote nothing over the change it did not see");
     drop((client, other)); running.stop().await;
 }

@@ -109,13 +109,24 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     };
     sql_indexes::check(view, &decided, cut.system_time)?;
     let Decided { metadata, effects } = decided;
+    // A session owns one key for the logical intent. Its internal
+    // unchanged guard tests this resolution only, so another resolution
+    // of an unread transaction may still use the key.
+    let resolution_missed = request.request_digest.is_some()
+        && matches!(request.guards.as_slice(), [Guard::Unchanged(_)])
+        && request.otherwise.is_empty()
+        && matches!(&outcome, Outcome::Otherwise { .. });
+    let answer_cut = if resolution_missed { head } else { cut };
     let receipt = Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: request.window.not_after,
     };
     if validation {
+        return Ok(Decision::Answer(receipt));
+    }
+    if resolution_missed {
         return Ok(Decision::Answer(receipt));
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));

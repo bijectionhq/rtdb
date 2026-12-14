@@ -22,7 +22,7 @@ const INDEX_READ_BYTES: u64 = 64 << 20;
 
 /// The outcome of one resolve round.
 pub enum Resolved {
-    /// Reply now: a replayed receipt, or a validation answered at the head. Nothing is written.
+    /// Reply now: a replayed receipt, a validation or a missed session resolution. Nothing is written.
     Answered(Receipt),
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
