@@ -803,7 +803,6 @@ async fn private_restore_retry() {
     }
 
     let store = Arc::new(PausePublication::default());
-    let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
     let db = Uuid::from_u128(42);
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -816,15 +815,19 @@ async fn private_restore_retry() {
     let scope = Scope { cell: cell_id(), pool: pool_id() };
     let keys = Arc::new(MemorySegmentKeys::new());
     let connect = |node| {
+        let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
+        let roots = storage.parent_roots();
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
             registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
-            LogConfig::new(Q), memory.identities(), storage.parent_roots(),
+            LogConfig::new(Q), memory.identities(), roots.clone(),
         ).unwrap());
+        registers.bind_log(&log, scope.clone(), roots, None);
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
-        PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers.clone()).database(db)
+        PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
     };
     let log: DatabaseLog = connect(1);
+    let registers = log.scoped_heads.as_ref().unwrap();
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
     let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
     let (hot, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
