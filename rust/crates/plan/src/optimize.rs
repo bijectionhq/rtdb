@@ -541,7 +541,7 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     }
     if matches!(predicate, Expr::Binary { op: BinaryOp::And, .. }) {
         let mut conjuncts = conjuncts(predicate);
-        let implied = equality_literals(&conjuncts, input.schema());
+        let implied = equality_constants(&conjuncts, input.schema());
         conjuncts.extend(implied);
         conjuncts.sort_by_cached_key(|atom| atom.referenced_columns().len());
         return conjuncts.into_iter().try_fold(input, select);
@@ -584,17 +584,17 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             }
             let within = |side: &Relation| columns.iter().all(|id| side.schema().get(*id).is_some());
             let (in_left, in_right) = (within(left), within(right));
-            if (in_left || in_right) && *kind == JoinKind::Inner && literal_equality(&predicate).is_some()
+            if (in_left || in_right) && *kind == JoinKind::Inner && constant_equality(&predicate).is_some()
                 && let Some(condition) = condition
                 && !has_volatile_input(&input)
             {
                 let mut atoms = conjuncts(condition.clone());
                 atoms.push(predicate.clone());
-                let derived = equality_literals(&atoms, input.schema());
+                let derived = equality_constants(&atoms, input.schema());
                 let mut left = Arc::clone(left);
                 let mut right = Arc::clone(right);
                 for atom in std::iter::once(predicate).chain(derived) {
-                    let Some((id, _)) = literal_equality(&atom) else { unreachable!() };
+                    let Some((id, _)) = constant_equality(&atom) else { unreachable!() };
                     if left.schema().get(id).is_some() { left = select(left, atom)?; }
                     else if right.schema().get(id).is_some() { right = select(right, atom)?; }
                 }
@@ -662,61 +662,125 @@ fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
     }
 }
 
-fn literal_equality(expr: &Expr) -> Option<(ColumnId, &Value)> {
+fn constant_equality(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let Expr::Binary { op: BinaryOp::Eq, left, right } = expr else { return None; };
-    let (Expr::Column { id, data_type }, Expr::Literal(value)) = (if matches!(left.as_ref(), Expr::Column { .. }) {
+    let (column, constant) = if matches!(left.as_ref(), Expr::Column { .. }) {
         (left.as_ref(), right.as_ref())
     } else {
         (right.as_ref(), left.as_ref())
-    }) else { return None; };
+    };
+    let Expr::Column { id, data_type } = column else { return None; };
     let ty = exact_equality_type(data_type)?;
-    (exact_equality_type(&value.logical_type()) == Some(ty)).then_some((*id, value))
+    let constant_type = match constant {
+        Expr::Literal(value) => exact_equality_type(&value.logical_type()),
+        Expr::Parameter { data_type, .. } => exact_equality_type(data_type),
+        _ => return None,
+    };
+    (constant_type == Some(ty)).then_some((*id, constant))
 }
 
-fn equality_literals(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
-    fn root(parents: &mut BTreeMap<ColumnId, ColumnId>, id: ColumnId) -> ColumnId {
-        let mut root = id;
-        while let Some(&next) = parents.get(&root) { root = next; }
-        let mut member = id;
-        while let Some(next) = parents.insert(member, root) {
-            if member == root { break; }
-            member = next;
+/// Classes of columns whose declared equality is transitive without a coercion.
+struct EqualityClasses(BTreeMap<ColumnId, ColumnId>);
+
+impl EqualityClasses {
+    fn new<'a>(atoms: impl IntoIterator<Item = &'a Expr>, schema: &Schema) -> Self {
+        fn root(parents: &mut BTreeMap<ColumnId, ColumnId>, id: ColumnId) -> ColumnId {
+            let mut root = id;
+            while let Some(&next) = parents.get(&root) { root = next; }
+            let mut member = id;
+            while let Some(&next) = parents.get(&member) {
+                parents.insert(member, root);
+                member = next;
+            }
+            root
         }
-        parents.remove(&root);
-        root
+
+        let mut parents = BTreeMap::new();
+        for atom in atoms {
+            let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { continue; };
+            let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
+                (left.as_ref(), right.as_ref()) else { continue; };
+            if let Some(ty) = exact_equality_type(a_type)
+                && exact_equality_type(b_type) == Some(ty)
+                && schema.get(*a).is_some_and(|field| field.data_type == *a_type)
+                && schema.get(*b).is_some_and(|field| field.data_type == *b_type)
+            {
+                let (a, b) = (root(&mut parents, *a), root(&mut parents, *b));
+                if a != b { parents.insert(a.max(b), a.min(b)); }
+            }
+        }
+        let classes = schema.fields().iter().filter_map(|field| {
+            let representative = root(&mut parents, field.id);
+            (representative != field.id).then_some((field.id, representative))
+        }).collect();
+        Self(classes)
     }
 
-    let mut parents = BTreeMap::new();
-    for atom in atoms {
-        let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { continue; };
-        let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
-            (left.as_ref(), right.as_ref()) else { continue; };
-        if let Some(ty) = exact_equality_type(a_type)
-            && exact_equality_type(b_type) == Some(ty)
-            && schema.get(*a).is_some_and(|field| field.data_type == *a_type)
-            && schema.get(*b).is_some_and(|field| field.data_type == *b_type)
-        {
-            let (a, b) = (root(&mut parents, *a), root(&mut parents, *b));
-            if a != b { parents.insert(a.max(b), a.min(b)); }
-        }
+    fn representative(&self, id: ColumnId) -> ColumnId {
+        self.0.get(&id).copied().unwrap_or(id)
     }
-    if parents.is_empty() { return Vec::new(); }
+
+    fn connection(&self, left: &Schema, right: &Schema) -> Option<Expr> {
+        if self.0.is_empty() { return None; }
+        let classes: BTreeMap<_, _> = left.fields().iter().map(|field| (self.representative(field.id), field)).collect();
+        right.fields().iter().find_map(|field| {
+            let other = classes.get(&self.representative(field.id))?;
+            Some(Expr::binary(BinaryOp::Eq, other.expression(), field.expression()))
+        })
+    }
+}
+
+fn equality_constants(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
+    let classes = EqualityClasses::new(atoms, schema);
+    if classes.0.is_empty() { return Vec::new(); }
     let mut members = BTreeMap::<ColumnId, Vec<_>>::new();
     for field in schema.fields() {
-        members.entry(root(&mut parents, field.id)).or_default().push(field);
+        members.entry(classes.representative(field.id)).or_default().push(field);
     }
     let mut derived = Vec::new();
-    let known: Vec<_> = atoms.iter().filter_map(literal_equality).collect();
-    for &(id, value) in &known {
-        if let Some(class) = members.get(&root(&mut parents, id)) {
+    let known: Vec<_> = atoms.iter().filter_map(constant_equality).collect();
+    for &(id, constant) in &known {
+        if let Some(class) = members.get(&classes.representative(id)) {
             for field in class {
-                if known.contains(&(field.id, value)) { continue; }
-                let predicate = Expr::binary(BinaryOp::Eq, field.expression(), Expr::Literal(value.clone()));
+                if known.contains(&(field.id, constant)) { continue; }
+                let predicate = Expr::binary(BinaryOp::Eq, field.expression(), constant.clone());
                 if !derived.contains(&predicate) { derived.push(predicate); }
             }
         }
     }
     derived
+}
+
+/// Exact constraints already enforced by the inputs of an inner join.
+fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
+    fn record(predicate: &Expr, known: &mut Vec<Expr>) {
+        let mut pending = vec![predicate];
+        while let Some(expr) = pending.pop() {
+            if let Expr::Binary { op: BinaryOp::And, left, right } = expr {
+                pending.extend([left.as_ref(), right.as_ref()]);
+            } else if constant_equality(expr).is_some() && !known.contains(expr) {
+                known.push(expr.clone());
+            }
+        }
+    }
+
+    let mut pending = vec![relation];
+    while let Some(input) = pending.pop() {
+        match input.node() {
+            RelationNode::Scan(scan) => {
+                for predicate in &scan.predicates { record(predicate, known); }
+            }
+            RelationNode::Filter { input, predicate } => {
+                record(predicate, known);
+                pending.push(input);
+            }
+            RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, left, right, condition } => {
+                if let Some(condition) = condition { record(condition, known); }
+                pending.extend([left.as_ref(), right.as_ref()]);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn reorderable_join(relation: &Relation) -> bool {
@@ -951,6 +1015,7 @@ fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableSta
     if estimate {
         inputs.sort_by_key(JoinInput::rank);
     }
+    let classes = estimate.then(|| EqualityClasses::new(&conditions, relation.logical().schema()));
     let ids = |relation: &T| relation.logical().schema().ids();
     let mut conditions: Vec<(BTreeSet<ColumnId>, Expr)> = conditions.into_iter().map(|condition| (condition.referenced_columns(), condition)).collect();
     let mut remaining: std::collections::VecDeque<JoinInput<T>> = inputs.into();
@@ -964,12 +1029,18 @@ fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableSta
                 columns.iter().any(|id| planned.contains(id)) && columns.iter().any(|id| candidate.contains(id))
                     && columns.iter().all(|id| planned.contains(id) || candidate.contains(id))
             };
-            let Some(index) = remaining.iter().position(|candidate| conditions.iter().any(|(columns, _)| connects(candidate, columns))) else { break };
+            let Some((index, implied)) = remaining.iter().enumerate().find_map(|(index, candidate)| {
+                if conditions.iter().any(|(columns, _)| connects(candidate, columns)) {
+                    return Some((index, None));
+                }
+                let equality = classes.as_ref()?.connection(plan.plan.logical().schema(), candidate.plan.logical().schema())?;
+                Some((index, Some(equality)))
+            }) else { break; };
             let candidate = remaining.remove(index).expect("candidate index is in range");
             let joined = planned.union(&ids(&candidate.plan)).copied().collect::<BTreeSet<_>>();
             let (used, kept): (Vec<_>, Vec<_>) = conditions.into_iter().partition(|(columns, _)| !columns.is_empty() && columns.is_subset(&joined));
             conditions = kept;
-            let condition = used.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
+            let condition = implied.into_iter().chain(used.into_iter().map(|(_, condition)| condition)).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
             plan = plan.join(candidate, JoinKind::Inner, condition, &mut statistics)?;
         }
         groups.push(plan);
@@ -1006,7 +1077,10 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     };
     let mut atoms = condition.map_or_else(Vec::new, conjuncts);
     if kind == JoinKind::Inner && !has_volatile_input(&left) && !has_volatile_input(&right) {
-        let derived = equality_literals(&atoms, &left.schema().concat(right.schema())?);
+        let mut known = atoms.clone();
+        input_equalities(&left, &mut known);
+        input_equalities(&right, &mut known);
+        let derived = equality_constants(&known, &left.schema().concat(right.schema())?);
         atoms.extend(derived);
     }
     let (mut left, mut right) = (left, right);
@@ -1196,6 +1270,48 @@ mod tests {
     }
 
     #[test]
+    fn statistics_connect_the_two_small_inputs_through_a_larger_input() {
+        let [a, b, c] = [0, 1, 2].map(field);
+        let join = equijoin(equijoin(named_scan("a", &a), named_scan("b", &b), &a, &b),
+            named_scan("c", &c), &b, &c);
+        let mut statistics = TableCounts(BTreeMap::from([("a", 10), ("b", 100), ("c", 20)]));
+        let planned = prepare_with_statistics(join.clone(), &mut statistics).unwrap();
+        let top = physical_join(&planned);
+        let first = physical_join(&top.children()[0]);
+        let crate::PhysicalOperator::Join { condition, evidence: Some(_), .. } = first.operator() else {
+            panic!("The first pair is an estimated equijoin");
+        };
+        assert_eq!(condition, &Some(Expr::binary(BinaryOp::Eq, a.expression(), c.expression())));
+        assert_eq!(top.children()[0].schema().ids(), BTreeSet::from([a.id, c.id]));
+        assert_eq!(top.children()[1].schema().ids(), BTreeSet::from([b.id]));
+        assert_eq!(planned.schema(), join.schema());
+    }
+
+    #[test]
+    fn exact_equalities_push_a_parameter_through_inner_joins_only() {
+        let [a, b, c] = [0, 1, 2].map(field);
+        let selected = |field: &Field| Expr::binary(BinaryOp::Eq, field.expression(),
+            Expr::Parameter { index: 0, data_type: a.data_type.clone() });
+        let join = equijoin(equijoin(named_scan("a", &a), named_scan("b", &b), &a, &b),
+            named_scan("c", &c), &b, &c);
+        let outer = Relation::join(named_scan("a", &a), named_scan("b", &b), JoinKind::Left,
+            Some(Expr::binary(BinaryOp::Eq, a.expression(), b.expression()))).unwrap();
+        for (plan, expected) in [(join, 3), (Arc::new(outer), 1)] {
+            let planned = prepare(Arc::new(plan.filter(selected(&a)).unwrap())).unwrap();
+            let mut pending = vec![planned.as_ref()];
+            let mut pushed = 0;
+            while let Some(node) = pending.pop() {
+                if let RelationNode::Scan(scan) = node.node() && !scan.predicates.is_empty() {
+                    assert_eq!(scan.predicates, [selected(&scan.columns[0])]);
+                    pushed += 1;
+                }
+                pending.extend(node.children().into_iter().map(Arc::as_ref));
+            }
+            assert_eq!(pushed, expected);
+        }
+    }
+
+    #[test]
     fn a_pushed_selection_can_make_the_larger_table_the_smaller_build() {
         let [a, b] = [0, 1].map(field);
         let range = conjunction(vec![
@@ -1249,7 +1365,8 @@ mod tests {
 
     #[test]
     fn a_connected_intermediate_keeps_logical_order_and_can_build_on_a_smaller_right_input() {
-        let [a, b, c] = [0, 1, 2].map(field);
+        let [a, b, mut c] = [0, 1, 2].map(field);
+        c.data_type = LogicalType::Scalar(ScalarType::I32);
         let first = equijoin(named_scan("a", &a), named_scan("b", &b), &a, &b);
         let join = equijoin(first, named_scan("c", &c), &b, &c);
         for (b_rows, evidence) in [
@@ -1268,7 +1385,8 @@ mod tests {
 
     #[test]
     fn literal_key_pairs_drive_the_later_build_choice() {
-        let [a, mut b, c, source] = [0, 1, 2, 3].map(field);
+        let [a, mut b, mut c, source] = [0, 1, 2, 3].map(field);
+        c.data_type = LogicalType::Scalar(ScalarType::I32);
         b.data_type = b.data_type.maybe();
         let key = |value| Expr::Literal(Value::I64(value));
         let values = |field: &Field, keys: Vec<Expr>| {
