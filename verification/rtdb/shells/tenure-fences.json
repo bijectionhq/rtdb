@@ -5,7 +5,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the admitted operator passes the same deadline into the rebuild": "Request::RebuildFenceRegisters \\{ namespace, rebuild \\} => \\{\\s*let stamp = self\\.rebuild_fence_registers\\(namespace, rebuild, budget\\)\\.await\\?;"
+        "the admitted operator passes the same deadline into the rebuild": "Request::RebuildFenceRegisters \\{ namespace, rebuild \\} => \\{\\s*self\\.require_framed_operator\\(operator\\)\\.await\\?;\\s*let stamp = self\\.rebuild_fence_registers\\(namespace, rebuild, budget\\)\\.await\\?;"
       }
     },
     {

@@ -16611,6 +16611,17 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
+        branch = (
+            "Request::RebuildFenceRegisters { namespace, rebuild } => {\n"
+            "                self.require_framed_operator(operator).await?;\n"
+            "                let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;"
+        )
+        self.check_rejected_replacements(
+            "tenure-fences", "the admitted operator passes the same deadline into the rebuild", branch, (
+                branch.replace("                self.require_framed_operator(operator).await?;\n", ""),
+                branch.replace("namespace, rebuild, budget", "namespace, rebuild, DispatchBudget::standard()"),
+            ),
+        )
         for law, original, mutant in (
             ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
              "FenceHomePresence::Unknown => return Err(registers_unavailable()),\n            };\n            drained.entry",
