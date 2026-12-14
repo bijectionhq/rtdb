@@ -308,8 +308,12 @@ async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases
     let (Head::Hot { segment: s1, genesis, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)));
 
+    let log = node.log().database(db.0);
+    let awake = log.observe_head().await.unwrap();
     node.park(db).await.unwrap();
-    assert!(matches!(node.head_version(db).await.unwrap(), (Head::Cold(..), HeadVersion(3))), "the park sealed a Cold head");
+    let parked = log.observe_head().await.unwrap();
+    assert!(matches!(parked.head.value, Head::Cold(..)));
+    assert!(parked.last_seal.0 > awake.last_seal.0);
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park's drop deleted S1's K_S");
     assert_eq!(node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await, Err(Refusal::Punctured));
 
@@ -1024,7 +1028,8 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     assert_eq!(adopted.head, shared.head);
     assert_eq!(adopted.head.pool.name.as_str(), OTHER_POOL);
     assert!(adopted.head.version.0 > raised.version.0);
-    assert_eq!(adopted.head.annex, raised.annex);
+    assert_eq!(RestorableFloor::from_head(&adopted.head).unwrap(), floor);
+    assert_eq!(RestorableFloor::recorded_lsn(&adopted.head).unwrap(), RestorableFloor::recorded_lsn(&raised).unwrap());
     let observed = second.head_evidence(db).await.unwrap();
     let ConfirmedKind::Parked { restorable_floor: FloorEvidence::Exact { floor: reported, boundary }, .. } = observed.kind
         else { panic!("Heads reports the raised floor"); };
@@ -1088,7 +1093,10 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     phases.push(("session", started.elapsed()));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "handed off"), (2, "after the handoff")]));
     phases.push(("read", started.elapsed()));
-    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(3), "writes do not CAS");
+    let serving = second.log().database(db.0).observe_head().await.unwrap();
+    assert_eq!(serving.last_seal, version, "writes preserve the serving seal");
+    assert_eq!(serving.writer_epoch, 3);
+    assert!(matches!(serving.head.value, Head::Hot { segment, writer, .. } if segment == s2 && writer == second.writer_key()));
     assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed: {phases:?}");
     first.kill().await;
     second.kill().await;
@@ -1573,9 +1581,11 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
     let db = cell.create("orders", &node).await.unwrap();
     let _session = node.session(db).await.unwrap();
     node.put(db, &[(1, "one")]).await.unwrap();
-    let (Head::Hot { segment: s1, writer, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let (Head::Hot { segment: s1, writer, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert_eq!(node.head_version(db).await.unwrap().1, version, "the stalled tick rolled nothing");
+    let log = node.log().database(db.0);
+    let expired = log.observe_head().await.unwrap();
+    assert!(matches!(expired.head.value, Head::Hot { segment, .. } if segment == s1), "the stalled tick rolled nothing");
 
     let key = uuid::Uuid::new_v4().into_bytes();
     let refused = node.put_keyed(db, &[(2, "two")], key).await.expect_err("S1 expired");
@@ -1589,7 +1599,10 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(rolled, Some((writer, HeadVersion(version.0 + 1))), "this node's self-seal rolled S1 within 2s");
+    let (successor, version) = rolled.expect("this node's self-seal rolled S1 within 2s");
+    assert_eq!(successor, writer);
+    assert!(version.0 > expired.head.version.0);
+    assert_eq!(log.observe_head().await.unwrap().writer_epoch, expired.writer_epoch);
 
     for _ in 0..100 {
         match node.put_keyed(db, &[(2, "two")], key).await {
@@ -1709,9 +1722,9 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
     let parent = cell.create("parent", &node).await.unwrap();
     let _session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
-    let (Head::Hot { segment: s1, .. }, version) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
+    let (Head::Hot { segment: s1, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert_eq!(node.head_version(parent).await.unwrap().1, version, "the stalled tick rolled nothing");
+    assert!(matches!(head(&node, parent).await, Head::Hot { segment, .. } if segment == s1), "the stalled tick rolled nothing");
 
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
     let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the parent stays awake") };
@@ -1913,6 +1926,9 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let foreign = cell.certificate(OTHER_POOL, writer.identity().key()).await.unwrap();
     assert_eq!((foreign.key, foreign.scope.pool.as_str()), (writer.identity().key().digest(), OTHER_POOL));
     let raw = cell.raw_keeper(&foreign).unwrap();
+    let reader_key = rtdb_identity::NodeKey::generate().unwrap();
+    let reader = cell.certificate(OTHER_POOL, &reader_key).await.unwrap();
+    let reader = cell.raw_keeper(&reader).unwrap();
     for member in &genesis.members {
         let state = cell.keepers().state(member.keeper, segment).expect("a member holds the segment");
         let tip = state.tip.expect("the member holds the write");
@@ -1928,9 +1944,11 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
             assert_eq!(reply, SegReply::Refused(SegRefusal::NotInScope), "keeper {:?} on {request:?}", member.keeper);
         }
         let query = raw.call(member.keeper, SegRequest::Query { segment }).await.unwrap();
-        assert!(matches!(query, SegReply::State(_)), "{query:?}");
-        let read = raw.call(member.keeper, SegRequest::Read { segment, from: Lsn(1), max: 1 }).await.unwrap();
-        assert!(matches!(read, SegReply::Records { .. }), "{read:?}");
+        assert_eq!(query, SegReply::Refused(SegRefusal::NotInScope));
+        let read = SegRequest::Read { segment, from: Lsn(1), max: 1 };
+        assert_eq!(raw.call(member.keeper, read.clone()).await.unwrap(), SegReply::Refused(SegRefusal::NotInScope));
+        assert!(matches!(reader.call(member.keeper, SegRequest::Query { segment }).await.unwrap(), SegReply::State(_)));
+        assert!(matches!(reader.call(member.keeper, read).await.unwrap(), SegReply::Records { .. }));
     }
 
     let subject = rtdb_identity::NodeSubject { node: foreign.node, scope: foreign.scope.clone(), role: foreign.role };
