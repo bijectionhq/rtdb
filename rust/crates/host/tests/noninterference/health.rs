@@ -83,7 +83,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     running.stop().await;
 }
 
-async fn probe(client: &HttpClient, base: &str) -> Vec<(http::StatusCode, http::HeaderMap, String)> {
+async fn probe(client: &HttpClient<Infrastructure>, base: &str) -> Vec<(http::StatusCode, http::HeaderMap, String)> {
     let mut replies = Vec::new();
     for path in ["started", "alive", "ready"] {
         let request = http::Request::get(format!("{base}/healthz/{path}")).body(bytes::Bytes::new()).unwrap();
