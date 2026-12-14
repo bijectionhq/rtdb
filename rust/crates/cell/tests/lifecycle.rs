@@ -65,7 +65,7 @@ struct MoveDispatch {
 
 #[async_trait::async_trait]
 impl ActDispatcher for MoveDispatch {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
         let prepared = match &act {
             LifecycleAct::MovePool { db, .. } => Some(*db),
@@ -80,7 +80,7 @@ impl ActDispatcher for MoveDispatch {
         Ok(result)
     }
 
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
 }
@@ -259,7 +259,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
 async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
     let registers = registers();
     let cell = Cell::new("c");
-    let routes = Control { registers: registers.clone(), cell: cell.clone() };
+    let routes = Control { registers: registers.directory().clone(), cell: cell.clone() };
     let (a, b) = (pool("a"), pool("b"));
     let db = Db(uuid::Uuid::from_u128(1));
     routes.registers.control_records().claim_route(&routes.cell, "orders", &a, db, true).await.unwrap();
@@ -278,10 +278,10 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     advertise(&registers, &p, "x", key(1)).await;
     let db = created(&registers, &x, "n").await;
     let wall = rtdb_effects::system::wall();
-    let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
+    let edge = Edge::new(registers.directory().clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
     let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let client = rtdb_cell::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "c", authority.trust(), &wall).unwrap();
-    edge.membership().refresh_node(&registers, &client, &p, &NodeId::new("x"), wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+    edge.membership().refresh_node(registers.directory(), &client, &p, &NodeId::new("x"), wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
 
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);

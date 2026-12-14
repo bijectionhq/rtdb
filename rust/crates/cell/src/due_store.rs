@@ -1,0 +1,42 @@
+//! A due queue and fired index share the cell's directory and its register provider.
+
+use std::sync::Arc;
+
+use rtdb_blob::RegisterSpace;
+
+use crate::due_queue::{DueBucketMaps, DueRegisters};
+use crate::due_runner::LocalTimerNotices;
+use crate::fired_dues::FiredDues;
+use crate::records::ControlRecords;
+use crate::registers::Registers;
+
+/// Process-local timer state, shared across every clone that arms or runs these timers.
+#[derive(Clone)]
+pub struct DueStore {
+    directory: Registers,
+    timer_maps: Arc<DueBucketMaps>,
+    timer_notices: Arc<LocalTimerNotices>,
+}
+
+impl DueStore {
+    pub fn new(space: RegisterSpace) -> Self { Self::on(Registers::new(space)) }
+
+    pub fn in_memory() -> Self { Self::on(Registers::in_memory()) }
+
+    pub fn on(directory: Registers) -> Self {
+        Self { directory, timer_maps: Arc::default(), timer_notices: Arc::default() }
+    }
+
+    pub fn directory(&self) -> &Registers { &self.directory }
+
+    pub fn control_records(&self) -> ControlRecords { self.directory.control_records() }
+
+    pub fn timers(&self) -> DueRegisters<'_> {
+        DueRegisters { store: self.directory.shared().objects(), maps: &self.timer_maps, notices: &self.timer_notices }
+    }
+
+    /// The pool's index of fired, unclaimed row deadlines.
+    pub fn fired_dues(&self) -> FiredDues<'_> { FiredDues { store: self.directory.shared().objects() } }
+
+    pub(crate) fn timer_notices(&self) -> &LocalTimerNotices { &self.timer_notices }
+}

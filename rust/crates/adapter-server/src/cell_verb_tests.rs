@@ -13,7 +13,7 @@ use crate::protocol::{decode::{cell::DecodedRestoreChain, data::CensusQuery}, pr
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::coord::DatabaseId;
@@ -32,7 +32,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use rtdb_domain::names::{CellName, RootId};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let allowed = fixture.bind("orders", 1).await;
     let denied = fixture.bind("other", 2).await;
     for db in [allowed, denied] {
@@ -175,7 +175,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use rtdb_value::labels::LabelScope;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let db = fixture.bind("orders", 60).await;
     let timer = RowDeadlineTimer {
         target: DueTarget::Unsharded,

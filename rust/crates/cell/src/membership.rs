@@ -22,7 +22,7 @@ use parking_lot::{Mutex, RwLock};
 use rtdb_effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
-use crate::lifecycle::DispatchBudget;
+use crate::dispatch::DispatchBudget;
 use crate::records::{
     CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
     MembershipSummaryRecord, ProbeCoverage, membership_view_bucket,
@@ -745,7 +745,7 @@ impl Membership {
     ) -> Option<WriterPeer> {
         if tokio::time::Instant::now() >= deadline { return None; }
         if let Some(view) = self.pool(pool)
-            && let MemberStatus::Live(record) = view.by_node(node, crate::wall_millis(wall))
+            && let MemberStatus::Live(record) = view.by_node(node, crate::timing::wall_millis(wall))
         {
             let valid_before = view.refresh_by().min(record.expires_at_millis);
             return WriterPeer::observed(cell, pool, &record, valid_before);
@@ -753,7 +753,7 @@ impl Membership {
         let advertisement = tokio::time::timeout_at(deadline, records.read_member(pool, node)).await.ok()?.ok()??;
         let record = advertisement.value;
         let valid_before = record.expires_at_millis;
-        if tokio::time::Instant::now() >= deadline || crate::wall_millis(wall) >= valid_before {
+        if tokio::time::Instant::now() >= deadline || crate::timing::wall_millis(wall) >= valid_before {
             return None;
         }
         WriterPeer::observed(cell, pool, &record, valid_before)
@@ -766,7 +766,7 @@ impl Membership {
         deadline: tokio::time::Instant,
     ) -> NamedWriter {
         if let Some(view) = self.pool(pool)
-            && matches!(view.by_writer_key(subject.writer, crate::wall_millis(wall)), MemberStatus::Live(_))
+            && matches!(view.by_writer_key(subject.writer, crate::timing::wall_millis(wall)), MemberStatus::Live(_))
         {
             return NamedWriter::Live;
         }
@@ -788,7 +788,7 @@ impl Membership {
         let issued = tokio::time::Instant::now();
         let settle_by = deadline.min(issued + crate::records::MEMBER_READ_WITHIN);
         if issued >= settle_by { return NamedWriter::Unknown; }
-        let read_start = crate::wall_millis(wall);
+        let read_start = crate::timing::wall_millis(wall);
         let read = tokio::time::timeout_at(settle_by, records.read_member_settled(pool, &subject.node)).await;
         if tokio::time::Instant::now() >= settle_by { return NamedWriter::Unknown; }
         let settled = match read {
@@ -817,7 +817,7 @@ impl Membership {
         wall: &dyn WallClock, deadline: tokio::time::Instant,
     ) -> Result<HomeWriter> {
         if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }
-        if let Some(peer) = self.published_writer_peer(cell, pool, writer, crate::wall_millis(wall)) {
+        if let Some(peer) = self.published_writer_peer(cell, pool, writer, crate::timing::wall_millis(wall)) {
             return Ok(HomeWriter::Live(peer));
         }
         Self::resolve_home_writer(records, cell, pool, pool, writer, wall, deadline).await
@@ -833,7 +833,7 @@ impl Membership {
         };
         let member = member.value;
         if member.writer_key() != Some(target.writer) || member.addr() == target.addr()
-            || !member.is_candidate(crate::wall_millis(wall), schemas)
+            || !member.is_candidate(crate::timing::wall_millis(wall), schemas)
         {
             return Ok(None);
         }
@@ -848,7 +848,7 @@ impl Membership {
         if tokio::time::Instant::now() >= deadline {
             return Ok(HomeWriter::Unknown);
         }
-        let clock = || crate::wall_millis(wall);
+        let clock = || crate::timing::wall_millis(wall);
         let resolve = async {
             if pool == local_pool {
                 let record = records.member_by_writer(pool, writer, clock, deadline).await?;
@@ -940,7 +940,7 @@ impl Membership {
         }
         let node = NodeId::new(peer.node.to_string());
         let advertisement = records.read_member(pool, &node).await?;
-        let now = crate::wall_millis(wall);
+        let now = crate::timing::wall_millis(wall);
         Ok(advertisement.is_some_and(|member| {
             member.value.writer_key() == Some(peer.key) && member.value.expires_at_millis > now
         }))
@@ -965,7 +965,7 @@ impl Membership {
         let mut published = self.changes();
         for _ in 0..2 {
             if budget.expired() { break; }
-            let now = crate::wall_millis(wall.as_ref());
+            let now = crate::timing::wall_millis(wall.as_ref());
             let peers = self.ranked_writer_peers(query.cell, query.pool, query.key, now, query.schemas);
             if !peers.is_empty() && !budget.expired() { return DispatchResolution::Live(peers); }
             if budget.expired() { break; }
@@ -975,7 +975,7 @@ impl Membership {
             let mut work = probe.settled.clone();
             let mut settlement = None;
             while !budget.expired() && (settlement.is_some() || !probe.budget.expired()) {
-                let now = crate::wall_millis(wall.as_ref());
+                let now = crate::timing::wall_millis(wall.as_ref());
                 let view = self.pool(query.pool);
                 if let Some(view) = &view {
                     let peers = view.writer_peers(query.cell, query.pool, query.key, now, query.schemas);
@@ -1178,7 +1178,7 @@ impl Membership {
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
         if current.as_ref().is_some_and(|view| view.is_fresh(now) && (
-            view.refresh_by() > now.saturating_add(crate::lifecycle::millis(heartbeat))
+            view.refresh_by() > now.saturating_add(crate::timing::millis(heartbeat))
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
         let recovering = current.as_ref().is_none_or(|view| !view.is_fresh(now)).then_some(node);
@@ -1234,7 +1234,7 @@ impl Membership {
             log_floor = checkpoint;
             checkpoint = through;
         }
-        let refresh_by = now.saturating_add(crate::lifecycle::millis(heartbeat).saturating_mul(2))
+        let refresh_by = now.saturating_add(crate::timing::millis(heartbeat).saturating_mul(2))
             .max(prior.map_or(0, |summary| summary.refresh_by_millis.saturating_add(1)));
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
         leases.sort_by(|a, b| a.node.cmp(&b.node));

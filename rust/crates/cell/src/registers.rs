@@ -1,4 +1,4 @@
-//! Cell routing, names, membership and timer queues over the byte store.
+//! Typed cell records over the byte store.
 //!
 //! All control-plane register families are declared once in [`crate::records::ControlFamily`]
 //! using [`rtdb_store::register::RegisterFamily`], emitting
@@ -27,8 +27,6 @@ pub fn ring_position(key: &str) -> String {
 pub struct Registers {
     shared: SharedRegisters,
     revocation_observations: Arc<crate::records::AcceptedRevocations>,
-    timer_maps: Arc<crate::due_queue::DueBucketMaps>,
-    timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
     route_appender: Option<Arc<crate::records::RouteAppends>>,
 }
 
@@ -41,7 +39,7 @@ impl Registers {
     fn on(shared: SharedRegisters) -> Self {
         Self {
             shared, revocation_observations: Arc::default(),
-            timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None,
+            route_appender: None,
         }
     }
 
@@ -60,15 +58,4 @@ impl Registers {
             None => records,
         }
     }
-
-    pub fn timers(&self) -> crate::due_queue::DueRegisters<'_> {
-        crate::due_queue::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
-    }
-
-    /// The pool's index of fired, unclaimed row deadlines.
-    pub fn fired_dues(&self) -> crate::fired_dues::FiredDues<'_> {
-        crate::fired_dues::FiredDues { store: self.shared.objects() }
-    }
-
-    pub(crate) fn timer_notices(&self) -> &crate::due_runner::LocalTimerNotices { &self.timer_notices }
 }

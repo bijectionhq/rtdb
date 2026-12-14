@@ -19,11 +19,8 @@ pub(crate) use parking_lot::Mutex;
 pub(crate) use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_cell::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
-pub(crate) use rtdb_cell::decide::{LossEvidence, Outcome};
-pub(crate) use rtdb_cell::due_runner::{
-    CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts,
-    NodePoolDueWork, RegisterDisposal, ShardOwnership,
-};
+pub(crate) use rtdb_cell::{decide::LossEvidence, outcome::Outcome};
+pub(crate) use rtdb_cell::{due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -49,7 +46,7 @@ pub(crate) use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 pub(crate) use rtdb_cell::lifecycle::seats::{SeatKind, Seats, SeatsParts};
 pub(crate) use rtdb_cell::name::DatabaseName;
 pub(crate) use rtdb_cell::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRole};
-pub(crate) use rtdb_cell::registers::Registers;
+pub(crate) use rtdb_cell::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
 pub(crate) use rtdb_catalog::Limits;
@@ -629,7 +626,7 @@ impl Node<MemoryLog> {
 
 impl<L> Node<L> {
     /// Creates a new database named `name` with `window`, born parked.
-    pub async fn create(&self, registers: &Registers, name: &str, window: Duration) -> Result<Db> {
+    pub async fn create(&self, registers: &DueStore, name: &str, window: Duration) -> Result<Db> {
         use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
         use rtdb_tx::founder_authority::StaleWorkBound;
 
@@ -665,7 +662,7 @@ impl<L> Node<L> {
 }
 
 pub fn node(
-    registers: &Registers,
+    registers: &DueStore,
     storage: &Arc<FakeStorage>,
     logs: Vec<(Pool, TestLog)>,
     name: &str,
@@ -697,7 +694,7 @@ impl ScopedLogs {
         }
     }
 
-    pub fn node(&self, registers: &Registers, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)
+    pub fn node(&self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)
         -> Node<logkeeper::Log> {
         self.node_with_registers(registers, storage, pools, name, me, self.heads.clone())
     }
@@ -707,7 +704,7 @@ impl ScopedLogs {
     }
 
     pub fn node_with_registers(
-        &self, registers: &Registers, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str,
+        &self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str,
         me: KeyDigest, heads: Arc<dyn logkeeper::Objects>,
     ) -> Node<logkeeper::Log> {
         use rtdb_log::keeper::{LogTier, Placement};
@@ -768,7 +765,7 @@ impl logkeeper::Objects for ForgedMoveView {
 }
 
 fn node_with_logs<L>(
-    registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, (PoolLog, Arc<L>))>, name: &str, me: KeyDigest,
+    registers: &DueStore, storage: &Arc<FakeStorage>, logs: Vec<(Pool, (PoolLog, Arc<L>))>, name: &str, me: KeyDigest,
 ) -> Node<L> {
     let databases: Arc<dyn WriterDatabases> = storage.databases();
     let pool = logs[0].0.clone();
@@ -848,8 +845,8 @@ fn node_with_logs<L>(
     Node { acts, seats, due_runner, log, handle }
 }
 
-pub fn registers() -> Registers {
-    Registers::in_memory()
+pub fn registers() -> DueStore {
+    DueStore::in_memory()
 }
 
 pub fn pool(name: &str) -> Pool {
@@ -889,7 +886,7 @@ pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Hea
     }
 }
 
-pub async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
+pub async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDigest) {
     let node = NodeId::new(name);
     let record = MemberRecord {
         node: node.clone(),

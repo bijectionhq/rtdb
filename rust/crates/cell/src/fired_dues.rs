@@ -291,7 +291,7 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registers::Registers;
+    use crate::due_store::DueStore;
     use uuid::Uuid;
 
     fn due(db: u128, table: &str, purpose: &str, row_key: &[u8], event: u128) -> FiredDue {
@@ -321,7 +321,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_row_index_pages_one_table_and_purpose_in_row_key_order_under_a_prefix() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let fired = registers.fired_dues();
         let pool = Pool::new("pool");
         for entry in [
@@ -348,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_family_index_pages_matching_tables_and_purpose_with_one_position() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let fired = registers.fired_dues();
         let pool = Pool::new("pool");
         let existing = due(1, "ranges_a", "owner", b"match/z", 1);
@@ -374,7 +374,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_long_row_key_is_ordered_by_its_head_and_selected_by_its_body() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let fired = registers.fired_dues();
         let pool = Pool::new("pool");
         let mut long = vec![b'r'; ROW_KEY_HEAD_BYTES];
@@ -390,7 +390,7 @@ mod tests {
 
     #[tokio::test]
     async fn forgetting_and_reconciling_keep_both_keys_in_step() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let fired = registers.fired_dues();
         let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));

@@ -11,7 +11,7 @@ use rtdb_cell::agent::Agent;
 use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_cell::records::{NameRecord, ServingScope};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
@@ -28,7 +28,7 @@ pub(crate) struct NodeParts {
     pub(crate) server: ServerHandle,
     pub(crate) agent: Arc<Agent>,
     pub(crate) lifecycle: Arc<PoolLifecycle>,
-    pub(crate) registers: Registers,
+    pub(crate) registers: DueStore,
 }
 
 /// Passive: one running process's lifecycle and controls.
@@ -119,7 +119,7 @@ impl Attachment {
 }
 
 /// The database `name` binds in `pool`.
-async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
+async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
     Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
         Some(NameRecord::Bound { db, .. }) => Some(DatabaseId::from(db.0)),
         _ => None,

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell::decide::{LossEvidence, Outcome, Place};
+use rtdb_cell::{decide::{LossEvidence, Place}, outcome::Outcome};
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::tenant::TenantMember;
@@ -13,7 +13,7 @@ use rtdb_cell::lifecycle::acts::{
 };
 use rtdb_cell::lifecycle::desk::HeadView;
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
-use rtdb_cell::lifecycle::restore_points::RestorePoints;
+use rtdb_cell::restore_points::RestorePoints;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled, SeatKind};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{

@@ -20,7 +20,7 @@ impl DueRunner {
                 return;
             }
         };
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let owned: BTreeMap<DueBucket, bool> = shards
             .into_iter()
             .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
@@ -92,7 +92,7 @@ impl DueRunner {
             tokio::select! {
                 _ = stop.cancelled() => break,
                 () = self.until_wall(next) => {
-                    let now = crate::wall_millis(self.wall.as_ref());
+                    let now = crate::timing::wall_millis(self.wall.as_ref());
                     if !self.ownership.owns(&rank_key, now) {
                         break;
                     }
@@ -113,7 +113,7 @@ impl DueRunner {
                         if stop.is_cancelled() {
                             break;
                         }
-                        if !self.ownership.owns(&rank_key, crate::wall_millis(self.wall.as_ref())) {
+                        if !self.ownership.owns(&rank_key, crate::timing::wall_millis(self.wall.as_ref())) {
                             ranks_first = false;
                             break;
                         }

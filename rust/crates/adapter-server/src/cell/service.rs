@@ -340,7 +340,7 @@ impl CellService {
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
                 Err(_) => return Err(Reason::InvalidRequest(Empty {})),
             };
-            let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
+            let pool = rtdb_cell::pool_name::data_pool(&body.pool).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
             })?;
             let target = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())

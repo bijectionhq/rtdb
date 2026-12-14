@@ -26,11 +26,7 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{
-    PoolLogs,
-    head_access::{HeadAccess, SealedChangesReader},
-    registers::Registers,
-};
+use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}, due_store::DueStore};
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -267,7 +263,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     ).await.unwrap();
     let at = receipt.basis.version();
     let through = Version(at.0 + 1);
-    let access = HeadAccess::new(Registers::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
+    let access = HeadAccess::new(DueStore::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
     let reader = || SealedChangesReader::new(Pool::new("pool"), cell.storage().clone());
     let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
@@ -298,7 +294,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }).with_scoped_heads();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let db = Db(Uuid::from_u128(0x4e31));
     register_database(&registers, "orders", db).await;
     cell.create(db.0).await;
@@ -355,7 +351,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }).with_scoped_heads();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -457,11 +453,11 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
     let cell_id = Cell::new("cell");
-    let sealed = registers.shared().terminals().terminal(&cell_id, db).await.unwrap().unwrap();
+    let sealed = registers.directory().shared().terminals().terminal(&cell_id, db).await.unwrap().unwrap();
     let TerminalRecord::Sealed(decision) = sealed.value.record else { panic!("expected a sealed fixture"); };
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed.value };
     let key = TerminalRegisters::terminal_key(&cell_id, db).unwrap();
-    assert!(matches!(cas_at(registers.shared().objects(), &key, Some(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), &key, Some(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&after_drop, receipt_put);
     assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);
@@ -593,7 +589,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }).with_scoped_heads();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -830,7 +826,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let db = Db(Uuid::from_u128(24));
     register_database(&registers, "orders", db).await;
     let private = TableName::new("app", "private_rows").unwrap();
@@ -917,7 +913,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     }
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let db = Db(Uuid::from_u128(25));
     register_database(&registers, "orders", db).await;
     cell.create(db.0).await;
@@ -936,7 +932,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let log = logs.of(&pool).await.unwrap().database(db.0);
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
     let id = Uuid::from_u128(u128::MAX);
     let table = table();
     let address = ReactionAddress::new(table.table_ref(), PLACE, id).unwrap();
@@ -1022,7 +1018,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }).with_scoped_heads();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
         registers.clone(),
@@ -1208,7 +1204,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     }).with_scoped_heads();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
@@ -1389,7 +1385,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).await.unwrap();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     register_database(&registers, "parent", Db(parent_id)).await;
     let reads = PoolReads::new(PoolReadsParts {
         cell: Cell::new("cell"), pool, registers,

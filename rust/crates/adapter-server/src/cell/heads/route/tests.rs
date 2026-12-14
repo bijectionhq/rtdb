@@ -18,7 +18,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::NamedRecord;
 use rtdb_cell::records::NameRecord;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_log::{PoolLog, append_capacity::AppendKind, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
 use uuid::Uuid;
@@ -41,7 +41,7 @@ async fn pool_feed_is_scoped_to_its_configured_pool() {
 
 #[tokio::test]
 async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
-    let fixture = Fixture::with_root_fetch(Registers::in_memory(), None, Default::default());
+    let fixture = Fixture::with_root_fetch(DueStore::in_memory(), None, Default::default());
     let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
     let access = rtdb_database::attached::TenantAccess::for_local(
         rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other",
@@ -94,7 +94,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let fixture = Fixture::with_root_fetch(registers, Some(storage.parent_roots()), CellHeadsCollaborators {
         fork_filter_reader: Some(ForkFilterReader::new(Pool::new("pool"), storage.clone())),
         ..Default::default()
@@ -237,7 +237,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let grants = GrantRoots::new(store, Cell::new("cell"));
     grants.install_test_epoch().await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
@@ -619,7 +619,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(EmptyAdvanceSource::default());
-    let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
     let signer = PoolSigner::new(1, &[1; 32]);
@@ -717,7 +717,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     use rtdb_domain::{names::{CellName, RootId}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     let pool = Pool::new("pool");
@@ -888,7 +888,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         refuse_replay: AtomicBool::new(false),
         live: OnceLock::new(),
     });
-    let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
@@ -1059,7 +1059,7 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     use rtdb_trust::capability::Coverage;
 
     let store = rtdb_store::register::RegisterStore::in_memory();
-    let fixture = Fixture::with_registers(Registers::new(store.space().clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.space().clone()));
     let cell = Cell::new("cell");
     let pool = Pool::new("pool");
     let database = Db(Uuid::from_u128(60));
@@ -1095,7 +1095,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use rtdb_value::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let first = fixture.bind("first", 61).await;
     fixture.bind("second", 62).await;
     let issue = route_feed_chains(&fixture, store).await;
@@ -1212,11 +1212,11 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
         Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
     ).unwrap();
     let client = MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "cell", authority.trust(), &wall).unwrap();
-    membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
+    membership.refresh_node(fixture.registers.directory(), &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
     assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
     time.fetch_add(10_000_000, std::sync::atomic::Ordering::SeqCst);
-    membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
+    membership.refresh_node(fixture.registers.directory(), &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
 
     fixture.take();
@@ -1894,7 +1894,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     use rtdb_domain::{names::{CellName, RootId}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let moved = fixture.bind("moved", 101).await;
     let other = fixture.bind("other", 102).await;
     let born_in_dest = Db(Uuid::from_u128(103));
@@ -2337,11 +2337,11 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let founder = Uuid::from_u128(101);
     write_birth(storage.storage().store(), founder, founder).await.unwrap();
-    let fixture = Fixture::with_root_fetch(Registers::new(store.clone()), None, CellHeadsCollaborators {
+    let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
         sealed_changes_reader: Some(SealedChangesReader::new(pool.clone(), storage.storage().clone())),
         ..Default::default()
     });
-    let objects = fixture.registers.shared().objects();
+    let objects = fixture.registers.directory().shared().objects();
     let log = fixture.logs.of(&pool).await.unwrap();
     for (name, feed, ordinal) in [
         ("leases_a", b'b', 1_u128),
@@ -2437,7 +2437,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
-    let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
@@ -2541,7 +2541,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
-    let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
     let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))

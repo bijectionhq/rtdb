@@ -43,21 +43,24 @@ use crate::due::{
 use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueBucket, DueWork, RangeRevisions};
 use crate::membership::Membership;
 use crate::records::{ApplyReportOutcome, ControlRecords, DueItemState};
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 
-pub mod node_executor;
 mod firing;
 mod ranges;
-pub mod register_disposal;
 pub(crate) mod row_deadlines;
 
-pub use node_executor::{
-    HoldCloseOutcome, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
-};
-pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
+/// What a control replica answered a node's register disposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposal {
+    /// The registers are disposed.
+    Disposed,
+    /// The control replica's view of the pool's membership does not rank this node first for the claim's shard, or the
+    /// invitation is no longer this node's claim: during membership churn the act belongs to the shard's next owner.
+    NotOwner,
+}
 
 pub(crate) fn drop_deadline_retained_through(record: &crate::records::DropRecord) -> i64 {
-    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    let retry_micros = i64::try_from(crate::timing::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
     record.unreadable_by_micros.saturating_add(retry_micros)
 }
 
@@ -352,7 +355,7 @@ const FIRE_BATCH: usize = 64;
 /// report record's CAS, so the record never names an item the index lacks. An invitation armed for a CAS that is then
 /// lost stays: it may be shared with the winner's set, and its fire re-checks what is owed, so it is spurious only.
 pub(crate) async fn report_due(
-    registers: &Registers, pool: &Pool, armed_by: &str, db: Db, position: ReportPosition, set: DueSet,
+    registers: &DueStore, pool: &Pool, armed_by: &str, db: Db, position: ReportPosition, set: DueSet,
 ) -> Result<ApplyReportOutcome> {
     let timers = registers.timers();
     for due in crate::due::due_commit(&set) {
@@ -370,7 +373,7 @@ pub(crate) async fn report_due(
 
 /// Arms `after`, a follow-up the erase of `issuer` owes, as one item keyed by the erase, what is owed, the owner and the
 /// placement version, its payload in the body (SHARD-v2 R52, R53).
-async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str) -> Result<()> {
+async fn arm_after_erase(registers: &DueStore, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str) -> Result<()> {
     use crate::due::AfterErasePurpose;
     if after.issuer() != issuer.0 {
         return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The erase follow-up report names another issuer"));
@@ -399,7 +402,7 @@ async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: 
 
 /// Arms the hold-close invitation on the issuer timer.
 async fn arm_scope_job(
-    registers: &Registers, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, armed_by: &str,
+    registers: &DueStore, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, armed_by: &str,
 ) -> Result<()> {
     let payload = serde_json::to_string(scope)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
@@ -425,7 +428,7 @@ pub struct DueRunnerParts {
     pub monotonic: Arc<dyn Monotonic>,
     pub wall: Arc<dyn WallClock>,
     pub config: DueRunnerConfig,
-    pub registers: Registers,
+    pub registers: DueStore,
     pub executor: Arc<dyn DueExecutor>,
     pub ownership: Arc<dyn ShardOwnership>,
 }
@@ -437,7 +440,7 @@ pub struct DueRunner {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     config: DueRunnerConfig,
-    registers: Registers,
+    registers: DueStore,
     executor: Arc<dyn DueExecutor>,
     ownership: Arc<dyn ShardOwnership>,
     wake_permits: Arc<Semaphore>,
@@ -636,7 +639,7 @@ impl DueRunner {
     /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.
     async fn until_wall(&self, at: Option<Millis>) {
         let Some(at) = at else { return std::future::pending().await };
-        let remaining = u64::try_from(at.saturating_sub(crate::wall_millis(self.wall.as_ref()))).unwrap_or(0);
+        let remaining = u64::try_from(at.saturating_sub(crate::timing::wall_millis(self.wall.as_ref()))).unwrap_or(0);
         self.monotonic.sleep(Duration::from_millis(remaining)).await
     }
 }
@@ -684,13 +687,13 @@ impl DueReporter for DueRunner {
 /// Applies whole-set reports through [`report_due`] (time-index invitations, then the authoritative
 /// `due-report` record), and arms/reconciles Amendment 7 row deadlines.
 pub struct CellDueReporter {
-    registers: crate::registers::Registers,
+    registers: crate::due_store::DueStore,
     pool: Pool,
     armed_by: String,
 }
 
 impl CellDueReporter {
-    pub fn new(registers: crate::registers::Registers, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
+    pub fn new(registers: crate::due_store::DueStore, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
         Arc::new(Self { registers, pool, armed_by: armed_by.into() })
     }
 }

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "the discarded fork's edge closes before settling staging": "self\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*\\}\\s*stages\\.settle\\(attempt,\\s*&observed\\)\\.await"

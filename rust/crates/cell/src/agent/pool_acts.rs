@@ -7,7 +7,7 @@ use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
-use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
+use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::desk::{ActDispatcher, LifecycleAct, LifecycleRead, LifecycleReadAnswer};
 use crate::peer::{Answer, Dialer, Request};
@@ -46,7 +46,7 @@ impl PoolActs {
     pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(network, identity.clone(), crate::control::ACT_TIMEOUT, wall)?,
+            dialer: Dialer::new(network, identity.clone(), crate::timing::ACT_TIMEOUT, wall)?,
         })
     }
 

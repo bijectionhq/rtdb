@@ -351,7 +351,7 @@ impl World {
         use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
         use rtdb_adapter_server::cell::heads::route::NodeHeads;
         use rtdb_adapter_server::verbs;
-        use rtdb_cell::{head_access::{HeadAccess, SealedChangesReader}, registers::Registers};
+        use rtdb_cell::{head_access::{HeadAccess, SealedChangesReader}, due_store::DueStore};
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;
 
@@ -362,7 +362,7 @@ impl World {
         let cell = &self.running.cell;
         cell.logs().set_time(500_000_000);
         let logs = Arc::new(CellLogs(cell.logs().clone()));
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         register_database(&registers, MAIN, database).await;
         let at = seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
             Some(Timestamp(1_000_000_000))).await;

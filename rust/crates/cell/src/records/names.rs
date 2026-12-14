@@ -77,6 +77,13 @@ enum NameAuthority {
     Directory,
 }
 
+/// A node's control-role port for publishing a database's cell route.
+#[async_trait::async_trait]
+pub trait RoutePublication: Send + Sync {
+    async fn claim_route(&self, name: Option<&str>, db: Db, vacant: bool) -> Result<()>;
+    async fn succeed_route(&self, name: &str, lost: Db, successor: Db) -> Result<()>;
+}
+
 impl ControlRecords {
     /// Records that `db` was bound to `name` in `pool`, so disposal finds every name the database held.
     pub async fn index_name(&self, cell: &Cell, db: Db, pool: &Pool, name: &str) -> Result<()> {

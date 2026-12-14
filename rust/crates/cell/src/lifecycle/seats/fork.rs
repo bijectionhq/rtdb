@@ -121,7 +121,7 @@ impl Seats {
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let edge = DueMarker::of_db(
             self.pool.clone(),
-            wall.saturating_add(crate::lifecycle::millis(FORK_EDGE_BOUND)),
+            wall.saturating_add(crate::timing::millis(FORK_EDGE_BOUND)),
             DueKind::ForkEdge,
             child,
         );
@@ -662,7 +662,7 @@ impl Seats {
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(crate::lifecycle::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
+        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(crate::timing::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
         let preparing = stages.prepare(attempt, due.at).await?;
         self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;

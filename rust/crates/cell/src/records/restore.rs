@@ -16,7 +16,7 @@ pub struct RestoreReceipt {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoredCut {
-    pub mark: crate::lifecycle::restore_points::RestoreMark,
+    pub mark: crate::restore_points::RestoreMark,
     pub source_through: Lsn,
     pub source_root: [u8; 32],
     pub proof: rtdb_history::lineage::restore::RestoreCutProof,

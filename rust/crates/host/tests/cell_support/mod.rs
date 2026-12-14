@@ -50,7 +50,7 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
 use rtdb_cell::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
@@ -67,8 +67,8 @@ use rtdb_log::{CellLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
-use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::DispatchBudget;
+use rtdb_cell::{decide::LossEvidence, outcome::Outcome};
+use rtdb_cell::dispatch::DispatchBudget;
 use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
@@ -186,7 +186,7 @@ const ALLOCATION_LIMIT: usize = 512 << 20;
 /// What a cell's nodes share. Passive: nodes act on it, it acts on nothing.
 pub struct Cell {
     keepers: MemoryKeepers,
-    registers: Registers,
+    registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
     heads: Arc<keyhome::MemoryKeyBucket>,
     control: tokio::sync::OnceCell<TestControl>,
@@ -320,7 +320,7 @@ impl Cell {
         let register_store = rtdb_store::register::RegisterStore::in_memory();
         Self {
             keepers,
-            registers: Registers::new(register_store.space().clone()),
+            registers: DueStore::new(register_store.space().clone()),
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             control: tokio::sync::OnceCell::new(),
@@ -391,7 +391,7 @@ impl Cell {
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let operator = peer::Dialer::new(
-            network.clone(), identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()),
+            network.clone(), identity.clone(), rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
         let spec = ProcessSpec { role: Role::Control(ControlSections {
             listen: "[::1]:0".parse().unwrap(),
@@ -446,14 +446,14 @@ impl Cell {
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
         let pool = node.pool();
         let records = self.registers.control_records();
-        let class = rtdb_cell::pool_envelope::PoolClass::parse("standard")?;
+        let class = rtdb_cell::pool_class::PoolClass::parse("standard")?;
         records.bind_pool_class(&pool, &class).await?;
         let domain = rtdb_store::register::Domain::new(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
         let effects = rtdb_effects::system::effects();
         let dialer = peer::Dialer::new(
             Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())),
-            node.identity().clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()),
+            node.identity().clone(), rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
         let control = rtdb_cell::control::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
@@ -785,7 +785,7 @@ impl Cell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: self.registers.shared().clone(),
+                registers: self.registers.directory().shared().clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: Some(rtdb_cell::databases::terminal_retention(&self.registers, rtdb_store::register::Cell::new(CELL))),
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
@@ -1042,7 +1042,7 @@ impl Node {
 
     /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+        let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
         let handed = self.acts().move_writer(db, budget).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
         let (verdict, _) = to.agent.residency().seal_handoff(
             DatabaseId::from(db.0), logkeeper_contract::HeadVersion(handed.version), handed.last_writer,
@@ -1190,7 +1190,7 @@ impl Node {
     pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
 
     /// This node's registers handle.
-    pub fn registers(&self) -> &Registers { self.agent.seats().registers() }
+    pub fn registers(&self) -> &DueStore { self.agent.seats().registers() }
 
     pub fn storage(&self) -> &DatabaseOpener { &self.databases.opener }
 

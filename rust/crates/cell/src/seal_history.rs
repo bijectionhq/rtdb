@@ -33,7 +33,7 @@ pub enum HistoryError {
 pub enum ChainEnd {
     More(Version),
     Birth,
-    Floor(crate::head_evidence::FloorEvidence),
+    Floor(crate::floor_evidence::FloorEvidence),
     /// The oldest entry's predecessor is `F′`, the first version of a loss successor's own line, which its signed `SucceedsLoss`
     /// birth places and no `Restored` frame holds (SHARD-v2 R60 RV2): the chain ends at that birth.
     Succession(SealedBirth),
@@ -126,7 +126,7 @@ impl SealHistory {
             Some(0) => return Err(HistoryError::Discontinuous),
             Some(marker) => {
                 if marker < floor.position {
-                    let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
+                    let evidence = crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?;
                     return Ok(RestoreChainPage { entries: Vec::new(), end: ChainEnd::Floor(evidence) });
                 }
                 let marker = Version(marker);
@@ -140,7 +140,7 @@ impl SealHistory {
         let mut newer = None;
         while let Some(marker) = current {
             if marker < Version(floor.position) {
-                let evidence = crate::head_evidence::restorable_floor(log, &observed, Some(self)).await?;
+                let evidence = crate::floor_evidence::restorable_floor(log, &observed, Some(self)).await?;
                 return Ok(RestoreChainPage { entries, end: ChainEnd::Floor(evidence) });
             }
             if entries.len() >= max {
@@ -292,7 +292,7 @@ impl SealHistory {
         let observed = log.observe_head().await.map_err(log_error)?;
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         if floor.position > 0 {
-            let boundary = crate::head_evidence::exact_floor_frame(
+            let boundary = crate::floor_evidence::exact_floor_frame(
                 &rtdb_writer::runtime::VerifiedFloorFrames, log, &observed, Some(self), Version(floor.position),
             ).await?;
             let floor_lsn = boundary.position();

@@ -101,7 +101,7 @@ impl DueRunner {
                     return Some((outcome, held));
                 }
                 () = self.monotonic.sleep(ceiling / 4) => {
-                    let now = crate::wall_millis(self.wall.as_ref());
+                    let now = crate::timing::wall_millis(self.wall.as_ref());
                     match timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
                         Ok(Some(renewed)) => held = renewed.work,
                         Ok(None) => {
@@ -150,7 +150,7 @@ impl DueRunner {
             return Ok(());
         }
         let ceiling = self.config.escalation_ceiling;
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         if self.holds_due_for_move(&work.marker).await? {
             timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             return Ok(());
@@ -163,7 +163,7 @@ impl DueRunner {
             return Ok(());
         };
         let claim = crate::due_queue::Retimed { work: held, failures: claim.failures };
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };
         match outcome {
             FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work, now).await?,

@@ -46,7 +46,7 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
         ));
     }
 
-    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+    let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
     let mut nodes = BTreeSet::new();
     let partial = records.observe_member_page(&pool, deadline, |member| {
         nodes.insert(member.node);
@@ -346,7 +346,7 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     let key = records.member_key(&pool, &node).unwrap();
     records.members().create(&key, &record).await.unwrap();
     assert_eq!(records.read_member(&pool, &node).await.unwrap().map(|tagged| tagged.value), Some(record.clone()));
-    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+    let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
     assert_eq!(records.member_by_writer(&pool, [9; 32], || 500, deadline).await.unwrap(), Some(record.clone()));
     assert_eq!(records.member_by_writer(&pool, [9; 32], || 1_000, deadline).await.unwrap(), None);
 
@@ -451,7 +451,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
     };
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()
         .with_call_rule(point_read(Some(qualified.to_string()), Duration::ZERO))
-        .with_call_rule(point_read(None, crate::control::ACT_TIMEOUT))).unwrap();
+        .with_call_rule(point_read(None, crate::timing::ACT_TIMEOUT))).unwrap();
 
     effects.block_on(async {
         for index in 0..=last {
@@ -469,7 +469,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
             records.members().create(&key, &member).await.unwrap().applied().unwrap();
         }
         let delayed = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
         assert_eq!(delayed.member_by_writer(&pool, [9; 32], || 0, deadline).await.unwrap().unwrap().node, node_at(last));
         let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]))
             .await.unwrap();
@@ -493,7 +493,7 @@ fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() 
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
         process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
         detail: Some(qualified.to_string()), occurrence: Occurrence::Every,
-        fault: CallFault::Delay(crate::control::ACT_TIMEOUT),
+        fault: CallFault::Delay(crate::timing::ACT_TIMEOUT),
     })).unwrap();
 
     effects.block_on(async {
@@ -516,7 +516,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
     let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(&StorageRoot::root()).unwrap();
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
         process: None, domain: "blob".into(), operation: Some("list_children".into()), detail: None,
-        occurrence: Occurrence::Every, fault: CallFault::Delay(crate::control::ACT_TIMEOUT + Duration::from_secs(1)),
+        occurrence: Occurrence::Every, fault: CallFault::Delay(crate::timing::ACT_TIMEOUT + Duration::from_secs(1)),
     })).unwrap();
     effects.block_on(async {
         let records = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));

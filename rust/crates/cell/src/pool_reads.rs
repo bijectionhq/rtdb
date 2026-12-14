@@ -19,7 +19,7 @@ use crate::followers::{Followers, open_pool_follower};
 use crate::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
 use crate::records::NameRecord;
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 
 mod family;
 pub use family::{FamilyMember, FamilyRoster};
@@ -28,7 +28,7 @@ pub use family::{FamilyMember, FamilyRoster};
 pub struct PoolReadsParts {
     pub cell: Cell,
     pub pool: Pool,
-    pub registers: Registers,
+    pub registers: DueStore,
     /// The pool's own log, whose databases the reads follow.
     pub log: PoolLog,
     /// Opens a followed database's read-only seat.
@@ -40,7 +40,7 @@ pub struct PoolReadsParts {
 pub struct PoolReads {
     cell: Cell,
     pool: Pool,
-    registers: Registers,
+    registers: DueStore,
     log: PoolLog,
     opener: DatabaseOpener,
     followers: Followers,
@@ -143,7 +143,7 @@ impl HomeRoute {
     }
 
     /// Membership evidence for the node that writes `db_id` now.
-    pub async fn peer_of(&self, db_id: DatabaseId, budget: crate::lifecycle::DispatchBudget) -> Result<HomeWriter> {
+    pub async fn peer_of(&self, db_id: DatabaseId, budget: crate::dispatch::DispatchBudget) -> Result<HomeWriter> {
         let open = async {
             let (pool, log) = self.address_of(db_id).await?;
             let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
@@ -174,7 +174,7 @@ mod tests {
         let scope = CellLogs::scope();
         let cell = Cell::new(scope.cell.as_str());
         let pool = Pool::new(scope.pool.name.as_str());
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let records = registers.control_records();
         let unprovisioned = Db(Uuid::from_u128(21));
         let provisioned = Db(Uuid::from_u128(22));
@@ -209,7 +209,7 @@ mod tests {
         let reads = PoolReads::new(PoolReadsParts {
             cell: Cell::new(scope.cell.as_str()),
             pool: Pool::new(scope.pool.to_string()),
-            registers: Registers::new(RegisterStore::in_memory().space().clone()),
+            registers: DueStore::new(RegisterStore::in_memory().space().clone()),
             log: cell.logs().observer_pool(),
             opener: cell.storage().clone(),
             max_followed: 2,

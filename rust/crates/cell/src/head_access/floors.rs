@@ -194,7 +194,7 @@ impl HeadAccess {
         let mut restores = Vec::new();
         let mut from = None;
         loop {
-            let page = history.restore_chain(&log, &self.registers, (&self.cell, &here), from, PAGE_RESTORES).await?;
+            let page = history.restore_chain(&log, self.registers.directory(), (&self.cell, &here), from, PAGE_RESTORES).await?;
             for entry in &page.entries {
                 restores.push(ChainRestore::of(entry, history, &log).await?);
             }

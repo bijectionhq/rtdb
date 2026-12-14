@@ -49,7 +49,7 @@
         "rust/crates/cell/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
-        "terminal use claims under the same lock as observation advancement": "(?s)async fn claim<T>\\(.*?self\\.order\\(based_on, \\|current\\| Ok\\(ready\\(use_current\\(current\\)\\)\\)\\)\\.await.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;\\s*let current = held\\.as_ref\\(\\)\\s*\\.filter\\(\\|accepted\\| accepted\\.covers\\(based_on\\)\\).*?use_current\\(current\\)\\?\\.await.*?async fn claim_with_terminal_revocations<T>.*?let observed = self\\.terminal_principal_revocations\\(cell\\)\\.await\\?;\\s*tokio::time::timeout\\(crate::control::ACT_TIMEOUT, self\\.revocation_observations\\.claim\\(&observed, use_current\\)\\)"
+        "terminal use claims under the same lock as observation advancement": "(?s)async fn claim<T>\\(.*?self\\.order\\(based_on, \\|current\\| Ok\\(ready\\(use_current\\(current\\)\\)\\)\\)\\.await.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;\\s*let current = held\\.as_ref\\(\\)\\s*\\.filter\\(\\|accepted\\| accepted\\.covers\\(based_on\\)\\).*?use_current\\(current\\)\\?\\.await.*?async fn claim_with_terminal_revocations<T>.*?let observed = self\\.terminal_principal_revocations\\(cell\\)\\.await\\?;\\s*tokio::time::timeout\\(crate::timing::ACT_TIMEOUT, self\\.revocation_observations\\.claim\\(&observed, use_current\\)\\)"
       }
     },
     {

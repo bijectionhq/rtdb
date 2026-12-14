@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass, ForkRetryKey}};
+use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_class::PoolClass, records::{DatabaseClass, ForkRetryKey}};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
@@ -202,7 +202,7 @@ impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
 
 fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
     let invalid = || invalid_request_status("adapter route read requires a data pool");
-    rtdb_cell::peer::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
+    rtdb_cell::pool_name::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
 }
 
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {

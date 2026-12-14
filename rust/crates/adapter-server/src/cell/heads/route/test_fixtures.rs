@@ -7,7 +7,7 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess, records::{NameRecord, NamedRecord}, registers::Registers};
+use rtdb_cell::{PoolLogs, head_access::HeadAccess, records::{NameRecord, NamedRecord}, due_store::DueStore};
 use rtdb_log::{PoolLog, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{capability::{PoolSigner as TestPoolSigner, SignerCustody}, rights::{Right, RightSet}};
@@ -249,7 +249,7 @@ pub struct Fixture {
     scoped_heads: Arc<ScopedHeadRegisters>,
     pub(super) changing: Arc<ChangingRegisters>,
     feed: Arc<rtdb_pool_feed::PoolFeed>,
-    pub registers: Registers,
+    pub registers: DueStore,
     pub heads: Arc<NodeHeads>,
     pub(super) roots: Arc<WatchRoots>,
 }
@@ -270,25 +270,25 @@ impl Fixture {
     }
 
     pub fn new() -> Self {
-        Self::with_registers(Registers::in_memory())
+        Self::with_registers(DueStore::in_memory())
     }
 
-    pub fn with_registers(registers: Registers) -> Self {
+    pub fn with_registers(registers: DueStore) -> Self {
         Self::with_root_fetch(registers, None, CellHeadsCollaborators::default())
     }
 
     pub fn with_collaborators(collaborators: CellHeadsCollaborators) -> Self {
-        Self::with_root_fetch(Registers::in_memory(), None, collaborators)
+        Self::with_root_fetch(DueStore::in_memory(), None, collaborators)
     }
 
     pub(super) fn with_root_fetch(
-        registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>, collaborators: CellHeadsCollaborators,
+        registers: DueStore, root_fetch: Option<Arc<dyn RootFetch>>, collaborators: CellHeadsCollaborators,
     ) -> Self {
         Self::with_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()), collaborators)
     }
 
     pub(super) fn with_advance_source(
-        registers: Registers,
+        registers: DueStore,
         root_fetch: Option<Arc<dyn RootFetch>>,
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
     ) -> Self {
@@ -296,7 +296,7 @@ impl Fixture {
     }
 
     fn with_source(
-        registers: Registers,
+        registers: DueStore,
         root_fetch: Option<Arc<dyn RootFetch>>,
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
         collaborators: CellHeadsCollaborators,
@@ -320,7 +320,7 @@ impl Fixture {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
             destination: Arc::clone(&destination),
         });
-        let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
+        let source = rtdb_cell::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());

@@ -179,7 +179,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "sealed reads check the same birth grant before observing terminal evidence": "pub\\s+async\\s+fn\\s+sealed_binding\\([\\s\\S]*?head_evidence::admitted_birth\\(\\&records,\\s+\\&self\\.cell,\\s+db,\\s+\\|access\\|\\s+access\\.admits\\(user\\),\\s+may_read\\)\\.await\\?[\\s\\S]*?self\\.registers\\.shared\\(\\)\\.terminals\\(\\)\\.terminal\\(\\&self\\.cell,\\s+db\\)\\.await\\?"
+        "sealed reads check the same birth grant before observing terminal evidence": "pub\\s+async\\s+fn\\s+sealed_binding\\([\\s\\S]*?head_evidence::admitted_birth\\(\\&records,\\s+\\&self\\.cell,\\s+db,\\s+\\|access\\|\\s+access\\.admits\\(user\\),\\s+may_read\\)\\.await\\?[\\s\\S]*?self\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.terminals\\(\\)\\.terminal\\(\\&self\\.cell,\\s+db\\)\\.await\\?"
       }
     },
     {
@@ -237,7 +237,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
@@ -245,7 +245,7 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {

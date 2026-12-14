@@ -15,7 +15,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(test)]
 use rtdb_identity::KEEPERS_POOL;
+use crate::pool_name::data_pool;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
@@ -56,15 +58,6 @@ pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
     uuid::Uuid::try_parse(text).map(DatabaseId::from)
         .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, format!("{text} is not a database id")))
-}
-
-/// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
-/// ([`KEEPERS_POOL`]). No database lives in either.
-pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
-    if matches!(pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) {
-        return Err(Anomaly::from_code(crate::errors::RESERVED_POOL, format!("{pool} is a reserved pool name, not a data pool")));
-    }
-    Ok(rtdb_store::register::Pool::new(pool))
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
@@ -139,7 +132,7 @@ pub enum Request {
     CreateInstallation { order: crate::standing::ReceiptKey, request: crate::control::InstallationCreate },
     CreatePlaced { order: crate::standing::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
-    FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
+    FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: crate::due::ScopeJobDue },
     ReadReceiptBirth(crate::records::ReceiptBirthOwner),
@@ -175,9 +168,9 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     Refused(Anomaly),
     RoutesAppended(crate::records::JournalReply),
-    FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
+    FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer),
     Maintenance { owed: bool },
-    ScopeJob(crate::due_runner::node_executor::HoldCloseOutcome),
+    ScopeJob(crate::node_dues::HoldCloseOutcome),
     ReceiptBirth(Option<crate::records::ReceiptBirth>),
 }
 
@@ -296,13 +289,13 @@ impl Dialer {
     }
 
     pub(crate) async fn request_writer_peer(
-        &self, member: &crate::membership::WriterPeer, request: &Request, budget: crate::lifecycle::DispatchBudget,
+        &self, member: &crate::membership::WriterPeer, request: &Request, budget: crate::dispatch::DispatchBudget,
     ) -> Result<Answer> {
         use crate::lifecycle::dispatch_unavailable;
 
         let addr = member.addr();
         let channel = budget.run(self.dial(addr)).await.ok_or_else(dispatch_unavailable)??;
-        if !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
+        if !member.authenticates(channel.peer(), crate::timing::wall_millis(self.wall())) {
             return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The selected member changed; retry"));
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
@@ -323,7 +316,7 @@ impl Dialer {
             return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
         }
         let current = Membership::resolve_control(records, self.wall(), ControlQuery::Exact(member.node())).await?;
-        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(crate::wall_millis(self.wall()))) {
+        if !current.first().is_some_and(|current| member.same_registration(current) && current.live_at(crate::timing::wall_millis(self.wall()))) {
             return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The control registration changed during peer admission"));
         }
         self.exchange(channel, addr, request).await
@@ -341,11 +334,11 @@ impl Dialer {
         member: &crate::membership::WriterPeer,
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
-        budget: crate::lifecycle::DispatchBudget,
+        budget: crate::dispatch::DispatchBudget,
     ) -> Result<NetStream> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
-        if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
+        if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), crate::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         budget.run(self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
@@ -358,12 +351,12 @@ impl Dialer {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
     ) -> Result<NetStream> {
-        if !follower.live_at(crate::wall_millis(self.wall())) {
+        if !follower.live_at(crate::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         let addr = follower.addr();
         let channel = self.dial_alpn(addr, ADAPTER_ALPN).await?;
-        if !follower.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
+        if !follower.authenticates(channel.peer(), crate::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
@@ -743,7 +736,7 @@ mod tests {
     fn fence_recovery_peer_requests_are_control_to_pool_only() {
         let pool = certified("pool-a");
         let control = certified(CONTROL_POOL);
-        let request = Request::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest::SealAbsent {
+        let request = Request::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest::SealAbsent {
             database: DatabaseId::from_log_number(7), epoch: 1,
         });
         assert!(admits(&pool.scope, &control, &request));
@@ -810,7 +803,7 @@ mod tests {
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
         use crate::standing::ReceiptKey;
-        use crate::{control::{PlacedAttach, PlacedAttachAudience, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass}};
+        use crate::{control::{PlacedAttach, PlacedAttachAudience, PlacedCreate}, name::DatabaseName, pool_class::PoolClass, records::DatabaseClass};
         use rtdb_format::census::CensusRegister;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 
@@ -889,7 +882,7 @@ mod tests {
     }
     #[tokio::test]
     async fn hold_close_peer_frames_keep_home_results_and_refuse_retired_results() {
-        use crate::due_runner::HoldCloseOutcome;
+        use crate::node_dues::HoldCloseOutcome;
 
         let (mut tx, mut rx) = tokio::io::duplex(4096);
         for (outcome, json) in [(HoldCloseOutcome::Nothing, "Nothing"), (HoldCloseOutcome::Elsewhere, "Elsewhere")] {
@@ -972,7 +965,7 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_authenticated_member_receives_no_fence_recovery_frame() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        use crate::{membership::{Membership, PoolView}, records::{MemberRecord, MemberRole}, lifecycle::DispatchBudget};
+        use crate::{membership::{Membership, PoolView}, records::{MemberRecord, MemberRole}, dispatch::DispatchBudget};
         use rtdb_store::register::Cell;
 
         #[derive(Default)]
@@ -987,7 +980,7 @@ mod tests {
                 assert!(matches!(request, Request::FenceRecovery(_)));
                 self.framed.fetch_add(1, Ordering::SeqCst);
                 write_frame(&mut channel, &Answer::FenceRecovery(
-                    crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed,
+                    crate::fence_recovery_wire::FenceRecoveryAnswer::Resumed,
                 )).await.unwrap();
             }
 
@@ -1027,11 +1020,11 @@ mod tests {
         let node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(1).to_string());
         let wrong_node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(2).to_string());
         let key = server.key().digest();
-        let request = Request::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest::SealAbsent {
+        let request = Request::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest::SealAbsent {
             database: DatabaseId::from_log_number(7), epoch: 1,
         });
         let budget = DispatchBudget::until(tokio::time::Instant::now() + REQUEST_WITHIN);
-        let now = crate::wall_millis(wall.as_ref());
+        let now = crate::timing::wall_millis(wall.as_ref());
         let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
             let membership = Membership::default();
             let member = MemberRecord {
@@ -1067,7 +1060,7 @@ mod tests {
 
         assert_eq!(received.framed.load(Ordering::SeqCst), 0);
         assert!(matches!(dialer.request_writer_peer(&selected, &request, budget).await.unwrap(),
-            Answer::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed)));
+            Answer::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer::Resumed)));
         assert_eq!(received.framed.load(Ordering::SeqCst), 1);
 
         cancel.cancel();

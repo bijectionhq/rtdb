@@ -246,7 +246,7 @@ impl MembershipAgent {
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
     ///   `expires_at_millis` passes.
     pub async fn renew_once(&self) -> PresenceState {
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
             return PresenceState::Displaced;
@@ -309,7 +309,7 @@ impl MembershipAgent {
                         node = %self.node,
                         "No member standing remains; attempting Absent-CAS rejoin"
                     );
-                    let rejoin_now = crate::wall_millis(self.wall.as_ref());
+                    let rejoin_now = crate::timing::wall_millis(self.wall.as_ref());
                     let record = self.build_record(rejoin_now);
                     match reg.cas(None, &record, rejoin_now).await {
                         Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
@@ -372,7 +372,7 @@ impl MembershipAgent {
             _ => None,
         };
         if let Some(tag) = tag {
-            let now = crate::wall_millis(self.wall.as_ref());
+            let now = crate::timing::wall_millis(self.wall.as_ref());
             if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
                 tracing::warn!(pool = %self.pool, node = %self.node, code = %error.code,
                     "Could not withdraw the member advertisement");

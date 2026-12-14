@@ -1,6 +1,6 @@
 //! Ordered due reports and their execution state records.
 
-use crate::due::{DueKey, DueSet, ReportApplied, ReportPosition};
+use rtdb_writer::due::{DueKey, DueSet, ReportApplied, ReportPosition};
 
 use super::*;
 

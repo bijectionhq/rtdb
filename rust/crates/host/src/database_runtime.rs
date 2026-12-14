@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_fold_persisted::HeadExtension;
 use rtdb_history::{admission::SchemaInventory, frame_facts::FrameFacts};
 use rtdb_keys::StorageDomain;
@@ -32,7 +32,7 @@ impl Installation {
     }
 
     pub fn pool_ports(
-        &self, registers: &Registers, pool: &Pool, node: &NodeId, domain: &StorageDomain,
+        &self, registers: &DueStore, pool: &Pool, node: &NodeId, domain: &StorageDomain,
         lease: Arc<dyn LeaseClock>,
     ) -> PoolPorts {
         rtdb_cell::databases::pool_ports(registers, pool, node, domain, lease)

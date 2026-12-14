@@ -184,7 +184,7 @@ impl MemoryMedia {
     }
 
     async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {
-        let pool = rtdb_cell::peer::data_pool(name)?;
+        let pool = rtdb_cell::pool_name::data_pool(name)?;
         let records = rtdb_cell::records::ControlRecords::new(self.registers.clone());
         records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new(self.key_home.domain().as_str())).await?;
         records.log_pool(&pool).await

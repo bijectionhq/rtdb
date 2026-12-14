@@ -14,7 +14,7 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleRead, LifecycleReadAnswer, LifecycleRequest,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
-use rtdb_cell::lifecycle::restore_points::RestorePoints;
+use rtdb_cell::restore_points::RestorePoints;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::standing::ReceiptKey;
@@ -140,8 +140,8 @@ impl HeadAuthority for StubHeads {
 struct Direct(Arc<LifecycleActs>);
 #[async_trait]
 impl ActDispatcher for Direct {
-    async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
+    async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
 }
 
 async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {

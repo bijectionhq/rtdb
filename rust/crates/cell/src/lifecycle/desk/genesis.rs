@@ -9,7 +9,7 @@ use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
-use crate::lifecycle::DispatchBudget;
+use crate::dispatch::DispatchBudget;
 use crate::name::DatabaseName;
 use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
 
@@ -45,7 +45,7 @@ impl GenesisDatabase {
         let mut ids = BTreeSet::new();
         for database in databases {
             PoolName::try_from(database.pool.to_string())?;
-            crate::peer::data_pool(database.pool.as_str())?;
+            crate::pool_name::data_pool(database.pool.as_str())?;
             if database.database_id.0.is_nil() || !names.insert(&database.name) || !ids.insert(database.database_id) {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));

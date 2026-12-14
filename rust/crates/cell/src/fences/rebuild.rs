@@ -11,8 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, invalid_record, register_error, registers_unavailable};
 
-pub mod peer;
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum RebuildStatus {

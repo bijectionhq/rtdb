@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)": "if !self\\.work\\.after_erase_owed\\(issuer, after\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::Done\\);\\s*\\}",

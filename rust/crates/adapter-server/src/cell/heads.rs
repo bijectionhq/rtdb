@@ -1,7 +1,7 @@
 pub mod collaborators;
 
 use bytes::Bytes;
-use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
+use rtdb_cell::{head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence}, floor_evidence::FloorEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
 use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};

@@ -76,7 +76,7 @@ impl ControlPlane {
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
         let mut pressure = BTreeMap::new();
         for (pool, _) in self.membership().pool_views() {
@@ -85,7 +85,7 @@ impl ControlPlane {
                 if let Err(error) = journal.refresh(records, cell, &pool, now).await {
                     tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
                 }
-                let observed_at = crate::wall_millis(self.wall.as_ref());
+                let observed_at = crate::timing::wall_millis(self.wall.as_ref());
                 let observed = self.membership().pool(&pool)
                     .map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at));
                 pressure.insert(pool.clone(), observed);
@@ -218,7 +218,7 @@ impl ControlPlane {
             for database in source_load.hot_databases() {
                 let Some(route) = records.read_route(cell, database).await? else { continue };
                 if route.value.pool != *source { continue; }
-                let now = crate::wall_millis(self.wall.as_ref());
+                let now = crate::timing::wall_millis(self.wall.as_ref());
                 let candidates = open.iter().filter_map(|(pool, candidate_domain)| {
                     let PlacementCapacity::Available(weight) = self.membership().placement_capacity(pool, now) else {
                         return None;
@@ -250,7 +250,7 @@ impl ControlPlane {
                 .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
             _ => None,
         };
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
             return Ok(None);
         }

@@ -107,7 +107,7 @@ impl LifecycleDesk {
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
-        let verb = request.base_verb().ok_or_else(super::super::extension::unsupported)?;
+        let verb = request.base_verb().ok_or_else(crate::extension::unsupported)?;
         if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
@@ -314,7 +314,7 @@ impl LifecycleDesk {
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
-            LifecycleRequest::Extension { .. } => return Err(super::super::extension::unsupported()),
+            LifecycleRequest::Extension { .. } => return Err(crate::extension::unsupported()),
         };
 
         let request_ref = &request;

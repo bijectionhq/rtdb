@@ -23,16 +23,12 @@
 //!
 //! **Timer before decision:** any timer that covers a decision is created before that decision's CAS. Timers are
 //! create-only, never seal, and never act outside their pool; a fired timer sends a request into its pool, where a
-//! node does the act under the seal rules ([`timers`]).
+//! node does the act under the seal rules ([`due_runner`]).
 //!
 //! The registers and timers are inert (T9): every act re-reads the head it depends on, so a stale route, ring or timer
 //! costs a redirect or a wasted wake, never safety.
 
 #![recursion_limit = "256"]
-
-pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
-    wall.now().as_millis().max(0)
-}
 
 pub mod errors;
 pub mod edge;
@@ -46,6 +42,7 @@ pub mod databases;
 pub mod decide;
 pub mod due;
 pub mod due_queue;
+pub mod due_store;
 pub mod due_runner;
 pub mod fired_dues;
 pub mod erasure_bridge;
@@ -70,10 +67,9 @@ pub mod routing;
 pub mod membership;
 pub mod zone_peers;
 
-use logkeeper_contract::PoolId;
 use rtdb_log::PoolLog;
 use rtdb_store::register::Pool;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
@@ -82,10 +78,23 @@ pub trait PoolLogs: Send + Sync {
     async fn of(&self, pool: &Pool) -> Result<PoolLog>;
 }
 
-pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
-
 pub mod name;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod serving_tests;
+
+pub mod dispatch;
+pub mod extension;
+pub mod fence_recovery_wire;
+pub mod floor_evidence;
+pub mod node_dues;
+pub mod outcome;
+pub mod pool_class;
+pub mod pool_name;
+pub mod restore_points;
+pub mod timing;
+#[cfg(test)]
+mod row_deadline_tests;
+#[cfg(test)]
+mod receipt_watermark;

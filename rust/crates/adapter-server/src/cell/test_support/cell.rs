@@ -19,11 +19,8 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::PoolLogs;
 use rtdb_cell::databases::WriterDatabases;
-use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::due_runner::{
-    CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts,
-    NodePoolDueWork, RegisterDisposal, ShardOwnership,
-};
+use rtdb_cell::{decide::LossEvidence, outcome::Outcome};
+use rtdb_cell::{due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -49,7 +46,7 @@ use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 use rtdb_cell::lifecycle::seats::{SeatKind, Seats, SeatsParts};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRole};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
@@ -652,7 +649,7 @@ impl Node {
 }
 
 pub fn node(
-    registers: &Registers,
+    registers: &DueStore,
     storage: &Arc<FakeStorage>,
     logs: Vec<(Pool, TestLog)>,
     name: &str,
@@ -743,8 +740,8 @@ pub fn node(
     Node { acts, seats, due_runner, log, handle }
 }
 
-pub fn registers() -> Registers {
-    Registers::in_memory()
+pub fn registers() -> DueStore {
+    DueStore::in_memory()
 }
 
 pub fn pool(name: &str) -> Pool {
@@ -785,7 +782,7 @@ pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Hea
 }
 
 #[cfg(test)]
-async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
+async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDigest) {
     let node = NodeId::new(name);
     let record = MemberRecord {
         node: node.clone(),

@@ -14,10 +14,10 @@ use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
-use crate::decide::{self, Outcome, Place, Wake};
+use crate::{decide::{self, Place, Wake}, outcome::Outcome};
 use crate::membership::WriterAbsence;
 use crate::due::{Disposition, ReportPosition};
-use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
+use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
 use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, Seats, seat_grant, seat_kind, standing_floor};
 use crate::residency::Tenancy;
 

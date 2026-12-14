@@ -358,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_subscription_allows_an_idle_database_to_park() {
-        use rtdb_cell::decide::Outcome;
+        use rtdb_cell::outcome::Outcome;
         use crate::cell::test_support::cell::{FakeStorage, SharedLog, key, node};
         use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 

@@ -98,7 +98,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "let verb = request\\.base_verb\\(\\)\\.ok_or_else\\(super::super::extension::unsupported\\)\\?;[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
+        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "let verb = request\\.base_verb\\(\\)\\.ok_or_else\\(crate::extension::unsupported\\)\\?;[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "LifecycleAct::Extension \\{ \\.\\. \\} => Err\\(super::super::extension::unsupported\\(\\)\\),"
+        "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "LifecycleAct::Extension \\{ \\.\\. \\} => Err\\(crate::extension::unsupported\\(\\)\\),"
       }
     },
     {
@@ -128,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/extension.rs"
+        "rust/crates/cell/src/extension.rs"
       ],
       "require": {
         "the shared extension refusal uses the named Cell code": "pub fn unsupported\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::EXTENSION_UNSUPPORTED,"

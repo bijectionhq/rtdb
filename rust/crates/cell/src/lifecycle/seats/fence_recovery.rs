@@ -4,8 +4,8 @@ use rtdb_effects::WallClock;
 use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
 use crate::fences::registers_unavailable;
-use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
-use crate::lifecycle::DispatchBudget;
+use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
+use crate::dispatch::DispatchBudget;
 use crate::membership::{HotWriter, Membership, NamedWriter};
 
 use super::*;

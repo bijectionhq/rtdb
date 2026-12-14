@@ -64,7 +64,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
     use rtdb_value::coord::TerminalCut;
 
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let records = registers.control_records();
     let cell = Cell::new("c");
     let pool = Pool::new("p");
@@ -95,7 +95,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
     };
-    assert!(matches!(cas_at(registers.shared().objects(), &terminal_key, None, &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), &terminal_key, None, &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
     let claim = claimed(&registers, &marker, &node).await;
@@ -103,7 +103,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
     let key = claim.marker.key();
     for _ in 0..2 {
-        registers.fire_register_disposal(&cell, &requester, &EveryOwner, &head, 0, &key).await.unwrap();
+        RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &head, 0, &key).await.unwrap();
         let remaining = records.terminal_evidence().list_all(&prefix).await.unwrap();
         assert_eq!(remaining, vec![records.terminal_evidence_key(&cell, db, selected).unwrap().into_string()]);
         assert_eq!(records.read_terminal_evidence(&cell, db, selected + 1).await.unwrap(), evidence);
@@ -122,8 +122,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let pool = Pool::new(scope.pool.name.as_str());
     let former = Pool::new("former");
     let store = RegisterStore::in_memory();
-    let registers = Registers::new(store.space().clone());
-    let shared = registers.shared();
+    let registers = DueStore::new(store.space().clone());
+    let shared = registers.directory().shared();
     let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), shared.clone());
     let objects = shared.objects();
     let fixture_logs = cell_fixture.logs();
@@ -194,11 +194,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
-    let restarted = Registers::new(store.space().clone());
+    let restarted = DueStore::new(store.space().clone());
     let node = rtdb_store::register::NodeId::new("n");
     let claim = claimed(&restarted, &retire, &node).await;
     let requester = DisposalRequester { pool: &pool, node: &node };
-    restarted.fire_register_disposal(&cell, &requester, &EveryOwner, &LogHeads(log.clone()), 0, &claim.marker.key()).await.unwrap();
+    RegisterDisposer(&restarted).fire_register_disposal(&cell, &requester, &EveryOwner, &LogHeads(log.clone()), 0, &claim.marker.key()).await.unwrap();
     restarted.timers().settle(&claim, 0).await.unwrap();
     let after = keys(&store).await;
     assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
@@ -294,10 +294,10 @@ mod drop_record_tests {
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
-    use crate::control::RETRY_FOR;
+    use crate::timing::RETRY_FOR;
     use crate::records::DropRecord;
     use crate::due_queue::DueKind;
-    use crate::registers::Registers;
+    use crate::due_store::DueStore;
 
     struct UnreachableClock;
 
@@ -309,7 +309,7 @@ mod drop_record_tests {
 
     #[tokio::test]
     async fn a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
@@ -345,7 +345,7 @@ mod drop_record_tests {
     #[tokio::test]
     async fn drop_expiry_marker_matches_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
         let space = RegisterStore::in_memory().space().clone();
-        let registers = Registers::new(space.clone());
+        let registers = DueStore::new(space.clone());
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let db = Db(uuid::Uuid::from_u128(1));
@@ -362,9 +362,9 @@ mod drop_record_tests {
 
         let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &unavailable).await.unwrap();
         assert_eq!(next, Some(expiry.at));
-        assert_eq!(expiry.at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
+        assert_eq!(expiry.at, 10 + crate::timing::millis(RETRY_FOR) + 1);
 
-        let restarted = Registers::new(space);
+        let restarted = DueStore::new(space);
         let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();
         assert_eq!(rebuilt.into_iter().map(|work| work.marker).collect::<Vec<_>>(), vec![expiry.clone()]);
         assert_eq!(restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap(), vec![expiry]);

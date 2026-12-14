@@ -21,7 +21,7 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LifecycleTarget, LifecycleVerb, TerminalReplay,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
-use rtdb_cell::lifecycle::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
+use rtdb_cell::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
 use rtdb_cell::lifecycle::seats::Rolled;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::standing::ReceiptKey;
@@ -328,12 +328,12 @@ struct DirectDispatcher {
 
 #[async_trait]
 impl ActDispatcher for DirectDispatcher {
-    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         self.dispatches.lock().push(format!("{act:?}"));
         self.acts.act(act).await
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.acts.read(read).await
     }
 }
@@ -1011,13 +1011,13 @@ struct RecordingPoolWork {
     collection_pending: Mutex<usize>,
     /// The erase follow-ups whose owner's witness is recorded.
     settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
-    scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::HoldCloseOutcome>>,
+    scope_left: Mutex<Option<rtdb_cell::node_dues::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
 }
 
 #[async_trait]
-impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
+impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn convert_reaction_due(&self, _: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<bool> {
         panic!("this fixture does not install keyed reaction custody")
     }
@@ -1058,9 +1058,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(())
     }
-    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<rtdb_cell::due_runner::node_executor::SegmentFenceOutcome> {
+    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<rtdb_cell::node_dues::SegmentFenceOutcome> {
         self.ops.lock().push(format!("fence:{db}:orphan={orphan}"));
-        Ok(rtdb_cell::due_runner::node_executor::SegmentFenceOutcome::Pending)
+        Ok(rtdb_cell::node_dues::SegmentFenceOutcome::Pending)
     }
     async fn run_app_due(&self, db: Db, app: &rtdb_cell::due::AppDue) -> Result<rtdb_cell::due_runner::FireOutcome> {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
@@ -1074,9 +1074,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(after.clone());
         Ok(())
     }
-    async fn hold_fence_close(&self, issuer: rtdb_cell::due::HoldFenceClose) -> Result<rtdb_cell::due_runner::node_executor::HoldCloseOutcome> {
+    async fn hold_fence_close(&self, issuer: rtdb_cell::due::HoldFenceClose) -> Result<rtdb_cell::node_dues::HoldCloseOutcome> {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
-        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::HoldCloseOutcome::Nothing))
+        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::node_dues::HoldCloseOutcome::Nothing))
     }
     async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
@@ -1109,9 +1109,9 @@ async fn a_router_retirement_wakes_its_cold_issuer_once() {
 #[tokio::test]
 async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
     use rtdb_cell::due::{DuePurpose, HoldFenceClose, ScopeJobDue};
-    use rtdb_cell::due_runner::{FireOutcome, node_executor::HoldCloseOutcome};
+    use rtdb_cell::{due_runner::FireOutcome, node_dues::HoldCloseOutcome};
 
-    let registers = rtdb_cell::registers::Registers::in_memory();
+    let registers = rtdb_cell::due_store::DueStore::in_memory();
     let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers);
     let issuer = Db(Uuid::from_u128(720));
     let sibling = Db(Uuid::from_u128(721));
@@ -1191,7 +1191,7 @@ impl rtdb_cell::due_runner::ShardOwnership for EveryShard {
 struct NoControlProcess;
 
 #[async_trait::async_trait]
-impl rtdb_cell::due_runner::RegisterDisposal for NoControlProcess {
+impl rtdb_cell::node_dues::RegisterDisposal for NoControlProcess {
     async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::due_runner::Disposal> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this harness", claimed.key())))
@@ -1203,13 +1203,13 @@ type DueHarness = (
     Arc<FakeHeads>,
     Arc<LifecycleActs>,
     Arc<RecordingPoolWork>,
-    Arc<rtdb_cell::due_runner::NodeDueExecutor>,
+    Arc<rtdb_cell::node_dues::NodeDueExecutor>,
     Arc<rtdb_cell::due_runner::DueRunner>,
 );
 
-fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::registers::Registers::in_memory()) }
+fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::due_store::DueStore::in_memory()) }
 
-fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
+fn due_harness_on(registers: rtdb_cell::due_store::DueStore) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(
@@ -1222,7 +1222,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let work = Arc::new(RecordingPoolWork::default());
-    let executor = Arc::new(rtdb_cell::due_runner::NodeDueExecutor::new(rtdb_cell::due_runner::NodeDueParts {
+    let executor = Arc::new(rtdb_cell::node_dues::NodeDueExecutor::new(rtdb_cell::node_dues::NodeDueParts {
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),

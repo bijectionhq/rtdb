@@ -1526,7 +1526,7 @@ mod tests {
 
     use super::*;
     use crate::due::{HoldFenceClose, ScopeJobDue};
-    use crate::registers::Registers;
+    use crate::due_store::DueStore;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
         StagePayload, StorageRoot, Tag, UploadToken, key::ObjectKey, error::Result as StoreResult, memory::MemoryBlobStore,
@@ -1567,7 +1567,7 @@ mod tests {
 
     #[tokio::test]
     async fn rebuild_refuses_and_preserves_a_malformed_time_index_key() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::PinExpiry, db(8));
@@ -1582,7 +1582,7 @@ mod tests {
 
     #[tokio::test]
     async fn repair_advances_past_a_full_page_of_retired_invitations() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
         let issuer = db(8);
@@ -1657,7 +1657,7 @@ mod tests {
     async fn markers_of_reads_exact_subject_keys_without_listing() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
-        let registers = Registers::new(opened.registers);
+        let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1673,7 +1673,7 @@ mod tests {
 
     #[tokio::test]
     async fn disposal_removes_a_pending_invitation_even_after_its_queue_row_was_deleted() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         let timers = registers.timers();
@@ -1713,18 +1713,18 @@ mod tests {
 
     #[tokio::test]
     async fn due_registers_refuse_the_previous_format() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        registers.shared().objects().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
+        registers.directory().shared().objects().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
         let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
     async fn a_split_moves_an_existing_invitation_and_routes_new_ones_to_its_children() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
@@ -1756,7 +1756,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_children_merge_and_an_armer_holding_the_old_route_rehomes_its_invitation() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1791,7 +1791,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_summary_without_the_merge_fence_is_refused() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let shard = DueBucket::roots().remove(0);
@@ -1804,7 +1804,7 @@ mod tests {
     async fn a_later_invitation_changes_the_durable_range_revision_without_listing() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
-        let registers = Registers::new(opened.registers);
+        let registers = DueStore::new(opened.registers);
         let timers = registers.timers();
         let pool = Pool::new("p");
         let first = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1825,7 +1825,7 @@ mod tests {
     async fn a_future_summary_skips_listing_the_queue() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
             .open_decorated(&StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
-        let registers = Registers::new(opened.registers);
+        let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1835,7 +1835,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_runner_publishes_an_interrupted_invitation_from_the_summary() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -1857,7 +1857,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_retime_counts_failures_and_keeps_the_original_deadline() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db(1));
@@ -1880,7 +1880,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pool_move_copies_one_occurrence_and_waits_out_a_source_claim() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let timers = registers.timers();
         let (from, to) = (Pool::new("source"), Pool::new("destination"));
         let (home, shard, other) = (db(1), db(2), db(3));
@@ -1936,7 +1936,7 @@ mod tests {
 
     #[tokio::test]
     async fn one_generation_is_claimed_once_however_many_runners_race_for_it() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(2));
@@ -1959,7 +1959,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_announced_successor_survives_a_crash_before_its_publication() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::RowExpiry, db(3));
@@ -1983,7 +1983,7 @@ mod tests {
         use crate::due::DueReporter;
         use crate::peer::Request;
 
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let issuer = db(3);
         let timers = registers.timers();
@@ -2017,7 +2017,7 @@ mod tests {
     async fn an_after_erase_claim_binds_its_full_owner_payload() {
         use crate::due::AfterErase;
 
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let issuer = db(3);
         let node = NodeId::new("n");
@@ -2038,7 +2038,7 @@ mod tests {
 
     #[tokio::test]
     async fn maintenance_rearmed_during_a_claim_survives_its_settlement() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let database = db(3);
         let node = NodeId::new("n");
@@ -2070,7 +2070,7 @@ mod tests {
         use rtdb_row_deadlines::RowDeadlineTimer;
         use rtdb_value::id::TableRef;
 
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let timer = |row_key: &[u8], role: &str, at_millis: i64, event: u128| RowDeadlineTimer {
@@ -2147,7 +2147,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_arm_finds_its_item_under_a_claimed_or_backed_off_generation_and_never_starts_a_second_chain() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db(5));
@@ -2177,7 +2177,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_settle_re_times_an_item_an_arm_met_while_its_claim_ran() {
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let node = NodeId::new("n");
@@ -2201,7 +2201,7 @@ mod tests {
     #[tokio::test]
     async fn a_scope_advance_beats_a_pending_retime_without_resetting_failures() {
 
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let issuer = db(8);

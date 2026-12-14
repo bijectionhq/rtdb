@@ -6,7 +6,7 @@ use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DatabaseOpener;
@@ -62,7 +62,7 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
 }
 
 pub struct HeadAccess {
-    registers: Registers,
+    registers: DueStore,
     logs: Arc<dyn PoolLogs>,
     pool_feed: Option<(Pool, Arc<PoolFeed>)>,
     cell: Cell,
@@ -223,7 +223,7 @@ pub enum ServingEpoch {
 
 impl HeadAccess {
     pub fn new(
-        registers: Registers,
+        registers: DueStore,
         logs: Arc<dyn PoolLogs>,
         pool_feed: Option<(Pool, Arc<PoolFeed>)>,
         cell: Cell,
@@ -239,7 +239,7 @@ impl HeadAccess {
         database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<crate::fences::FenceLineageSwap> {
         let units = database.files().engine_files().object_store();
-        crate::fences::FenceLineages::new(self.registers.shared().objects().clone(), self.cell.clone())
+        crate::fences::FenceLineages::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
             .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Installation(units.as_ref())).await
     }
 
@@ -259,7 +259,7 @@ impl HeadAccess {
             let name = records.binding(&self.cell, db).await?.and_then(|binding| binding.birth.name);
             let disposed = match records.read_route(&self.cell, db).await? {
                 Some(route) => match self.logs.of(&route.value.pool).await?.database(db.0).head().await {
-                    Ok(head) => match LogEnded::read(self.registers.shared(), &self.cell, db.0, &head.value).await {
+                    Ok(head) => match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head.value).await {
                         Ok(_) => true,
                         Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => false,
                         Err(error) => return Err(error),
@@ -267,7 +267,7 @@ impl HeadAccess {
                     Err(Refusal::NotFound) => false,
                     Err(error) => return Err(keeper_refusal(error)),
                 },
-                None => self.registers.shared().terminals().terminal_dropped(&self.cell, db).await?.is_some(),
+                None => self.registers.directory().shared().terminals().terminal_dropped(&self.cell, db).await?.is_some(),
             };
             statuses.push(FenceEnrollmentStatus { enrollment, name, disposed });
         }
@@ -277,14 +277,14 @@ impl HeadAccess {
     pub async fn binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
+        Ok(head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
 
     /// The published logical database of an owner feed, with its route generation from the same directory read.
     pub async fn owner_feed_binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, name: Option<&str>,
     ) -> Result<std::result::Result<(Binding, crate::records::RouteGeneration), BindingRefusal>> {
-        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, |bound| {
+        Ok(head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, |bound| {
             Ok(bound.is_some_and(|bound| name.is_none_or(|name| bound == name)))
         }).await?.map(|binding| {
             let generation = binding.route_generation;
@@ -299,7 +299,7 @@ impl HeadAccess {
     pub async fn route(
         &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
-        Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), admits, may_read).await?.map(|binding| {
+        Ok(head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
             (birth_key, DatabaseRoute { pool: binding.pool, generation: binding.route_generation })
         }))
@@ -344,7 +344,7 @@ impl HeadAccess {
             Ok(named) => named,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        if let Some(terminal) = self.registers.shared().terminals().terminal(&self.cell, db).await?
+        if let Some(terminal) = self.registers.directory().shared().terminals().terminal(&self.cell, db).await?
             && terminal.value.record.replay().is_some()
         {
             return Ok(Ok(Binding {
@@ -530,7 +530,7 @@ impl HeadAccess {
     }
 
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
-        head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
+        head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
     }
 
     pub async fn open_fork_filter(
@@ -671,7 +671,7 @@ impl HeadAccess {
                 _ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,
             }
         }
-        history.restore_chain(&pool_log.database(database), &self.registers, (&self.cell, &Pool::new(pool)), from_marker, limit).await
+        history.restore_chain(&pool_log.database(database), self.registers.directory(), (&self.cell, &Pool::new(pool)), from_marker, limit).await
     }
 }
 

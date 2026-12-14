@@ -71,7 +71,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));
-    let class = crate::pool_envelope::PoolClass::parse("data").unwrap();
+    let class = crate::pool_class::PoolClass::parse("data").unwrap();
     let domain = rtdb_store::register::Domain::new("one");
     for pool in [&source, &destination] {
         records.bind_pool_domain(pool, &domain).await.unwrap();
@@ -512,7 +512,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
 
 #[tokio::test]
 async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_watermark_race() {
-    use crate::test_support::receipt_watermark::advance_after_write;
+    use crate::receipt_watermark::advance_after_write;
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 
     let blob = MemoryBlobStore::new("ns-desk");

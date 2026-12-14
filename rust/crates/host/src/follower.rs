@@ -22,7 +22,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell::records::{ControlRecords, MemberRole};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_cell::zone_peers;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
@@ -131,7 +131,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
-    let registers = Registers::new(store.clone());
+    let registers = DueStore::new(store.clone());
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();
@@ -140,7 +140,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
-    let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
+    let grants = rtdb_cell::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),

@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::standing::{SuspensionCut, SuspensionId};
-use crate::pool_envelope::PoolClass;
+use crate::pool_class::PoolClass;
 
 pub(crate) mod control_members;
 mod authority_cut;
@@ -60,12 +60,12 @@ pub use routes::{
     ClosedRoutePool, MoveAuthority, MoveGuard, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RouteMoveAdmission, RoutePosition,
     RouteSlot, RouteSnapshot,
 };
-pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
-pub(crate) use routes::appender::RouteAppends;
+pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
+pub use names::RoutePublication;
 pub(crate) use routes::{MoveAdmission, MovePhase, MoveReservation, NamedMove, Relocation};
 pub use rtdb_writer::{ScopeRef, WriterAdmission};
 
-const OWNER: Owner = rtdb_store::register_owner!();
+const OWNER: Owner = rtdb_store::register_owner!(persisted "rtdb-cell");
 
 /// Byte limit for one register-derived field in a cell directory continuation.
 pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;
@@ -791,7 +791,7 @@ pub use receipts::{RetryId, DropPlan, LifecycleOutcome, ResumeEvidence, ForkRetr
 pub struct ControlRecords {
     store: RegisterStore,
     revocation_observations: Arc<AcceptedRevocations>,
-    route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
+    route_control: Option<Arc<dyn RoutePublication>>,
     route_appender: Option<Arc<RouteAppends>>,
 }
 
@@ -815,7 +815,7 @@ impl ControlRecords {
     }
 
     /// Pool lifecycle writes protected routes through control, while its ordinary register writes stay local.
-    pub(crate) fn with_route_control(mut self, route_control: Arc<crate::control::ControlLifecycleClient>) -> Self {
+    pub fn with_route_control(mut self, route_control: Arc<dyn RoutePublication>) -> Self {
         self.route_control = Some(route_control);
         self
     }
@@ -1463,7 +1463,7 @@ impl ControlRecords {
     /// Reads the pool's independent advertisements and settles unlisted known keys
     /// under the same deadline. A partial census keeps verified members and no inferred withdrawals.
     pub(crate) async fn list_members(&self, pool: &Pool, request: MemberCensusRequest) -> Result<MemberCensus> {
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
         let mut members = Vec::new();
         let mut coverage = MemberScanCoverage::default();
         let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), deadline, &mut coverage, |member| {
@@ -1559,7 +1559,7 @@ impl ControlRecords {
 
     /// Reads the storage domain bound to `pool`, if any.
     pub async fn log_pool(&self, pool: &Pool) -> Result<logkeeper_contract::PoolId> {
-        crate::peer::data_pool(pool.as_str())?;
+        crate::pool_name::data_pool(pool.as_str())?;
         let name = logkeeper_contract::PoolName::new(pool.as_str())
             .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
         let domain = self.pool_domain(pool).await?

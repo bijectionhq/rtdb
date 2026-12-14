@@ -95,7 +95,7 @@ fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -
     node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
         password: rtdb_auth::Secret::new("secret"),
     };
-    node.pool_class = Some(rtdb_cell::pool_envelope::PoolClass::parse(class).unwrap());
+    node.pool_class = Some(rtdb_cell::pool_class::PoolClass::parse(class).unwrap());
     spec
 }
 
@@ -1009,7 +1009,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     let mut client = RootAdminClient::new(channel.clone());
     let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
     assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-    let records = rtdb_cell::registers::Registers::new(media.registers.clone()).control_records();
+    let records = rtdb_cell::due_store::DueStore::new(media.registers.clone()).control_records();
     let cell = Cell::new(MEMORY_CELL);
     assert!(records.terminal_principal_revocations(&cell).await.unwrap().is_empty());
 

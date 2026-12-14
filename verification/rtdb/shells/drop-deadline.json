@@ -59,10 +59,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.shared\\(\\),\\s+\\&self\\.cell,\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?",
+        "a disposal timer acts on the checked drop with no database wake": "match\\s+LogEnded::read\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\),\\s+\\&self\\.cell,\\s+db\\.0,\\s+\\&head\\)\\.await\\s+\\{\\s*Ok\\(ended\\)\\s+=>\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?",
         "the dispose request carries the checked witness to the agent pass": "async\\s+fn\\s+dispose\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<Option<Millis>>\\s*\\{\\s*self\\.disposal\\.dispose_until\\(ended\\)\\.await\\s*\\}"
       }
     },
@@ -75,9 +75,9 @@
         "disposal paging reads the recorded deadline by database and pool": "let\\s+\\(opener,\\s+collection\\)\\s+=\\s+\\(self\\.databases\\.opener\\(\\),\\s+self\\.databases\\.collection\\(\\)\\);\\s*let\\s+time\\s+=\\s+KeeperTime::new\\(\\&self\\.log\\.database\\(db\\)\\);\\s*match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{\\s*Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s*collection\\.page_unfinished_drop\\(opener,\\s+\\&time,\\s*db,\\s*Some\\(Timestamp\\(record\\.unreadable_by_micros\\)\\)\\)\\.await;\\s*\\}",
         "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*collection\\.page_unfinished_drop\\(opener,\\s+\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}",
         "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;",
-        "control checks the exact invitation and retained drop record before cleanup": "let claim = match self\\.timers\\(\\)\\.invitation\\(&marker\\)\\.await\\? \\{\\s*Invitation::Absent => None,\\s*Invitation::Armed \\{ claim \\} => claim,\\s*\\};[\\s\\S]*?if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
-        "control disposes only for the node holding the invitation's claim from a due shard it ranks first for": "if !claim\\.is_some_and\\(\\|claim\\| claim\\.node == \\*node && owners\\.ranks_first\\(pool, node, &claim\\.shard\\.rank_key\\(pool\\), now\\)\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::REGISTER_DISPOSAL_NOT_OWNER,[\\s\\S]*?\\}\\s*if self\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
-        "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left": "DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,\\s*DropProof::Disposed => Ok\\(\\(\\)\\),\\s*DropProof::Unproven => Err\\([\\s\\S]*?async fn drop_proven\\(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db\\) -> Result<DropProof> \\{\\s*let Some\\(head\\) = heads\\.head\\(pool, db\\)\\.await\\? else \\{ return Ok\\(DropProof::Unproven\\) \\};[\\s\\S]*?match LogEnded::read\\(self\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\),[\\s\\S]*?if bound_pool != \\*pool && self\\.names_as_its_own\\(&bound_pool, name, db\\)\\.await\\? \\{\\s*named_elsewhere = Some\\(bound_pool\\);\\s*continue;\\s*\\}[\\s\\S]*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err\\("
+        "control checks the exact invitation and retained drop record before cleanup": "let claim = match self\\.0\\.timers\\(\\)\\.invitation\\(&marker\\)\\.await\\? \\{\\s*Invitation::Absent => None,\\s*Invitation::Armed \\{ claim \\} => claim,\\s*\\};[\\s\\S]*?if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
+        "control disposes only for the node holding the invitation's claim from a due shard it ranks first for": "if !claim\\.is_some_and\\(\\|claim\\| claim\\.node == \\*node && owners\\.ranks_first\\(pool, node, &claim\\.shard\\.rank_key\\(pool\\), now\\)\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::REGISTER_DISPOSAL_NOT_OWNER,[\\s\\S]*?\\}\\s*if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
+        "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left": "DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,\\s*DropProof::Disposed => Ok\\(\\(\\)\\),\\s*DropProof::Unproven => Err\\([\\s\\S]*?async fn drop_proven\\(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db\\) -> Result<DropProof> \\{\\s*let Some\\(head\\) = heads\\.head\\(pool, db\\)\\.await\\? else \\{ return Ok\\(DropProof::Unproven\\) \\};[\\s\\S]*?match LogEnded::read\\(self\\.0\\.directory\\(\\)\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\),[\\s\\S]*?if bound_pool != \\*pool && self\\.names_as_its_own\\(&bound_pool, name, db\\)\\.await\\? \\{\\s*named_elsewhere = Some\\(bound_pool\\);\\s*continue;\\s*\\}[\\s\\S]*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err\\("
       },
       "forbid": {
         "control has no legacy database disposal queue path": "register-disposal/\\{"
@@ -110,7 +110,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&crate::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs",
+        "rust/crates/cell/src/node_dues.rs",
         "rust/crates/cell/src/due_runner/firing.rs",
         "rust/crates/cell/src/due_runner.rs",
         "rust/crates/cell/src/agent.rs"
@@ -132,7 +132,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control replica judges the requester its peer certificate names against its view of the pool's membership": "async fn dispose_registers\\(&self, peer: Certified, key: String\\) -> Result<\\(\\)> \\{\\s*let \\(pool, node\\) = \\(Pool::new\\(peer\\.scope\\.pool\\(\\)\\), NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\);\\s*let requester = crate::agent::disposal::DisposalRequester \\{ pool: &pool, node: &node \\};[\\s\\S]*?let registers = self\\.plane\\.registers\\(\\);\\s*let heads = crate::agent::disposal::HeadRegisters::new\\(self\\.plane\\.control\\.cell\\.clone\\(\\), registers\\.shared\\(\\)\\.objects\\(\\)\\.clone\\(\\), registers\\.control_records\\(\\)\\);\\s*let membership = self\\.plane\\.membership\\(\\);\\s*registers\\s*\\.fire_register_disposal\\(&self\\.plane\\.control\\.cell, &requester, membership\\.as_ref\\(\\), &heads, now, &key\\)\\s*\\.await\\s*\\}[\\s\\S]*?peer::Request::DisposeRegisters \\{ key \\} => match boxed_send\\(self\\.dispose_registers\\(peer, key\\)\\)\\.await"
+        "the control replica judges the requester its peer certificate names against its view of the pool's membership": "async fn dispose_registers\\(&self, peer: Certified, key: String\\) -> Result<\\(\\)> \\{\\s*let \\(pool, node\\) = \\(Pool::new\\(peer\\.scope\\.pool\\(\\)\\), NodeId::new\\(peer\\.node\\.to_string\\(\\)\\)\\);\\s*let requester = crate::agent::disposal::DisposalRequester \\{ pool: &pool, node: &node \\};[\\s\\S]*?let registers = self\\.plane\\.registers\\(\\);\\s*let heads = crate::agent::disposal::HeadRegisters::new\\(self\\.plane\\.control\\.cell\\.clone\\(\\), registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\)\\.clone\\(\\), registers\\.control_records\\(\\)\\);\\s*let membership = self\\.plane\\.membership\\(\\);\\s*crate::agent::disposal::RegisterDisposer\\(registers\\)\\s*\\.fire_register_disposal\\(&self\\.plane\\.control\\.cell, &requester, membership\\.as_ref\\(\\), &heads, now, &key\\)\\s*\\.await\\s*\\}[\\s\\S]*?peer::Request::DisposeRegisters \\{ key \\} => match boxed_send\\(self\\.dispose_registers\\(peer, key\\)\\)\\.await"
       }
     },
     {
@@ -145,7 +145,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/register_disposal.rs"
+        "rust/crates/cell/src/node_dues/register_disposal.rs"
       ],
       "require": {
         "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure": "match self\\.dialer\\.request_control_member\\(&records, member, &request\\)\\.await \\{\\s*Ok\\(Answer::Done\\) => return Ok\\(Disposal::Disposed\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) if refusal\\.is\\(&Kind::Forbidden\\(ForbiddenKind::NotOwner\\)\\) => return Ok\\(Disposal::NotOwner\\),\\s*Ok\\(Answer::Refused\\(refusal\\)\\) => return Err\\(refusal\\),"
@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => Ok\\(FireOutcome::Failed \\{"

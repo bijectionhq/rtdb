@@ -3,12 +3,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::Head;
-use rtdb_cell::{
-    PoolLogs,
-    lifecycle::{acts::SealOutcome, pool_heads::PoolHeads},
-    records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord},
-    registers::Registers,
-};
+use rtdb_cell::{PoolLogs, lifecycle::{acts::SealOutcome, pool_heads::PoolHeads}, records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord}, due_store::DueStore};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -27,7 +22,7 @@ impl PoolLogs for CellLogs {
     }
 }
 
-pub async fn register_database(registers: &Registers, name: &str, db: Db) {
+pub async fn register_database(registers: &DueStore, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     registers.control_records().create_named(&cell, db, &NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
@@ -39,7 +34,7 @@ pub async fn register_database(registers: &Registers, name: &str, db: Db) {
 
 pub async fn seal_with_hold(
     logs: &CellLogs,
-    registers: &Registers,
+    registers: &DueStore,
     name: &str,
     db: Db,
     successor: Db,
@@ -97,6 +92,6 @@ pub async fn seal_with_hold(
         retain_until,
     };
     let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
-    assert!(matches!(cas_at(registers.shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(cas_at(registers.directory().shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
     through.0
 }

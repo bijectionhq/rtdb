@@ -1,5 +1,5 @@
-//! Node-side [`DueExecutor`] bridging [`DueRunner`](super::DueRunner) to [`LifecycleActs`],
-//! [`PoolLog`], [`Registers`], and node-level
+//! Node-side [`DueExecutor`] bridging [`DueRunner`](crate::due_runner::DueRunner) to [`LifecycleActs`],
+//! [`PoolLog`], [`DueStore`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
 use rtdb_value::coord::HOME_OWNER;
@@ -15,21 +15,21 @@ use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use super::{
-    DueExecutor, Disposal, FireOutcome, MaintenanceWork, RegisterDisposal, HeadFireState,
+use crate::due_runner::{
+    DueExecutor, Disposal, FireOutcome, MaintenanceWork, HeadFireState,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
-use crate::decide::{Outcome, Place};
+use crate::{outcome::Outcome, decide::Place};
 use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
-use crate::lifecycle::DispatchBudget;
+use crate::dispatch::DispatchBudget;
 use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
 use crate::membership::{HotWriter, Membership, NamedWriter};
 use crate::lifecycle::seats::SeatKind;
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
 
@@ -204,7 +204,7 @@ pub struct NodePoolDueWork {
     cell: Cell,
     pool: Pool,
     me: KeyDigest,
-    registers: Registers,
+    registers: DueStore,
     log: PoolLog,
     databases: Arc<dyn WriterDatabases>,
     disposal: DisposalRunner,
@@ -219,7 +219,7 @@ impl NodePoolDueWork {
         cell: Cell,
         pool: Pool,
         me: KeyDigest,
-        registers: Registers,
+        registers: DueStore,
         log: PoolLog,
         databases: Arc<dyn WriterDatabases>,
         acts: Arc<LifecycleActs>,
@@ -538,23 +538,23 @@ pub struct NodeDueParts {
     pub cell: Cell,
     pub pool: Pool,
     pub acts: Arc<LifecycleActs>,
-    pub registers: Registers,
+    pub registers: DueStore,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
     pub work: Arc<dyn PoolDueWork>,
     /// The membership lease clock the awake timer's exact writer read samples.
     pub wall: Arc<dyn WallClock>,
     /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
-    /// ([`super::ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
+    /// ([`ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
     pub disposal: Arc<dyn RegisterDisposal>,
 }
 
-/// Passive node [`DueExecutor`] wired into [`DueRunner`](super::DueRunner).
+/// Passive node [`DueExecutor`] wired into [`DueRunner`](crate::due_runner::DueRunner).
 pub struct NodeDueExecutor {
     cell: Cell,
     pool: Pool,
     acts: Arc<LifecycleActs>,
-    registers: Registers,
+    registers: DueStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,
     work: Arc<dyn PoolDueWork>,
@@ -728,7 +728,7 @@ impl NodeDueExecutor {
         };
         match head {
             head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => {
-                match LogEnded::read(self.registers.shared(), &self.cell, db.0, &head).await {
+                match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
                     Ok(ended) => match self.work.dispose(ended).await? {
                         None => Ok(FireOutcome::Done),
                         Some(at) => Ok(FireOutcome::Later { at }),
@@ -965,7 +965,7 @@ mod tests {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let issuer = Uuid::from_u128(1);
         cell.create(issuer).await;
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("pool");
         let node = NodeId::new("n");
@@ -1103,3 +1103,7 @@ fn require_base_erase_follow_up(target: Db, after: &AfterErase) -> Result<()> {
     }
     Err(Anomaly::from_code(crate::errors::DUE_KEY, "The erase follow-up belongs to another database"))
 }
+
+mod register_disposal;
+
+pub use register_disposal::{ControlRegisterDisposal, RegisterDisposal};

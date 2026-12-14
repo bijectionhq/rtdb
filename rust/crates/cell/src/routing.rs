@@ -10,9 +10,9 @@ use rtdb_effects::WallClock;
 use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::decide::Outcome;
-use crate::lifecycle::DispatchBudget;
-use crate::lifecycle::millis;
+use crate::outcome::Outcome;
+use crate::dispatch::DispatchBudget;
+use crate::timing::millis;
 use crate::membership::{DispatchQuery, DispatchResolution, HomeWriter, Membership, WriterPeer};
 use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
@@ -88,7 +88,7 @@ impl CellRouter {
     }
 
     async fn routed_name(&self, name: &str) -> Result<RouteRecord> {
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         if let Some(route) = self.fresh(self.routes.lock().get_mut(name), now) {
             return Ok(route);
         }
@@ -141,7 +141,7 @@ impl CellRouter {
         self.membership
             .pool(&Pool::new(name))
             .into_iter()
-            .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
+            .flat_map(|snapshot| snapshot.rank(key, crate::timing::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
     }
 
     pub(crate) async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> DispatchResolution {

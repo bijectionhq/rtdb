@@ -15,8 +15,8 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{LifecycleActs, SealOutcome, WriterSeat};
-use crate::decide::Outcome;
-use crate::lifecycle::restore_points::RestorePoints;
+use crate::outcome::Outcome;
+use crate::restore_points::RestorePoints;
 use crate::lifecycle::seats::SeatKind;
 use crate::records::LifecycleOutcome;
 use crate::residency::Tenancy;

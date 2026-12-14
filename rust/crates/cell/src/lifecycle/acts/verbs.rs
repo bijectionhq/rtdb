@@ -60,7 +60,7 @@ impl LifecycleActs {
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
-            LifecycleAct::Extension { .. } => Err(super::super::extension::unsupported()),
+            LifecycleAct::Extension { .. } => Err(crate::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { name, db, successor, window, evidence, custody_edep } => {

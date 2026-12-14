@@ -441,7 +441,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::receipt_watermark::advance_after_write;
+    use crate::receipt_watermark::advance_after_write;
 
     async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
         let ports = effects.effects();

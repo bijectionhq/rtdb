@@ -141,7 +141,7 @@ where
             read.await
         }
         .boxed()
-        .shared();
+        .directory().shared();
         let weak = shared.downgrade().expect("a read nobody has polled is still pending");
         open.flights.insert(key, Flight { id, read: weak });
         shared

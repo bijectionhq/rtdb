@@ -31,7 +31,7 @@ use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
-use crate::lifecycle::restore_points::RestorePoints;
+use crate::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{

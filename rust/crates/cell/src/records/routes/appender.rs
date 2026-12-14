@@ -4,14 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use rtdb_effects::WallClock;
-use rtdb_store::register::NodeId;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::peer::{self, Dialer};
-use crate::membership::{ControlMember, ControlQuery, ControlRank, Membership};
 
 const QUEUE_LIMIT: usize = 1024;
 const ACTIVE_POOLS: usize = 32;
@@ -36,10 +32,9 @@ struct Command {
 }
 
 /// Passive port to the elected pool appender.
-pub(crate) struct RouteAppends {
+pub struct RouteAppends {
     tenures: Arc<AppendTenures>,
     send: mpsc::Sender<(Pool, Command)>,
-    dialer: Dialer,
 }
 
 /// Active Object owned by the control process's supervisor.
@@ -52,9 +47,20 @@ pub struct RouteAppender {
 struct AppendTenures {
     records: ControlRecords,
     cell: Cell,
-    node: NodeId,
     instance: Uuid,
-    wall: Arc<dyn WallClock>,
+    authority: Arc<dyn RouteAppendAuthority>,
+}
+
+/// The control plane's election and transport for a pool's current appender.
+#[async_trait::async_trait]
+pub trait RouteAppendAuthority: Send + Sync {
+    async fn owns(&self, pool: &Pool) -> Result<bool>;
+    async fn dispatch(&self, pool: &Pool, request: JournalRequest) -> Result<AppendDispatch>;
+}
+
+pub enum AppendDispatch {
+    Local(JournalRequest),
+    Forwarded(JournalReply),
 }
 
 pub(super) fn tenure_moved(pool: &Pool) -> Anomaly {
@@ -62,13 +68,12 @@ pub(super) fn tenure_moved(pool: &Pool) -> Anomaly {
 }
 
 impl RouteAppends {
-    pub(crate) fn new(
-        records: ControlRecords, cell: Cell, dialer: Dialer, instance: Uuid, wall: Arc<dyn WallClock>,
+    pub fn new(
+        records: ControlRecords, cell: Cell, instance: Uuid, authority: Arc<dyn RouteAppendAuthority>,
     ) -> (Arc<Self>, RouteAppender) {
-        let node = NodeId::new(dialer.identity().node().to_string());
-        let tenures = Arc::new(AppendTenures { records, cell, node, instance, wall });
+        let tenures = Arc::new(AppendTenures { records, cell, instance, authority });
         let (send, recv) = mpsc::channel(QUEUE_LIMIT);
-        (Arc::new(Self { tenures: tenures.clone(), send, dialer }), RouteAppender { tenures, recv })
+        (Arc::new(Self { tenures: tenures.clone(), send }), RouteAppender { tenures, recv })
     }
 
     pub(super) async fn commit(&self, pool: &Pool, database: Db, nonce: Uuid) -> Result<()> {
@@ -90,19 +95,13 @@ impl RouteAppends {
     }
 
     async fn submit(&self, pool: &Pool, request: JournalRequest) -> Result<JournalReply> {
-        let leader = self.tenures.leader(pool).await?;
-        if self.tenures.is_own(&leader) {
-            return self.local(pool.clone(), request).await;
-        }
-        let request = peer::Request::AppendRoutes { pool: pool.clone(), request };
-        match self.dialer.request_control_member(&self.tenures.records, &leader, &request).await? {
-            peer::Answer::RoutesAppended(reply) => Ok(reply),
-            peer::Answer::Refused(error) => Err(error),
-            _ => Err(unavailable("The control peer did not answer the route appender request")),
+        match self.tenures.authority.dispatch(pool, request).await? {
+            AppendDispatch::Local(request) => self.local(pool.clone(), request).await,
+            AppendDispatch::Forwarded(reply) => Ok(reply),
         }
     }
 
-    pub(crate) async fn local(&self, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
+    pub async fn local(&self, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
         let (answer, reply) = oneshot::channel();
         self.send.try_send((pool, Command { request, answer })).map_err(|error| {
             Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("The route appender could not queue the request: {error}"))
@@ -162,20 +161,11 @@ impl RouteAppender {
 }
 
 impl AppendTenures {
-    fn is_own(&self, leader: &ControlMember) -> bool {
-        leader.node() == &self.node && leader.instance() == self.instance
-    }
-
-    async fn leader(&self, pool: &Pool) -> Result<ControlMember> {
-        Membership::resolve_control(&self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::RouteAppender(pool.as_str())))
-            .await?.into_iter().next().ok_or_else(|| tenure_moved(pool))
-    }
-
     async fn acquire(&self, pool: &Pool) -> Result<Option<Tagged<RouteJournalBounds>>> {
         let key = self.records.route_bounds_key(&self.cell, pool)?;
         let journal = self.records.route_journal_bounds();
         let observed = journal.read(&key).await?;
-        if !self.is_own(&self.leader(pool).await?) {
+        if !self.authority.owns(pool).await? {
             return Err(tenure_moved(pool));
         }
         let Some(mut bounds) = observed else { return Ok(None) };
@@ -245,28 +235,35 @@ impl AppendTenures {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::records::MemberRecord;
     use super::super::{tests::pending_route_entry, transition::RouteWrite};
-    use crate::records::MemberRole;
-    use rtdb_effects::manual::FixedWall;
     use rtdb_store::register::RegisterStore;
+
+    struct LocalAuthority {
+        current: Arc<parking_lot::Mutex<Uuid>>,
+        instance: Uuid,
+    }
+
+    #[async_trait::async_trait]
+    impl RouteAppendAuthority for LocalAuthority {
+        async fn owns(&self, _: &Pool) -> Result<bool> {
+            Ok(*self.current.lock() == self.instance)
+        }
+
+        async fn dispatch(&self, pool: &Pool, request: JournalRequest) -> Result<AppendDispatch> {
+            if self.owns(pool).await? { Ok(AppendDispatch::Local(request)) } else { Err(tenure_moved(pool)) }
+        }
+    }
 
     #[tokio::test]
     async fn one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
-        let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let node = NodeId::new("control-a");
         let instance = Uuid::from_u128(1);
-        let mut member = MemberRecord {
-            node: node.clone(), instance, zone: "a".into(), role: MemberRole::Control { addr: "a:1".into() },
-            expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
-        };
-        let standing = records.member_standing(&control_pool, &node);
-        let member_tag = standing.cas(None, &member, 1).await.unwrap().applied().unwrap();
+        let current = Arc::new(parking_lot::Mutex::new(instance));
         let tenures = Arc::new(AppendTenures {
-            records: records.clone(), cell: cell.clone(), node: node.clone(), instance, wall: FixedWall::at_micros(1_000),
+            records: records.clone(), cell: cell.clone(), instance,
+            authority: Arc::new(LocalAuthority { current: current.clone(), instance }),
         });
         let (send, recv) = mpsc::channel(QUEUE_LIMIT);
         let mut replies = Vec::new();
@@ -293,13 +290,14 @@ mod tests {
         assert_eq!(stale.value.tenure, Some(instance));
         assert_eq!(stale.value.page.entries().map(|entry| entry.position).collect::<Vec<_>>(), [RoutePosition(1), RoutePosition(2)]);
 
-        member.instance = Uuid::from_u128(2);
-        standing.cas(Some(&member_tag), &member, 1).await.unwrap().applied().unwrap();
+        let new_instance = Uuid::from_u128(2);
+        *current.lock() = new_instance;
         let replacement = AppendTenures {
-            records: records.clone(), cell: cell.clone(), node, instance: member.instance, wall: FixedWall::at_micros(1_000),
+            records: records.clone(), cell: cell.clone(), instance: new_instance,
+            authority: Arc::new(LocalAuthority { current, instance: new_instance }),
         };
         let fence = replacement.acquire(&pool).await.unwrap().unwrap();
-        assert_eq!(fence.value.tenure, Some(member.instance));
+        assert_eq!(fence.value.tenure, Some(new_instance));
         assert_ne!(fence.tag, stale.tag);
         assert_eq!(fence.value.page, stale.value.page);
         assert!(tenures.acquire(&pool).await.is_err());

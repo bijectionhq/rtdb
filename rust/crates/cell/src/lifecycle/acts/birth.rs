@@ -10,7 +10,7 @@ use rtdb_database::attached::TenantAccess;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_format::census::CensusRegister;
 use super::*;
-use crate::decide::Outcome;
+use crate::outcome::Outcome;
 use crate::due::{Disposition, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};

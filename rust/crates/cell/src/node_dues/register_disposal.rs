@@ -6,7 +6,7 @@
 //! family, a database or a due-queue shard, so no node grant can reach exactly the registers of the shards it owns. The
 //! control role holds the `cell-create` delete, so the node that claims a `register_disposal` invitation asks a control
 //! replica to dispose for it, and the control replica disposes only for the node holding the invitation's claim, from a
-//! shard that node ranks first for ([`crate::registers::Registers::fire_register_disposal`]).
+//! shard that node ranks first for ([`crate::agent::disposal::RegisterDisposer::fire_register_disposal`]).
 
 use std::sync::Arc;
 
@@ -19,17 +19,9 @@ use crate::membership::{ControlQuery, ControlRank, Membership};
 use crate::peer::{Answer, Dialer, Request};
 use crate::registers::Registers;
 
-/// What a control replica answered a node's register disposal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Disposal {
-    /// The registers are disposed.
-    Disposed,
-    /// The control replica's view of the pool's membership does not rank this node first for the claim's shard, or the
-    /// invitation is no longer this node's claim: during membership churn the act belongs to the shard's next owner.
-    NotOwner,
-}
+use crate::due_runner::Disposal;
 
-/// Passive port through which a node's [`DueExecutor`](super::DueExecutor) disposes a disposed database's registers.
+/// Passive port through which a node's [`DueExecutor`](crate::due_runner::DueExecutor) disposes a disposed database's registers.
 #[async_trait]
 pub trait RegisterDisposal: Send + Sync {
     /// Disposes the registers `claimed` names: the armed `register_disposal` invitation this node's claim indexed.

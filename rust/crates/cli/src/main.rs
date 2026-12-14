@@ -186,7 +186,7 @@ async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let (trust, source) = arguments.operator()?;
     let environment = rtdb_deploy::secret::Environment::from_process();
     let (identity, _certification) = providers::open_identity(&trust, &source, &environment, effects).await?;
-    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
+    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {

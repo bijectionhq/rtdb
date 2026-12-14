@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::records::{ControlRecords, MemberRole};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::zone_peers;
 use rtdb_identity::network_caps::{self, JobServer, MemberContext};
@@ -78,7 +78,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     })?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());
-    let registers = Registers::new(store.clone());
+    let registers = DueStore::new(store.clone());
     let disk = match &configuration.disk_cache {
         Some(settings) => Some(DiskCache::open(
             &settings.path,

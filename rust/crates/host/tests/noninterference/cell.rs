@@ -6,12 +6,7 @@ use rtdb_adapter_server::cell::heads::{
     route::{NodeHeads, PoolWatch},
 };
 use rtdb_adapter_server::verbs;
-use rtdb_cell::{
-    PoolLogs,
-    head_access::{HeadAccess, SealedChangesReader},
-    records::{NameRecord, NamedRecord},
-    registers::Registers,
-};
+use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}, records::{NameRecord, NamedRecord}, due_store::DueStore};
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -122,8 +117,8 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let visitor = principal(visitor_key);
     let owner = principal(owner_key);
 
-    let absent_records = Registers::in_memory();
-    let private_records = Registers::in_memory();
+    let absent_records = DueStore::in_memory();
+    let private_records = DueStore::in_memory();
     let allowed = TenantSelectors::provision(
         TenantSelector::CapabilityKey {
             cell: realm,

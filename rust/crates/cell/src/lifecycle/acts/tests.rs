@@ -10,7 +10,7 @@ use super::suspension::resume_unsettled;
 use crate::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
-use crate::lifecycle::restore_points::RestorePoints;
+use crate::restore_points::RestorePoints;
 use crate::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
@@ -299,8 +299,8 @@ impl HeadAuthority for Trace {
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {
-            readable_floor: crate::lifecycle::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
-            restorable: crate::lifecycle::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
+            readable_floor: crate::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
+            restorable: crate::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
         })
     }
 
@@ -1289,7 +1289,7 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(100));
     let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(woken, crate::decide::Outcome::Writing { db });
+    assert_eq!(woken, crate::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
 }
@@ -1315,13 +1315,13 @@ async fn a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_
     let other = logkeeper_contract::KeyDigest::from([7; 32]);
     *trace.place.lock() = Some(Place::Writer(other));
     let redirected = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(redirected, crate::decide::Outcome::Redirect { writer: other });
+    assert_eq!(redirected, crate::outcome::Outcome::Redirect { writer: other });
     let reevaluated = acts.wake(db, super::WakeBasis::Reevaluate, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(reevaluated, crate::decide::Outcome::Redirect { writer: other });
+    assert_eq!(reevaluated, crate::outcome::Outcome::Redirect { writer: other });
     assert!(trace.events.lock().is_empty(), "a redirect seals nothing");
 
     let taken = acts.wake(db, absence_of(4, other), crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(taken, crate::decide::Outcome::Writing { db });
+    assert_eq!(taken, crate::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
 }
 
@@ -1333,7 +1333,7 @@ async fn an_absence_of_another_predecessor_or_writer_seals_nothing() {
     *trace.place.lock() = Some(Place::Writer(other));
     for stale in [absence_of(3, other), absence_of(4, [8; 32])] {
         let answer = acts.wake(db, stale, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-        assert_eq!(answer, crate::decide::Outcome::Redirect { writer: other });
+        assert_eq!(answer, crate::outcome::Outcome::Redirect { writer: other });
     }
     assert!(trace.events.lock().is_empty(), "an absence of a different head nominates no fence");
 }
@@ -1376,7 +1376,7 @@ async fn a_handoff_seals_only_the_pinned_head_and_refuses_a_moved_predecessor() 
     assert!(trace.events.lock().is_empty());
 
     let sealed = acts.handoff(db, Handed { version: 4, last_writer }).await.unwrap();
-    assert_eq!(sealed, crate::decide::Outcome::Writing { db });
+    assert_eq!(sealed, crate::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
 }
 
@@ -1416,7 +1416,7 @@ async fn a_roll_runs_under_the_turn() {
 
 #[tokio::test(start_paused = true)]
 async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
-    use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
+    use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
 
     let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(105));

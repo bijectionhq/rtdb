@@ -74,7 +74,7 @@ pub struct NodeProcess {
     pub max_record_bytes: usize,
     /// The class used by hosted database placement. Standalone pools can omit it.
     #[serde(default)]
-    pub pool_class: Option<rtdb_cell::pool_envelope::PoolClass>,
+    pub pool_class: Option<rtdb_cell::pool_class::PoolClass>,
     /// The most nodes the node's pool scales to (its pool root's node service maximum), published in the pool's
     /// envelope; absent in a cell that bounds none.
     #[serde(default)]

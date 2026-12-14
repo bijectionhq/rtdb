@@ -152,7 +152,7 @@ impl MemberStanding<'_> {
         }
         let (register, key) = self.records.control_roster()?;
         let current = register.read(&key).await?;
-        let now = crate::wall_millis(wall);
+        let now = crate::timing::wall_millis(wall);
         Ok(current.and_then(|current| {
             let lease = current.value.0.get(self.node)?;
             (lease.expires_at_millis > now).then(|| Tagged {

@@ -56,7 +56,7 @@ impl Seats {
                 let history = crate::seal_history::SealHistory::new(
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
-                Some(crate::head_evidence::exact_floor_frame(
+                Some(crate::floor_evidence::exact_floor_frame(
                     read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),
                 ).await?)
             } else {

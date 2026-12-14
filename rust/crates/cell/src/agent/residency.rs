@@ -14,20 +14,7 @@ use tokio::{sync::watch::Receiver, time::Instant};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 
-use crate::{
-    databases::WriterDatabases,
-    decide::{self, Outcome, Place},
-    due_queue::{DueKind, DueMarker},
-    due_runner::MIN_TICK,
-    lifecycle::{
-        DispatchBudget, dispatch_unavailable,
-        acts::{Handed, LifecycleActs, WakeBasis},
-        seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal},
-    },
-    membership::{HotWriter, NamedWriter},
-    peer::{Verdict, catalog_name},
-    seat::Seat,
-};
+use crate::{databases::WriterDatabases, decide::{self, Place}, outcome::Outcome, due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK, dispatch::DispatchBudget, lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal}}, membership::{HotWriter, NamedWriter}, peer::{Verdict, catalog_name}, seat::Seat};
 
 use super::{
     AgentOptions,
@@ -180,7 +167,7 @@ impl NodeServing {
         if !records.has_move_from(cell, source, db).await? {
             return Ok(Verdict::Gone);
         }
-        let Ok(binding) = head_evidence::binding_for(registers, cell, db, |_| true, |_| Ok(true)).await? else {
+        let Ok(binding) = head_evidence::binding_for(registers.directory(), cell, db, |_| true, |_| Ok(true)).await? else {
             return Ok(Verdict::Gone);
         };
         let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Gone) };
@@ -506,9 +493,9 @@ impl NodeServing {
         Ok(owed)
     }
 
-    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
+    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::node_dues::HoldCloseOutcome> {
         let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        Ok(crate::due_runner::node_executor::HoldCloseOutcome::Nothing)
+        Ok(crate::node_dues::HoldCloseOutcome::Nothing)
     }
 
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
@@ -652,7 +639,7 @@ impl NodeServing {
             };
             if matches!(&current.jobs, JobPlan::Reported(previous) if *previous == inputs) { return Ok(()); }
         }
-        let now = crate::wall_millis(self.presence.wall.as_ref());
+        let now = crate::timing::wall_millis(self.presence.wall.as_ref());
         let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
         let marker = DueMarker::of_db(self.seats.pool().clone(), now.saturating_add(delay), DueKind::Maintenance, db);
         self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;

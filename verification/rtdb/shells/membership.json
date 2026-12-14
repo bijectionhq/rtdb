@@ -20,7 +20,7 @@
         "a displaced agent returns before it writes, and a write expects its own last observed tag": "let\\s+Some\\(\\(last_tag,\\s*prior_expiry\\)\\)\\s*=\\s*plan_renew\\(&current\\)\\s*else\\s*\\{\\s*return\\s+PresenceState::Displaced;\\s*\\};[\\s\\S]*?match\\s*reg\\.cas\\(last_tag\\.as_ref\\(\\),\\s*\\&record,\\s*now\\)\\.await\\s*\\{",
         "an applied write is observed as the new tag with the record's expiry": "Ok\\(CasOutcome::Applied\\(tag\\)\\)\\s*=>\\s*\\{\\s*RenewWriteOutcome::Applied\\s*\\{\\s*tag,\\s*expires_at_millis:\\s*record\\.expires_at_millis\\s*\\}\\s*\\}[\\s\\S]*?renew_step\\(&current,\\s*now,\\s*prior_expiry,\\s*outcome\\)",
         "a conflict against this process's own record adopts its tag instead of displacing (shell)": "Ok\\(CasOutcome::Conflict\\)\\s*=>\\s*match\\s*reg\\.read\\(self\\.wall\\.as_ref\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(Some\\(existing\\)\\)\\s*if\\s*existing\\.value\\.node\\s*==\\s*self\\.node\\s*\\&\\&\\s*existing\\.value\\.instance\\s*==\\s*self\\.instance\\s*=>\\s*\\{\\s*match\\s*reg\\.cas\\(Some\\(\\&existing\\.tag\\),\\s*\\&record,\\s*now\\)\\.await\\s*\\{",
-        "a conflicting write displaces the agent only for a present foreign record and rejoins on absent (shell)": "Ok\\(CasOutcome::Conflict\\)\\s*=>\\s*match\\s*reg\\.read\\(self\\.wall\\.as_ref\\(\\)\\)\\.await\\s*\\{[\\s\\S]*?Ok\\(Some\\(_foreign\\)\\)\\s*=>\\s*\\{[\\s\\S]*?RenewWriteOutcome::ConflictForeignPresent\\s*\\}\\s*Ok\\(None\\)\\s*=>\\s*\\{[\\s\\S]*?let rejoin_now = crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let record = self\\.build_record\\(rejoin_now\\);\\s*match\\s*reg\\.cas\\(None,\\s*\\&record,\\s*rejoin_now\\)\\.await\\s*\\{",
+        "a conflicting write displaces the agent only for a present foreign record and rejoins on absent (shell)": "Ok\\(CasOutcome::Conflict\\)\\s*=>\\s*match\\s*reg\\.read\\(self\\.wall\\.as_ref\\(\\)\\)\\.await\\s*\\{[\\s\\S]*?Ok\\(Some\\(_foreign\\)\\)\\s*=>\\s*\\{[\\s\\S]*?RenewWriteOutcome::ConflictForeignPresent\\s*\\}\\s*Ok\\(None\\)\\s*=>\\s*\\{[\\s\\S]*?let rejoin_now = crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let record = self\\.build_record\\(rejoin_now\\);\\s*match\\s*reg\\.cas\\(None,\\s*\\&record,\\s*rejoin_now\\)\\.await\\s*\\{",
         "the record expires one TTL after the renewal": "expires_at_millis:\\s*now_millis\\.saturating_add\\(self\\.config\\.ttl\\.as_millis\\(\\)\\s*as\\s*i64\\),",
         "both the TTL and the displaced park deadline are non-zero": "if\\s*ttl\\.is_zero\\(\\)\\s*\\|\\|\\s*displaced_park_deadline\\.is_zero\\(\\)\\s*\\{\\s*return\\s*Err\\(",
         "a displaced agent drains under its park deadline and exits": "if\\s*matches!\\(self\\.renew_once\\(\\)\\.await,\\s*PresenceState::Displaced\\)\\s*\\{\\s*let\\s*_\\s*=\\s*tokio::time::timeout\\(\\s*self\\.config\\.displaced_park_deadline,\\s*self\\.drain\\.stop_admitting_and_park_all\\(self\\.config\\.displaced_park_deadline\\),\\s*\\)\\s*\\.await;\\s*return\\s*MembershipExit::Displaced;\\s*\\}"
@@ -33,7 +33,7 @@
       "require": {
         "control registration admits an absent tag over an expired lease": "let expected_matches = held\\.map\\(\\|lease\\| &lease\\.registration\\) == expected;\\s*let expired_at_join =\\s*expected\\.is_none\\(\\) && held\\.is_some_and\\(\\|lease\\| lease\\.expires_at_millis <= now\\);\\s*if !expected_matches && !expired_at_join \\{",
         "control roster decoding refuses repeated nodes": "deserialize_with = \"decode_control_members\"[\\s\\S]*?while let Some\\(\\(node, lease\\)\\) = entries\\.next_entry\\(\\)\\? \\{\\s*if members\\.insert\\(node, lease\\)\\.is_some\\(\\) \\{\\s*return Err\\(serde::de::Error::custom\\(",
-        "a control conflict observes expiry after reading the roster": "let current = register\\.read\\(&key\\)\\.await\\?;\\s*let now = crate::wall_millis\\(wall\\);\\s*Ok\\(current\\.and_then\\(\\|current\\| \\{\\s*let lease = current\\.value\\.0\\.get\\(self\\.node\\)\\?;\\s*\\(lease\\.expires_at_millis > now\\)\\.then"
+        "a control conflict observes expiry after reading the roster": "let current = register\\.read\\(&key\\)\\.await\\?;\\s*let now = crate::timing::wall_millis\\(wall\\);\\s*Ok\\(current\\.and_then\\(\\|current\\| \\{\\s*let lease = current\\.value\\.0\\.get\\(self\\.node\\)\\?;\\s*\\(lease\\.expires_at_millis > now\\)\\.then"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/cell/src/membership/control.rs"
       ],
       "require": {
-        "control queries project one current validated roster using post-read lease time": "let Some\\(roster\\) = records\\.read_control_roster\\(\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s*let now = crate::wall_millis\\(wall\\);\\s*let live: Vec<_> = roster\\.value\\.live\\(now\\)\\s*\\.map\\(\\|member\\| ControlMember \\{ member, roster_revision: roster\\.tag\\.clone\\(\\) \\}\\)"
+        "control queries project one current validated roster using post-read lease time": "let Some\\(roster\\) = records\\.read_control_roster\\(\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};\\s*let now = crate::timing::wall_millis\\(wall\\);\\s*let live: Vec<_> = roster\\.value\\.live\\(now\\)\\s*\\.map\\(\\|member\\| ControlMember \\{ member, roster_revision: roster\\.tag\\.clone\\(\\) \\}\\)"
       }
     },
     {
@@ -110,7 +110,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let channel = self\\.dial\\(addr\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(channel, addr, request\\)\\.await"
+        "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let channel = self\\.dial\\(addr\\)\\.await\\?;\\s*let peer = channel\\.peer\\(\\);\\s*if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(channel, addr, request\\)\\.await"
       }
     },
     {
@@ -118,10 +118,10 @@
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
-        "data peer admission checks the authenticated scope and tests the lease after the exact key read": "pub async fn admits_data_peer\\([\\s\\S]*?if peer\\.scope\\.cell\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != rtdb_identity::PoolRole::Member\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let node = NodeId::new\\(peer\\.node\\.to_string\\(\\)\\);\\s*let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = crate::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and\\(\\|member\\| \\{\\s*member\\.value\\.writer_key\\(\\) == Some\\(peer\\.key\\) && member\\.value\\.expires_at_millis > now",
+        "data peer admission checks the authenticated scope and tests the lease after the exact key read": "pub async fn admits_data_peer\\([\\s\\S]*?if peer\\.scope\\.cell\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != rtdb_identity::PoolRole::Member\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let node = NodeId::new\\(peer\\.node\\.to_string\\(\\)\\);\\s*let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = crate::timing::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and\\(\\|member\\| \\{\\s*member\\.value\\.writer_key\\(\\) == Some\\(peer\\.key\\) && member\\.value\\.expires_at_millis > now",
         "only Membership constructs writer peer evidence": "impl WriterPeer \\{\\s*fn observed\\(",
-        "local writer selection uses the published positive before the direct lookup": "async fn resolve_local_writer\\([\\s\\S]*?if let Some\\(peer\\) = self\\.published_writer_peer\\(cell, pool, writer, crate::wall_millis\\(wall\\)\\) \\{\\s*return Ok\\(HomeWriter::Live\\(peer\\)\\);\\s*\\}\\s*Self::resolve_home_writer\\(records, cell, pool, pool, writer, wall, deadline\\)\\.await",
-        "an address change reopens only the exact advertisement and retains identity and eligibility": "async fn reopen_writer_address\\([\\s\\S]*?budget\\.run\\(records\\.read_member\\(&target\\.pool, &target\\.node\\)\\)[\\s\\S]*?member\\.writer_key\\(\\) != Some\\(target\\.writer\\) \\|\\| member\\.addr\\(\\) == target\\.addr\\(\\)\\s*\\|\\| !member\\.is_candidate\\(crate::wall_millis\\(wall\\), schemas\\)[\\s\\S]*?WriterPeer::observed\\(&target\\.cell, &target\\.pool, &member, member\\.expires_at_millis\\)",
+        "local writer selection uses the published positive before the direct lookup": "async fn resolve_local_writer\\([\\s\\S]*?if let Some\\(peer\\) = self\\.published_writer_peer\\(cell, pool, writer, crate::timing::wall_millis\\(wall\\)\\) \\{\\s*return Ok\\(HomeWriter::Live\\(peer\\)\\);\\s*\\}\\s*Self::resolve_home_writer\\(records, cell, pool, pool, writer, wall, deadline\\)\\.await",
+        "an address change reopens only the exact advertisement and retains identity and eligibility": "async fn reopen_writer_address\\([\\s\\S]*?budget\\.run\\(records\\.read_member\\(&target\\.pool, &target\\.node\\)\\)[\\s\\S]*?member\\.writer_key\\(\\) != Some\\(target\\.writer\\) \\|\\| member\\.addr\\(\\) == target\\.addr\\(\\)\\s*\\|\\| !member\\.is_candidate\\(crate::timing::wall_millis\\(wall\\), schemas\\)[\\s\\S]*?WriterPeer::observed\\(&target\\.cell, &target\\.pool, &member, member\\.expires_at_millis\\)",
         "Home writer evidence authenticates the exact live cell pool role node and writer key": "fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}",
         "Home resolves local advertisements or a fresh joined remote publication before the caller cutoff": "async fn resolve_home_writer\\([\\s\\S]*?if tokio::time::Instant::now\\(\\) >= deadline \\{\\s*return Ok\\(HomeWriter::Unknown\\);\\s*\\}[\\s\\S]*?if pool == local_pool \\{\\s*let record = records\\.member_by_writer\\(pool, writer, clock, deadline\\)\\.await\\?;[\\s\\S]*?let Some\\(view\\) = Self::published\\(records, pool\\)\\.await\\?[\\s\\S]*?view\\.by_writer_key\\(writer, clock\\(\\)\\)[\\s\\S]*?let valid_before = view\\.refresh_by\\(\\)\\.min\\(record\\.expires_at_millis\\);[\\s\\S]*?if tokio::time::Instant::now\\(\\) >= deadline \\|\\| clock\\(\\) >= valid_before \\{\\s*return Ok\\(HomeWriter::Unknown\\);"
       }
@@ -147,7 +147,7 @@
         "rust/crates/cell/src/pool_envelope.rs"
       ],
       "require": {
-        "the memory envelope requires a fresh complete publication": "pub fn read\\(&self\\) -> Option<PoolEnvelope> \\{\\s*let view = self\\.membership\\.pool\\(&self\\.pool\\)\\?;\\s*let now = crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if !view\\.is_fresh\\(now\\) \\|\\| !view\\.coverage\\(\\)\\.is_complete\\(\\) \\{\\s*return None;\\s*\\}"
+        "the memory envelope requires a fresh complete publication": "pub fn read\\(&self\\) -> Option<PoolEnvelope> \\{\\s*let view = self\\.membership\\.pool\\(&self\\.pool\\)\\?;\\s*let now = crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if !view\\.is_fresh\\(now\\) \\|\\| !view\\.coverage\\(\\)\\.is_complete\\(\\) \\{\\s*return None;\\s*\\}"
       }
     },
     {
@@ -164,7 +164,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request\\)\\.await"
+        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request\\)\\.await"
       }
     },
     {
@@ -198,8 +198,8 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await",
-        "a writer adapter opening is sent only to the selected fresh same-pool writer": "async fn open_writer_adapter\\([\\s\\S]*?budget\\.run\\(self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\)[\\s\\S]*?if !channel\\.peer\\(\\)\\.scope\\.same_pool\\(&self\\.identity\\(\\)\\.scope\\(\\)\\) \\|\\| !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*budget\\.run\\(self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\)"
+        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await",
+        "a writer adapter opening is sent only to the selected fresh same-pool writer": "async fn open_writer_adapter\\([\\s\\S]*?budget\\.run\\(self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\)[\\s\\S]*?if !channel\\.peer\\(\\)\\.scope\\.same_pool\\(&self\\.identity\\(\\)\\.scope\\(\\)\\) \\|\\| !member\\.authenticates\\(channel\\.peer\\(\\), crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*budget\\.run\\(self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\)"
       }
     },
     {
@@ -235,7 +235,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let channel = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
+        "the selected follower is rechecked after TLS before the adapter opening": "async fn open_follower_adapter\\([\\s\\S]*?if !follower\\.live_at\\(crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*let addr = follower\\.addr\\(\\);\\s*let channel = self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\.await\\?;\\s*if !follower\\.authenticates\\(channel\\.peer\\(\\), crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\)\\s*\\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*self\\.open\\(channel, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\.await"
       }
     },
     {
@@ -262,9 +262,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/cell/src/lifecycle.rs"
-      ],
+      "paths": ["rust/crates/cell/src/dispatch.rs"],
       "require": {
         "a retry sleeps only within its remaining caller budget": "let now = Instant::now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*tokio::time::sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
       }
@@ -317,7 +315,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "segment due seating requires a verified fence for the checked Hot revision": "let selected = match log\\.head\\(\\)\\.await \\{[\\s\\S]*?checked_head\\(&log, &head\\.value\\)\\?;[\\s\\S]*?Head::Hot \\{ segment, writer, \\.\\. \\} if \\*segment == id && head\\.pool == log\\.db\\.pool =>\\s*Some\\(Handed \\{ version: head\\.version\\.0, last_writer: \\*writer \\}\\)[\\s\\S]*?let certificate = match self\\.log\\.maintenance\\.fence\\(&genesis\\)\\.await \\{\\s*Ok\\(certificate\\) => certificate,\\s*Err\\(WriteError::Definite\\(Refusal::NotFound\\)\\) => return Ok\\(unconfirmed\\(\\)\\),[\\s\\S]*?fenced_end\\(self\\.log\\.verifier\\.as_ref\\(\\), &genesis, certificate\\)\\?;[\\s\\S]*?ConfirmedSegmentFence \\{ database: db, predecessor \\}",

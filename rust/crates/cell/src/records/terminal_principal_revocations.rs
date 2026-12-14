@@ -81,7 +81,7 @@ impl ControlRecords {
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
     pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Arc<PrincipalRevocations>> {
-        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+        tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {
             let register = self.revocations();
             let prefix = register.prefix(cell.as_str(), &[])?;
             let keys = scan(&register, &prefix).await?;
@@ -101,7 +101,7 @@ impl ControlRecords {
         &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>,
     ) -> Result<T> {
         let observed = self.terminal_principal_revocations(cell).await?;
-        tokio::time::timeout(crate::control::ACT_TIMEOUT, self.revocation_observations.claim(&observed, use_current))
+        tokio::time::timeout(crate::timing::ACT_TIMEOUT, self.revocation_observations.claim(&observed, use_current))
             .await.map_err(|_| unavailable("The terminal revocation claim exceeded its deadline"))?
     }
 
@@ -109,7 +109,7 @@ impl ControlRecords {
     pub(crate) async fn order_with_terminal_revocations<T, F: Future<Output = Result<T>>>(
         &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<F>,
     ) -> Result<T> {
-        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+        tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {
             let observed = self.terminal_principal_revocations(cell).await?;
             self.revocation_observations.order(&observed, use_current).await
         }).await.map_err(|_| unavailable("The terminal revocation order exceeded its deadline"))?
@@ -203,7 +203,7 @@ mod tests {
                 operation: Some(operation.into()),
                 detail: None,
                 occurrence,
-                fault: CallFault::Delay(crate::control::ACT_TIMEOUT * 2 / 3),
+                fault: CallFault::Delay(crate::timing::ACT_TIMEOUT * 2 / 3),
             })
         });
         let effects = DeterministicEffects::new(Seed(1), plan).unwrap();
@@ -241,7 +241,7 @@ mod tests {
         effects.block_on(async {
             let cell = Cell::new("cell-one");
             let create = async {
-                tokio::time::sleep(crate::control::ACT_TIMEOUT / 3).await;
+                tokio::time::sleep(crate::timing::ACT_TIMEOUT / 3).await;
                 control.revoke_principal(&cell, [1; 32]).await.unwrap()
             };
             let (observed, row) = tokio::join!(control.terminal_principal_revocations(&cell), create);

@@ -10,7 +10,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{lifecycle::DispatchBudget, membership::Membership};
+use crate::{dispatch::DispatchBudget, membership::Membership};
 use crate::peer::{Answer, Dialer, Request, Verdict};
 use rtdb_value::coord::DatabaseId;
 
@@ -48,7 +48,7 @@ impl HandToSuccessor {
         let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now)
             .ok_or_else(|| Anomaly::from_code(
                 crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
@@ -138,7 +138,7 @@ mod tests {
         let database = DatabaseId::from_log_number(0x77);
         let membership = Arc::new(Membership::default());
         let hook = HandToSuccessor::new(network, &old, Arc::clone(&membership), Arc::clone(&wall)).unwrap();
-        let now = crate::wall_millis(wall.as_ref());
+        let now = crate::timing::wall_millis(wall.as_ref());
         let expires = now + 60_000;
         let pool = Pool::new("pool");
         let source = member(&old, "[::1]:1".into(), expires);
@@ -167,7 +167,7 @@ mod tests {
 
     #[tokio::test]
     async fn handoff_and_maintenance_frames_require_the_selected_live_writer() {
-        use crate::{due_runner::MaintenanceWork, registers::Registers};
+        use crate::{due_runner::MaintenanceWork, due_store::DueStore};
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
@@ -182,8 +182,8 @@ mod tests {
         let cell = Cell::new("cell");
         let pool = Pool::new("pool");
         let membership = Membership::default();
-        let records = Registers::in_memory().control_records();
-        let now = crate::wall_millis(wall.as_ref());
+        let records = DueStore::in_memory().control_records();
+        let now = crate::timing::wall_millis(wall.as_ref());
         let cutoff = now + 60_000;
         let good = member(&target, addr.clone(), cutoff + 60_000);
         let wrong = member(&other, addr, cutoff + 60_000);

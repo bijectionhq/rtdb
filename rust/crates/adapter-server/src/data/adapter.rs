@@ -1486,7 +1486,7 @@ mod tests {
 
         use prost::Message as _;
         use crate::protocol::proto::refusal::WriterEpochStale;
-        use rtdb_cell::{registers::Registers, seat::Seat};
+        use rtdb_cell::{due_store::DueStore, seat::Seat};
         use rtdb_typed::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
@@ -1498,10 +1498,10 @@ mod tests {
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
         /// The cell's writer of `DATABASE` at node 1, reading its suspension records from `registers`, and its epoch.
-        async fn writer(cell: &HostedCell, registers: &Registers) -> (Arc<HostedDatabase>, u64, Seat) {
+        async fn writer(cell: &HostedCell, registers: &DueStore) -> (Arc<HostedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.row_deadline_store = Some(registers.shared().objects().clone());
+                ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -1535,7 +1535,7 @@ mod tests {
             use rtdb_trust::{capability::{PoolRoots, PoolSigner, RootSet}, trust_roots::TrustRootFreshness};
             use rtdb_domain::names::{CellName, PoolName};
 
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (_, _, seat) = writer(&cell, &registers).await;
             let signer = PoolSigner::new(1, &[19; 32]);
@@ -1575,7 +1575,7 @@ mod tests {
                 fn now(&self) -> WallTime { WallTime::from_micros(DUE_TICKET_MICROS) }
             }
 
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (_, _, seat) = writer(&cell, &registers).await;
             let signer = PoolSigner::new(1, &[19; 32]);
@@ -1690,7 +1690,7 @@ mod tests {
             use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
             use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName}, submit as typed};
 
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             let (writer, epoch, _seat) = writer(&cell, &registers).await;
             let definition = |name| typed::Mutation::Define(TableDef {
@@ -1984,7 +1984,7 @@ mod tests {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_typed::{submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
+            let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
             let decide = |retry, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
                 let writer = Arc::clone(&writer);
@@ -2124,7 +2124,7 @@ mod tests {
         #[tokio::test]
         async fn a_hosted_count_redeems_its_held_recipe_at_the_exact_cut() {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch, seat) = writer(&cell, &Registers::in_memory()).await;
+            let (writer, epoch, seat) = writer(&cell, &DueStore::in_memory()).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
             let original = typed_read();
@@ -2154,7 +2154,7 @@ mod tests {
         #[tokio::test]
         async fn report_work_adds_only_per_query_work_to_a_live_page() {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
+            let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
             define(&writer).await;
             let read = reading(&writer, epoch).await;
             let plain = Arc::clone(&read).checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap().chunks.next().await.unwrap().unwrap();
@@ -2169,7 +2169,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2191,7 +2191,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2212,7 +2212,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_read_captured_before_its_writer_retires_is_refused_without_a_page() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _seat) = writer(&cell, &registers).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&read()).unwrap()).await.unwrap();
@@ -2227,7 +2227,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_suspend_after_a_scoped_read_captures_its_page_refuses_delivery() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2293,7 +2293,7 @@ mod tests {
             use crate::protocol::ChangeFeedPort;
             use rtdb_typed::{model::{TableDef, TableName}, submit as typed};
 
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
             let watched = TableName::new("app", "rows").unwrap();
@@ -2349,7 +2349,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_protected_feed_admits_every_place_and_checks_the_interests_writer_epoch() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2369,7 +2369,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_chain_an_interest_presents_on_a_listener_admitting_no_chain_is_unauthorized() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2379,7 +2379,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2395,7 +2395,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_successor_fencing_after_a_captured_typed_change_page_refuses_it() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2420,7 +2420,7 @@ mod tests {
             use crate::protocol::ChangeFeedPort;
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let (writer, epoch, _) = writer(&cell, &registers).await;
             let cancellation = CancellationToken::new();
             let table = TableName::new("app", "governed").unwrap();
@@ -2533,7 +2533,7 @@ mod tests {
         /// the min cut it must see; a min cut the follower has not applied is refused, never answered below it.
         #[tokio::test]
         async fn a_followed_read_answers_at_its_min_cut_and_refuses_a_cut_its_follower_has_not_applied() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2560,7 +2560,7 @@ mod tests {
         /// applied is refused, to be retried, never answered at the replica's own head.
         #[tokio::test]
         async fn a_replica_answers_an_exact_read_once_it_has_applied_the_position_and_refuses_one_it_has_not() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, seat) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2588,7 +2588,7 @@ mod tests {
         async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
             use rtdb_typed::{model::TableName, submit as typed};
 
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
@@ -2635,7 +2635,7 @@ mod tests {
         /// A followed replica never answers an uncertified head read, whatever seal evidence it requests.
         #[tokio::test]
         async fn a_followed_replica_refuses_a_head_read() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
@@ -2656,7 +2656,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
-            let registers = Registers::in_memory();
+            let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;

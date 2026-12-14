@@ -17,7 +17,7 @@ use rtdb_format::census::CensusRegister;
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
-use super::restore_points::RestorePoints;
+use crate::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};

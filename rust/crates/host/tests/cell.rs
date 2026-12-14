@@ -44,13 +44,7 @@ async fn head(node: &Node, db: Db) -> Head {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
-    use rtdb_cell::{
-        head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader},
-        lifecycle::DispatchBudget,
-        membership::HomeWriter,
-        peer::Dialer,
-        pool_reads::HomeRoute,
-    };
+    use rtdb_cell::{head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, dispatch::DispatchBudget, membership::HomeWriter, peer::Dialer, pool_reads::HomeRoute};
     use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
     use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
     use rtdb_domain::{cell::CellRange};
@@ -98,7 +92,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
-    use rtdb_cell::{lifecycle::DispatchBudget, membership::HomeWriter, peer, peer_protocol, pool_reads::HomeRoute};
+    use rtdb_cell::{dispatch::DispatchBudget, membership::HomeWriter, peer, peer_protocol, pool_reads::HomeRoute};
     use rtdb_identity::{NodeIdentity, PeerPolicy};
     use rtdb_net::{NetStream, TcpNetwork, dial_name};
     use rtdb_value::{coord::DatabaseId, error::Result};
@@ -426,7 +420,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 }
 
 async fn rewind_fork_floor(move_pools: bool) {
-    use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
+    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -582,7 +576,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 }
 
 async fn rewind_loss_floor(move_pools: bool) {
-    use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
+    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -1029,7 +1023,7 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
-    use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
+    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
@@ -1154,7 +1148,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before handoff")]).await.unwrap();
-    let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let log = second.log().database(db.0);
     let before = log.observe_head().await.unwrap();
@@ -1182,7 +1176,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
     use rtdb_cell::due_queue::{SegmentSubject, SubjectMember};
-    use rtdb_cell::due_runner::{FireOutcome, SegmentDuePayload};
+    use rtdb_cell::{due_runner::FireOutcome, node_dues::SegmentDuePayload};
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -1199,7 +1193,7 @@ async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
     };
     let payload = serde_json::to_vec(&SegmentDuePayload { segment_id: segment.id.0, subject }).unwrap();
     let due = DuePurpose::Fence { segment: payload, at_micros: 0 };
-    let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let runner = second.agent().due_runner();
     assert_eq!(runner.fire_purpose(db, &due).await.unwrap(), FireOutcome::Done);
@@ -2566,7 +2560,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let (successor, _) = node.fork(parked, "successor", Some(at.position), None).await.unwrap();
     let outcome = seal_terminal(&node, parked, successor, at, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == parked));
-    let records = node.registers().shared().terminals();
+    let records = node.registers().directory().shared().terminals();
     let cell_name = rtdb_store::register::Cell::new(support::CELL);
     assert!(matches!(head(&node, parked).await, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
     assert!(records.terminal(&cell_name, parked).await.unwrap().is_none());

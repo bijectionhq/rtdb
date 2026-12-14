@@ -161,7 +161,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_evidence.rs"
+        "rust/crates/cell/src/floor_evidence.rs"
       ],
       "require": {
         "Heads resolves its positive floor by version": "let boundary = exact_floor_frame\\(&VerifiedFloorFrames,\\s*log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);"

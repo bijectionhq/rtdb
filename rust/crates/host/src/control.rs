@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell::control::{ACT_TIMEOUT, ControlHandler, ControlPlane};
+use rtdb_cell::{timing::ACT_TIMEOUT, control::{ControlHandler, ControlPlane}};
 use rtdb_cell::membership::{
     MembershipClient,
     agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},

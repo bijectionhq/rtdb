@@ -16,7 +16,7 @@ use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::lifecycle::restore_points::RestoreMark;
+use crate::restore_points::RestoreMark;
 
 use super::*;
 
@@ -314,7 +314,7 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, due.db);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, pool, due.db);
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
@@ -376,7 +376,7 @@ impl HeadAccess {
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &reader.opener.settings().memory, &reader.pool, holder);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.opener.settings().memory, &reader.pool, holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
         read.handle.require_current_family(&InflightBasis::of(&head)).await?;
@@ -482,7 +482,7 @@ impl PendingDuesRead<'_> {
         let list = |row| FiredRowDue { db: Db(database), writer_epoch, owner: HOME_OWNER, row };
         let mut rows = Vec::new();
         if let Some(roots) = home_roots {
-            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, Db(database));
+            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(database));
             let mut fired_after = start_after.clone();
             while rows.len() <= limit {
                 let mut scanned = Vec::new();

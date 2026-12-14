@@ -657,7 +657,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell:
     }
 
     rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
+        rtdb_cell::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
 
@@ -691,7 +691,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let database = DatabaseId(*db.0.as_bytes());
     let pool = Pool::new("pool");
     let cell = CellId::new("cell");
-    let registers = rtdb_cell::registers::Registers::in_memory();
+    let registers = rtdb_cell::due_store::DueStore::in_memory();
     let records = registers.control_records();
     use rtdb_cell::records::{NameRecord, NamedRecord};
     let birth = NamedRecord {
@@ -1297,7 +1297,7 @@ mod pool_desk {
 
     #[async_trait::async_trait]
     impl ActDispatcher for AnsweringPool {
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
             self.acts.lock().unwrap().push(act.clone());
             match act {
                 LifecycleAct::Create { name, db, .. } => {
@@ -1309,7 +1309,7 @@ mod pool_desk {
             }
         }
 
-        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::lifecycle::DispatchBudget) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
                 LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
                 other => panic!("unexpected read: {other:?}"),
@@ -1837,7 +1837,7 @@ mod writer_scope {
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
     use rtdb_database::attached::AttachmentAt;
     use rtdb_session::serving::Attachment;
-    use rtdb_cell::registers::{Registers};
+    use rtdb_cell::due_store::DueStore;
     use crate::fixtures::hosted_cell::HostedCell;
     use rtdb_value::timestamp::Timestamp;
     use crate::fixtures::suspension;
@@ -1845,7 +1845,7 @@ mod writer_scope {
 
     const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
-    async fn start(cell: &HostedCell, registers: &Registers) -> (Running, u64, Arc<Attachment>, Seat) {
+    async fn start(cell: &HostedCell, registers: &DueStore) -> (Running, u64, Arc<Attachment>, Seat) {
         let running = Running::start_with_data(
             Some("secret"),
             FlightTransport::default(),
@@ -1856,7 +1856,7 @@ mod writer_scope {
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(
             cell.storage().reattached(|ports| {
-                ports.row_deadline_store = Some(registers.shared().objects().clone());
+                ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }),
         );
@@ -2289,11 +2289,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension() {
         let running = start().await;
-        let registers = rtdb_cell::registers::Registers::in_memory();
+        let registers = rtdb_cell::due_store::DueStore::in_memory();
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -2590,7 +2590,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }));
         let registers = crate::fixtures::cell::registers();
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), Pool::new("pool"), "reaction-test"));
         })).with_scoped_heads();
         logs.create(DATABASE).await.unwrap();
@@ -2762,7 +2762,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let registers = crate::fixtures::cell::registers();
         let stock = StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }).with_reservation_limits(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());

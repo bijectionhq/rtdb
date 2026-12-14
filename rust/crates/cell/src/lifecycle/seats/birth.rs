@@ -61,7 +61,7 @@ impl Seats {
             basis => {
                 let registered = self.registered_fork_image(db, &root, &basis).await?;
                 let folded = self.fold_fork_birth(&registered).await?;
-                crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
+                crate::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
                     .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
                 let deadlines = self.fork_reaction_roots(&registered, &folded).await?;
                 let image = registered.image();

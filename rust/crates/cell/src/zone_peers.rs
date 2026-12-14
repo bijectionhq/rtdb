@@ -68,14 +68,14 @@ impl RosterPeers {
     }
 
     pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {
-        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, crate::wall_millis(self.wall.as_ref()))
+        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, crate::timing::wall_millis(self.wall.as_ref()))
     }
 }
 
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<NodeId> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
-            snapshot.cache_peers(&self.zone, crate::wall_millis(self.wall.as_ref()))
+            snapshot.cache_peers(&self.zone, crate::timing::wall_millis(self.wall.as_ref()))
         })
     }
 }

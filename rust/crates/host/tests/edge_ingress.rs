@@ -7,18 +7,18 @@ use std::time::Duration;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_cell::registers::Registers;
+use rtdb_cell::due_store::DueStore;
 use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use tokio_util::sync::CancellationToken;
 
-struct Cluster { registers: Registers, cell: Cell, db: Db }
+struct Cluster { registers: DueStore, cell: Cell, db: Db }
 
 impl Cluster {
     async fn new() -> Self {
-        let cluster = Self { registers: Registers::in_memory(), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
+        let cluster = Self { registers: DueStore::in_memory(), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
         cluster.bind("pool-a").await;
         cluster
     }
@@ -53,11 +53,11 @@ impl Cluster {
     async fn ingress(&self, network: Arc<dyn Network>, node_client_port: u16) -> Arc<Splice> {
         let wall = rtdb_effects::system::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
-        let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
+        let routes = CellRouter::new(self.registers.directory().clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), self.cell.as_str(), authority.trust(), &wall).unwrap();
         routes.membership().refresh_node(
-            &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
+            self.registers.directory(), &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
         ).await.unwrap();
         Splice::new(network, Arc::new(routes), options).unwrap()
@@ -229,7 +229,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         rtdb_net::errors::MEMBER_IPV4,
     );
     assert_eq!(
-        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell::control::ACT_TIMEOUT)
+        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell::timing::ACT_TIMEOUT)
             .await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );

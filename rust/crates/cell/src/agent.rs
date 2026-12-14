@@ -23,25 +23,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    databases::{MemberWorkers, WriterDatabases},
-    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
-    lifecycle::{
-        DispatchBudget, Timing,
-        acts::LifecycleActs,
-        node_heads::NodeHeads,
-        pool_heads::PoolHeads,
-        seats::{Seats, SeatsParts},
-    },
-    membership::{
-        self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer,
-        agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
-    },
-    peer::NodeRef,
-    rank::MemberKey,
-    records::MemberRole,
-    registers::{Registers, ring_position},
-};
+use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts}, dispatch::DispatchBudget, lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}}, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState}}, peer::NodeRef, rank::MemberKey, records::MemberRole, due_store::DueStore, registers::ring_position};
 use rtdb_maintenance::jobs::JobDispatcher;
 
 use admission::AdmissionOptions;
@@ -99,7 +81,7 @@ pub(super) struct NodePresence {
     node: MemberNode,
     rank_id: String,
     membership: Arc<Membership>,
-    registers: Registers,
+    registers: DueStore,
     domain: Domain,
     agent: Arc<MembershipAgent>,
     drain: Arc<NodeDisplacedDrain>,
@@ -110,7 +92,7 @@ pub(super) struct NodePresence {
 impl NodePresence {
     pub(super) fn new(
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
-        registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
+        registers: DueStore, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
         append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<crate::membership::agent::ObserveReadPlacement>>,
         schemas: rtdb_history::admission::AdvertisedSchemas,
@@ -265,7 +247,7 @@ impl NodePresence {
             loop {
                 ticks.tick().await;
                 if let Err(error) = self.membership.refresh_node(
-                    &self.registers, client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
+                    self.registers.directory(), client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
                 ).await {
                     tracing::warn!(code = %error.code, pool = %self.pool, "Could not refresh pool membership");
                 }
@@ -332,7 +314,7 @@ pub struct AgentParts {
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: NodeIdentity,
-    pub registers: Registers,
+    pub registers: DueStore,
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     pub attachments: Arc<dyn LocalAttachments>,
@@ -358,7 +340,7 @@ impl Agent {
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.
         let register_disposal = Arc::new(ControlRegisterDisposal::new(
-            registers.clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
+            registers.directory().clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
         ));
         let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone(), &wall)?;
         let log = logs.pools.of(&pool).await?;
@@ -372,7 +354,7 @@ impl Agent {
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX).with_attachments(Arc::clone(&attachments)));
         let route_control = Arc::new(crate::control::ControlLifecycleClient::new(
             registers.control_records(),
-            crate::peer::Dialer::new(network.clone(), identity.clone(), crate::control::ACT_TIMEOUT, Arc::clone(&wall))?,
+            crate::peer::Dialer::new(network.clone(), identity.clone(), crate::timing::ACT_TIMEOUT, Arc::clone(&wall))?,
             Arc::clone(&wall),
         ));
         let residency = Arc::new_cyclic(|me| {
@@ -502,7 +484,7 @@ mod tests {
     async fn member_identity_stays_on_its_cache_ring_and_publishes_conditionally() {
         let mut options = AgentOptions::default();
         options.cache = Some("cache-life".into());
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),

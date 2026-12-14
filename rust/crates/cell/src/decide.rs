@@ -19,24 +19,9 @@ use logkeeper_contract::{
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
-use crate::pool_of;
+use crate::outcome::Outcome;
 
-/// What a lifecycle request answers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    /// Nothing is left for this request.
-    Done,
-    /// A new database (create, fork, a declared loss's successor) now exists and its name binds it.
-    Created { db: Db },
-    /// This node writes `db` now.
-    Writing { db: Db },
-    /// `writer` writes the database: send the request there.
-    Redirect { writer: KeyDigest },
-    /// The name or database lives in another pool.
-    Elsewhere { pool: Pool },
-    /// The database ended (dropped, or its name no longer binds one).
-    Gone,
-}
+pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
 /// Non-zero declared-loss quiet window derived from required keeper limits (Pass C §3.2, I05-06).
 ///

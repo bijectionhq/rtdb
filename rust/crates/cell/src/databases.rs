@@ -12,7 +12,7 @@ use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 use crate::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};
@@ -54,36 +54,36 @@ pub fn writer_databases(
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
 /// - they honour the census read fence the control records serve.
 pub fn pool_ports(
-    registers: &Registers, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
+    registers: &DueStore, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
     lease: Arc<dyn LeaseClock>,
 ) -> PoolPorts {
     PoolPorts {
         due_reporter: Some(crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str())),
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            registers.shared().clone(), domain.as_str().to_owned(), lease,
+            registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
         census_fence_reader: Some(Arc::new(registers.control_records())),
         reservation_limits: Some(Arc::new(registers.control_records())),
-        row_deadline_store: Some(registers.shared().objects().clone()),
-        fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.shared().objects().clone()))),
+        row_deadline_store: Some(registers.directory().shared().objects().clone()),
+        fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.directory().shared().objects().clone()))),
         principal_revocations: Some(Arc::new(registers.control_records())),
     }
 }
 
 /// The cell's terminal decisions, as its domain's collection asks whether one retains a database's root.
-pub fn terminal_retention(registers: &Registers, cell: Cell) -> Arc<dyn crate::erasure_bridge::TerminalRetentionReader> {
+pub fn terminal_retention(registers: &DueStore, cell: Cell) -> Arc<dyn crate::erasure_bridge::TerminalRetentionReader> {
     Arc::new(CellTerminalRetentionReader { registers: registers.clone(), cell })
 }
 
 struct CellTerminalRetentionReader {
-    registers: Registers,
+    registers: DueStore,
     cell: Cell,
 }
 
 #[async_trait::async_trait]
 impl crate::erasure_bridge::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
-        Ok(self.registers.shared().terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
+        Ok(self.registers.directory().shared().terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()
                 && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }
@@ -142,12 +142,12 @@ impl MemberWorkers {
     }
 
     fn worker_peers(&self) -> Vec<WorkerPeer> {
-        self.membership.resolve_workers(&self.dialer.scope(), crate::wall_millis(self.wall.as_ref()))
+        self.membership.resolve_workers(&self.dialer.scope(), crate::timing::wall_millis(self.wall.as_ref()))
     }
 
     async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest) -> Result<JobReply> {
         let mut channel = self.dialer.open(worker.target()).await.map_err(worker_unreachable)?;
-        if !self.membership.still_routes_worker(worker, crate::wall_millis(self.wall.as_ref())) {
+        if !self.membership.still_routes_worker(worker, crate::timing::wall_millis(self.wall.as_ref())) {
             return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
         }
         let reply = request_job(&mut channel, request).await;

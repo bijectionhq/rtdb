@@ -5,7 +5,7 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{lifecycle::{DispatchBudget, dispatch_unavailable}, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
@@ -120,7 +120,7 @@ impl Mover {
     ) -> Option<rtdb_net::NetStream> {
         let scope = self.followers.identity().scope();
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         for follower in self.presence.membership().resolve_followers(&scope, &key, now, width, ticket) {
             match self.followers.open_follower_adapter(&follower, proof, remote).await {
                 Ok(stream) => return Some(stream),
@@ -165,15 +165,15 @@ impl Mover {
         };
         if !owed { return Ok(FireOutcome::Done); }
         if matches!(work, MaintenanceWork::ExpireIndex(_)) { return Ok(FireOutcome::NotYet); }
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let delay = i64::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(i64::MAX);
         Ok(FireOutcome::Later { at: now.saturating_add(delay) })
     }
 
     pub(crate) async fn scope_job_at_home(
         &self, db: Db, due: &crate::due::ScopeJobDue,
-    ) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
-        use crate::due_runner::node_executor::HoldCloseOutcome;
+    ) -> Result<crate::node_dues::HoldCloseOutcome> {
+        use crate::node_dues::HoldCloseOutcome;
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
         match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
@@ -186,9 +186,9 @@ impl Mover {
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
         &self, db: Db, due: &crate::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
-    ) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
+    ) -> Result<crate::node_dues::HoldCloseOutcome> {
         let seats = self.residency.seats();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         let marker = crate::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
             return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
@@ -206,7 +206,7 @@ impl Mover {
         &self, db: Db, work: &crate::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<bool> {
         let seats = self.residency.seats();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
             return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
@@ -240,7 +240,7 @@ impl Mover {
     fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 

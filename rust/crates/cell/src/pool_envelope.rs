@@ -16,32 +16,6 @@ use serde::{Deserialize, Serialize};
 use crate::records::CensusCoverage;
 use crate::membership::{Membership, PoolView};
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct PoolClass(String);
-
-impl PoolClass {
-    pub fn parse(class: &str) -> Result<Self> { Self::try_from(class.to_owned()) }
-
-    pub fn as_str(&self) -> &str { &self.0 }
-}
-
-impl TryFrom<String> for PoolClass {
-    type Error = rtdb_value::error::Anomaly;
-
-    fn try_from(class: String) -> Result<Self> {
-        rtdb_store::register::check_component(&class)?;
-        if class.len() > 64 {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CONFIGURATION, "A pool class is at most 64 bytes"));
-        }
-        Ok(Self(class))
-    }
-}
-
-impl From<PoolClass> for String {
-    fn from(class: PoolClass) -> Self { class.0 }
-}
-
 /// Protects room for rising load while distributing births across the eligible pools.
 const ADMISSION_FREE_SHARE: f64 = 0.15;
 
@@ -202,7 +176,7 @@ impl PoolEnvelopeSource {
     /// The pool's envelope from a fresh, complete publication.
     pub fn read(&self) -> Option<PoolEnvelope> {
         let view = self.membership.pool(&self.pool)?;
-        let now = crate::wall_millis(self.wall.as_ref());
+        let now = crate::timing::wall_millis(self.wall.as_ref());
         if !view.is_fresh(now) || !view.coverage().is_complete() {
             return None;
         }
@@ -359,7 +333,7 @@ mod tests {
         let source = PoolEnvelopeSource::new(pool.clone(), limits, Arc::clone(&membership), Arc::clone(&wall));
         assert_eq!(source.read(), None);
 
-        let now = crate::wall_millis(wall.as_ref());
+        let now = crate::timing::wall_millis(wall.as_ref());
         membership.replace(&pool, None, Some(PoolView::published(3, now, now + 60_000, vec![node("a", now + 60_000, 0.5, false)])));
         let envelope = source.read().unwrap();
         assert_eq!(envelope.pool, pool);

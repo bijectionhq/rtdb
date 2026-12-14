@@ -55,7 +55,7 @@ mod restore;
 mod wake;
 use super::acts::{Handed, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::{MoveFence, MoveStep};
-use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
+use crate::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, Place, Reseal};
@@ -65,7 +65,7 @@ use crate::fresh::FreshProbes;
 use crate::records::{
     ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
-use crate::registers::Registers;
+use crate::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, TenancyState};
 use crate::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
 
@@ -212,7 +212,7 @@ pub struct SeatsParts {
     pub me: KeyDigest,
     pub own: PoolLog,
     pub databases: Arc<dyn WriterDatabases>,
-    pub registers: Registers,
+    pub registers: DueStore,
     pub residency: Arc<Residency>,
 }
 
@@ -224,7 +224,7 @@ pub struct Seats {
     me: KeyDigest,
     own: PoolLog,
     databases: Arc<dyn WriterDatabases>,
-    registers: Registers,
+    registers: DueStore,
     records: ControlRecords,
     residency: Arc<Residency>,
     fresh: FreshProbes,
@@ -246,7 +246,7 @@ impl Seats {
 
     pub fn pool_log(&self) -> &PoolLog { &self.own }
 
-    pub fn registers(&self) -> &Registers { &self.registers }
+    pub fn registers(&self) -> &DueStore { &self.registers }
 
     pub(crate) fn opener(&self) -> &rtdb_writer::DatabaseOpener { self.databases.opener() }
 
@@ -416,7 +416,7 @@ pub(crate) fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<Writ
 
 /// Keeps the fence-backed checkpoint before a park drops its segment or a terminal decision replaces the parked head.
 pub(crate) async fn keep_parked_fence(
-    registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64,
+    registers: &DueStore, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64,
 ) -> Result<()> {
     let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = &head.value else { return Ok(()) };
     let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
@@ -428,7 +428,7 @@ pub(crate) async fn keep_parked_fence(
     keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
 }
 
-pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
+pub(crate) async fn keep_parked_seal(registers: &DueStore, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
     match registers.control_records().keep_parked_seal(cell, db, kept).await? {
         CasOutcome::Applied(_) => Ok(()),
         CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::PARKED_SEAL_MOVED, format!("{db}'s parked seal moved; park again"))),

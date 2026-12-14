@@ -13,8 +13,8 @@
 //!
 //! It NEVER reads or seals a database head.
 
-use super::extension::ExtensionPayload;
-use super::DispatchBudget;
+use crate::extension::ExtensionPayload;
+use crate::dispatch::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -735,7 +735,7 @@ pub struct HeadView {
 pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
-    RestorePoints(super::restore_points::RestorePoints),
+    RestorePoints(crate::restore_points::RestorePoints),
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
     ForkTime { lo_micros: i64, hi_micros: i64 },

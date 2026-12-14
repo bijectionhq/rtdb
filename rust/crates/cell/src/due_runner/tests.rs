@@ -38,8 +38,8 @@ impl ShardOwnership for Owner {
     fn owns(&self, _rank_key: &str, _now: Millis) -> bool { *self.0.lock() }
 }
 
-fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (Registers, DueRunner) {
-    let registers = Registers::in_memory();
+fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (DueStore, DueRunner) {
+    let registers = DueStore::in_memory();
     let runner = DueRunner::new(DueRunnerParts {
         pool: Pool::new("p"),
         node: NodeId::new("n"),
@@ -53,7 +53,7 @@ fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owne
     (registers, runner)
 }
 
-fn runner(exec: Arc<MockExecutor>) -> (Registers, DueRunner) {
+fn runner(exec: Arc<MockExecutor>) -> (DueStore, DueRunner) {
     runner_with(exec, DueRunnerConfig::default(), Arc::new(Owner(Mutex::new(true))))
 }
 
@@ -276,8 +276,8 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(home.prefix(), bucket);
     row_deadlines::arm(&registers, &pool, issuer, &row, "n").await.unwrap();
 
-    let restarted = Registers::new(registers.shared().objects().space().clone());
-    let store = restarted.shared().objects();
+    let restarted = DueStore::new(registers.directory().shared().objects().space().clone());
+    let store = restarted.directory().shared().objects();
     let prefix = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[bucket.as_str()]).unwrap().into_string();
     let keys = store.list(&prefix, None, 3).await.unwrap();
     assert_eq!(keys.len(), 2);
@@ -375,7 +375,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
     let successor = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop()
         .expect("a dropped fire leaves its claim's successor queued");
     let ceiling = i64::try_from(DueRunnerConfig::default().escalation_ceiling.as_millis()).unwrap();
-    let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = crate::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
     let rebuilt = registers.timers().rebuild(&Pool::new("p"), &successor.prefix()).await.unwrap();
     let next = rebuilt.into_iter().find(|work| work.marker == successor).expect("the next owner reconciles it from its shard");
@@ -620,7 +620,7 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
     assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
 }
 
-async fn fired_once(registers: &Registers, runner: &DueRunner, marker: &DueMarker) -> DueMarker {
+async fn fired_once(registers: &DueStore, runner: &DueRunner, marker: &DueMarker) -> DueMarker {
     let work = registers.timers().due(&marker.pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().into_iter()
         .find(|work| work.marker == *marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
@@ -678,7 +678,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(95));
-    let wanted = crate::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
+    let wanted = crate::timing::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
     *exec.outcome.lock() = FireOutcome::Later { at: wanted };
     let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
     registers.timers().arm(&marker, "n").await.unwrap();
@@ -691,7 +691,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     let ceiling = millis(DueRunnerConfig::default().escalation_ceiling);
     for waiting in [FireOutcome::Deferred, FireOutcome::NotYet, FireOutcome::NotYet] {
         *exec.outcome.lock() = waiting;
-        let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+        let before = crate::timing::wall_millis(rtdb_effects::system::wall().as_ref());
         marker = fired_once(&registers, &runner, &marker).await;
         assert!(marker.at >= before + ceiling, "a deferred or not-yet item is re-checked at the ceiling");
         assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
@@ -711,7 +711,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     let db = Db(Uuid::from_u128(96));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "n").await.unwrap();
-    let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    let before = crate::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let rerouted = fired_once(&registers, &runner, &marker).await;
     assert_eq!(exec.disposals.lock().len(), 1);
     assert!(rerouted.at >= before + millis(BUCKET_REVIEW_EVERY));
@@ -747,7 +747,7 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
     let held = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     assert_eq!(held.len(), 1);
     assert!(held[0].at > first.at, "the claim was renewed past its first lapse");
-    let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+    let now = crate::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(held[0].at > now, "a renewed claim never comes due while its act runs");
     let crate::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
         panic!("the renewed successor keeps its claim");

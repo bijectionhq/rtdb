@@ -8,8 +8,8 @@ use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
-use crate::lifecycle::restore_points::RestorePoints;
-use crate::lifecycle::extension::ExtensionPayload;
+use crate::restore_points::RestorePoints;
+use crate::extension::ExtensionPayload;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,7 +213,7 @@ mod tests {
         assert!(serde_json::from_value::<Request>(retired).is_err(), "a rebuild never names a bare namespace");
     }
 
-    use crate::lifecycle::restore_points::{ReadableFloor, RestorableRange};
+    use crate::restore_points::{ReadableFloor, RestorableRange};
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {

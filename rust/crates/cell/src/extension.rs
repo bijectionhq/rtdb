@@ -18,7 +18,7 @@ impl ExtensionPayload {
         Self { family: family.into(), payload }
     }
 
-    pub(super) fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }
+    pub(crate) fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }
 
     pub(crate) fn family(&self) -> &str { &self.family }
 }

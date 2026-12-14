@@ -40,7 +40,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await"
+        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let channel = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(channel\\.peer\\(\\), crate::timing::wall_millis\\(self\\.wall\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(channel, addr, request\\)\\)\\.await"
       }
     },
     {
@@ -237,7 +237,7 @@
       ],
       "require": {
         "a named writer's advertisement key comes only from its verified writer binding (PC-D37 N1)": "let logkeeper_contract::Head::Hot \\{ segment, writer, genesis \\} = &head\\.value else \\{ return None \\};\\s*if head\\.pool != log\\.db\\.pool \\|\\| genesis\\.db != log\\.db \\|\\| genesis\\.writer != \\*writer\\s*\\|\\| !genesis\\.verify_writer_binding\\(log\\.verifier\\.as_ref\\(\\)\\)\\s*\\{\\s*return None;\\s*\\}\\s*let node = names::NodeId::new\\(uuid::Uuid::from_u128\\(genesis\\.writer_node\\.0\\)\\)\\.ok\\(\\)\\?;",
-        "a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)": "let settle_by = deadline\\.min\\(issued \\+ crate::records::MEMBER_READ_WITHIN\\);\\s*if issued >= settle_by \\{ return NamedWriter::Unknown; \\}\\s*let read_start = crate::wall_millis\\(wall\\);\\s*let read = tokio::time::timeout_at\\(settle_by, records\\.read_member_settled\\(pool, &subject\\.node\\)\\)\\.await;\\s*if tokio::time::Instant::now\\(\\) >= settle_by \\{ return NamedWriter::Unknown; \\}",
+        "a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)": "let settle_by = deadline\\.min\\(issued \\+ crate::records::MEMBER_READ_WITHIN\\);\\s*if issued >= settle_by \\{ return NamedWriter::Unknown; \\}\\s*let read_start = crate::timing::wall_millis\\(wall\\);\\s*let read = tokio::time::timeout_at\\(settle_by, records\\.read_member_settled\\(pool, &subject\\.node\\)\\)\\.await;\\s*if tokio::time::Instant::now\\(\\) >= settle_by \\{ return NamedWriter::Unknown; \\}",
         "a matching lease live at read start defeats the negative and an unsettled read is unknown (PC-D37 R1)": "Some\\(key\\) if key == subject\\.writer && record\\.expires_at_millis > read_start => return NamedWriter::Live,\\s*Some\\(key\\) if key == subject\\.writer => ExactNegative::Expired,\\s*_ => ExactNegative::OtherWriter,\\s*\\},\\s*Ok\\(Err\\(_\\)\\) \\| Err\\(_\\) => return NamedWriter::Unknown,"
       },
       "forbid": {
@@ -277,7 +277,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
         "the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)": "NamedWriter::Absent\\(absence\\) => \\{\\s*absence\\.trace_nomination\\(\\);\\s*AwakeStanding::Act\\(AwakeAct::Wake\\(WakeBasis::Absent\\(absence\\)\\)\\)\\s*\\}\\s*NamedWriter::Unknown => AwakeStanding::ProveFence,[\\s\\S]*?HeadFireState::Hot => match self\\.awake_basis\\(db\\)\\.await\\? \\{\\s*None => Ok\\(FireOutcome::NotYet\\),\\s*Some\\(AwakeAct::Wake\\(basis\\)\\) => Ok\\(woken\\(self\\.acts\\.wake\\(db, basis, SeatKind::Serving\\)\\.await\\?\\)\\),",

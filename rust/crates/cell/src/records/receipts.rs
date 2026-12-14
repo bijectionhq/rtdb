@@ -120,7 +120,7 @@ pub enum LifecycleOutcome {
         code: String,
         message: String,
     },
-    Extension(crate::lifecycle::extension::ExtensionPayload),
+    Extension(crate::extension::ExtensionPayload),
 }
 
 impl LifecycleOutcome {

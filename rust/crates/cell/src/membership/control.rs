@@ -52,7 +52,7 @@ impl Membership {
         records: &ControlRecords, wall: &dyn WallClock, query: ControlQuery<'_>,
     ) -> Result<Vec<ControlMember>> {
         let Some(roster) = records.read_control_roster().await? else { return Ok(Vec::new()); };
-        let now = crate::wall_millis(wall);
+        let now = crate::timing::wall_millis(wall);
         let live: Vec<_> = roster.value.live(now)
             .map(|member| ControlMember { member, roster_revision: roster.tag.clone() })
             .collect();
