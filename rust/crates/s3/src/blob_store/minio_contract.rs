@@ -1,18 +1,24 @@
-use std::{env, fs, net::Ipv4Addr, num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{env, fs, net::Ipv4Addr, num::NonZeroUsize, sync::Arc};
 
-use aws_sdk_s3::types::{
-    AbortIncompleteMultipartUpload, BucketLifecycleConfiguration, BucketLocationConstraint,
-    CreateBucketConfiguration, ExpirationStatus, LifecycleRule, LifecycleRuleFilter,
+use aws_sdk_s3::{
+    Client,
+    types::{
+        AbortIncompleteMultipartUpload, BucketLifecycleConfiguration, BucketLocationConstraint,
+        BucketVersioningStatus, CreateBucketConfiguration, ExpirationStatus, LifecycleRule,
+        LifecycleRuleFilter, ObjectLockEnabled,
+    },
 };
-use rtdb_blob::{Holds, IoRegion, Versioning, contract};
+use logkeeper_net::S3Objects;
+use rtdb_blob::{IoRegion, NamespaceId, contract, error::Error};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::TcpNetwork;
 use rtdb_outbound::{
     AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors,
 };
-use url::Host;
+use rtdb_value::position::S3ObjectNamespace;
+use url::{Host, Url};
 
-use super::{build_sdk_client, describe_sdk_error, open_probed, validate_endpoint};
+use super::{S3BlobStore, build_sdk_client, describe_sdk_error, open_probed, validate_endpoint};
 use crate::{
     S3Config,
     credential_port::{S3Credential, S3CredentialPort},
@@ -31,9 +37,15 @@ fn required_env(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("set {name} to a UTF-8 value for the MinIO test"))
 }
 
-#[tokio::test]
-#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
-async fn blob_store_contract_over_minio() {
+struct MinioBucket {
+    config: S3Config,
+    endpoint: Url,
+    http: AwsHttpClient,
+    credentials: Arc<dyn S3CredentialPort>,
+    client: Client,
+}
+
+async fn create_minio_bucket() -> MinioBucket {
     let region = required_env("RTDB_MINIO_REGION");
     let mut config = S3Config::new(required_env("RTDB_MINIO_BUCKET"));
     config.region = Some(region.clone());
@@ -93,6 +105,27 @@ async fn blob_store_contract_over_minio() {
         .await
         .unwrap_or_else(|error| panic!("CreateBucket failed: {}", describe_sdk_error(&error)));
 
+    MinioBucket {
+        config,
+        endpoint,
+        http,
+        credentials,
+        client,
+    }
+}
+
+/// MinIO does not support the `AbortIncompleteMultipartUpload` lifecycle action required at open.
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn blob_store_contract_over_minio() {
+    let MinioBucket {
+        config,
+        http,
+        credentials,
+        client,
+        ..
+    } = create_minio_bucket().await;
+
     let lifecycle = BucketLifecycleConfiguration::builder()
         .rules(
             LifecycleRule::builder()
@@ -120,18 +153,89 @@ async fn blob_store_contract_over_minio() {
         eprintln!("PutBucketLifecycleConfiguration failed: {error}");
     }
 
-    let (store, profile) = open_probed(&config, http, credentials, IoRegion::new())
-        .await
-        .unwrap_or_else(|error| panic!("RTDB S3 open failed: {error}"));
-    assert_eq!(store.s3_namespace.region.as_deref(), Some(region.as_str()));
-    eprintln!("HeadBucket passed with region {region}");
-    assert!(matches!(profile.versioning, Versioning::Versioned(_)));
-    eprintln!("GetBucketVersioning passed with versioning enabled");
-    assert!(matches!(profile.holds, Holds::Retention(_)));
-    eprintln!("GetObjectLockConfiguration passed with object lock enabled");
-    assert_eq!(profile.stage_expiry.max_age, Duration::from_secs(86_400));
-    eprintln!("GetBucketLifecycleConfiguration passed with a one-day multipart abort rule");
-    lifecycle_setup.expect("PutBucketLifecycleConfiguration must succeed");
+    let Err(error) = open_probed(&config, http, credentials, IoRegion::new()).await else {
+        panic!("RTDB S3 open unexpectedly accepted the MinIO bucket");
+    };
+    let Error::ProbeRefused { provider, reason } = error else {
+        panic!("RTDB S3 open returned an unexpected error: {error}");
+    };
+    assert_eq!(provider, "s3");
+    assert!(
+        reason.contains("AbortIncompleteMultipartUpload"),
+        "{reason}"
+    );
+    eprintln!("RTDB S3 open refused MinIO as expected: {reason}");
+}
 
-    contract::exercise(store.as_ref(), "blob-contract").await;
+/// Runs the BlobStore contract while skipping probe 4, the multipart-abort lifecycle check.
+/// Production `open` still refuses a MinIO bucket without the required lifecycle action.
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
+    let MinioBucket {
+        config,
+        endpoint,
+        client,
+        ..
+    } = create_minio_bucket().await;
+
+    let head = client
+        .head_bucket()
+        .bucket(&config.bucket)
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("HeadBucket failed: {}", describe_sdk_error(&error)));
+    let configured_region = config.region.as_deref().unwrap();
+    let region = head
+        .bucket_region()
+        .filter(|region| !region.is_empty())
+        .unwrap_or(configured_region);
+    assert_eq!(region, configured_region);
+    eprintln!("HeadBucket passed with region {region}");
+
+    let versioning = client
+        .get_bucket_versioning()
+        .bucket(&config.bucket)
+        .send()
+        .await
+        .unwrap_or_else(|error| {
+            panic!("GetBucketVersioning failed: {}", describe_sdk_error(&error))
+        });
+    assert_eq!(versioning.status(), Some(&BucketVersioningStatus::Enabled));
+    eprintln!("GetBucketVersioning passed with versioning enabled");
+
+    let object_lock = client
+        .get_object_lock_configuration()
+        .bucket(&config.bucket)
+        .send()
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
+                "GetObjectLockConfiguration failed: {}",
+                describe_sdk_error(&error)
+            )
+        });
+    assert_eq!(
+        object_lock
+            .object_lock_configuration()
+            .and_then(|configuration| configuration.object_lock_enabled()),
+        Some(&ObjectLockEnabled::Enabled)
+    );
+    eprintln!("GetObjectLockConfiguration passed with object lock enabled");
+
+    let bucket = config.bucket;
+    let store = S3BlobStore {
+        objects: S3Objects::new(client.clone(), &bucket),
+        client,
+        prefix: None,
+        namespace: NamespaceId::from_probe(format!("s3:{endpoint}:{region}:{bucket}")),
+        s3_namespace: S3ObjectNamespace {
+            bucket: bucket.clone(),
+            endpoint: Some(endpoint.to_string()),
+            region: Some(region.to_owned()),
+        },
+        bucket,
+        io: IoRegion::new(),
+    };
+    contract::exercise(&store, "blob-contract").await;
 }

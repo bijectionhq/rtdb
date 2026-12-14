@@ -55,7 +55,6 @@ RTDB_MINIO_ENDPOINT="https://$address"
 RTDB_MINIO_CA_CERT="$work/ca.pem"
 RTDB_MINIO_ACCESS_KEY="rtdb-$(openssl rand -hex 8)"
 RTDB_MINIO_SECRET_KEY=$(openssl rand -hex 24)
-RTDB_MINIO_BUCKET=rtdb-blob-contract
 RTDB_MINIO_REGION=us-east-1
 
 set -- minio server --quiet --anonymous --address "$address" --console-address 127.0.0.1:0 \
@@ -84,6 +83,21 @@ until curl --noproxy '*' --cacert "$RTDB_MINIO_CA_CERT" --connect-timeout 1 --ma
 done
 
 export RTDB_MINIO_ENDPOINT RTDB_MINIO_CA_CERT RTDB_MINIO_ACCESS_KEY RTDB_MINIO_SECRET_KEY
-export RTDB_MINIO_BUCKET RTDB_MINIO_REGION
-RUST_TEST_NOCAPTURE=1 cargo test --locked -p rtdb-s3 \
-    blob_store::minio_contract::blob_store_contract_over_minio -- --ignored --exact
+export RTDB_MINIO_REGION
+
+run_test() {
+    bucket=$1
+    name=$2
+    if RTDB_MINIO_BUCKET="$bucket" RUST_TEST_NOCAPTURE=1 cargo test --locked -p rtdb-s3 --lib \
+        "blob_store::minio_contract::$name" -- --ignored --exact; then
+        printf 'PASS %s\n' "$name"
+    else
+        printf 'FAIL %s\n' "$name" >&2
+        return 1
+    fi
+}
+
+status=0
+run_test rtdb-blob-contract blob_store_contract_over_minio || status=1
+run_test rtdb-blob-contract-operations blob_store_operations_over_minio_without_the_lifecycle_probe || status=1
+exit "$status"
