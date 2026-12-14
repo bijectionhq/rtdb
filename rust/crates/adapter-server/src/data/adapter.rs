@@ -1529,9 +1529,11 @@ mod tests {
             }
         }
 
-        /// A read call bound to `writer`'s database at the writer epoch `epoch`.
+        /// A read call starting at the writer's confirmed cut under `epoch`.
         async fn reading(writer: &Arc<HostedDatabase>, epoch: u64) -> Arc<ReadCall> {
-            Arc::new(call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap())
+            let position = writer.linearizable_head().await.unwrap().cut().basis.position();
+            let request = ReadRequest { selector: Some(proto::read_request::Selector::MinCut(position)), ..read() };
+            Arc::new(call(Some(epoch)).await.bind(replica(Arc::clone(writer), &request), Right::Read).unwrap())
         }
 
         fn table() -> proto::Table {
