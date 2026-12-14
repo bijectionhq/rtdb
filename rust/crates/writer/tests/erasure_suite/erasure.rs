@@ -2204,6 +2204,8 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");
     let pinned = pinned.remove(0);
+    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let descriptor = source_file(&catalog, &pinned).await;
     rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
     assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
@@ -2212,10 +2214,16 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    let reached = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &descriptor, &subjects)
+        .await.unwrap().expect("the pinned file has a page index");
+    assert_eq!(reached.len(), 1);
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;
-    assert!(opens.iter().all(|opens| !*opens), "the child the edge is opened for would be born on the erased row: {opens:?}");
+    let punctured: BTreeSet<u32> = (0..pinned.pages).filter(|page| !opens[*page as usize]).collect();
+    assert_eq!(punctured, reached, "the unborn child cannot read the erased row from the pinned file");
 }
 
 /// A parent with row 1 under a root a fork child was born on, which erased that row and was then disposed.
