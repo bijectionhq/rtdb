@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_host::{HostedOptions, ServerDriver, config::NodeConfiguration};
