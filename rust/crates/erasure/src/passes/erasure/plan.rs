@@ -401,14 +401,16 @@ impl<'a> ErasePlan<'a> {
     /// Erasure can still open the exact published root a register or fork edge protects.
     async fn newest_protected_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
         let store = self.storage.store().as_ref();
+        let published = RegisteredRetainedRoot::newest_published(store, database).await?.map(|root| {
+            let (at, digest) = root.identity();
+            (at.0, digest)
+        });
         let manifest = lineage(store, database).await?;
         let pinned = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
-        let published = RegisteredRetainedRoot::newest_published(store, database).await?
-            .map(|root| { let (at, digest) = root.identity(); (at.0, digest) });
         let Some((at, digest)) = pinned.max(published) else { return Ok(None); };
         let registered = RegisteredRetainedRoot::require(store, database, logkeeper_contract::Lsn(at), digest).await?;
-        let (_, image) = registered.image(store).await?;
-        Ok(Some(ColdRoot::Root(image)))
+        let (_, root) = registered.image(store).await?;
+        Ok(Some(ColdRoot::Root(root)))
     }
 
     pub(super) async fn reads_condemned(&self, member: &Member, issuer: Uuid, position: u64) -> Result<bool> {
