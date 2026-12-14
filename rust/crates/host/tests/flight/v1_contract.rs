@@ -1625,7 +1625,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         .await
         .1;
     let request = v1::ChangesRequest {
-                tables: vec!["wire_changes".into()],
+        tables: vec!["wire_changes".into()],
         after: start.basis.clone(),
         images: v1::Images::Both as i32,
         limit: 1,
@@ -1670,13 +1670,16 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         }
     }
     let mut request = request;
+    let through = rtdb_value::coord::Cut::from_bytes(&page.through.as_ref().unwrap().value).unwrap();
     request.after = page.through;
     request.after.as_mut().unwrap().value[0] ^= 1;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request.clone())
         .await
         .unwrap_err();
     error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-    running.flush("rtdb").await;
+    let seat = running.seat("rtdb");
+    let floor = seat.maintenance().raise_floor(through.position()).await.unwrap();
+    assert_eq!(floor.raised_to, through.position());
     request.after = start.basis;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request)
         .await
@@ -2527,18 +2530,38 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
 #[tokio::test]
 async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_delivers_nothing() {
     use std::collections::BTreeSet;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     use rtdb_auth::{
         AuthConfig, Authenticator, Method, MethodRule,
         OidcConfig, Secret,
     };
     use rtdb_budget::memory::MemoryBudget;
+    use rtdb_effects::{Monotonic, Pause, Tick};
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         ServiceAdmission,
         connection::{Caller, CallerOwner},
     };
+
+    struct OidcClock {
+        clock: Arc<dyn Monotonic>,
+        elapsed_seconds: AtomicU64,
+    }
+
+    impl Monotonic for OidcClock {
+        fn now(&self) -> Tick {
+            self.clock.now() + Duration::from_secs(self.elapsed_seconds.load(Ordering::Acquire))
+        }
+
+        fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
+            self.clock.sleep(deadline.saturating_duration_since(self.now()))
+        }
+
+        fn yield_now(&self) -> Pause<'_> { self.clock.yield_now() }
+
+        fn cooperate(&self) -> Pause<'_> { self.clock.cooperate() }
+    }
 
     struct RevocableOidc {
         revoked: Arc<AtomicBool>,
@@ -2599,6 +2622,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let revoked = Arc::new(AtomicBool::new(false));
     let refresh_calls = Arc::new(AtomicUsize::new(0));
     let pre_read_done = Arc::new(tokio::sync::Notify::new());
+    let clock = Arc::new(OidcClock { clock: running.node.monotonic(), elapsed_seconds: AtomicU64::new(0) });
     let auth = Authenticator::open(
         AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
@@ -2612,7 +2636,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             rules: vec![MethodRule::any(Method::Password)],
         }),
         Arc::clone(&memory),
-        running.node.monotonic(),
+        clock.clone(),
         Some(Arc::new(RevocableOidc {
             revoked: Arc::clone(&revoked),
             refresh_calls: Arc::clone(&refresh_calls),
@@ -2622,7 +2646,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     .await
     .unwrap();
     let principal = auth.verify_password("alice", "pw").await.unwrap();
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    clock.elapsed_seconds.store(1, Ordering::Release);
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
     let cancellation = tokio_util::sync::CancellationToken::new();
     let admission = ServiceAdmission::new(running.node.clone());
@@ -2651,14 +2675,14 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             tokio::time::timeout(std::time::Duration::from_secs(5), pre_read_done.notified())
                 .await
                 .expect("the feed must refresh authority before reading");
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            clock.elapsed_seconds.store(2, Ordering::Release);
             revoked.store(true, Ordering::Release);
             let mut client = Client::connect(&running.server, None).await;
             client.update("INSERT INTO items (_id) VALUES (1)", None).await;
         },
     );
     let error = delivered.err().expect("configured authority revoked before delivery must deliver nothing");
-    assert_eq!(error.category(), AnomalyCategory::Forbidden);
+    assert_eq!(error.code, rtdb_auth::errors::REFRESH_FAILED, "{error:?}");
     assert!(refresh_calls.load(Ordering::Acquire) >= 2);
     running.stop().await;
 }
@@ -2727,7 +2751,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     let first = Signed::sign(&delegation, &root_key).unwrap();
     let cancel = tokio_util::sync::CancellationToken::new();
 
-    for (rights, expected) in [(read, Vec::new()), (protected, vec![13])] {
+    for (rights, expected) in [(read, Vec::new()), (protected, vec![1])] {
         let leaf = Leaf {
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key: subject,
             coverage: Coverage::Cell, rights, expires_at, access: None,
@@ -2739,7 +2763,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
 
         // Flight SQL and pgwire both open sessions through this entry point.
         let mut session = node.session("rtdb", principal.clone()).unwrap();
-        let mut rows = session.query_sql("SELECT n FROM protected_rows", Vec::new()).await.unwrap();
+        let mut rows = session.query_sql("SELECT _id::BIGINT FROM protected_rows", Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
             results.push(batch.as_record_batch().clone());
@@ -2755,13 +2779,13 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
             rtdb_database::read_selector::ReadSelector::linearizable(),
-            "SELECT n FROM protected_rows", false, node.now(),
+            "SELECT _id::BIGINT FROM protected_rows", false, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
             None, &cancel,
         ).unwrap();
-        let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT n FROM protected_rows", None).unwrap();
+        let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT _id::BIGINT FROM protected_rows", None).unwrap();
         let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
