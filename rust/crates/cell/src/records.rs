@@ -182,7 +182,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 44] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
