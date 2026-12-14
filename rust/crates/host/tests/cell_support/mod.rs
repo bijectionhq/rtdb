@@ -1193,10 +1193,35 @@ impl Node {
         self.transact(db, put_op(rows), key).await.map(drop)
     }
 
-    /// Puts `docs` rows addressed by their binary storage keys through the native writer.
-    pub async fn put_binary_keys(&self, db: Db, rows: &[(Vec<u8>, &str)]) -> Result<()> {
-        let op = put_entities(rows.iter().map(|(key, value)| (EntityId::Binary(key.clone()), *value)));
-        self.transact(db, op, uuid::Uuid::new_v4().into_bytes()).await.map(drop)
+    /// Writes the typed rows the filtered fork cases select by place and id.
+    pub async fn put_fork_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool) -> Result<()> {
+        use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal, Term}};
+        let db_id = DatabaseId::from(db.0);
+        let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
+        let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
+        let seat = self.agent.seats().held(db).ok_or_else(|| Anomaly::from_code(NOT_LOCAL, "The fork fixture has no local writer"))?;
+        let handle = seat.handle();
+        let table = TableName::new("app", "fork_docs").expect("a typed fixture table");
+        let declaration = define.then(|| Mutation::Define(TableDef {
+            table: table.clone(),
+            columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: vec![], valid_time: false, expires: false, place_by: None,
+        }));
+        let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
+            table: table.clone(),
+            row: PutRow {
+                bound_debits: Default::default(), id: id.to_vec(), place: place.to_vec(), units: Default::default(),
+                valid_from: None, valid_to: None, expires: None,
+                columns: [("v".into(), Term::Value(Value::Utf8(text.into())))].into(),
+            },
+        });
+        let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
+            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            retry_key: uuid::Uuid::new_v4().as_bytes().to_vec(), guards: vec![],
+            ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
+        }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await?.0;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {receipt:?}");
+        Ok(())
     }
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.

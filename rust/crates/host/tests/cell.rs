@@ -2226,21 +2226,18 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
-    let selected = rtdb_value::place::row_key(b"patient", b"id-start");
-    let outside = rtdb_value::place::row_key(b"patient", b"z");
-    node.put_binary_keys(parent, &[(selected.clone(), "inherited"), (outside.clone(), "filtered out")]).await.unwrap();
+    node.put_fork_docs(parent, &[(b"patient", b"id-start", "inherited"), (b"patient", b"z", "filtered out")], true).await.unwrap();
     node.park(parent).await.unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
     let ConfirmedKind::Parked { evidence: Some(ParkedEvidence::Exact(parent_seal)), .. } = observed.kind else {
         panic!("expected Exact evidence of the parent cut");
     };
     let child = Db(uuid::Uuid::new_v4());
-    // The rows of public.docs at place "patient" with ids in [id-start, id-stop): the inherited row's id is the typed
-    // storage key of that place and id.
+    // The rows of app.fork_docs at place "patient" with ids in [id-start, id-stop).
     let start = b"id-start";
     let end = b"id-stop";
     let filter = ForkFilter::new(vec![rtdb_history::fork_filter::ForkFilterEntry::new(
-        rtdb_value::id::TableRef::new("public", "docs"),
+        rtdb_value::id::TableRef::new("app", "fork_docs"),
         rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
         Some(rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
     ).unwrap()]).unwrap();
@@ -2292,12 +2289,12 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let attached = node.acts().attach(child, Some(&DatabaseName::parse("child").unwrap())).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
-    node.put_binary_keys(child, &[(selected, "changed"), (outside, "child only")]).await.unwrap();
+    node.put_fork_docs(child, &[(b"patient", b"id-start", "changed"), (b"patient", b"z", "child only")], false).await.unwrap();
     let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
     let to = TerminalCut { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
     let receipt = node.restore(child, to.position, None).await.unwrap().unwrap();
     assert_eq!(receipt.restored.unwrap().proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
-    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("inherited".into())]]);
+    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("inherited".into())]]);
     node.kill().await;
 }
 
@@ -2425,11 +2422,9 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
     let (older, older_time) = node.put_recorded(parent, &[(1, "older")]).await.unwrap();
-    let selected = rtdb_value::place::row_key(&[1], b"selected");
-    let outside = rtdb_value::place::row_key(&[2], b"outside");
-    node.put_binary_keys(parent, &[(selected.clone(), "at cut"), (outside, "excluded by filter")]).await.unwrap();
+    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"selected", "at cut"), (&[2, 0, b'b'], b"outside", "excluded by filter")], true).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(2, "cut marker")]).await.unwrap();
-    node.put_binary_keys(parent, &[(selected, "after cut")]).await.unwrap();
+    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"selected", "after cut")], false).await.unwrap();
     let Head::Hot { segment, .. } = head(&node, parent).await else { panic!("expected a writer"); };
     node.park(parent).await.unwrap();
     assert_eq!(cell.segment_key(POOL, parent, segment).await.unwrap(), SegmentKey::Retired);
@@ -2451,7 +2446,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("public", "docs"), &[1]).unwrap();
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
     let prepare = |child, cut, evidence| node.acts().prepare_fork(child, PreparedFork {
         custody_edep: None,
         parent,
@@ -2485,7 +2480,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
     let attached = node.acts().attach(child, Some(&DatabaseName::parse("filtered").unwrap())).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
-    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
+    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
 
     let end_child = Db(uuid::Uuid::new_v4());
     let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
