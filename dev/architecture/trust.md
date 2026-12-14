@@ -5,6 +5,8 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 ## Scope and invariants
 
 The [authorization deployment premises](authz-premises.md) record the external trust assumptions and the consequences of violating them.
+The [receipt-scope model](../../verification/rtdb/RTDB/Trust/ReceiptScope.lean) describes the root authorization cut's original-birth selection and exact retry rules.
+It assumes authenticated Control and receipt observations and models one full issued key at a time.
 
 The AWS Private CA issuer and AWS HTTPS credential providers use the same outbound Smithy transport as storage and CloudWatch.
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.

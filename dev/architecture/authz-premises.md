@@ -23,6 +23,24 @@ It requires a configured audience and matches it against the UserInfo `aud` at l
 Discovery validates an advertised `jwks_uri` against the egress grant, while the current login path relies on the provider for token validation.
 Issuer-validated binding to the intended client and resource on every login and renewal remains an open authorization obligation.
 
+## Root authorization qualification premises
+
+The configured issuer's authenticated introspection result identifies the exact exchanged access token and attests its current active status, issuer, authorized client, resource, and subject.
+Every proof boundary trusts only the pinned issuer HTTPS path and the issuer's authorized keys for a signed access token.
+The deployment supplies a trusted wall-time interval and proves continuity across restart and takeover before reusing prior evidence.
+The interval's lower bound governs issuance and its upper bound governs expiry.
+Process-local monotonic proof and freshness cutoffs never extend for the same evidence.
+
+KMS protects each deployment assignment signing key.
+Authenticated root streams preserve their succession and versions, and complete authenticated Control snapshots preserve every tombstone in the same authority lineage.
+The placement and keeper owners authenticate the logical pool, database birth, active generation and exact deciding predecessor.
+Carried folds preserve their predecessor's revocations and receipt bindings.
+The original-scope model additionally assumes each observed binding and slot is authenticated and owned by the principal and issued key for the call.
+
+The host assembly protects its internal authority and verifies mTLS role and node claims under the configured cell anchors.
+Loopback development authority depends on the OS reporting the actual listener binding and transport peer.
+The cryptographic premises are signature unforgeability over canonical domain-bound messages, collision and second-preimage resistance for authenticated digests, and authenticated encryption integrity and confidentiality with sound key custody, nonce uniqueness and sufficient entropy.
+
 ## Noninterference qualification
 
 The host integration tests compare client-visible outcomes with the same caller and request in two worlds that differ only in hidden rows or an invisible tenant attachment.

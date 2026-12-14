@@ -8,6 +8,13 @@ No prover runs until the final pass: a written task names its checker command in
 `status:` is `todo`, `claimed`, `written <sha>`, or `retired`.
 S3E retired obligations for removed mechanisms. Their original statements remain in this ledger for historical reference.
 
+## Trust original receipt scope
+
+- Model and negative controls are in `verification/rtdb/RTDB/Trust/ReceiptScope.lean` and `verification/cases/lean-AuthzReceiptScope.json`.
+- The model assumes an authenticated complete Control observation keyed by the stable principal and full issued retry key.
+- Link the model to the live Control CAS, deciding receipt owner, and current recovery admission after those ports are connected.
+- Verify: `lake env lean RTDB/Trust/ReceiptScope.lean` from `verification/rtdb` and the registered `lean-authz-receipt-scope-*` controls.
+
 ## Source citation for anchored receipt IIDs
 
 - status: todo

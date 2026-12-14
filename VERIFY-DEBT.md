@@ -6558,6 +6558,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun in `rtdb-trust`: `cargo test --locked -p rtdb-trust leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain`, `cargo test --locked -p rtdb-trust a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell`, and `cargo test --locked -p rtdb-trust a_pool_signer_chain_admits_only_in_the_pool_it_names`.
 ## Authz noninterference qualification
 
+- The original receipt-scope model and mutation cases are written and unrun. Run `lake env lean RTDB/Trust/ReceiptScope.lean` from `verification/rtdb` and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
 - Exact database capability binding, written and unrun. Run `cargo test --locked -p rtdb-trust a_verified_database_chain_still_requires_exact_pool_birth_and_all_rights_at_use`, `cargo test --locked -p rtdb-adapter-server data_binding_rejects_a_verified_chain_for_another_birth_or_pool` and `cargo test --locked -p rtdb-host --test authz_noninterference database_read_permit_checks_full_capability_target`.
 - Authz root Control observation regression, written and unrun. Run `cargo test --locked -p rtdb-cell terminal_principal_revocations` and the mutation controls in `ShellTests.test_terminal_principal_revocation_mutants`.
 - Run `cargo test --locked -p rtdb-host --test authz_noninterference` for the two-world SQL, Flight metadata, typed Data, and tenant admission harness.

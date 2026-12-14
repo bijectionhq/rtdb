@@ -568,3 +568,11 @@ invariant ScopedCredentialEnforcesScope {
 -- A checkpoint retains the authenticated row and ingestion position.
 -- Rewind preserves the pre-rewind head fold and a fork carries the authenticated source fold into its opening.
 -- Historical decisions replay against their original predecessor fold.
+
+-- Root authorization receipt-scope obligations.
+-- Control records the exact birth selected by one authenticated principal and full issued retry key before admitting a first effect.
+-- A retry resolves the original birth before interpreting the current name or deriving a candidate slot.
+-- Within that birth the existing slot survives a change in raw grant coverage.
+-- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
+-- Unreadable original evidence preserves indeterminacy.
+-- A binding stays selected until its associated receipt retires.

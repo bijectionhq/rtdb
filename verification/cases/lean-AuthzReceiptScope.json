@@ -1,0 +1,94 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Trust/ReceiptScope.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Trust/ReceiptScope.lean"
+    ]
+  },
+  "cases": [
+    {
+      "name": "lean-authz-receipt-scope-baseline",
+      "expect": {
+        "axiom_reports": 8
+      }
+    },
+    {
+      "name": "lean-authz-receipt-scope-rebind-selects-current-birth",
+      "expect": {
+        "failed_theorems": [
+          "rebind_with_proved_original_absence_releases_the_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "if original ≠ named then .rebound else",
+          "replace": "if original ≠ named then .order ⟨named, candidate⟩ else"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-reissue-selects-current-coverage",
+      "expect": {
+        "failed_theorems": [
+          "lost_reply_stays_at_the_original_slot"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "match receipts slot with\n      | .present found",
+          "replace": "match receipts { slot with grantNamespace := candidate } with\n      | .present found"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-replace-binding",
+      "expect": {
+        "failed_theorems": [
+          "original_birth_is_immutable"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "      | current => current",
+          "replace": "      | .present _ => .present birth\n      | .unreadable => .unreadable"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-retire-before-data-floor",
+      "expect": {
+        "failed_theorems": [
+          "only_receipt_retirement_clears_the_binding"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "each = actor ∧ receiptRetired = true",
+          "replace": "each = actor"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-order-on-unreadable-original",
+      "expect": {
+        "failed_theorems": [
+          "unreadable_original_history_preserves_indeterminacy"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "    | .unreadable => .indeterminate\n    | .absent =>\n      if original",
+          "replace": "    | .unreadable => .order ⟨named, candidate⟩\n    | .absent =>\n      if original"
+        }
+      ]
+    }
+  ]
+}
