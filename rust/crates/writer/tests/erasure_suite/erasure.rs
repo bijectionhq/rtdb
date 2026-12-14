@@ -1571,7 +1571,8 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     parent.transact(put(2, 2, "kept")).await.unwrap();
     parent.flush().await.unwrap();
     parent.transact(erase(3, 1)).await.unwrap();
-    parent.park().await.unwrap();
+    let parked = parent.park_cold().await.unwrap();
+    parent.seal_parked(parked).await.unwrap();
     let until = TERMINAL_RETENTION_UNTIL;
     let (pool, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
     let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
@@ -2564,11 +2565,19 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     cell.create(CHILD).await;
     let collection = CollectionRecords::new(cell.store.as_ref());
     let object = ObjectKey::new(format!("~objects/{}/disposal-retired", CHILD.simple())).unwrap();
-    cell.store.as_ref().put(&object, bytes::Bytes::from_static(b"pending")).await.unwrap();
+    let writer = cell.writer(CHILD, 1).await;
+    let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
+    let uploads = rtdb_unit_store::publication::UploadTag::writer(
+        cell.store.clone(), CHILD, rtdb_unit_store::publication::WriterEpoch(epoch),
+    );
+    let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
+    let (keys, sealing) = domain.publication(uploads);
+    let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
+    sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
+    keys.publish().await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
 
-    let writer = cell.writer(CHILD, 1).await;
     drop(writer);
     let ended = cell.end(CHILD).await;
     Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();

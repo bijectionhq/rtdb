@@ -4084,7 +4084,8 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
-    fork.flush_writer().park().await.unwrap();
+    let parked = fork.seat_lifecycle().park_cold().await.unwrap();
+    fork.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(fork);
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
@@ -4108,12 +4109,13 @@ async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    child.flush_writer().park().await.unwrap();
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(child);
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let applied = submit(&mut root, epoch, erase.clone()).await;
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
     let child = cell.writer(CHILD, 2).await;
     assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
     let replayed = submit(&mut root, epoch, erase).await;
