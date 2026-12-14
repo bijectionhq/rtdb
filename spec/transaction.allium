@@ -37,6 +37,9 @@
 -- Replay rechecks the binding predecessor before staging a binding creation.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
+-- Native Transact and typed Submit and Publish bind a present client admission tag's versioned payload commitment into their canonical retry comparison.
+-- An absent tag and a present empty tag name distinct requests.
+-- The canonical request retains only the commitment and a forwarded live request presents that commitment's original payload for verification.
 -- R123 binds an optional custody dependency to the same decision fingerprint.
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.

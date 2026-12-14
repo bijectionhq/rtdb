@@ -85,7 +85,7 @@ async fn client_receipt_status_reads_only_its_tagged_key() {
         otherwise: Effects::default(),
         adapter: None,
         request_digest: None,
-        request_memory: None, anchor: Default::default(),
+        request_memory: None, client_admission_tag: None, anchor: Default::default(),
     }.into()).await.unwrap();
     assert!(matches!(settled.outcome, Outcome::Then));
     let stored = handle.tx_status(&key).await.unwrap();

@@ -56,6 +56,7 @@ pub fn request(
         otherwise: decode_branch(request.otherwise, memory, validate_spec)?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
         anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
+        client_admission_tag: None,
     })
 }
 

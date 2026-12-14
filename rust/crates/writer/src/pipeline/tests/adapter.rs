@@ -223,7 +223,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
     let recover = |request: &GuardedWrite| {
         let (_, submit) = request.adapter_submit().unwrap();
-        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None).unwrap();
+        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None, None).unwrap();
         rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint)
     };
     let anchor = rtdb_value::id::Place::Home;

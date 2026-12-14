@@ -1013,6 +1013,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 
+    def test_client_admission_commitment_mutants(self):
+        for law, original, mutant in (
+            ("the canonical request commits the versioned payload as a digest",
+             "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
+            ("the peer must open the commitment with the actual payload",
+             "if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest)", "if false"),
+            ("ordered typed retries compare the admitted tag digest",
+             "ordered_fingerprint(adapter, submit, request.client_admission_digest())", "ordered_fingerprint(adapter, submit, None)"),
+            ("the retained publication intent retains the same tag commitment",
+             "bind_client_admission_fingerprint(intent, request.client_admission_digest())", "bind_client_admission_fingerprint(intent, None)"),
+        ):
+            self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
+
     def test_client_admission_contract_mutants(self):
         for law, original, mutant in (
             ("reject unsupported tag versions", "if version != Self::VERSION {", "if false {"),
@@ -10507,7 +10520,7 @@ class ShellTests(unittest.TestCase):
             "                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())\n"
             "            || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())\n"
             "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
-            "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
+            "            && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest())\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
         )
         self.check_rejected_replacements(
@@ -10526,8 +10539,8 @@ class ShellTests(unittest.TestCase):
         for original, mutant in (
             ("submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
              "submission_fingerprint(submit, None, submission.publication_intent)"),
-            ("let base = bind_fence_fingerprint(base, &submission.fences);", ""),
-            ("bind_custody_edep_fingerprint(base, submission.custody_edep)", "base"),
+            ("bind_fence_fingerprint(base, fences), custody_edep", "base, custody_edep"),
+            ("bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep)", "bind_fence_fingerprint(base, fences)"),
         ):
             self.check_rejected_replacements(
                 "staged-publication", "ordered fingerprints bind the manifest, fences and erasure dependency", original, (mutant,),

@@ -56,20 +56,31 @@ pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &crate::transact::Fen
         .chain_update(base).chain_update(fences.encode_to_vec()).finalize().into()
 }
 
-pub(crate) fn ordered_fingerprint(submission: &crate::transact::AdapterSubmission, submit: &Submit) -> Result<Digest, Refusal> {
-    if submission.publication_manifest.is_none() {
-        return submit_fingerprint(submit, &submission.fences, submission.custody_edep);
-    }
+pub(crate) fn ordered_fingerprint(
+    submission: &crate::transact::AdapterSubmission, submit: &Submit, tag: Option<Digest>,
+) -> Result<Digest, Refusal> {
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
-    let base = bind_fence_fingerprint(base, &submission.fences);
-    Ok(bind_custody_edep_fingerprint(base, submission.custody_edep))
+    Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag))
 }
 
 /// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.
 pub fn submit_fingerprint(
-    submit: &Submit, fences: &crate::transact::FencePremises, custody_edep: Option<u64>,
+    submit: &Submit, fences: &crate::transact::FencePremises, custody_edep: Option<u64>, tag: Option<Digest>,
 ) -> Result<Digest, Refusal> {
-    Ok(bind_custody_edep_fingerprint(bind_fence_fingerprint(fingerprint(submit)?, fences), custody_edep))
+    Ok(bind_submit_premises(fingerprint(submit)?, fences, custody_edep, tag))
+}
+
+fn bind_submit_premises(
+    base: Digest, fences: &crate::transact::FencePremises, custody_edep: Option<u64>, tag: Option<Digest>,
+) -> Digest {
+    let base = bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep);
+    bind_client_admission_fingerprint(base, tag)
+}
+
+pub fn bind_client_admission_fingerprint(base: Digest, tag: Option<Digest>) -> Digest {
+    let Some(tag) = tag else { return base; };
+    Sha256::new_with_prefix(b"rtdb.client-admission/fingerprint/v1\0")
+        .chain_update(base).chain_update(tag).finalize().into()
 }
 
 /// Bind the client cover without changing the fingerprint of an unstamped order.

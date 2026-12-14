@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "the canonical request commits the versioned payload as a digest": "(?s)Self::Payload\\(tag\\) => Sha256::new_with_prefix\\(b\"rtdb\\.client-admission/payload/v1\\\\0\"\\)\\s*\\.chain_update\\(tag.payload\\(\\)\\).*?match self\\.client_admission_digest\\(\\) \\{\\s*Some\\(tag\\) => \\[CLIENT_ADMISSION_CANONICAL, &tag, &payload\\]\\.concat\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/peer.rs"
+      ],
+      "require": {
+        "the peer must open the commitment with the actual payload": "(?s)Some\\(ClientAdmission::Payload\\(ClientAdmissionTag::from_versioned.*?if request\\.client_admission_digest\\(\\) != tag\\.as_ref\\(\\)\\.map\\(ClientAdmission::digest\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
+      ],
+      "require": {
+        "ordered typed retries compare the admitted tag digest": "compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "the retained publication intent retains the same tag commitment": "bind_client_admission_fingerprint\\(intent, request\\.client_admission_digest\\(\\)\\)"
+      }
+    }
+  ]
+}

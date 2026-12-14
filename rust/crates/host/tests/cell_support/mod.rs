@@ -1397,7 +1397,7 @@ impl Node {
         let request = GuardedWrite {
             adapter: None,
             request_digest: None,
-            request_memory: None, anchor: Default::default(),
+            request_memory: None, client_admission_tag: None, anchor: Default::default(),
             key: key.to_vec(),
             require,
             window: Window::default(),

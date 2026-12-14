@@ -38,7 +38,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
     GuardedWrite {
         adapter: None,
         request_digest: None,
-        request_memory: None, anchor: Default::default(),
+        request_memory: None, client_admission_tag: None, anchor: Default::default(),
         key: vec![key; 16],
         require: vec![],
         window: Window {

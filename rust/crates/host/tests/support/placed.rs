@@ -203,7 +203,7 @@ impl Placed {
         let request = GuardedWrite {
             key, require: Vec::new(), window: Window { not_before: None, before: None, not_after: None }, guards: Vec::new(),
             then: effects.into_iter().map(Into::into).collect(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Default::default(),
         };
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }

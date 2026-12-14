@@ -96,6 +96,7 @@ impl SubmitFrame {
     pub(crate) fn validated_publication(
         mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
         submission: &crate::transact::AdapterSubmission, branch: rtdb_typed::submit::Branch,
+        tag: Option<[u8; 32]>,
     ) -> Result<Self> {
         if position <= predecessor.cut.through
             || submission.publication_settlement.is_none()
@@ -111,7 +112,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: Vec::new(),
             reaction_only: false,
-            fingerprint: super::ordered_fingerprint(submission, &submission.submit)
+            fingerprint: super::ordered_fingerprint(submission, &submission.submit, tag)
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {

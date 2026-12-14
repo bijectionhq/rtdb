@@ -130,7 +130,7 @@ pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
         Write::Flush | Write::Park => return None,
     };
     Some(GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
+        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: rtdb_value::id::Place::Home, key: vec![index as u8 + 1; 16], require: vec![],
         window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })
 }

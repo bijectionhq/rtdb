@@ -374,7 +374,7 @@ mod tests {
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
-            request_memory: None,
+            request_memory: None, client_admission_tag: None,
             anchor: Default::default(),
         }
     }

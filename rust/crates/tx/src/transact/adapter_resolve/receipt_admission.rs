@@ -20,7 +20,7 @@ pub(in crate::transact) fn retry_adapter(
     } else if crate::adapter::submission_key(&adapter.principal, &submit.retry_key, adapter.publication_manifest) != request.key {
         Err(Refusal::EvidenceUnavailable)
     } else {
-        SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit)
+        SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest())
             .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)))
     };
     match compared {

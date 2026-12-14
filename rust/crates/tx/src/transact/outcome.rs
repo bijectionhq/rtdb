@@ -815,7 +815,7 @@ mod tests {
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
             key: b"key".to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
             anchor: Place::Home,
         }.canonical_request().unwrap();
         ResolvedTransact {

@@ -114,7 +114,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         adapter.binding_retirement.map(|windows| (binding_commit, windows.w_floor, windows.skew_ceil)));
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
-    let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit);
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest());
     let resolved = loop {
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
@@ -184,7 +184,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
-            head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
+            head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch, request.client_admission_digest(),
         )?,
         Resolution::Append(batch) => {
             let batch = batch.at_log_position(Version(position)).ok_or_else(||

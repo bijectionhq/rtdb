@@ -51,7 +51,7 @@ pub(in crate::transact) fn check_record(
                 .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())
             || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())
             || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))
-            && crate::adapter::ordered_fingerprint(adapter, submit)
+            && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest())
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint

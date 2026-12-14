@@ -1,3 +1,4 @@
+use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
@@ -354,9 +355,28 @@ pub struct GuardedWrite {
     pub request_digest: Option<[u8; 32]>,
     /// What admitting it reserved, which its canonical bytes leave out.
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
+    /// A client-owned payload that enters the canonical intent and itself grants no authority.
+    pub client_admission_tag: Option<ClientAdmission>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
     pub anchor: Place,
+}
+
+/// A live client payload, or the commitment available from historical canonical bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientAdmission {
+    Payload(ClientAdmissionTag),
+    Commitment([u8; 32]),
+}
+
+impl ClientAdmission {
+    fn digest(&self) -> [u8; 32] {
+        match self {
+            Self::Payload(tag) => Sha256::new_with_prefix(b"rtdb.client-admission/payload/v1\0")
+                .chain_update(tag.payload()).finalize().into(),
+            Self::Commitment(digest) => *digest,
+        }
+    }
 }
 
 /// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
@@ -595,7 +615,7 @@ impl GuardedWrite {
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             }),
             request_digest: None,
-            request_memory: None, anchor: Default::default(),
+            request_memory: None, client_admission_tag: None, anchor: Default::default(),
         }
     }
 
@@ -825,6 +845,10 @@ impl GuardedWrite {
                 .all(|effect| matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. }))
     }
 
+    pub fn client_admission_digest(&self) -> Option<[u8; 32]> {
+        self.client_admission_tag.as_ref().map(ClientAdmission::digest)
+    }
+
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {
         self.requires.iter().chain(&self.guards).filter_map(|guard| match guard {
             Guard::Unchanged(claim) => Some(claim),
@@ -842,6 +866,10 @@ impl GuardedWrite {
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self).encode_to_vec();
+        let payload = match self.client_admission_digest() {
+            Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
+            None => payload,
+        };
         let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
@@ -854,6 +882,7 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (cover, payload) = split_custody_edep(payload)?;
+        let (tag, payload) = split_client_admission_tag(payload)?;
         if matches!(payload.first(), Some(0 | 0xff)) { return Err(invalid_record()); }
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
@@ -861,6 +890,7 @@ impl GuardedWrite {
                 Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
+        request.client_admission_tag = tag.map(|tag| ClientAdmission::Commitment(*tag));
         if cover.is_some() {
             request = request.with_custody_edep(cover)?;
         }
@@ -876,7 +906,12 @@ impl GuardedWrite {
         if let Some((_, submit)) = self.adapter_submit() {
             submit.validate_unit_ids()?;
         }
-        Ok(u64::try_from(self.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX))
+        let payload_bytes = match &self.client_admission_tag {
+            Some(ClientAdmission::Payload(tag)) => tag.payload().len(),
+            _ => 0,
+        };
+        let bytes = self.canonical_request()?.as_bytes().len().saturating_add(payload_bytes);
+        Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
     }
 
     /// The tables the request's `then` branch declares or writes rows into: those whose level-0 backlog weighs on its
@@ -923,6 +958,17 @@ fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
     }
 }
 
+// The optional v1 prefix precedes the protobuf body and follows any anchor and custody prefixes.
+const CLIENT_ADMISSION_CANONICAL: &[u8] = b"\xffrtdb.client-admission.v1\0";
+
+fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])> {
+    let Some(tagged) = bytes.strip_prefix(CLIENT_ADMISSION_CANONICAL) else {
+        return Ok((None, bytes));
+    };
+    let (tag, payload) = tagged.split_first_chunk().ok_or_else(invalid_record)?;
+    Ok((Some(tag), payload))
+}
+
 /// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it inside [`peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -934,6 +980,7 @@ impl CanonicalRequest {
 
     fn payload(&self) -> Result<&[u8]> {
         let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
+        let payload = split_client_admission_tag(payload)?.1;
         if payload.first() == Some(&0) { return Err(invalid_record()); }
         Ok(payload)
     }

@@ -198,7 +198,7 @@ impl ResolvedEffects {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
             key, require: Vec::new(), window: Window { not_after: Some(not_after), ..Window::default() }, guards: vec![Guard::Unchanged(claim)], then,
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, client_admission_tag: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);
@@ -247,7 +247,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     let memory = MemoryBudget::new(1 << 20);
     let request = |anchor| wire::ClientWrite {
         key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
-        then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor,
+        then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor, client_admission_tag: None,
     };
     let keys = rtdb_keys::memory::lineage_keys();
     let anchor = wire::Anchor { group: String::new(), locality: EntityId::String("acme".into()) };

@@ -123,7 +123,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 fn request(key: &[u8]) -> CanonicalRequest {
     GuardedWrite {
         key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
         anchor: Place::Home,
     }.canonical_request().unwrap()
 }
@@ -241,7 +241,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     use rtdb_value::id::Place;
     let home = GuardedWrite {
         key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
-        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
+        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home).encode_to_vec().as_slice(),
@@ -319,7 +319,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
         } }),
-        request_digest: None, request_memory: None, anchor: Place::Home,
+        request_digest: None, request_memory: None, client_admission_tag: None, anchor: Place::Home,
     }
 }
 
@@ -333,6 +333,26 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
     let RowEffect::Put { rows, .. } = &decoded.then.rows[0] else { panic!("a put") };
     assert_eq!(rows[0].cells.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "a", "z"], "cells in name order");
     assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
+}
+
+#[test]
+fn client_admission_bytes_bind_native_and_adapter_retry_fingerprints() -> Result<()> {
+    let mut request = request_value(vec![4; 16]);
+    let mut native = BTreeSet::new();
+    let mut adapter = BTreeSet::new();
+    let payload = b"opaque identity \xff\x00";
+    for tag in [None, Some(b"".as_slice()), Some(payload.as_slice()), Some(b"different".as_slice())] {
+        request.client_admission_tag = tag.map(|tag| ClientAdmissionTag::from_versioned(1, tag).unwrap()).map(ClientAdmission::Payload);
+        let canonical = request.canonical_request()?;
+        let reopened = canonical.decode()?;
+        assert_eq!(reopened.canonical_request()?, canonical);
+        assert_eq!(reopened.client_admission_tag, request.client_admission_digest().map(ClientAdmission::Commitment));
+        assert!(!canonical.as_bytes().windows(payload.len()).any(|window| window == payload));
+        assert!(native.insert(request.retry_fingerprint(&canonical)));
+        let submission = reopened.adapter.as_ref().unwrap();
+        assert!(adapter.insert(crate::adapter::ordered_fingerprint(submission, &submission.submit, reopened.client_admission_digest()).unwrap()));
+    }
+    Ok(())
 }
 
 #[test]
@@ -353,8 +373,8 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     let ordinary = request.adapter.as_ref().unwrap();
     let stamped_submission = decoded.adapter.as_ref().unwrap();
     assert_ne!(
-        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit).unwrap(),
-        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit).unwrap(),
+        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit, None).unwrap(),
+        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit, None).unwrap(),
     );
 
     let mut tx = ResolvedTransact {
@@ -1292,7 +1312,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         alternative: None, within: None,
     }).with_custody_edep(Some(next.clone()))?;
     let submission = request.adapter.as_ref().unwrap();
-    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
+    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit, None).unwrap();
     let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All };
     let frame = proto::SubmitFrame {
         database_id: Some(log.bytes().to_vec()), predecessor_position: Some(2), predecessor_time: Some(20),

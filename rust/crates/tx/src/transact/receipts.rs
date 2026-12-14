@@ -59,7 +59,8 @@ impl StoredReceipt {
             let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
             let adapter = request.adapter.ok_or_else(invalid_record)?;
             adapter.publication_intent.map(|intent| {
-                crate::adapter::bind_custody_edep_fingerprint(intent, adapter.custody_edep)
+                let intent = crate::adapter::bind_custody_edep_fingerprint(intent, adapter.custody_edep);
+                crate::adapter::bind_client_admission_fingerprint(intent, request.client_admission_digest())
             })
         } else {
             None

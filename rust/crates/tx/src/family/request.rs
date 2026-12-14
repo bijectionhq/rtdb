@@ -83,7 +83,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
             })
         }).transpose()?,
         request_digest: None,
-        request_memory: None,
+        request_memory: None, client_admission_tag: None,
         anchor: Default::default(),
     })
 }
