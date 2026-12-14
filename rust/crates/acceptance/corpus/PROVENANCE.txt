@@ -2,7 +2,7 @@
 #
 # This is the sole provenance record in the RTDB repository (Pass H D5, D6, D48m).
 # It records the upstream XTDB revision from which the imported SQL logic test
-# corpus and the rtdb-xtdb-import fixture pages were captured once.
+# corpus was captured once.
 # All imported cases are RTDB-owned; subsequent divergences land as ordinary edits
 # to expected observations with the reason recorded in the commit message.
 
@@ -638,7 +638,3 @@ d5c321683bfe903c9be95ebe80a8d23da4d8f4a39193b2087dbc34cb4e137623  rust/crates/ac
 a182dbb2d0181a93c6723aaf2411567cd0d7cff58e15ce3c23b4b6ee71883d5e  rust/crates/acceptance/corpus/sqlite-test/select4.test
 049a5d0bf90999c56db2d5880ef28febdc88906526f87069cc96af9f84c99869  rust/crates/acceptance/corpus/sqlite-test/select5.test
 2afd8e5cd3ec9e1575aff95890e6e389749acdc93eac404224c822f898099469  rust/crates/acceptance/corpus/sqlite-test/xtdb.test
-
-[xtdb_import_recorded_pages_sha256]
-80f25d2462570e3c1994d5b8f153651b9b06a85cecb038898c8f2d89acb4e0f6  rust/crates/xtdb-import/fixtures/refusal_edges.json
-af432b0e4191f46a26b7c727b80830d1820e170ca158429ecf5c428604dc21db  rust/crates/xtdb-import/fixtures/users_history.json
