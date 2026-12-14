@@ -16718,6 +16718,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
+    def test_segment_due_seats_only_the_confirmed_revision(self):
+        bound_fence = "segment due seating requires a verified fence for the checked Hot revision"
+        for original, replacement in (
+            ("*segment == id && head.pool == log.db.pool", "*segment == id"),
+            ("Err(WriteError::Definite(Refusal::NotFound)) => return Ok(unconfirmed()),",
+             "Err(WriteError::Definite(Refusal::NotFound)) => return Ok(SegmentFenceOutcome::Settled),"),
+            ("rtdb_log::fenced_end(self.log.verifier.as_ref(), &genesis, certificate)?;", ""),
+        ):
+            self.check_rejected_replacements("membership", bound_fence, original, (replacement,))
+        self.check_rejected_replacements(
+            "membership", "a confirmed due only seats its pinned predecessor",
+            "self.acts.handoff(fence.database, fence.predecessor).await",
+            ("self.acts.wake(db, true, SeatKind::Serving).await",),
+        )
+
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
             ("a declared loss derives its quiet window from the keepers' required limits",

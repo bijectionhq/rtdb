@@ -473,6 +473,20 @@ rule HandoffConsumesExactPredecessor {
         seal.predecessor = current
 }
 
+rule SegmentDueSeatsConfirmedPredecessor {
+    -- Fence and Orphan work address the segment named by the admitted invitation.
+    -- A missing segment or unresolved fence supplies no predecessor for seating.
+    when: SegmentDueSeat(invitation, predecessor, keeper_fence, seal)
+    requires: invitation.database == predecessor.database
+        and invitation.segment == predecessor.segment
+        and predecessor.kind == Hot
+        and keeper_fence.confirmed
+        and keeper_fence.segment == invitation.segment
+
+    ensures:
+        seal.predecessor = predecessor
+}
+
 rule LifecycleDispatchUsesCallerDeadline {
     -- The admitted caller carries one monotonic deadline through membership, dialing, frame exchange and retry waits.
     -- A lost mutation reply can reopen the exact original receipt after the deadline.

@@ -7718,3 +7718,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_takeover_frame_is_malformed`, `cargo test --locked -p rtdb-cell --lib a_handoff_requires_the_source_key_in_the_same_pool` and `cargo test --locked -p rtdb-cell --lib handoff_and_maintenance_frames_require_the_selected_live_writer`.
 - Run `cargo test --locked -p rtdb-writer --lib the_actor_fences_a_move_at_its_settled_end`, `cargo test --locked -p rtdb-host --features hosted --test cell a_planned_handoff_fences_first` and `cargo test --locked -p rtdb-host --features hosted --test cell a_delayed_handoff_cannot_seat_over_an_annex_revision`.
 - Qualify a lost source fence reply, a lost successor reply, a head change between the successor's read and keeper compare, and the written exact-handoff source mutations.
+
+## PC-D37 Wave 4 · exact segment due seating
+
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --test cell a_fence_due_can_seat_its_confirmed_segment_only_once` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup`.
+- Qualify a definite missing current segment, an ambiguous keeper reply, and an annex or Home transition between the due's observation and the keeper compare. Run the written segment-due source mutations.

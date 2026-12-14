@@ -5806,3 +5806,9 @@ No shared descriptor source changed in S3E.
 | A voluntary move fence invalidates the segment lease before leaving the source. | Preserved and strengthened to return the checked revision only after verification of the confirmed fence. | `scoped-delivery.json` retains the pre-fence lease check. `membership.json` and the written mutations bind the source capture, sender key, receiver seal and keeper predecessor. |
 | Resume validates the held grant and epoch, handoff checks ordered standing, and fence-register recovery checks the observed epoch. | Rebound to the moved seat implementation and the typed ordinary-seal call. | `standing.json`, `suspension.json` and `tenure-fences.json` keep those comparisons. |
 | A Cold loss birth passes its authenticated predecessor into seat acquisition. | Preserved by the ordinary seat branch. | `inherited-restore.json` and its written mutants follow the same loss predecessor into `Seat::seal_hot`. |
+
+## PC-D37 segment due seating
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Fence or Orphan runs the selected segment's keeper operation. | Preserved. Only a verified certificate authorizes seating, and the same checked Hot revision is passed to the exact seal. | `membership.json` binds the predecessor checked before the fence, certificate verification and the exact recovery call. A missing current segment and a changed head remain retryable. |

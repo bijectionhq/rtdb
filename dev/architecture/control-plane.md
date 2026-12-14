@@ -19,6 +19,9 @@ A maintenance redirect must still name the Membership candidate for the writer i
 A writer adapter relay and a claimed scope job also carry that candidate through TLS and require its lease and any publication to remain fresh before sending.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.
+A Fence or Orphan due can schedule seating only from a verified keeper fence of the segment in its checked Hot revision.
+An unresolved operation or a missing current segment leaves the invitation eligible for retry.
+If the revision changes before seating, the exact seal refuses and the invitation can reevaluate its own segment.
 An admitted Control lifecycle read or act checks a warm rank for its routing key and then shares an authority refresh and one bounded name-page probe while the rank is unavailable.
 Each caller filters the independently verified advertisements for its own routing key and schema requirements and can use a match while the authority is loading.
 A settled complete probe supplies a dispatch negative after the summary settles and the installed publication is checked.

@@ -87,7 +87,9 @@ impl LifecycleActs {
         for _ in 0..WAKE_ATTEMPTS {
             let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
             if let Some(handed) = handed {
-                if handed.version != version || !matches!(place, Place::Writer(writer) if writer == handed.last_writer) {
+                let hot = matches!(place, Place::Here)
+                    || matches!(place, Place::Writer(writer) if writer == handed.last_writer);
+                if handed.version != version || !hot {
                     return Err(Anomaly::from_code(HEAD_MOVED, "The handed-off Hot predecessor changed"));
                 }
             } else if let Wake::Answer(outcome) = decide::wake(&place, failover) {

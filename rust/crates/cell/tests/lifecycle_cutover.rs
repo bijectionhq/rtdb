@@ -1008,7 +1008,6 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
 #[derive(Default)]
 struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
-    fence_still_named: Mutex<bool>,
     collection_pending: Mutex<usize>,
     /// The erase follow-ups whose owner's witness is recorded.
     settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
@@ -1059,9 +1058,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(())
     }
-    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<bool> {
+    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<rtdb_cell::due_runner::node_executor::SegmentFenceOutcome> {
         self.ops.lock().push(format!("fence:{db}:orphan={orphan}"));
-        Ok(*self.fence_still_named.lock())
+        Ok(rtdb_cell::due_runner::node_executor::SegmentFenceOutcome::Pending)
     }
     async fn run_app_due(&self, db: Db, app: &rtdb_cell::due::AppDue) -> Result<rtdb_cell::due_runner::FireOutcome> {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
@@ -1328,10 +1327,8 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     assert_eq!(runner.fire_purpose(db, &DuePurpose::PinExpiry { at_micros: 1_000 }).await.unwrap(), FireOutcome::Done);
     assert!(heads.wakes.lock().is_empty());
 
-    // Fence that leaves head naming the fenced segment triggers failover wake.
-    *work.fence_still_named.lock() = true;
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::Fence { segment: vec![1], at_micros: 0 }).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![db]);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::Fence { segment: vec![1], at_micros: 0 }).await.unwrap(), FireOutcome::NotYet);
+    assert!(heads.wakes.lock().is_empty());
 
     // Unbound cleanup never ends a bound database, and ends an unbound one with DropRecord.
     records.create_named(&Cell::new("c1"), bound_db, &NamedRecord::new("orders")).await.unwrap();

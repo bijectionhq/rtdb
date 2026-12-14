@@ -25,7 +25,7 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
-use crate::lifecycle::acts::LifecycleActs;
+use crate::lifecycle::acts::{Handed, LifecycleActs};
 use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
@@ -49,9 +49,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a).
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()>;
-    /// Fences `segment` for `db` (`orphan == true` skips own live writer and settles on `NotSilent`).
-    /// Returns `Ok(true)` when the segment was fenced and `db`'s head still names it.
-    async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool>;
+    /// Performs the keeper operation on the segment named by this invitation.
+    async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<SegmentFenceOutcome>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
     async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
@@ -75,6 +74,18 @@ pub trait PoolDueWork: Send + Sync {
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
     }
+}
+
+pub enum SegmentFenceOutcome {
+    Settled,
+    Pending,
+    Confirmed(ConfirmedSegmentFence),
+}
+
+/// A keeper-confirmed fence of the segment in one checked Hot revision.
+pub struct ConfirmedSegmentFence {
+    database: Db,
+    predecessor: Handed,
 }
 
 /// The base results of a hold-close visit.
@@ -402,39 +413,56 @@ impl PoolDueWork for NodePoolDueWork {
         stages.settle(attempt, &observed).await
     }
 
-    async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool> {
+    async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<SegmentFenceOutcome> {
         let payload: SegmentDuePayload = serde_json::from_slice(segment).map_err(|error| {
             Anomaly::from_code(crate::errors::TIMER, format!("Malformed segment due payload: {error}"))
         })?;
         let id = SegmentId(payload.segment_id);
+        if payload.subject.db != db {
+            return Err(Anomaly::from_code(crate::errors::TIMER, "The segment due names another database"));
+        }
+        let log = self.log.database(db.0);
+        let selected = match log.head().await {
+            Ok(head) => {
+                rtdb_log::checked_head(&log, &head.value)?;
+                match &head.value {
+                    Head::Hot { segment, writer, .. } if *segment == id && head.pool == log.db.pool =>
+                        Some(Handed { version: head.version.0, last_writer: *writer }),
+                    _ => None,
+                }
+            }
+            Err(Refusal::NotFound) => None,
+            Err(error) => return Err(log_error(error)),
+        };
+        let unconfirmed = || if selected.is_some() { SegmentFenceOutcome::Pending } else { SegmentFenceOutcome::Settled };
         let members = Self::decode_members(&payload.subject)?;
         let genesis = match self.log.segments.genesis(id, &members).await {
             Ok(seg) => seg,
-            Err(Refusal::NotFound) => return Ok(false),
+            Err(Refusal::NotFound) => return Ok(unconfirmed()),
             Err(error) => return Err(log_error(error)),
         };
+        if genesis.id != id || !genesis.consistent() || !genesis.db().same_database(&log.db) {
+            return Err(Anomaly::from_code(crate::errors::TIMER, "The segment due names a foreign genesis"));
+        }
         if orphan
             && genesis.genesis.writer == self.me
             && self.acts.residency().get(db).and_then(|tenancy| tenancy.held()).is_some()
         {
-            return Ok(false);
+            return Ok(SegmentFenceOutcome::Settled);
         }
-        match self.log.maintenance.fence(&genesis).await {
-            Ok(_) | Err(WriteError::Definite(Refusal::NotFound)) => {}
+        let certificate = match self.log.maintenance.fence(&genesis).await {
+            Ok(certificate) => certificate,
+            Err(WriteError::Definite(Refusal::NotFound)) => return Ok(unconfirmed()),
             Err(WriteError::Definite(Refusal::NotSilent { .. } | Refusal::NotWriter)) if orphan => {
-                return Ok(false);
+                return Ok(unconfirmed());
             }
             Err(error) => return Err(write_error(error)),
-        }
-        let log = self.log.database(db.0);
-        match log.head().await {
-            Ok(head) => {
-                rtdb_log::checked_head(&log, &head.value)?;
-                Ok(matches!(head.value, Head::Hot { segment: named, .. } if named == id))
-            }
-            Err(Refusal::NotFound) => Ok(false),
-            Err(error) => Err(log_error(error)),
-        }
+        };
+        rtdb_log::fenced_end(self.log.verifier.as_ref(), &genesis, certificate)?;
+        Ok(match selected {
+            Some(predecessor) => SegmentFenceOutcome::Confirmed(ConfirmedSegmentFence { database: db, predecessor }),
+            None => SegmentFenceOutcome::Settled,
+        })
     }
 }
 
@@ -748,10 +776,17 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::Fence { segment, .. } | DuePurpose::Orphan { segment, .. } => {
                 let orphan = matches!(purpose, DuePurpose::Orphan { .. });
-                if self.work.fence_segment(db, segment, orphan).await? {
-                    let _ = self.acts.wake(db, true, SeatKind::Serving).await?;
+                match self.work.fence_segment(db, segment, orphan).await? {
+                    SegmentFenceOutcome::Settled => Ok(FireOutcome::Done),
+                    SegmentFenceOutcome::Pending => Ok(FireOutcome::NotYet),
+                    SegmentFenceOutcome::Confirmed(fence) => match self.acts.handoff(fence.database, fence.predecessor).await {
+                        Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
+                        Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
+                        Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
+                        Ok(_) => Ok(FireOutcome::Done),
+                        Err(error) => Err(error),
+                    },
                 }
-                Ok(FireOutcome::Done)
             }
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot => match self.acts.wake(db, true, SeatKind::Serving).await? {
