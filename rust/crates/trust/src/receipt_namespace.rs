@@ -9,6 +9,10 @@ use crate::{
     trust_roots::AdmittedCapability,
 };
 
+mod f2;
+
+pub use f2::{Account, ConfiguredSource, ExactBirth, candidate_for_capability, candidate_for_configured};
+
 const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
 const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";
 const DOMAIN_KEY_OWNER: &[u8] = b"rtdb.auth/receipt-key-owner/v1\0";

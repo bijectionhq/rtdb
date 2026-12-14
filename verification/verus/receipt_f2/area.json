@@ -1,0 +1,133 @@
+{
+  "summary": "The compiled F2 receipt candidate preimage commits all authority and exact birth coordinates with unambiguous boundaries.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::encode_epoch": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+    "proof::production::encode": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+    "proof::epoch_bytes_are_injective": "verification/verus/receipt_f2/proof.rs",
+    "proof::equal_candidate_bytes_have_equal_coordinates": "verification/verus/receipt_f2/proof.rs"
+  },
+  "controls": {
+    "omit_epoch": {
+      "defect": "The candidate omits the epoch coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(&encode_epoch(epoch));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_realm": {
+      "defect": "The candidate omits the realm coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(realm);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_source": {
+      "defect": "The candidate omits the source coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(source);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_actor": {
+      "defect": "The candidate omits the actor coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(actor);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_database_id": {
+      "defect": "The candidate omits the database id coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(database);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_raw_coverage": {
+      "defect": "The candidate omits the raw coverage coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(raw);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_birth_key": {
+      "defect": "The candidate omits the birth key coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "find": "    bytes.extend_from_slice(birth);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/receipt_namespace/f2/preimage.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

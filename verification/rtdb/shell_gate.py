@@ -2423,6 +2423,23 @@ class ShellTests(unittest.TestCase):
             ("let database = parsed.database.as_str();\n                host.node().reopen_settled(database).await;",),
         )
 
+    def test_receipt_f2_candidate_mutants(self):
+        for law, original, mutant in (
+            ("the capability candidate checks the exact birth and both pool facts",
+             "|| !capability.leaf().pool_ceiling.admits(birth.pool)", ""),
+            ("F2 capability authority binds the stable key and the full signed root coordinate",
+             "capability.tenant_member_key().unwrap_or_else(|| capability.subject_key())", "capability.subject_key()"),
+            ("F2 candidates use raw grant coverage",
+             "encode_label_coverage(&mut coverage, raw_labels)", "encode_label_coverage(&mut coverage, &LabelCoverage::All)"),
+            ("the account encoding distinguishes local realm and exact OIDC issuer",
+             "Account::Oidc { issuer, subject } => (1, *issuer, *subject),", "Account::Oidc { subject, .. } => (1, \"\", *subject),"),
+            ("the hashed address uses the compiled epoch and exact birth preimage",
+             "&birth.database, &raw, birth.key", "&birth.database, &raw, &[]"),
+            ("the canonical coverage encoder commits raw write labels separately",
+             "for label in &scope.write {", "for label in &scope.read {"),
+        ):
+            self.check_rejected_replacements("authz-receipt-f2", law, original, (mutant,))
+
     def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
         for law, original, mutant in (
             ("the verified account passes its credential proof into configured admission",

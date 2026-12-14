@@ -1699,7 +1699,7 @@ pub(crate) fn decode_ceiling(decoder: &mut Decoder<'_>) -> Option<RootCeiling> {
     ceiling.valid().then_some(ceiling)
 }
 
-fn encode_pool_ceiling(
+pub(crate) fn encode_pool_ceiling(
     encoder: &mut Encoder<Vec<u8>>, ceiling: &PoolCeiling,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
     match ceiling {

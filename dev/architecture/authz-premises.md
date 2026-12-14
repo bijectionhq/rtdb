@@ -40,6 +40,10 @@ Control accepts a receipt birth request only from a live certified data node, wh
 The register provider supplies authoritative point reads and atomic create-if-absent, including across simultaneous Control replicas.
 Deployment grants this directory's object access to Control and excludes it from pool-role listings.
 
+For F2, the owner supplies the exact birth, authority epoch and configured grant identity through its authenticated boundary.
+The compiled preimage proof covers field separation after encoding canonical authority, actor and coverage inputs.
+The separation of the resulting namespace addresses assumes collision resistance for both the field digests and the final digest.
+
 The host assembly protects its internal authority and verifies mTLS role and node claims under the configured cell anchors.
 Loopback development authority depends on the OS reporting the actual listener binding and transport peer.
 The cryptographic premises are signature unforgeability over canonical domain-bound messages, collision and second-preimage resistance for authenticated digests, and authenticated encryption integrity and confidentiality with sound key custody, nonce uniqueness and sufficient entropy.
