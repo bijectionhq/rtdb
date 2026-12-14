@@ -984,6 +984,7 @@ impl WriteCall {
             }),
             require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),
             basis_generation,
+            generation_lease: order.generation_lease,
             decided: Some(decided),
             span,
         };

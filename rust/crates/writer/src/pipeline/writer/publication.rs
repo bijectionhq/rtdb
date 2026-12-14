@@ -359,7 +359,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, None, Default::default()).await
     }
 
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
@@ -369,6 +369,7 @@ impl WriterCore {
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         client_admission_tag: Option<ClientAdmissionTag>,
+        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
@@ -412,6 +413,7 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
             .with_client_admission_tag(client_admission_tag)
+            .with_generation_lease(generation_lease)
             .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);

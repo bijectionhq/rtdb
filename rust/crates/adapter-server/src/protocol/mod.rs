@@ -17,6 +17,7 @@ pub mod pages;
 pub mod principal;
 mod native;
 pub use native::decode_client_admission_tag;
+pub(crate) use native::decode_generation_lease;
 mod ports;
 mod retention;
 mod verb;

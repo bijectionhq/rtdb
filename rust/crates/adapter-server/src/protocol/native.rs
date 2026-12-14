@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
+use rtdb_typed::{generation_floor::GenerationLease, model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
 use rtdb_value::{admission::ClientAdmissionTag, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -27,6 +27,7 @@ pub struct SubmitFrame {
     pub(crate) within: Option<HistoryWindow>,
     pub append_bytes: Option<usize>,
     client_admission_tag: Option<ClientAdmissionTag>,
+    generation_lease: Option<GenerationLease>,
 }
 
 pub fn decode_client_admission_tag(tag: Option<&rtdb_wire::admission::v1::ClientAdmissionTag>) -> Result<Option<ClientAdmissionTag>, Status> {
@@ -34,11 +35,20 @@ pub fn decode_client_admission_tag(tag: Option<&rtdb_wire::admission::v1::Client
         .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))
 }
 
+pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationLease>, Status> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    GenerationLease::decode(bytes).map(Some)
+        .ok_or_else(|| invalid_request_status("Invalid generation lease"))
+}
+
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
 pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
     let database = decode::database(&request.database_id)?;
     retry_key(&request.retry_key)?;
     let client_admission_tag = decode_client_admission_tag(request.client_admission_tag.as_ref())?;
+    let generation_lease = decode_generation_lease(&request.generation_lease)?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
     let within = request.within.as_ref().map(|window| {
         HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
@@ -49,7 +59,7 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
         Err(AppendEnvelopeError::EnvelopeExceeded) => None,
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
     };
-    Ok(SubmitFrame { database, basis, within, append_bytes, client_admission_tag })
+    Ok(SubmitFrame { database, basis, within, append_bytes, client_admission_tag, generation_lease })
 }
 
 #[derive(Debug)]
@@ -202,7 +212,7 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
-    if frame.client_admission_tag.is_some() {
+    if frame.client_admission_tag.is_some() || frame.generation_lease.is_some() {
         return Err(DataSubmitError::RequiresOrderedControl);
     }
     if frame.database != writer.database {
@@ -259,6 +269,7 @@ pub struct SubmitOrder {
     pub report_work: bool,
     pub custody_edep: Option<u64>,
     pub client_admission_tag: Option<ClientAdmissionTag>,
+    pub generation_lease: Option<GenerationLease>,
 }
 
 impl DecodedSubmit {
@@ -275,6 +286,7 @@ impl DecodedSubmit {
             report_work: request.report_work,
             custody_edep,
             client_admission_tag: frame.client_admission_tag,
+            generation_lease: frame.generation_lease,
         });
         Ok(Self { database: frame.database, seal, order })
     }

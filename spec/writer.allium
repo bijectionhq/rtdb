@@ -136,6 +136,9 @@ rule ReleaseAbandonedPublication {
 -- Stage and Abandon check a named serving scope at ingress when opening their writer binding.
 -- Publish authenticates the key's database on the refreshed serving prefix before classifying a retained receipt.
 -- Only a vacant Publish receipt permits fresh checks of scope, grant expiry, bound epoch and dedicated-turn support.
+-- Submit and Publish carry generation evidence for one attempt outside the retained request identity and staged parts.
+-- The writer serializes a generation-bearing decision and checks the exclusive deadline at ordered decision time after receipt lookup.
+-- A retained decision remains answerable after the publication expires or the protection rotates.
 -- Stage and Abandon recheck the same admission at root installation after their page I/O.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- A stage can carry a keeper-time lease with a deadline at most thirty seconds from admission.

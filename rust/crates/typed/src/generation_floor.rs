@@ -1,6 +1,8 @@
 //! The monotone lower bound on new writes under each wrapping protection.
 
-use std::{collections::BTreeMap, sync::{Arc, RwLock}, time::Instant};
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_value::timestamp::Timestamp;
 
 use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
 use serde::{Deserialize, Serialize};
@@ -81,37 +83,22 @@ impl GenerationFloors {
 
     /// Admit each new wrapping unit at the ordered predecessor, including the selected arm's raises.
     pub fn require(
-        &self, predecessor: impl Fn(&[u8; 32]) -> GenerationFloor, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
+        &self, predecessor: impl Fn(&[u8; 32]) -> GenerationFloor,
+        publication: Option<LiveGenerations<'_>>, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
     ) -> Result<(), Refusal> {
         for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
             let floor = predecessor(&unit.protection).max(self.get(&unit.protection));
             if !floor.admits(unit.generation) {
                 return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
             }
-        }
-        Ok(())
-    }
-
-    /// Admit each new wrapping unit at the ordered predecessor, including the
-    /// selected arm's raises and any active sequencer floor lease.
-    pub fn require_leased(
-        &self,
-        predecessor: impl Fn(&[u8; 32]) -> GenerationFloor,
-        lease: Option<&GenerationFloorLeaseHolder>,
-        now: Instant,
-        units: &std::collections::BTreeSet<Vec<u8>>,
-        mutation: usize,
-    ) -> Result<(), Refusal> {
-        for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
-            let leased = match lease {
-                Some(holder) => holder.floor(now, &unit.protection).map_err(|LeaseExpired| Refusal::EvidenceUnavailable)?,
-                None => None,
-            };
-            let mut floor = predecessor(&unit.protection).max(self.get(&unit.protection));
-            if let Some(leased) = leased {
-                floor = floor.max(leased);
-            }
-            if !floor.admits(unit.generation) {
+            let published = publication.ok_or(Refusal::EvidenceUnavailable)?;
+            let current = published.0.get(&unit.protection).copied();
+            if current != Some(unit.generation) {
+                let floor = match current {
+                    Some(value) if unit.generation < value => GenerationFloor::AtLeast(value),
+                    Some(_) => return Err(Refusal::EvidenceUnavailable),
+                    None => GenerationFloor::Exhausted,
+                };
                 return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
             }
         }
@@ -121,75 +108,70 @@ impl GenerationFloors {
     pub fn entries(&self) -> &BTreeMap<[u8; 32], GenerationFloor> { &self.0 }
 }
 
-/// The sequencer-published generation floor lease has expired on the local
-/// monotonic clock; no sealed put may be admitted until a fresher lease is
-/// installed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LeaseExpired;
-
-/// A lease-bounded generation floor table published by the custody sequencer.
+/// The adapter writer's sparse publication at a single sequencer receipt.
+/// Only the listed generations can seal. Omitting a protection denies it.
+/// This attempt evidence never contributes to a transaction's retry identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GenerationFloorLease {
-    pub epoch: u64,
-    pub floors: GenerationFloors,
-    pub expires_at: Instant,
+pub struct GenerationLease {
+    database: [u8; 16],
+    position: u64,
+    before: Timestamp,
+    generations: Arc<BTreeMap<[u8; 32], u64>>,
 }
 
-impl GenerationFloorLease {
-    pub fn is_current(&self, now: Instant) -> bool {
-        now <= self.expires_at
-    }
+#[derive(Clone, Copy)]
+pub struct LiveGenerations<'a>(&'a BTreeMap<[u8; 32], u64>);
 
-    pub fn floor(&self, now: Instant, protection: &[u8; 32]) -> Result<GenerationFloor, LeaseExpired> {
-        if !self.is_current(now) {
-            return Err(LeaseExpired);
+impl GenerationLease {
+    pub fn new(
+        database: [u8; 16], position: u64, before: Timestamp, entries: impl IntoIterator<Item = GenerationUnit>,
+    ) -> Option<Self> {
+        if matches!(before.0, i64::MIN | i64::MAX) {
+            return None;
         }
-        Ok(self.floors.get(protection))
-    }
-}
-
-/// Passive monitor holding the latest sequencer-certified generation floor
-/// lease for one Store writer.
-#[derive(Debug, Default)]
-pub struct GenerationFloorLeaseHolder {
-    current: RwLock<Option<GenerationFloorLease>>,
-}
-
-impl GenerationFloorLeaseHolder {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Install `lease` monotonically by sequencer epoch.
-    ///
-    /// A lower epoch is ignored. A higher epoch replaces the floor table and
-    /// expiry. An equal epoch extends `expires_at` if it matches the held
-    /// floor table and extends the deadline.
-    pub fn install(&self, lease: GenerationFloorLease) {
-        let mut guard = self.current.write().expect("generation floor lease lock");
-        match guard.as_mut() {
-            None => *guard = Some(lease),
-            Some(held) if lease.epoch > held.epoch => *held = lease,
-            Some(held) if lease.epoch == held.epoch && lease.floors == held.floors && lease.expires_at > held.expires_at => {
-                held.expires_at = lease.expires_at;
+        let mut generations = BTreeMap::new();
+        for unit in entries {
+            if generations.insert(unit.protection, unit.generation).is_some() {
+                return None;
             }
-            Some(_) => {}
         }
+        Some(Self { database, position, before, generations: Arc::new(generations) })
     }
 
-    /// Return the leased floor for `protection` at `now`, `Ok(None)` when no
-    /// lease is configured, or `Err(LeaseExpired)` when the installed lease
-    /// has expired.
-    pub fn floor(&self, now: Instant, protection: &[u8; 32]) -> Result<Option<GenerationFloor>, LeaseExpired> {
-        let guard = self.current.read().expect("generation floor lease lock");
-        let Some(held) = guard.as_ref() else {
-            return Ok(None);
-        };
-        held.floor(now, protection).map(Some)
+    pub fn at(&self, now: Timestamp) -> Option<LiveGenerations<'_>> {
+        (now < self.before).then_some(LiveGenerations(&self.generations))
     }
 
-    pub fn snapshot(&self) -> Option<GenerationFloorLease> {
-        self.current.read().expect("generation floor lease lock").clone()
+    /// Fixed receipt, exclusive Unix microseconds, then strictly ordered
+    /// protection and generation pairs. All integers are big-endian.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = self.database.to_vec();
+        bytes.extend(self.position.to_be_bytes());
+        bytes.extend(self.before.0.to_be_bytes());
+        for (protection, generation) in self.generations.iter() {
+            bytes.extend(protection);
+            bytes.extend(generation.to_be_bytes());
+        }
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (header, entries) = bytes.split_at_checked(32)?;
+        let database = header[..16].try_into().ok()?;
+        let position = u64::from_be_bytes(header[16..24].try_into().ok()?);
+        let before = Timestamp(i64::from_be_bytes(header[24..].try_into().ok()?));
+        let (rows, rest) = entries.as_chunks::<40>();
+        if !rest.is_empty() || rows.windows(2).any(|pair| pair[0][..32] >= pair[1][..32]) {
+            return None;
+        }
+        let units = rows.iter().map(|row| {
+            let (protection, generation) = row.split_at(32);
+            Some(GenerationUnit {
+                protection: protection.try_into().ok()?,
+                generation: u64::from_be_bytes(generation.try_into().ok()?),
+            })
+        }).collect::<Option<Vec<_>>>()?;
+        Self::new(database, position, before, units)
     }
 }
 
@@ -203,44 +185,37 @@ pub fn purged_generations(ops: &[Mutation]) -> PurgedGenerations {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, time::Duration};
-
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
-    fn lease_holder_enforces_epoch_monotonicity_and_expiry() {
-        let now = Instant::now();
-        let protection = [7u8; 32];
-        let mut floors = GenerationFloors::default();
-        floors.raise(protection, GenerationFloor::AtLeast(3));
+    fn only_a_current_exact_publication_can_admit_a_new_wrapping() {
+        let unit = GenerationUnit { protection: [8; 32], generation: 4 };
+        let lease = GenerationLease::new([1; 16], 9, Timestamp(13), [unit]).unwrap();
+        let initial = GenerationFloors::default();
+        let allows = |generation, at| {
+            let units = BTreeSet::from([GenerationUnit { generation, ..unit }.to_unit()]);
+            initial.require(|_| GenerationFloor::INITIAL, lease.at(Timestamp(at)), &units, 0).is_ok()
+        };
+        assert!(allows(4, 12));
+        assert!(!allows(3, 12));
+        assert!(!allows(5, 12));
+        assert!(!allows(4, 13));
+        let unknown = [GenerationUnit { protection: [0; 32], generation: 0 }.to_unit()].into();
+        assert!(initial.require(|_| GenerationFloor::INITIAL, lease.at(Timestamp(12)), &unknown, 0).is_err());
+        assert!(initial.require(|_| GenerationFloor::INITIAL, None, &[unit.to_unit()].into(), 0).is_err());
+        assert!(initial.require(|_| GenerationFloor::after(4), lease.at(Timestamp(12)), &[unit.to_unit()].into(), 0).is_err());
+        assert!(initial.require(|_| GenerationFloor::INITIAL, None, &[b"ordinary".to_vec()].into(), 0).is_ok());
+    }
 
-        let holder = GenerationFloorLeaseHolder::new();
-        assert_eq!(holder.floor(now, &protection), Ok(None));
-
-        holder.install(GenerationFloorLease { epoch: 2, floors: floors.clone(), expires_at: now + Duration::from_secs(10) });
-        assert_eq!(holder.floor(now, &protection), Ok(Some(GenerationFloor::AtLeast(3))));
-        assert_eq!(holder.floor(now + Duration::from_secs(11), &protection), Err(LeaseExpired));
-
-        // Lower epoch cannot downgrade or extend the lease.
-        holder.install(GenerationFloorLease { epoch: 1, floors: GenerationFloors::default(), expires_at: now + Duration::from_secs(60) });
-        assert_eq!(holder.floor(now, &protection), Ok(Some(GenerationFloor::AtLeast(3))));
-
-        // Higher epoch raises to Exhausted.
-        let mut closed = GenerationFloors::default();
-        closed.raise(protection, GenerationFloor::Exhausted);
-        holder.install(GenerationFloorLease { epoch: 3, floors: closed, expires_at: now + Duration::from_secs(20) });
-        assert_eq!(holder.floor(now, &protection), Ok(Some(GenerationFloor::Exhausted)));
-
-        let unit = GenerationUnit { protection, generation: 9 }.to_unit();
-        let units = BTreeSet::from([unit]);
-        let arm = GenerationFloors::default();
-        assert_eq!(
-            arm.require_leased(|_| GenerationFloor::INITIAL, Some(&holder), now, &units, 0),
-            Err(Refusal::GenerationBelowFloor { mutation: 0, protection, generation: 9, floor: GenerationFloor::Exhausted }),
-        );
-        assert_eq!(
-            arm.require_leased(|_| GenerationFloor::INITIAL, Some(&holder), now + Duration::from_secs(25), &units, 0),
-            Err(Refusal::EvidenceUnavailable),
-        );
+    #[test]
+    fn a_publication_has_one_receipt_and_one_value_per_protection() {
+        let unit = GenerationUnit { protection: [7; 32], generation: 1 };
+        assert!(GenerationLease::new([1; 16], 3, Timestamp(10), [unit, unit]).is_none());
+        let lease = GenerationLease::new([1; 16], 3, Timestamp(10), [unit]).unwrap();
+        let bytes = lease.encode();
+        assert_eq!(GenerationLease::decode(&bytes), Some(lease));
+        assert!(GenerationLease::decode(&bytes[..bytes.len() - 1]).is_none());
+        assert!(GenerationLease::decode(&[]).is_none());
     }
 }

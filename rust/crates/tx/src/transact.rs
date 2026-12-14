@@ -146,6 +146,8 @@ pub struct AdapterSubmission {
     pub(crate) span: Option<Span>,
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) custody_edep: Option<u64>,
+    /// Request-local authority for generation key wrapping at the ordered moment.
+    pub(crate) generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
@@ -461,6 +463,17 @@ impl GuardedWrite {
         self
     }
 
+    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.generation_lease = lease;
+        }
+        self
+    }
+
+    pub fn has_generation_lease(&self) -> bool {
+        self.adapter.as_ref().is_some_and(|adapter| adapter.generation_lease.is_some())
+    }
+
     fn require_reaction_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
             adapter.submit.require_reaction_admission(adapter.publication_manifest.is_some())?;
@@ -617,7 +630,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, custody_edep: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, custody_edep: None, generation_lease: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,

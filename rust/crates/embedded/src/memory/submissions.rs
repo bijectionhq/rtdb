@@ -1,6 +1,7 @@
 //! Orders and publishes embedded submissions with the held family state.
 
 use super::*;
+use rtdb_typed::generation_floor::GenerationLease;
 
 impl MemoryDatabase {
     /// Applies the hosted binding proposal horizon at each local commit.
@@ -13,12 +14,15 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        self.submit_stamped(request, principal, visibility, time, None)
+        self.submit_stamped(request, principal, visibility, time, None, None)
     }
 
-    fn submit_stamped(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp, cover: Option<u64>) -> Result<Evidence, Refusal> {
+    fn submit_stamped(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        cover: Option<u64>, lease: Option<&GenerationLease>,
+    ) -> Result<Evidence, Refusal> {
         self.reservations.lapse(time);
-        match self.decide_ordered(request, principal, visibility, time, None, cover)? {
+        match self.decide_ordered(request, principal, visibility, time, None, cover, lease)? {
             OrderedDecision::Settled(evidence) => Ok(evidence),
             OrderedDecision::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
         }
@@ -81,16 +85,17 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>,
     ) -> SubmitOrder {
-        self.submit_ordered_with_erasure(request, principal, visibility, time, order, None)
+        self.submit_ordered_with_erasure(request, principal, visibility, time, order, None, None)
     }
 
     /// Order the submit with erasure-family evidence bound to its retained receipt.
+    /// A generation lease admits new nonheld generation units at the ordered time.
     pub fn submit_ordered_with_erasure(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        order: &reservation::Order<'_>, cover: Option<u64>,
+        order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
         if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            return match self.submit_stamped(request, principal, visibility, time, cover) {
+            return match self.submit_stamped(request, principal, visibility, time, cover, lease) {
                 Ok(evidence) => SubmitOrder::Settled(evidence),
                 Err(refusal) => SubmitOrder::Refused(refusal),
             };
@@ -99,7 +104,7 @@ impl MemoryDatabase {
             Ok(turn) => turn,
             Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
         };
-        match self.decide_ordered(request, principal, visibility, time, turn, cover) {
+        match self.decide_ordered(request, principal, visibility, time, turn, cover, lease) {
             Ok(OrderedDecision::Settled(evidence)) => {
                 self.reservations.finish(turn);
                 SubmitOrder::Settled(evidence)
@@ -123,7 +128,7 @@ impl MemoryDatabase {
 
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, cover: Option<u64>,
+        turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
         if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
             || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
@@ -151,12 +156,16 @@ impl MemoryDatabase {
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time)?;
         let resolution = loop {
-            let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, |request| fingerprint(request, cover), |previous| {
-                if let Some(previous) = previous && time.0 <= previous {
-                    return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
-                }
-                Ok(time)
-            });
+            let verdict = SubmitJudge::judge_at_with_fences(
+                &view, visibility, principal, request, time, |request| fingerprint(request, cover),
+                |previous| {
+                    if let Some(previous) = previous && time.0 <= previous {
+                        return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
+                    }
+                    Ok(time)
+                },
+                None, None, lease.and_then(|lease| lease.at(time)), || Ok(()),
+            );
             match verdict {
                 Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
                 Err(Refusal::DescendantBindingUnread { bindings, .. }) => view.prove_bindings(&bindings, visibility)?,

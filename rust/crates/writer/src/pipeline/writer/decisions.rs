@@ -207,6 +207,8 @@ impl Writes<'_> {
             let at = self.database.publication_decision_time(witnessed.upper()).await?;
             self.database.require_live_publication_time(at, cutoff).await?;
             at
+        } else if request.has_generation_lease() {
+            self.database.publication_decision_time(witnessed.upper()).await?
         } else {
             self.database.census_moment_at(witnessed.upper()).await?
         };

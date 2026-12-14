@@ -1888,6 +1888,39 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
 }
 
 #[tokio::test]
+async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
+    use crate::publication::PublicationAdmission;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::generation_floor::GenerationLease;
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _epoch) = writer_with_history(&cell).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![81; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
+    let unit = GenerationUnit { protection: [8; 32], generation: 1 };
+    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())], None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
+    let publish = async |writer: &mut WriterCore, lease| {
+        writer.publish_publication_ordered(admission, &id, staged.manifest, None, None,
+            DecisionVisibility::unrestricted(), Default::default(), false, None, None, lease, Default::default()).await
+    };
+    let lease = |until| Some(GenerationLease::new([1; 16], 4, Timestamp(until), [unit]).unwrap());
+    let expired = publish(&mut writer, lease(0)).await.unwrap();
+    assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(_))));
+    assert!(adapter_rows(&writer).await.is_empty());
+    let applied = publish(&mut writer, lease(i64::MAX - 1)).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let replay = publish(&mut writer, None).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(applied.basis, replay.basis);
+    assert_eq!(applied.adapter, replay.adapter);
+}
+
+#[tokio::test]
 async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_expiry() {
     use std::num::NonZeroU64;
     use crate::publication::PublicationAdmission;
@@ -1923,7 +1956,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
-            DecisionVisibility::unrestricted(), turn, true, None, None, Default::default()).await
+            DecisionVisibility::unrestricted(), turn, true, None, None, None, Default::default()).await
     };
     let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -3776,6 +3809,33 @@ async fn standalone_generation_floor_raises_return_authenticated_applied_cuts() 
     assert_eq!(writer.head().cut(), before_retry);
 }
 
+async fn under_publication(
+    writer: &mut WriterCore, request: adapter::Submit, until: i64,
+    allowed: impl IntoIterator<Item = rtdb_value::unit_digest::GenerationUnit>,
+) -> Receipt {
+    let lease = rtdb_typed::generation_floor::GenerationLease::new([1; 16], 4, Timestamp(until), allowed).unwrap();
+    let request = GuardedWrite::adapter(PRINCIPAL, request).with_generation_lease(Some(lease));
+    writer.apply_transaction(&request).await.unwrap()
+}
+
+#[tokio::test]
+async fn sealed_attempts_require_a_live_publication_but_replay_does_not() {
+    use rtdb_value::unit_digest::GenerationUnit;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let unit = GenerationUnit { protection: [8; 32], generation: 1 };
+    let request = submission(&cell, &writer, 1, vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())]);
+    assert!(matches!(submit(&mut writer, epoch, request.clone()).await.adapter, Some(Evidence::Unrecorded(_))));
+    assert!(matches!(under_publication(&mut writer, request.clone(), 0, [unit]).await.adapter, Some(Evidence::Unrecorded(_))));
+    assert!(adapter_rows(&writer).await.is_empty());
+    let applied = under_publication(&mut writer, request.clone(), i64::MAX - 1, [unit]).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let replay = under_publication(&mut writer, request, 0, []).await;
+    assert_eq!(applied.basis, replay.basis);
+    assert_eq!(applied.adapter, replay.adapter);
+}
+
 #[tokio::test]
 async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purge() {
     use rtdb_typed::generation_floor::GenerationFloor;
@@ -3807,7 +3867,8 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     assert_eq!(writer.head().meta.generation_floors().get(&[7; 32]), GenerationFloor::AtLeast(5));
     row.units = [generation(7, 5), generation(9, 8)].into();
     let successor = submission(&cell, &writer, 4, vec![], vec![adapter::Mutation::Put { table, row }]);
-    assert!(matches!(submit(&mut writer, epoch, successor).await.adapter, Some(Evidence::Applied { .. })));
+    let allowed = [GenerationUnit { protection: [7; 32], generation: 5 }, GenerationUnit { protection: [9; 32], generation: 8 }];
+    assert!(matches!(under_publication(&mut writer, successor, i64::MAX - 1, allowed).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&writer).await.len(), 1);
 }
 
@@ -3990,7 +4051,7 @@ async fn generation_purge_raises_an_already_born_forks_floor() {
     })));
     let successor = GenerationUnit { generation: 7, ..purged };
     let current = submission(&cell, &fork, 2, vec![], vec![put_unit(b"current", b"retained", &successor.to_unit())]);
-    assert!(matches!(submit(&mut fork, fork_epoch, current).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(under_publication(&mut fork, current, i64::MAX - 1, [successor]).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&fork).await, [(b"current".to_vec(), b"retained".to_vec())]);
 }
 

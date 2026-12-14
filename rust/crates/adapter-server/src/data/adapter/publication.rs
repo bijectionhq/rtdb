@@ -10,6 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
+use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{admission::ClientAdmissionTag, cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -192,7 +193,8 @@ impl WriteCall {
     }
 
     pub(in crate::data) async fn publish_parts(
-        &self, target: PublicationTarget, request: proto::PublishRequest, tag: Option<ClientAdmissionTag>,
+        &self, target: PublicationTarget, request: proto::PublishRequest,
+        tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>,
     ) -> Result<proto::SubmitReply, Status> {
         let epoch = target.writer_epoch.ok_or_else(|| invalid_request_status("Publish requires a writer epoch"))?;
         let manifest = digest(&request.manifest)?;
@@ -228,7 +230,7 @@ impl WriteCall {
         let visibility = self.submit_visibility(RightSet::only(Right::Write)).map_err(publish_refusal)?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
-            id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, tag, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
@@ -242,12 +244,13 @@ impl WriteCall {
     }
 
     pub(in crate::data) async fn publish_reply_pages(
-        &self, target: PublicationTarget, request: proto::PublishRequest, tag: Option<ClientAdmissionTag>, memory: &Arc<MemoryBudget>,
+        &self, target: PublicationTarget, request: proto::PublishRequest,
+        tag: Option<ClientAdmissionTag>, generation_lease: Option<GenerationLease>, memory: &Arc<MemoryBudget>,
     ) -> Result<PublicationPages, Status> {
         let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
-        let reply = self.publish_parts(target, request, tag).await?;
+        let reply = self.publish_parts(target, request, tag, generation_lease).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         if let Some(capability) = self.principal.capability() {

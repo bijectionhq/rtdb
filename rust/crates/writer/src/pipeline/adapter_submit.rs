@@ -31,6 +31,7 @@ pub struct SubmitOptions {
     pub require_dedicated_turn: bool,
     pub span: bool,
     pub basis_generation: Option<SpeculativeGeneration>,
+    pub generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
     pub decided: Option<tokio::sync::oneshot::Sender<adapter::Decided>>,
 }
 

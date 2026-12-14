@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
-use crate::generation_floor::GenerationFloors;
+use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -131,6 +131,7 @@ struct AtCommit<'v, V> {
     view: &'v V,
     visibility: &'v DecisionVisibility,
     work: Option<&'v SubmitWork>,
+    generations: Option<LiveGenerations<'v>>,
     /// The batch's assigned history time.
     time: i64,
 }
@@ -1018,7 +1019,7 @@ fn materialize<'v, V: Predecessor>(
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { table, row } = &write && !table.is_legal_hold() {
-            raised.require(predecessor_floor, &row.units, mutation).map_err(|refusal| {
+            raised.require(predecessor_floor, judged.generations, &row.units, mutation).map_err(|refusal| {
                 if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
             })?;
         }
@@ -1315,7 +1316,7 @@ fn materialize<'v, V: Predecessor>(
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
             if let Write::Put { table, row } = &write && !table.is_legal_hold() {
-                raised.require(predecessor_floor, &row.units, mutation)?;
+                raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
@@ -1535,7 +1536,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
-        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, || Ok(()))
+        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, None, || Ok(()))
     }
 
     /// Classifies the scoped slot using the canonical, visibility-bound fingerprint when it is comparable.
@@ -1580,6 +1581,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         granted_position: Option<Version>,
         work: Option<&SubmitWork>,
+        generations: Option<LiveGenerations<'_>>,
         fences: impl FnOnce() -> Result<(), crate::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
         let fingerprint = |submit: &Submit| fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest));
@@ -1651,7 +1653,7 @@ impl SubmitJudge {
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
-        let judged = AtCommit { view, visibility, work, time: time.0 };
+        let judged = AtCommit { view, visibility, work, generations, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
         crate::bound::require_admitted_fit(submit, view)?;
         // Some mutations order metadata outside the materialized writes and results.

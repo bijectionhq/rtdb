@@ -271,7 +271,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
+        !self.request.has_generation_lease() && !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -475,13 +475,14 @@ impl WriterHandle {
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
+        let mut options = options;
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(options.span)
             .with_fence_premises(fences)?
             .with_custody_edep(custody_edep)?
             .with_client_admission_tag(client_admission_tag)
+            .with_generation_lease(options.generation_lease.take())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
-        let mut options = options;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
         let mut binding_deadline = None;
         let mut probes = ProbeRound::new(descendant_reader);
@@ -2559,14 +2560,14 @@ mod waiting_tests {
             attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
         };
         let refused = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, None, Default::default(),
         ).await.unwrap_err();
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
         let own = Turn { attempt: Some(issued.ticket.clone()) };
         let receipt = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, None, Default::default(),
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);

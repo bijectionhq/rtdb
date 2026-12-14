@@ -10985,7 +10985,7 @@ class ShellTests(unittest.TestCase):
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                result => return result,"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request, tag).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag).await?;"),
+             "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = self.publish_parts_without_ordering(target, request, tag, generation_lease).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -11128,11 +11128,11 @@ class ShellTests(unittest.TestCase):
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -11227,7 +11227,7 @@ class ShellTests(unittest.TestCase):
         shell = "publication-pages"
         for law, original, replacement in (
             ("publication pages use the same ordered receipt and bind its request",
-             "let reply = self.publish_parts(target, request, tag).await?;", "let reply = proto::SubmitReply::default();"),
+             "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = proto::SubmitReply::default();"),
             ("publication pages use the same ordered receipt and bind its request",
              "rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
             ("publication pages use the same ordered receipt and bind its request",
@@ -11460,7 +11460,7 @@ class ShellTests(unittest.TestCase):
             ("the judge reads the predecessor's rows only live at the commit's time",
              ".filter(|row| row.live_at(self.time)).collect();", ".collect();"),
             ("the judge's view is at the batch's assigned time",
-             "let judged = AtCommit { view, visibility, work, time: time.0 };", "let judged = AtCommit { view, visibility, work, time: observed.0 };"),
+             "let judged = AtCommit { view, visibility, work, generations, time: time.0 };", "let judged = AtCommit { view, visibility, work, generations, time: observed.0 };"),
             ("the batch's overlay answers a row only live at the commit's time",
              "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
@@ -12197,8 +12197,8 @@ class ShellTests(unittest.TestCase):
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "time.assigned().map_err(Refusal::from)", "Ok(now)"),
-            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
-             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
+            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
+             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
              "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
              "return Err(invalid_record());"),
@@ -19792,18 +19792,18 @@ class ShellTests(unittest.TestCase):
              "dedicated_turn(request.dedicated_turn.as_ref())",
              ("dedicated_turn(None)",)),
             ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
-             "visibility, seal, turn, require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,",)),
+             "visibility, seal, turn, require_turn_support, custody_edep, tag, generation_lease, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), require_turn_support, custody_edep, tag, generation_lease, self.descendant_reader.clone(), &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
-             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, descendant_reader)",
-             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), require_turn_support, custody_edep, client_admission_tag, descendant_reader)",)),
+             "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
+             ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                adoption: probes.evidence(), reply,",)),
+             "turn: turn.clone(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
              ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, adoption)",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, client_admission_tag, adoption)",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption)",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
         ):
@@ -20160,6 +20160,17 @@ class ShellTests(unittest.TestCase):
 
     def test_generation_floor_mutants(self):
         shell = "generation-floor"
+        for law, original, mutant in (
+            ("a generation publication expires at its exclusive cutoff",
+             "now < self.before", "now <= self.before"),
+            ("a wrapping unit requires live evidence naming its exact generation",
+             "current != Some(unit.generation)", "false"),
+            ("embedded adjudication checks the same generation evidence at its ordered time",
+             "lease.and_then(|lease| lease.at(time))", "None"),
+            ("the ordered generation decision uses a live clock observation",
+             "} else if request.has_generation_lease() {", "} else if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "a fork starts with the birth root's generation floors",
             ".map(|child| child.with_generation_floors(&generation_floors.0))",
@@ -20173,7 +20184,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
-            "raised.require(predecessor_floor, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
+            "raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
             ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
         )
         self.check_rejected_replacements(
@@ -20469,7 +20480,7 @@ class ShellTests(unittest.TestCase):
             ("a recorded retry precedes reservation admission",
              "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
             ("a recorded retry precedes reservation admission",
-             "return match self.submit_stamped(request, principal, visibility, time, cover)",
+             "return match self.submit_stamped(request, principal, visibility, time, cover, lease)",
              "return match self.submit(request, principal, visibility, time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

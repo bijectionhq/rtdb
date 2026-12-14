@@ -120,7 +120,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest());
     let resolved = loop {
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
-            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
+            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
+            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::ArmObservationsUnread(branch)) => {
                 if let Some(replays) = answer_replays { replays.require_arm(branch)?; }
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;

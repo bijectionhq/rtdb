@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::data::adapter::publish_route_failure;
-use crate::protocol::decode_client_admission_tag;
+use crate::protocol::{decode_client_admission_tag, decode_generation_lease};
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
-        &self, verb: Verb, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
+        &self, verb: Verb, request: UnaryRequest<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
         local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
@@ -14,7 +14,6 @@ impl DataService {
         L: Future<Output = Result<T, Status>> + Send,
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let wire_bytes = request.body.encoded_len();
         let target = publication_target(target(&request.body))?;
         let route = WriterRoute {
@@ -36,6 +35,7 @@ impl DataService {
     }
 
     pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
         self.publication(Verb::AdmitPublicationPart, request, |body| &body.target,
             |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
             |mut client, request| async move { client.admit_publication_part(request).await },
@@ -44,8 +44,10 @@ impl DataService {
 
     pub(super) async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
         let tag = decode_client_admission_tag(request.get_ref().client_admission_tag.as_ref())?;
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let lease = decode_generation_lease(&request.body.generation_lease)?;
         self.publication(Verb::Publish, request, |body| &body.target,
-            move |call, target, body, _| async move { call.publish_parts(target, body, tag).await },
+            move |call, target, body, _| async move { call.publish_parts(target, body, tag, lease).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
     }
@@ -55,6 +57,7 @@ impl DataService {
             self.unary_request(request, UnaryBudget::Uncharged)?;
         let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let lease = decode_generation_lease(&body.generation_lease)?;
         let target = publication_target(&body.target)?;
         let effect = relay_effect(Verb::PublishPages);
         let pages: Replies<proto::PublicationReplyPage> =
@@ -64,7 +67,7 @@ impl DataService {
                     call.descendant_reader = self.family_subjects()
                         .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                     let database = Arc::clone(call.database());
-                    let pages = run(&admitted, call.publish_reply_pages(target, body, tag, admitted.memory()), effect).await??;
+                    let pages = run(&admitted, call.publish_reply_pages(target, body, tag, lease, admitted.memory()), effect).await??;
                     let service = self.clone();
                     Box::pin(async_stream::try_stream! {
                         let (_held, _charged) = (held, charged);
@@ -93,6 +96,7 @@ impl DataService {
     }
 
     pub(super) async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
         self.publication(Verb::Abandon, request, |body| &body.target,
             |call, target, body, _| async move { call.abandon_parts(target, body).await },
             |mut client, request| async move { client.abandon(request).await },

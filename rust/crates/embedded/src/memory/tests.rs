@@ -1,11 +1,13 @@
 use super::*;
 use rtdb_typed::{
     filter::ValidSelect,
+    generation_floor::GenerationLease,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
     query::{AggregateFragment, Answer, Projection, Shape},
     submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
+use rtdb_value::unit_digest::GenerationUnit;
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 fn complete<F: Future>(future: F) -> F::Output {
@@ -35,6 +37,21 @@ fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
     db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
 }
 
+fn apply_with_generations(
+    db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>, observations: impl IntoIterator<Item = GenerationUnit>,
+) -> Evidence {
+    let request = Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+        guards: Vec::new(), alternative: None, within: None, ops,
+    };
+    let lease = GenerationLease::new(db.id, u64::from(time), Timestamp(1000), observations).unwrap();
+    let SubmitOrder::Settled(evidence) = db.submit_ordered_with_erasure(
+        &request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)),
+        &reservation::Order { attempt: None }, None, Some(&lease),
+    ) else { panic!("submission with current generations must settle") };
+    evidence
+}
+
 fn cover(version: u64) -> u64 {
 
     version
@@ -57,21 +74,21 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     )).unwrap();
     let survivor = cover(11);
     let SubmitOrder::Settled(recorded @ Evidence::Applied { .. }) = db.submit_ordered_with_erasure(
-        &request, [4; 32], &visibility, Timestamp(2), &order, Some(survivor),
+        &request, [4; 32], &visibility, Timestamp(2), &order, Some(survivor), None,
     ) else { panic!("the stamped submission must apply") };
     let committed = db.cut().basis.position();
     assert_eq!(read(&db, before).custody_edep, None);
     assert_eq!(read(&db, committed).custody_edep, Some(survivor));
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(survivor)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(survivor), None),
         SubmitOrder::Settled(replay) if replay == recorded));
     let inherited = cover(41);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited), None),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     assert_eq!(db.cut().basis.position(), committed);
 
     request.retry_key = vec![3; 16];
     request.ops = vec![put(2, "other", b"unit/other")];
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(inherited), None),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     assert_eq!(read(&db, db.cut().basis.position()).custody_edep, Some(inherited));
     assert_eq!(read(&db, committed).custody_edep, Some(survivor));
@@ -79,7 +96,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     request.retry_key = vec![4; 16];
     request.ops = vec![Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None })];
     let erase = cover(90);
-    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase)),
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase), None),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     let masked = read(&db, committed);
     assert_eq!(masked.custody_edep, Some(erase));
@@ -746,9 +763,39 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
 }
 
 #[test]
+fn protected_writes_need_a_live_generation_lease_but_retries_replay() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let before = db.cut();
+    let unit = GenerationUnit { protection: [8; 32], generation: 4 };
+    let request = Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![2; 16],
+        guards: Vec::new(), alternative: None, within: None,
+        ops: vec![put(1, "protected", &unit.to_unit())],
+    };
+    let visibility = DecisionVisibility::unrestricted();
+    let order = reservation::Order { attempt: None };
+    let expired = GenerationLease::new(db.id, 2, Timestamp(2), [unit]).unwrap();
+    let lease = GenerationLease::new(db.id, 2, Timestamp(3), [unit]).unwrap();
+
+    assert!(matches!(db.submit_ordered(&request, [4; 32], &visibility, Timestamp(2), &order),
+        SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(2), &order, None, Some(&expired)),
+        SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
+    assert_eq!(db.cut(), before);
+
+    let SubmitOrder::Settled(recorded @ Evidence::Applied { .. }) = db.submit_ordered_with_erasure(
+        &request, [4; 32], &visibility, Timestamp(2), &order, None, Some(&lease),
+    ) else { panic!("submission before the lease cutoff must apply") };
+    let committed = db.cut();
+    assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, None, Some(&lease)),
+        SubmitOrder::Settled(replay) if replay == recorded));
+    assert_eq!(db.cut(), committed);
+}
+
+#[test]
 fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_cap() {
     use rtdb_typed::filter::{Column, Filter};
-    use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let old = GenerationUnit { protection: [3; 32], generation: 8 };
@@ -756,18 +803,18 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
     let other_protections = (0..rtdb_typed::model::MAX_ROW_UNITS - 1).map(|id| {
         let mut protection = [4; 32];
         protection[0] = id as u8;
-        GenerationUnit { protection, generation: 12 }.to_unit()
+        GenerationUnit { protection, generation: 12 }
     }).collect::<Vec<_>>();
     let put_generation = |generation: GenerationUnit| {
         let Mutation::Put { table, mut row } = put(1, "protected", b"unit/subject") else { unreachable!() };
         row.units = (0..rtdb_typed::model::MAX_ROW_UNITS).map(|id| (id as u64).to_be_bytes().to_vec()).collect();
-        row.units.extend(other_protections.iter().cloned());
+        row.units.extend(other_protections.iter().map(|unit| unit.to_unit()));
         row.units.insert(generation.to_unit());
         Mutation::Put { table, row }
     };
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put_generation(old)]);
-    apply(&mut db, 3, vec![put_generation(successor)]);
+    apply_with_generations(&mut db, 2, vec![put_generation(old)], other_protections.iter().copied().chain([old]));
+    apply_with_generations(&mut db, 3, vec![put_generation(successor)], other_protections.iter().copied().chain([successor]));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: [old.to_unit()].into(), permit: [1; 32], hold: None,
     })]);
@@ -784,7 +831,6 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
 #[test]
 fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_successor() {
     use rtdb_typed::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
-    use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let old = GenerationUnit { protection: [8; 32], generation: 1 };
@@ -798,12 +844,13 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold });
     let hold = || Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source });
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![image(1, b"old-subject", old), image(2, b"new-subject", next)]);
-    apply(&mut db, 3, vec![erase(b"old-subject".to_vec(), hold()), erase(b"new-subject".to_vec(), hold())]);
+    apply_with_generations(&mut db, 2, vec![image(1, b"old-subject", old)], [independent, old]);
+    apply_with_generations(&mut db, 3, vec![image(2, b"new-subject", next)], [independent, next]);
+    apply(&mut db, 4, vec![erase(b"old-subject".to_vec(), hold()), erase(b"new-subject".to_vec(), hold())]);
     let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
 
     let inherited = child.head;
-    apply(&mut child, 4, vec![put(3, "unrelated", b"unrelated")]);
+    apply(&mut child, 5, vec![put(3, "unrelated", b"unrelated")]);
     assert_eq!(held_count(&child), Answer::Count(2));
     let observe = |unit: GenerationUnit| {
         let mut query = Query { shape: Shape::Count, ..text() };
@@ -821,14 +868,14 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     };
     assert!(open(&before).is_ok());
     assert!(open(&successor).is_ok());
-    apply(&mut db, 4, vec![erase(old.to_unit(), None)]);
+    apply(&mut db, 5, vec![erase(old.to_unit(), None)]);
     assert_eq!(held_count(&db), Answer::Count(1));
     assert_eq!(held_count(&child), Answer::Count(1));
     assert!(open(&before).is_err());
     assert!(open(&successor).is_ok());
-    child.restore(inherited, Timestamp(5)).unwrap();
+    child.restore(inherited, Timestamp(6)).unwrap();
     assert_eq!(held_count(&child), Answer::Count(1));
-    child.purge(Timestamp(6)).unwrap();
+    child.purge(Timestamp(7)).unwrap();
     let held = &child.state.tables[&legal_hold_definition().table];
     let remaining: Vec<_> = held.rows.values().flatten().filter_map(Event::row).collect();
     assert_eq!(remaining.len(), 1);
@@ -967,7 +1014,6 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
 #[test]
 fn generation_purge_exhausts_protection_in_a_live_fork() {
     use rtdb_typed::generation_floor::GenerationFloor;
-    use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -983,7 +1029,6 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
 #[test]
 fn standalone_generation_floor_raises_apply_and_retry_at_their_original_cut() {
     use rtdb_typed::generation_floor::GenerationFloor;
-    use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -1019,14 +1064,13 @@ fn standalone_generation_floor_raises_apply_and_retry_at_their_original_cut() {
 #[test]
 fn generation_floor_joins_selected_raises_and_spares_held_images() {
     use rtdb_typed::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
-    use rtdb_value::unit_digest::GenerationUnit;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let old = GenerationUnit { protection: [6; 32], generation: 2 };
     let Mutation::Put { table, mut row } = put(1, "protected", b"unit/subject") else { unreachable!() };
     row.units.insert(old.to_unit());
-    apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+    apply_with_generations(&mut db, 2, vec![Mutation::Put { table, row }], [old]);
     let original = db.head;
     apply(&mut db, 3, vec![Mutation::RaiseGenerationFloor { protection: old.protection, minimum: 7 }]);
     let mut child = db.fork([2; 16], original, [8; 32], None).unwrap();
@@ -1086,11 +1130,13 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
 fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold() {
     use rtdb_typed::filter::{Column, Filter};
     use rtdb_typed::submit::{Hold, HoldAt};
-    use rtdb_value::{labels::LabelScope, unit_digest::GenerationUnit};
+    use rtdb_value::labels::LabelScope;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let closed = GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
-    let open = GenerationUnit { protection: [9; 32], generation: 1 }.to_unit();
+    let closed_generation = GenerationUnit { protection: [8; 32], generation: 1 };
+    let open_generation = GenerationUnit { protection: [9; 32], generation: 1 };
+    let closed = closed_generation.to_unit();
+    let open = open_generation.to_unit();
     let version = |id, body, subject| {
         let Mutation::Put { table, mut row } = put(id, body, subject) else { unreachable!() };
         row.units.extend([closed.clone(), open.clone()]);
@@ -1101,9 +1147,10 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     let scope = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
 
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![version(1, "first", b"unit/subject"), version(2, "previously held", b"previous")]);
+    apply_with_generations(&mut db, 2, vec![version(1, "first", b"unit/subject"), version(2, "previously held", b"previous")],
+        [closed_generation, open_generation]);
     apply(&mut db, 3, vec![erase(b"previous".to_vec(), hold(b"other-hold"))]);
-    apply(&mut db, 4, vec![version(1, "second", b"unit/subject")]);
+    apply_with_generations(&mut db, 4, vec![version(1, "second", b"unit/subject")], [closed_generation, open_generation]);
     let source = &db.state.tables[&table()];
     let images = source.rows[&rtdb_value::place::row_key(b"one", &[1])].iter()
         .filter_map(|event| event.stored_row(&source.def))
@@ -2410,7 +2457,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     else { panic!("the settled submission replays after its turn lapses"); };
     assert_eq!(replay, original);
     let different_stamp = cover(1);
-    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, Some(different_stamp)),
+    assert!(matches!(db.submit_ordered_with_erasure(&write(5), writer, &visibility, Timestamp(15), &early_yield, Some(different_stamp), None),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     let changed = Submit { ops: vec![put(1, "different request", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),

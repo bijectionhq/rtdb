@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/data/service/publication.rs"
       ],
       "require": {
-        "Publish validates the tag before both entry points route": "(?s)async fn publish\\(.*?let tag = decode_client_admission_tag\\(request\\.get_ref\\(\\)\\.client_admission_tag\\.as_ref\\(\\)\\)\\?;\\s*self\\.publication.*?async fn publish_pages\\(.*?let tag = decode_client_admission_tag\\(body\\.client_admission_tag\\.as_ref\\(\\)\\)\\?;.*?self\\.writer\\("
+        "Publish validates the tag before both entry points route": "(?s)async fn publish\\(.*?let tag = decode_client_admission_tag\\(request\\.get_ref\\(\\)\\.client_admission_tag\\.as_ref\\(\\)\\)\\?;\\s*let request = self\\.unary_request\\(request, UnaryBudget::Message\\(32\\)\\)\\?;\\s*let lease = decode_generation_lease\\(&request\\.body\\.generation_lease\\)\\?;\\s*self\\.publication\\(Verb::Publish, request, \\|body\\| &body\\.target,\\s*move \\|call, target, body, _\\| async move \\{ call\\.publish_parts\\(target, body, tag, lease\\)\\.await \\}.*?async fn publish_pages\\(.*?let tag = decode_client_admission_tag\\(body\\.client_admission_tag\\.as_ref\\(\\)\\)\\?;\\s*let charged = charge\\(admitted\\.memory\\(\\), body\\.encoded_len\\(\\), 32\\)\\?;\\s*let lease = decode_generation_lease\\(&body\\.generation_lease\\)\\?;.*?self\\.writer\\(.*?call\\.publish_reply_pages\\(target, body, tag, lease, admitted\\.memory\\(\\)\\)"
       }
     },
     {
@@ -32,7 +32,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Publish compares the client's tag commitment before any fresh effect": "(?s)let intent = rtdb_tx::adapter::bind_client_admission_fingerprint\\(\\s*intent, client_admission_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::commitment\\),\\s*\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?self\\.require_publication_order\\(admission\\).*?\\.with_client_admission_tag\\(client_admission_tag\\)"
+        "Publish compares the client's tag commitment before any fresh effect": "(?s)let intent = rtdb_tx::adapter::bind_client_admission_fingerprint\\(\\s*intent, client_admission_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::commitment\\),\\s*\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?self\\.require_publication_order\\(admission\\).*?\\.with_client_admission_tag\\(client_admission_tag\\)\\s*\\.with_generation_lease\\(generation_lease\\)\\s*\\.with_binding_adoption\\(adoption\\)"
       }
     },
     {
