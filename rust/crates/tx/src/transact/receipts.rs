@@ -57,7 +57,7 @@ impl StoredReceipt {
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
         let publication_intent = if receipt.adapter.is_some() {
             let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
-            let adapter = request.adapter.ok_or_else(invalid_record)?;
+            let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
             adapter.publication_intent.map(|intent| {
                 let intent = crate::adapter::bind_custody_edep_fingerprint(intent, adapter.custody_edep);
                 crate::adapter::bind_client_admission_fingerprint(intent, request.client_admission_digest())
