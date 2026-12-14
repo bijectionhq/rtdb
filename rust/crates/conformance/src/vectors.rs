@@ -66,6 +66,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
+    vectors.push(f.purge_family_mask());
     vectors.push(f.retention());
     vectors
 }
@@ -861,18 +862,24 @@ impl Fixture {
             },
             ..shape(&def, Shape::Count)
         };
+        let gap_predicate = Predicate {
+            filter: place_set(Some(Box::new(Filter::Compare {
+                column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("in the gap".into()),
+            }))),
+            ..query.predicate.clone()
+        };
+        let gap_rows = Query { predicate: gap_predicate.clone(), ..rows(&def) };
         let check_absent = |retry| Batch {
-            guards: vec![Guard::Absent { predicate: Predicate {
-                filter: place_set(Some(Box::new(Filter::Compare {
-                    column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("in the gap".into()),
-                }))),
-                ..query.predicate.clone()
-            } }],
+            guards: vec![Guard::Absent { predicate: gap_predicate.clone() }],
             ..self.batch(retry, vec![])
         };
+        let witness_conflicts = |retry, witness| Check {
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness },
+            expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+        };
         Vector {
-            name: "An indexed union excludes gaps and rechecks the admitted membership for a guard",
-            features: &["typed.place-set-union", "typed.place-set-interval-set", "typed.place-set-indexed-guard"],
+            name: "an indexed union witnesses changes to membership and selected rows",
+            features: &["typed.place-set-union", "typed.place-set-interval-set", "typed.place-set-indexed-guard", "typed.place-set-row-witness"],
             setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
             operation: vec![
                 applied(self.batch(2, vec![
@@ -880,10 +887,23 @@ impl Fixture {
                     put(&def, row(gap, 3, "in the gap")), grant(1, 1, HERE), grant(2, 5, THERE), grant(3, 4, gap),
                 ]), "initial"),
                 read(Some("initial"), query.clone(), Expected::Read(ReadAnswer::Count(2))),
+                Check {
+                    operation: Operation::WitnessedRead { query: gap_rows.clone(), save: "excluded" },
+                    expected: Expected::Rows { cells: vec![] },
+                },
                 submit(check_absent(3), Expected::Validated),
                 applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
                 read(Some("admitted"), query.clone(), Expected::Read(ReadAnswer::Count(3))),
                 submit(check_absent(5), Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                witness_conflicts(6, "excluded"),
+                Check {
+                    operation: Operation::WitnessedRead { query: gap_rows, save: "selected" },
+                    expected: cells(gap, 3, [("body", Value::Utf8("in the gap".into()))]),
+                },
+                applied(self.batch(7, vec![Mutation::Delete {
+                    table: def.table.clone(), place: gap.to_vec(), id: vec![3],
+                }]), "deleted"),
+                witness_conflicts(8, "selected"),
             ],
         }
     }
@@ -1762,6 +1782,36 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn purge_family_mask(&self) -> Vector {
+        let def = self.def("purge_family_mask");
+        let subject = table_unit("family_mask_subject");
+        let mut erased = row(HERE, 1, "closed unit");
+        erased.units.insert(subject.clone());
+        let child = |expected| Check {
+            operation: Operation::Read { database: Database::Fork, at: None, query: rows(&def) }, expected,
+        };
+        let surviving = || cells(HERE, 2, [("body", Value::Utf8("kept".into()))]);
+        Vector {
+            name: "an issuer's purge masks its retained cut and the unchanged fork cut",
+            features: &["typed.purge-family-mask"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def), put(&def, erased), put(&def, row(HERE, 2, "kept"))]), "birth"),
+                Check { operation: Operation::Fork { at: "birth" }, expected: Expected::Done },
+                child(Expected::Rows { cells: vec![
+                    (HERE.to_vec(), vec![1], BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))])),
+                    (HERE.to_vec(), vec![2], BTreeMap::from([("body".into(), Value::Utf8("kept".into()))])),
+                ] }),
+                applied(self.batch(2, vec![Mutation::Erase(EraseUnits {
+                    units: [subject].into(), permit: [1; 32], hold: None,
+                })]), "purged"),
+                read(Some("birth"), rows(&def), surviving()),
+                read(Some("purged"), rows(&def), surviving()),
+                child(surviving()),
+            ],
+        }
     }
 
     fn retention(&self) -> Vector {
