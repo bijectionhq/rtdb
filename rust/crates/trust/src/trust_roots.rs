@@ -807,7 +807,6 @@ mod tests {
         assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export(position(2)).is_err());
         assert!(whole.authorize_copy_export("other", source, &[9], actor.clone(), now).is_err());
         assert!(whole.authorize_copy_export("pool", source, &[8], actor.clone(), now).is_err());
-        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), WallTime::from_micros(10)).is_err());
         let key = |key_digest| TenantSelector::CapabilityKey { cell: cell(), key_digest };
         let proved = key(whole.tenant_member_key().unwrap());
         let provenance = whole.authorize_copy_export("pool", source, &[9], proved.clone(), now).unwrap()
@@ -827,6 +826,8 @@ mod tests {
         ] {
             assert!(refused.authorize_copy_export("pool", source, &[9], actor.clone(), now).is_err());
         }
+        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), WallTime::from_micros(10)).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], actor, now).is_err());
     }
 
     #[test]
