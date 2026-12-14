@@ -43,8 +43,8 @@ use rtdb_adapter_server::cell::{
 };
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
-use rtdb_edge::front::{Front, GrpcIngress, PgwireIngress};
-use rtdb_edge::ingress::Splice;
+use rtdb_cell::edge::front::{Front, GrpcIngress, PgwireIngress};
+use rtdb_cell::edge::ingress::Splice;
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
 use rtdb_cell::pool_reads::HomeRoute;
@@ -743,7 +743,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let client_bind = match peer_address.as_memory() {
         Some(name) => {
             let port = match settings.client.port() {
-                0 => rtdb_edge::ingress::NODE_CLIENT_PORT,
+                0 => rtdb_cell::edge::ingress::NODE_CLIENT_PORT,
                 port => port,
             };
             NetAddress::memory(format!("{name}:{port}"))
@@ -823,7 +823,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
-    driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+    driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
@@ -879,7 +879,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
         (None, None) => {}
         _ => return Err(Anomaly::from_code(crate::errors::CERTIFICATE_ROLE, "The HTTP/2 ingress listener and its certificate providers must be configured together")),
     }
-    driver.spawn(rtdb_edge::ingress::serve(listener, splice, cancellation.clone()));
+    driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, cancellation.clone()));
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {

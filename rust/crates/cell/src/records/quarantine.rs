@@ -1,6 +1,6 @@
 //! Equivocation evidence and quarantine state transitions.
 
-use rtdb_standing::quarantined;
+use crate::standing::quarantined;
 
 use super::*;
 

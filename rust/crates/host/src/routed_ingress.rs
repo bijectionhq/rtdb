@@ -91,7 +91,7 @@ impl RoutedIngress {
         });
         http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
             .max_header_list_size(8192).serve_connection(socket, service).await
-            .map_err(|error| Anomaly::from_code(rtdb_edge::errors::INGRESS_IO, error.to_string()))
+            .map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))
     }
 
     fn forward(
@@ -165,7 +165,7 @@ impl RoutedIngress {
                     return Ok(channel.clone());
                 }
             }
-            Err(anomaly(Anomaly::from_code(rtdb_edge::errors::NO_NODE, "The target pool has no reachable serving node")))
+            Err(anomaly(Anomaly::from_code(rtdb_cell::edge::errors::NO_NODE, "The target pool has no reachable serving node")))
         })
     }
 

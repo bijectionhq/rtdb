@@ -143,7 +143,7 @@ impl CertificateAuthority for PrivateCa {
             .client
             .issue_certificate()
             .certificate_authority_arn(&self.authority_arn)
-            .csr(Blob::new(rtdb_tls::pem::encode("CERTIFICATE REQUEST", csr).into_bytes()))
+            .csr(Blob::new(rtdb_net::tls::pem::encode("CERTIFICATE REQUEST", csr).into_bytes()))
             .signing_algorithm(SigningAlgorithm::Sha256Withecdsa)
             .template_arn(TEMPLATE)
             .validity(validity)

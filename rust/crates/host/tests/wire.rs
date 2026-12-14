@@ -2663,7 +2663,7 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider)).with_safe_default_protocol_versions().unwrap()
-        .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
+        .with_client_cert_verifier(rtdb_net::tls::validation::optional_client_possession(&provider))
         .with_single_cert(vec![certificate.clone()], key).unwrap();
     let ceiling = RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected) };
     let set = RootSet::genesis().apply(RootTransition::Register {

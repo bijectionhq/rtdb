@@ -2,7 +2,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_metrics::Registry;
+use crate::metrics::Registry;
 use rtdb_net::{NetAddress, Network, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -101,7 +101,7 @@ pub struct ServerDriver {
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     health: Option<(HealthHandle, HealthDriver)>,
-    registrations: Vec<rtdb_metrics::MetricRegistration>,
+    registrations: Vec<crate::metrics::MetricRegistration>,
     tracing: Option<(crate::tracing::TraceExportHandle, crate::tracing::TraceExporter)>,
     metric_export: Option<(crate::metric_export::MetricExportHandle, crate::metric_export::MetricsExporter)>,
 }
@@ -208,7 +208,7 @@ impl ServerDriver {
         };
         let cancellation = CancellationToken::new();
         let listeners = async {
-        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
+        registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
         if let Some(home) = key_home {
             registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
         }
@@ -235,7 +235,7 @@ impl ServerDriver {
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.trust_roots.clone();
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
-                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
+                registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address().clone()); } else { addresses.pgwire = Some(handle.address().clone()); }
                 let accept = Listening::new(
                     listener,

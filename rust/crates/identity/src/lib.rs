@@ -30,6 +30,8 @@ mod renewal;
 pub mod subject;
 mod trust;
 pub mod errors;
+pub mod issuer_records;
+pub mod network_caps;
 
 pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;

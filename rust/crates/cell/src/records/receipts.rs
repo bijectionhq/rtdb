@@ -1,6 +1,6 @@
 //! Lifecycle receipt identity, admission, and recorded settlement.
 
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use super::*;
 
 /// Checked evidence for the original completion of a Resume.

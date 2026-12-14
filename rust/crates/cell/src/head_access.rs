@@ -17,7 +17,7 @@ use crate::PoolLogs;
 use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
-use rtdb_standing::{Service, Standing, TerminalDecision};
+use crate::standing::{Service, Standing, TerminalDecision};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;
@@ -572,7 +572,7 @@ impl HeadAccess {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
             Head::End { .. } => ServingEpoch::Retired,
             _ => {
-                rtdb_standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
+                crate::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
                 ServingEpoch::Current(epoch)
             }
         })

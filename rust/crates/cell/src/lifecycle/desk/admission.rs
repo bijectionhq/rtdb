@@ -1,6 +1,6 @@
 //! Authorizes lifecycle orders and settles their retry receipts.
 
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use super::*;
 use crate::records::check_receipt_admission;
 
@@ -277,7 +277,7 @@ impl LifecycleDesk {
             LifecycleRequest::Resume { db, suspended_epoch, expected_cut, retry_key, .. } => {
                 LifecycleAct::Resume {
                     db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut,
-                    order: rtdb_standing::ResumeOrder {
+                    order: crate::standing::ResumeOrder {
                         key: receipt_key.clone(), fingerprint, retry_key: retry_key.clone(),
                     },
                 }

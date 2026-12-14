@@ -178,7 +178,7 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 22);
-            let registry = rtdb_metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
+            let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 registry, memory,
@@ -194,7 +194,7 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 22);
-            let registry = rtdb_metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
+            let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             registry.record_error(ExecutionError::Transaction);
             let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
             let handle = MetricExportHandle { stop: CancellationToken::new() };

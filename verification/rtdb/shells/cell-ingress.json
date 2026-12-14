@@ -76,10 +76,10 @@
     },
     {
       "paths": [
-        "rust/crates/edge/src/ingress.rs"
+        "rust/crates/cell/src/edge/ingress.rs"
       ],
       "require": {
-        "a client cannot bypass the routed HTTP/2 listener through the pgwire splice": "if !pgwire \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FRONT_REFUSED,[^;]*;\\s*\\}[\\s\\S]*?self\\.offer\\(candidates, &hello\\)"
+        "a client cannot bypass the routed HTTP/2 listener through the pgwire splice": "if !pgwire \\{\\s*return Err\\(Anomaly::from_code\\(crate::edge::errors::FRONT_REFUSED,[^;]*;\\s*\\}[\\s\\S]*?self\\.offer\\(candidates, &hello\\)"
       }
     }
   ]

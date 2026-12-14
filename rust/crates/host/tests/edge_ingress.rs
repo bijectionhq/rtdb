@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell::routing::CellRouter;
-use rtdb_edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
+use rtdb_cell::edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::records::{MemberRecord, MemberRole};

@@ -1,7 +1,7 @@
 //! Drop, terminal seals, quarantine and declared loss.
 
 use std::time::Duration;
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
@@ -14,7 +14,7 @@ use crate::name::DatabaseName;
 use crate::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::Tenancy;
-use rtdb_standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
+use crate::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::verbs::{ended, quarantined_during};
 

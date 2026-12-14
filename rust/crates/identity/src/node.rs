@@ -209,7 +209,7 @@ impl NodeIdentity {
     /// Sessions never resume, so every connection proves its key afresh.
     pub fn client_listener_config(&self) -> Result<ServerConfig> {
         let provider = self.inner.trust.provider();
-        self.client_listener_with(rtdb_tls::validation::optional_client_possession(provider))
+        self.client_listener_with(rtdb_net::tls::validation::optional_client_possession(provider))
     }
 
     /// The cell ingress shares the renewable server identity and requires a separately trusted client certificate.

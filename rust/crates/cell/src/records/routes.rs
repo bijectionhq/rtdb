@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, ForkDisposition, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;

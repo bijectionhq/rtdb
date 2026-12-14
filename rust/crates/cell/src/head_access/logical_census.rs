@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot}};
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_standing::{HeldSuspension, Standing};
+use crate::standing::{HeldSuspension, Standing};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 

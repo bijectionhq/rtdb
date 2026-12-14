@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use rtdb_trust::{
     access::AccessVerb,
     actor::{self, Purpose},

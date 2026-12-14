@@ -189,7 +189,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let server_tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions().unwrap()
-        .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
+        .with_client_cert_verifier(rtdb_net::tls::validation::optional_client_possession(&provider))
         .with_single_cert(
             vec![server.cert.der().clone()],
             PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.signing_key.serialize_der())),
@@ -1319,7 +1319,7 @@ mod pool_desk {
     #[async_trait::async_trait]
     impl rtdb_cell::control::BirthPlacement for TestPlacement {
         async fn create(
-            &self, order: &rtdb_standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
+            &self, order: &rtdb_cell::standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
         ) -> Result<LifecycleOutcome> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };
@@ -1335,7 +1335,7 @@ mod pool_desk {
         }
 
         async fn create_installation(
-            &self, order: &rtdb_standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
+            &self, order: &rtdb_cell::standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
         ) -> Result<LifecycleOutcome> {
             self.1.installations_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
@@ -1377,7 +1377,7 @@ mod pool_desk {
         let request = InstallationCreate {
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), actor: actor("https://one.example"),
         };
-        let order = rtdb_standing::ReceiptKey {
+        let order = rtdb_cell::standing::ReceiptKey {
             issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),
         };
         let error = request.admit(&desk, Pool::new("p"), &order, now).await.unwrap_err();

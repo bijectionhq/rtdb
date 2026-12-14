@@ -1,7 +1,7 @@
 //! Dispatches admitted lifecycle orders and completes their durable transitions.
 
-use rtdb_standing::ReceiptKey;
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::ReceiptKey;
+use crate::standing::errors::STANDING_STATE;
 
 use super::*;
 use super::admission::ReceiptClaim;

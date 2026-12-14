@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::lifecycle::desk::GenesisDatabase;
 use rtdb_cell::zone_peers;
-use rtdb_edge::ingress::IngressOptions;
+use rtdb_cell::edge::ingress::IngressOptions;
 use rtdb_host::config::{ModuleSettings, NodeConfiguration};
 use rtdb_host::config::yaml::Yaml;
 use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
@@ -56,7 +56,7 @@ pub struct NodeProcess {
     /// The address peers use when the peer listener binds on all interfaces.
     #[serde(default)]
     pub advertise_host: Option<String>,
-    /// Where the node terminates client TLS, on the peer listener's IP; `rtdb_edge::ingress::NODE_CLIENT_PORT` when
+    /// Where the node terminates client TLS, on the peer listener's IP; `rtdb_cell::edge::ingress::NODE_CLIENT_PORT` when
     /// absent.
     #[serde(default)]
     pub client_port: Option<u16>,
@@ -355,7 +355,7 @@ impl NodeProcess {
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes),
             scale: self.scale()?,
             peer,
-            client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(rtdb_edge::ingress::NODE_CLIENT_PORT)),
+            client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(rtdb_cell::edge::ingress::NODE_CLIENT_PORT)),
             advertise_host: self.advertise_host.clone(),
             peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
             cache_dir: self.cache.clone(),

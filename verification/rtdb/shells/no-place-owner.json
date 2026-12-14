@@ -6,7 +6,7 @@
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
-        "rust/crates/edge/src/**/*.rs"
+        "rust/crates/cell/src/edge/**/*.rs"
       ],
       "forbid": {
         "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at": "\\.owner(?:_at)?\\(\\s*(?:rtdb_value::id::)?Place::"

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_metrics::Registry;
+use crate::metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_read_tiers::DiskCache;
 
@@ -9,7 +9,7 @@ use crate::config::NodeConfiguration;
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn rtdb_effects::Monotonic>,
-) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_metrics::MetricRegistration>)> {
+) -> Result<(Option<Arc<DiskCache>>, Vec<crate::metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
     let capacity = match settings.maximum_bytes {
@@ -37,11 +37,11 @@ struct DiskCacheMetrics {
     memory: Arc<MemoryBudget>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     origin: rtdb_effects::Tick,
-    traffic: parking_lot::Mutex<[rtdb_metrics::step::ObservedCounter; 4]>,
+    traffic: parking_lot::Mutex<[crate::metrics::step::ObservedCounter; 4]>,
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
-fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_metrics::MetricRegistration> {
+fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<crate::metrics::MetricRegistration> {
     let reservation = registry.memory().reserve(512)?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {
@@ -49,9 +49,9 @@ fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtd
         memory: Arc::clone(registry.memory()),
         monotonic: Arc::clone(registry.monotonic()),
         origin: registry.origin(),
-        traffic: parking_lot::Mutex::new([rtdb_metrics::step::ObservedCounter::new(now); 4]),
+        traffic: parking_lot::Mutex::new([crate::metrics::step::ObservedCounter::new(now); 4]),
         _reservation: reservation,
-    }), rtdb_metrics::MetricScope::Process)
+    }), crate::metrics::MetricScope::Process)
 }
 
 impl DiskCacheMetrics {

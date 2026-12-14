@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_issuer_records::accounts::{CellAccountSource, account_key, decode_account};
+use rtdb_identity::issuer_records::accounts::{CellAccountSource, account_key, decode_account};
 use rtdb_value::cell_account::{AccountId, CellAccount};
 use rtdb_value::error::Result;
 

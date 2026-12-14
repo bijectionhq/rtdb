@@ -8,7 +8,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Version;
@@ -20,7 +20,7 @@ use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::SeatKind;
 use crate::records::LifecycleOutcome;
 use crate::residency::Tenancy;
-use rtdb_standing::Standing;
+use crate::standing::Standing;
 
 /// Why an act on the writer did not run here: the wake answered something other than this node's writer.
 fn not_writing_here(db: Db, outcome: Outcome) -> Anomaly {

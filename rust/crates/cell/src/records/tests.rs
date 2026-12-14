@@ -1,4 +1,4 @@
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use rtdb_store::register::ScopeKind;
 use super::*;
 use std::sync::Arc;

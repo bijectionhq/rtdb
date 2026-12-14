@@ -11,7 +11,7 @@ use crate::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
 use crate::lifecycle::restore_points::RestorePoints;
-use rtdb_standing::Quarantine;
+use crate::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
 #[derive(Default)]
@@ -395,7 +395,7 @@ fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::Ten
 
 fn test_resume_order(number: u8) -> ResumeOrder {
     ResumeOrder {
-        key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
+        key: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
         fingerprint: [number; 32], retry_key: vec![number; 16],
     }
 }
@@ -1004,7 +1004,7 @@ async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_r
     let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
 
     let refused = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_standing::StandingRefusal::Quarantined.into_anomaly().code);
+    assert_eq!(refused.code, crate::standing::StandingRefusal::Quarantined.into_anomaly().code);
     assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
     assert!(trace.events.lock().is_empty());
 

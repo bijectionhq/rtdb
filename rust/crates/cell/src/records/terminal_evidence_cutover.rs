@@ -60,7 +60,7 @@ impl ControlRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_standing::ReceiptKey;
+    use crate::standing::ReceiptKey;
     use crate::records::Db;
     use rtdb_store::register::RegisterStore;
     use serde_json::json;

@@ -205,8 +205,8 @@ impl Seats {
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        let standing = fence.standing.step(rtdb_standing::StandingEvent::PoolMove { next_head_version: version })
-            .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
+        let standing = fence.standing.step(crate::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
         guard.check().await?;
         destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
         Ok(())

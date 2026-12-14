@@ -219,7 +219,7 @@ ERROR_CODE = re.compile(r'rtdb(?:\.[a-z0-9_-]+)*/[a-z0-9][a-z0-9._-]*')
 
 
 def metric_file(crate, f):
-    if crate.name == 'rtdb-metrics': return '/logging' not in f.path
+    if crate.name == 'rtdb-host' and '/metrics/' in f.path: return True
     return 'CatalogMetric' in f.code or bool(re.search(r'metric|prometheus|observer', os.path.basename(f.path)))
 
 

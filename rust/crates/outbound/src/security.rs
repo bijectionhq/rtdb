@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_tls::validation::PeerChainVerifier;
+use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::ClientConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
@@ -88,7 +88,7 @@ impl TransportSecurity {
         Ok(())
     }
 
-    /// Builds a rustls [`ClientConfig`] verified strictly through `rtdb_tls::validation::PeerChainVerifier`
+    /// Builds a rustls [`ClientConfig`] verified strictly through `rtdb_net::tls::validation::PeerChainVerifier`
     /// with hostname verification enabled, plus the [`ServerName`] for the handshake.
     pub fn build_rustls_config(&self, default_host: &str) -> Result<(Arc<ClientConfig>, ServerName<'static>)> {
         let Self::VerifiedTls {
@@ -109,7 +109,7 @@ impl TransportSecurity {
             Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS trust anchors: {e}"))
         })?);
         let provider = Arc::clone(verifier.provider());
-        let server_verifier = rtdb_tls::validation::outbound_verifier(
+        let server_verifier = rtdb_net::tls::validation::outbound_verifier(
             &provider,
             Arc::new(move |leaf, intermediates, name, now| {
                 verifier.verify_server(leaf, intermediates, now, Some(name))

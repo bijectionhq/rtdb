@@ -11,7 +11,7 @@ use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

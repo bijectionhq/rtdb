@@ -80,7 +80,7 @@ pub async fn seal_with_hold(
     let records = registers.control_records();
     let evidence_key = records.terminal_evidence_key(&cell, db, parked.version.0).unwrap();
     assert!(matches!(records.terminal_evidence().create(&evidence_key, &evidence).await.unwrap(), CasOutcome::Applied(_)));
-    let standing = rtdb_standing::TerminalDecision::Sealed {
+    let standing = rtdb_cell::standing::TerminalDecision::Sealed {
         successor: successor.0,
         capture_digest,
         end_position: cut.position,

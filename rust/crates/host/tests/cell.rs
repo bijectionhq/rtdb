@@ -31,7 +31,7 @@ use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalRep
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
 use rtdb_cell::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
-use rtdb_standing::SuspensionId;
+use rtdb_cell::standing::SuspensionId;
 use rtdb_blob::key::ObjectKey;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
@@ -1159,7 +1159,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let before = log.observe_head().await.unwrap();
     assert_eq!(before.head.version.0, handed.version);
 
-    let standing = rtdb_standing::Standing::read_live(&log, &before.head).await.unwrap();
+    let standing = rtdb_cell::standing::Standing::read_live(&log, &before.head).await.unwrap();
     let revised = log.compare_control_annex(before.head, standing.encode().unwrap()).await.unwrap();
     assert!(revised.version.0 > handed.version);
     assert_eq!(log.observe_head().await.unwrap().writer_epoch, before.writer_epoch);

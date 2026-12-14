@@ -9,7 +9,7 @@ pub mod listen;
 pub mod memory;
 pub mod tcp;
 
-mod tls;
+pub mod tls;
 
 use std::{
     fmt, future::Future, io,

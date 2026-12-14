@@ -19,11 +19,9 @@ aws-sdk-acmpca = { version = "1", default-features = false, features = ["rt-toki
 aws-sigv4 = "1"
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 base64.workspace = true
-rtdb-tls.workspace = true
 quick-xml = { version = "=0.39.4", features = ["serialize"] }
 rtdb-effects.workspace = true
 rtdb-identity.workspace = true
-rtdb-issuer-records.workspace = true
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["std"] }
 serde.workspace = true

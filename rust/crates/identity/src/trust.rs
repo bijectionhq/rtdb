@@ -3,7 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use rtdb_tls::validation::{PeerAdmission, PeerChainVerifier};
+use rtdb_net::tls::validation::{PeerAdmission, PeerChainVerifier};
 use rtdb_value::error::Result;
 use rustls::{
     crypto::CryptoProvider,

@@ -14,7 +14,7 @@ use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::{Membership, WorkerPeer};
-use rtdb_network_caps::{Job, MemberDialer};
+use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
 
 use rtdb_value::coord::DatabaseId;

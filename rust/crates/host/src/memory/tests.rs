@@ -698,7 +698,7 @@ async fn a_pgwire_only_ingress_assembled_over_memory_media_serves_and_drains() {
             cell: Cell::new(MEMORY_CELL),
             pgwire: "127.0.0.1:0".parse().unwrap(),
             http2: None,
-            options: rtdb_edge::ingress::IngressOptions::default(),
+            options: rtdb_cell::edge::ingress::IngressOptions::default(),
         }),
     };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -760,7 +760,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     let providers = media.routed_ingress_providers(clients).await.unwrap();
     let ingress = ProcessSpec { role: Role::Ingress(IngressSections {
         cell: Cell::new(MEMORY_CELL), pgwire: "127.0.0.1:0".parse().unwrap(), http2: Some("127.0.0.1:0".parse().unwrap()),
-        options: rtdb_edge::ingress::IngressOptions::default(),
+        options: rtdb_cell::edge::ingress::IngressOptions::default(),
     }) };
     let (ingress, driver) = assemble(ingress, providers).await.unwrap();
     let ingress_run = tokio::spawn(driver.run());
@@ -1314,7 +1314,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
             cell: Cell::new(MEMORY_CELL),
             pgwire: "127.0.0.1:0".parse().unwrap(),
             http2: None,
-            options: rtdb_edge::ingress::IngressOptions::default(),
+            options: rtdb_cell::edge::ingress::IngressOptions::default(),
         }),
     };
     for (spec, providers) in [

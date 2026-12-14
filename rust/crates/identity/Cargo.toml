@@ -7,10 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
 rtdb-crypto.workspace = true
 aws-lc-rs = "=1.19.0"
 rtdb-effects.workspace = true
-rtdb-tls.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true

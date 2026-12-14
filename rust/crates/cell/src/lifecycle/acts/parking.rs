@@ -5,7 +5,7 @@ use rtdb_value::error::Result;
 use super::*;
 use crate::due::Disposition;
 use crate::residency::Tenancy;
-use rtdb_standing::Standing;
+use crate::standing::Standing;
 use super::verbs::ended;
 
 impl LifecycleActs {

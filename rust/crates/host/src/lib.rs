@@ -3,7 +3,7 @@
 //!
 //! Authority is the head register's (SPEC r4 §2): a node writes a database because its CAS installed `Hot{segment,
 //! writer: me}`, and stops when it seals the head on or is fenced. The cell's registers, lifecycle and peer protocol
-//! are `rtdb-cell`'s; the edge's splice, the node's client front and its peer relay are `rtdb-edge`'s.
+//! are `rtdb-cell`'s; the edge's splice, the node's client front and its peer relay are `rtdb-cell::edge`'s.
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
 //! `follower` (pool reads its pool's nodes relay to it), `ingress` (the edge: a stateless layer-4 SNI splice) and
@@ -38,6 +38,7 @@ pub mod config;
 pub mod tls;
 pub mod tracing;
 pub mod metric_export;
+pub(crate) mod metrics;
 mod runtime;
 pub mod process_runtime;
 pub mod node_assembly;

@@ -31,7 +31,6 @@ rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-pool-feed.workspace = true
-rtdb-standing.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed.workspace = true

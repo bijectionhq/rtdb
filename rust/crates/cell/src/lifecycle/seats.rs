@@ -24,7 +24,7 @@ use logkeeper_contract::{
     CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
     SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
 use rtdb_history::fork_filter::ForkFilter;
@@ -66,7 +66,7 @@ use crate::records::{
 };
 use crate::registers::Registers;
 use crate::residency::{Opened, Residency, Seated, TenancyState};
-use rtdb_standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
+use crate::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
@@ -141,12 +141,12 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
 }
 
 /// The scope a suspension names: the database and the writer epoch it suspended, which `rtdb/suspended` carries.
-fn suspension_scope(identity: &rtdb_standing::SuspensionId) -> crate::records::ScopeRef {
+fn suspension_scope(identity: &crate::standing::SuspensionId) -> crate::records::ScopeRef {
     crate::records::ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch }
 }
 
 /// The fence a suspension parked at, which `rtdb/suspended` carries.
-fn suspension_fence(cut: &rtdb_standing::SuspensionCut) -> TerminalCut {
+fn suspension_fence(cut: &crate::standing::SuspensionCut) -> TerminalCut {
     TerminalCut { position: cut.head_position, time_micros: cut.time_micros }
 }
 
@@ -441,7 +441,7 @@ mod terminal;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
+    use crate::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
 
     fn suspended() -> Standing {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
@@ -508,9 +508,9 @@ mod tests {
             service: Service::Resuming {
                 identity,
                 retired_through: 4,
-                selected: Box::new(rtdb_standing::ResumeSelection {
-                    order: rtdb_standing::ResumeOrder {
-                        key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                selected: Box::new(crate::standing::ResumeSelection {
+                    order: crate::standing::ResumeOrder {
+                        key: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
                         fingerprint: [2; 32], retry_key: vec![3; 16],
                     },
                     pool: Pool::new("pool"), fence: cut, cut, successor_epoch: 8, verified_through: 0,

@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_net::{Network, timeout};
 use rtdb_identity::Trust;
-use rtdb_network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
+use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};

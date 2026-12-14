@@ -348,3 +348,11 @@ rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn open	Installs,
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn run	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExportHandle	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExporter	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::OTLP_PROTOBUF_CONTENT_TYPE	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::OtlpExportTracePartialSuccess	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::OtlpExportTraceRequest	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::OtlpExportTraceResponse	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::OtlpValue	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::TraceRecorder	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::decode_trace_request	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/tracing.rs	use crate::metrics::encode_trace_response	Exposes OTLP trace test codecs for host tracing integration tests.

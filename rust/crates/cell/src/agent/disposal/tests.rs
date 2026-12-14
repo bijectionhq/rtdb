@@ -165,7 +165,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 audience: rtdb_value::tenant::TenantSelectors::provision(rtdb_value::tenant::TenantSelector::Local {
                     realm: rtdb_value::names::CellName::try_from(cell.to_string()).unwrap(), subject: "user".into(),
                 }, None).unwrap(),
-                owner: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+                owner: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
                 birth_bytes: Vec::new(),
                 export: None,
             },

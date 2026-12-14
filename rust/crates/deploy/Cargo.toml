@@ -26,11 +26,9 @@ logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true
-rtdb-edge.workspace = true
 rtdb-effects.workspace = true
 rtdb-host.workspace = true
 rtdb-identity.workspace = true
-rtdb-issuer-records.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true

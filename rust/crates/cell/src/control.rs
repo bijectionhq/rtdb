@@ -37,7 +37,7 @@ use crate::membership::{ControlQuery, ControlRank, DispatchResolution, Membershi
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PlacementCapacity, PoolClass, placement_pool};
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
@@ -46,7 +46,7 @@ use crate::records::{
 };
 use crate::registers::Registers;
 use crate::routing::{CellRouter, RouteControl};
-use rtdb_standing::Standing;
+use crate::standing::Standing;
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 const CANDIDATES: usize = 3;

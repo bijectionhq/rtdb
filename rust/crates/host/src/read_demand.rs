@@ -125,15 +125,15 @@ impl PoolReadDemand {
 /// Publishes `demand` as [`POOL_BOUNDED_READS`] of `cell` and `pool`: a series every node of the pool shares, so it
 /// carries no node id.
 pub(crate) fn register_pool_read_demand(
-    registry: &rtdb_metrics::Registry, cell: &Cell, pool: &Pool, demand: Arc<PoolReadDemand>,
-) -> Result<rtdb_metrics::MetricRegistration> {
+    registry: &crate::metrics::Registry, cell: &Cell, pool: &Pool, demand: Arc<PoolReadDemand>,
+) -> Result<crate::metrics::MetricRegistration> {
     registry.register_observed_counters(
-        vec![rtdb_metrics::ObservedSeries {
+        vec![crate::metrics::ObservedSeries {
             name: POOL_BOUNDED_READS,
             tags: BTreeMap::from([("cell".into(), cell.as_str().to_owned()), ("pool".into(), pool.as_str().to_owned())]),
         }],
         Arc::new(move || vec![demand.total()]),
-        rtdb_metrics::MetricScope::Shared,
+        crate::metrics::MetricScope::Shared,
     )
 }
 
@@ -148,7 +148,7 @@ mod tests {
         RequestOrigin { relayed, ..RequestOrigin::default() }
     }
 
-    fn published(registry: &rtdb_metrics::Registry) -> Vec<(BTreeMap<String, String>, f64)> {
+    fn published(registry: &crate::metrics::Registry) -> Vec<(BTreeMap<String, String>, f64)> {
         registry.metrics().unwrap().rows().iter().filter_map(|row| match row {
             CatalogMetric::Counter { name, tags, count } if name == POOL_BOUNDED_READS => Some((tags.clone(), *count)),
             _ => None,
@@ -161,7 +161,7 @@ mod tests {
             rtdb_effects::deterministic::Seed(13),
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
-        let registry = rtdb_metrics::Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
+        let registry = crate::metrics::Registry::new("node-1", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
         let demand = Arc::new(PoolReadDemand::new(det.effects().monotonic().now(), NonZeroU32::new(200).unwrap(), 10));
         let _registration = register_pool_read_demand(&registry, &Cell::new("cell-a"), &Pool::new("app"), Arc::clone(&demand)).unwrap();
 

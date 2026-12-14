@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/network-caps/src/gossip.rs"
+        "rust/crates/identity/src/network_caps/gossip.rs"
       ],
       "require": {
         "gossip requires its ALPN and the exact advertised live writer": "if stream\\.alpn_protocol\\(\\) != Some\\(GOSSIP_ALPN\\)[\\s\\S]*?stream\\.admit_peer_lifetime\\(Arc::clone\\(&self\\.wall\\), \\|stream, now\\|[\\s\\S]*?peer\\.scope\\.cell != self\\.scope\\.cell \\|\\| peer\\.scope\\.pool\\(\\) != target\\.pool[\\s\\S]*?peer\\.role != PoolRole::Member[\\s\\S]*?peer\\.node\\.to_string\\(\\) != target\\.node \\|\\| peer\\.key != target\\.key[\\s\\S]*?Ok\\(\\(\\(\\), peer\\.not_after\\)\\)",

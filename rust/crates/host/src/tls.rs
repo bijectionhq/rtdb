@@ -20,7 +20,7 @@ pub fn load(settings: &PemIdentitySettings, memory: &Arc<MemoryBudget>) -> Resul
     let reservation = memory.reserve(2 * (certificate_bytes + key_bytes) + 65_536)?;
     let certificate = read_bounded(&settings.certificate, certificate_bytes)?;
     let key = Zeroizing::new(read_private_input(&settings.private_key, key_bytes)?);
-    let (chain, key) = rtdb_tls::pem::identity(&certificate, &key)?;
+    let (chain, key) = rtdb_net::tls::pem::identity(&certificate, &key)?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let key = CertifiedKey::from_der(chain, key, &provider).map(Arc::new).map_err(|error| invalid_identity(error.to_string()))?;
     let configuration = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions()
@@ -50,7 +50,7 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
-    let (chain, key) = rtdb_tls::pem::identity(certificate, private_key)?;
+    let (chain, key) = rtdb_net::tls::pem::identity(certificate, private_key)?;
     rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| invalid_identity(error.to_string()))?

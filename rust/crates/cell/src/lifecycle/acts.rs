@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -34,7 +34,7 @@ use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
-use rtdb_standing::{
+use crate::standing::{
     CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
     TerminalDecision, quarantined,
 };

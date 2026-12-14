@@ -19,7 +19,7 @@ use crate::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFenc
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::Tenancy;
-use rtdb_standing::{Standing, StandingEvent, TerminalDecision};
+use crate::standing::{Standing, StandingEvent, TerminalDecision};
 use super::verbs::{ended, quarantined_during};
 
 fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {

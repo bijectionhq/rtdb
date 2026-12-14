@@ -137,7 +137,7 @@ Renewal repeats those checks over the same key and local AZ ID before atomically
 Zone claims from other roles, ambiguous claims, account-local AZ names, and claims inconsistent with EC2 placement are typed issuance refusals.
 `ClientDomain` is the DNS domain a cell serves clients under.
 The issuance function and `LocalAuthority::serving` name `<pool>.<domain>` in data pool certificates and `*.<domain>` in the home account's ingress certificate.
-Pgwire and direct pool listeners use `rtdb_tls::validation::optional_client_possession` to prove the client's in-memory key.
+Pgwire and direct pool listeners use `rtdb_net::tls::validation::optional_client_possession` to prove the client's in-memory key.
 The cell HTTP/2 ingress also verifies the client certificate's issuer and scope using the client trust configuration of its own certified cell.
 The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.

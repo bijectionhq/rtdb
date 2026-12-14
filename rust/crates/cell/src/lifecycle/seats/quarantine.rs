@@ -4,7 +4,7 @@
 
 use logkeeper_contract::{Admit, BatchSeal, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_log::{log_error, segment_continuity::SegmentContinuation as _, write_error};
-use rtdb_standing::quarantined;
+use crate::standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 

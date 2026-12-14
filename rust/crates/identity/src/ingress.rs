@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use rtdb_crypto::{KeyDigest, PublicKey};
-use rtdb_tls::validation::PeerChainVerifier;
+use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::{error::Result, names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName};

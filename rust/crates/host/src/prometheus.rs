@@ -9,12 +9,12 @@ use rtdb_value::error::{Anomaly, Result};
 const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
 
 pub(crate) fn register_key_home(
-    metrics: &rtdb_metrics::Registry, home: Arc<keyhome::KeyHome>,
-) -> Result<rtdb_metrics::MetricRegistration> {
+    metrics: &crate::metrics::Registry, home: Arc<keyhome::KeyHome>,
+) -> Result<crate::metrics::MetricRegistration> {
     metrics.register_observed_counters(
-        vec![rtdb_metrics::ObservedSeries { name: SECONDARY_REPAIR_STUCK_TOTAL, tags: Default::default() }],
+        vec![crate::metrics::ObservedSeries { name: SECONDARY_REPAIR_STUCK_TOTAL, tags: Default::default() }],
         Arc::new(move || vec![home.stuck_secondary_repairs()]),
-        rtdb_metrics::MetricScope::Process,
+        crate::metrics::MetricScope::Process,
     )
 }
 
@@ -166,7 +166,7 @@ mod tests {
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let memory = MemoryBudget::new(1 << 22);
-        let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        let registry = crate::metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         det.block_on(async {
             let home = keyhome::KeyHome::open("test",
                 Arc::new(keyhome::MemoryKeyBucket::new("primary")),

@@ -8,7 +8,7 @@ use super::*;
 use crate::due::Disposition;
 use crate::name::DatabaseName;
 use crate::records::{LifecycleOutcome, RestoreReceipt, ScopeRef, ServingScope};
-use rtdb_standing::{Service, Standing};
+use crate::standing::{Service, Standing};
 use super::verbs::{ended, quarantined_during};
 
 impl LifecycleActs {

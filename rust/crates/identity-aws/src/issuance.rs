@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use rtdb_issuer_records::accounts::CellAccountSource;
+use rtdb_identity::issuer_records::accounts::CellAccountSource;
 use rtdb_value::cell_account::{AccountId, CellAccountState};
 use rtdb_identity::{
     CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
@@ -234,7 +234,7 @@ fn forbidden(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use std::time::SystemTime;
-    use rtdb_issuer_records::accounts::AccountRecords;
+    use rtdb_identity::issuer_records::accounts::AccountRecords;
     use rtdb_store::register::{Cell, RegisterStore};
 
     const TASK: &str = "0123456789abcdef0123456789abcdef";

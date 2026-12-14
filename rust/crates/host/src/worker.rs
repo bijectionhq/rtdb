@@ -14,7 +14,7 @@ use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessD
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::zone_peers;
-use rtdb_network_caps::{self, JobServer, MemberContext};
+use rtdb_identity::network_caps::{self, JobServer, MemberContext};
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
 use rtdb_value::error::Result;

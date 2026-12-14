@@ -1,13 +1,13 @@
 //! The lifecycle reads [`LifecycleActs`] answers on the holding node (Pass C §3.2): no receipt, no seal; a read
 //! that needs the folded head (restore points) or a head this node may seal (a restore's time) runs under the turn.
 
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use rtdb_standing::{Service, Standing, TerminalDecision};
+use crate::standing::{Service, Standing, TerminalDecision};
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.

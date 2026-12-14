@@ -27,7 +27,7 @@ use crate::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use crate::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
-use rtdb_standing::Standing;
+use crate::standing::Standing;
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
 pub struct NodeHeads {
@@ -155,7 +155,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: crate::standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
         self.seats.resume_cut(db, expected_version, fence).await
     }
 

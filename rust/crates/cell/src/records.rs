@@ -6,9 +6,9 @@
 //! sole key builders, emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no
 //! format-version segment (each record's format lives only in its register envelope).
 
-use rtdb_standing::ReceiptKey;
+use crate::standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
-use rtdb_issuer_records::PoolDomainRecord;
+use rtdb_identity::issuer_records::PoolDomainRecord;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_standing::{SuspensionCut, SuspensionId};
+use crate::standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
 pub(crate) mod control_members;

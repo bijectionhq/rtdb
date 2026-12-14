@@ -11,6 +11,7 @@ publish.workspace = true
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
 [dependencies]
+libc = "0.2"
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
@@ -37,7 +38,6 @@ parking_lot.workspace = true
 rtdb-cell.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-store.workspace = true
-rtdb-edge.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-net.workspace = true
 rtdb-fold-core.workspace = true
@@ -57,7 +57,6 @@ rtdb-outbound.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-identity.workspace = true
-rtdb-network-caps.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
@@ -65,9 +64,7 @@ rtdb-session.workspace = true
 rtdb-grpc.workspace = true
 rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true
-rtdb-tls.workspace = true
 rtdb-lang.workspace = true
-rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-store-fs.workspace = true
 keyhome = { workspace = true, features = ["local"] }
@@ -114,7 +111,6 @@ rtdb-adapter-api.workspace = true
 rtdb-blob.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-cell.workspace = true
-rtdb-standing.workspace = true
 rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-erasure.workspace = true

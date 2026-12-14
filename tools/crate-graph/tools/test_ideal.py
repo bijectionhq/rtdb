@@ -62,8 +62,8 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-adapter-api'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
-        self.assertTrue(ideal.permits('rtdb-edge', 'rtdb-net', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-edge', 'rtdb-outbound', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))

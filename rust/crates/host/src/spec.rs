@@ -10,7 +10,7 @@ use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_cell::records::HistoryPolicy;
-use rtdb_edge::ingress::IngressOptions;
+use rtdb_cell::edge::ingress::IngressOptions;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;

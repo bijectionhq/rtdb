@@ -77,7 +77,7 @@ use rtdb_cell::records::{
     ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
     ScopeRef, ServingScope,
 };
-use rtdb_standing::{ReceiptKey, SuspensionId};
+use rtdb_cell::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_cell::databases::WriterDatabases;
@@ -583,9 +583,9 @@ impl Cell {
         let job_network: Arc<dyn rtdb_net::Network> = network.clone();
         let agent = Agent::new(AgentParts {
             network,
-            job_client: rtdb_network_caps::bind(
-                rtdb_network_caps::JobClient, &job_network,
-                &rtdb_network_caps::MemberContext {
+            job_client: rtdb_identity::network_caps::bind(
+                rtdb_identity::network_caps::JobClient, &job_network,
+                &rtdb_identity::network_caps::MemberContext {
                     identity: identity.clone(), wall: Arc::clone(effects.wall()),
                 },
             )?,

@@ -1,8 +1,13 @@
+pub use crate::metrics::{
+    OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
+    OtlpExportTraceResponse, OtlpValue, TraceRecorder, decode_trace_request,
+    encode_trace_response,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, WallClock};
-use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
+use crate::metrics::{TraceReceiver, TraceRecord, TraceRecorder};
 use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -72,7 +77,7 @@ impl TraceExporter {
                             let _reservation = self.memory.reserve(MAX_EXPORT_RESPONSE.get() * 32)?;
                             let body = response.bytes().await.map_err(|_| unavailable())?;
                             if body.is_empty() { return Ok(()); }
-                            let response = rtdb_metrics::decode_trace_response(&body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
+                            let response = crate::metrics::decode_trace_response(&body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
                             if let Some(partial) = response.partial_success {
                                 if partial.rejected_spans > 0 { return Err(invalid(format!("OTLP rejected {} span(s): {}", partial.rejected_spans, partial.error_message))); }
                                 if !partial.error_message.is_empty() { ::tracing::warn!("OTLP export warning: {}", partial.error_message); }

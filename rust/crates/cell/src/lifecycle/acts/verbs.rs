@@ -6,7 +6,7 @@
 //! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
 //! answers the outcome the head records, so the exact report lands before the request's receipt.
 
-use rtdb_standing::errors::STANDING_STATE;
+use crate::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
@@ -15,7 +15,7 @@ use crate::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
 use crate::records::LifecycleOutcome;
 use crate::residency::{Tenancy, TenancyState};
-use rtdb_standing::quarantined;
+use crate::standing::quarantined;
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))

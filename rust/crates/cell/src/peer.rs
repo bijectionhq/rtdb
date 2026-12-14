@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::KEEPERS_POOL;
-use rtdb_network_caps::{GOSSIP_ALPN, GossipListener};
+use rtdb_identity::network_caps::{GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
@@ -136,8 +136,8 @@ pub enum Request {
     /// The pool's due owner reports a superseded upstream lease that it released.
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
-    CreateInstallation { order: rtdb_standing::ReceiptKey, request: crate::control::InstallationCreate },
-    CreatePlaced { order: rtdb_standing::ReceiptKey, request: crate::control::PlacedCreate },
+    CreateInstallation { order: crate::standing::ReceiptKey, request: crate::control::InstallationCreate },
+    CreatePlaced { order: crate::standing::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
@@ -820,7 +820,7 @@ mod tests {
 
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
-        use rtdb_standing::ReceiptKey;
+        use crate::standing::ReceiptKey;
         use crate::{control::{PlacedAttach, PlacedAttachAudience, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass}};
         use rtdb_format::census::CensusRegister;
         use rtdb_value::tenant::{TenantSelector, TenantSelectors};

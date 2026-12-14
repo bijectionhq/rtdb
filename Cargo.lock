@@ -3460,7 +3460,6 @@ dependencies = [
  "rtdb-pool-feed",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -3607,20 +3606,17 @@ dependencies = [
  "rtdb-history",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-issuer-records",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-net",
- "rtdb-network-caps",
  "rtdb-observe",
  "rtdb-pool-feed",
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -3808,12 +3804,10 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
- "rtdb-edge",
  "rtdb-effects",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-identity-aws",
- "rtdb-issuer-records",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-net",
@@ -3831,23 +3825,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-edge"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "logkeeper-contract",
- "parking_lot",
- "rtdb-cell",
- "rtdb-effects",
- "rtdb-net",
- "rtdb-value",
- "rustls",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -4197,6 +4174,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "keyhome",
+ "libc",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",
@@ -4217,7 +4195,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-edge",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -4235,10 +4212,8 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
- "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-net",
- "rtdb-network-caps",
  "rtdb-observe",
  "rtdb-outbound",
  "rtdb-pg-codec",
@@ -4255,11 +4230,9 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
- "rtdb-standing",
  "rtdb-store",
  "rtdb-store-fs",
  "rtdb-text",
- "rtdb-tls",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -4295,7 +4268,7 @@ dependencies = [
  "rcgen",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-tls",
+ "rtdb-store",
  "rtdb-value",
  "rustls",
  "serde",
@@ -4327,11 +4300,9 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-identity",
- "rtdb-issuer-records",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-store",
- "rtdb-tls",
  "rtdb-value",
  "rustls",
  "serde",
@@ -4355,7 +4326,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-identity",
  "rtdb-identity-aws",
- "rtdb-issuer-records",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
@@ -4378,17 +4348,6 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-issuer-records"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-store",
- "rtdb-value",
- "serde",
- "tokio",
 ]
 
 [[package]]
@@ -4543,25 +4502,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-metrics"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "libc",
- "parking_lot",
- "prost",
- "rtdb-budget",
- "rtdb-effects",
- "rtdb-observe",
- "rtdb-value",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "rtdb-native-api"
 version = "0.1.0"
 dependencies = [
@@ -4602,6 +4542,7 @@ name = "rtdb-net"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "logkeeper-proto",
  "parking_lot",
  "rcgen",
@@ -4610,25 +4551,12 @@ dependencies = [
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
+ "rustls-webpki",
  "socket2",
  "tokio",
  "tokio-rustls",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "rtdb-network-caps"
-version = "0.1.0"
-dependencies = [
- "rtdb-crypto",
- "rtdb-effects",
- "rtdb-identity",
- "rtdb-net",
- "rtdb-value",
- "rustls",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -4659,7 +4587,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-net",
- "rtdb-tls",
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
@@ -5154,22 +5081,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-standing"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "logkeeper-contract",
- "logkeeper-testkit",
- "rtdb-log",
- "rtdb-store",
- "rtdb-value",
- "rtdb-writer",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-store"
 version = "0.1.0"
 dependencies = [
@@ -5210,18 +5121,6 @@ dependencies = [
  "serde",
  "unicode-normalization",
  "unicode-segmentation",
-]
-
-[[package]]
-name = "rtdb-tls"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "rcgen",
- "rtdb-crypto",
- "rtdb-value",
- "rustls",
- "rustls-webpki",
 ]
 
 [[package]]

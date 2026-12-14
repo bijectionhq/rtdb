@@ -47,7 +47,7 @@ impl ScanFixture {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let server_tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions().unwrap()
-            .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
+            .with_client_cert_verifier(rtdb_net::tls::validation::optional_client_possession(&provider))
             .with_single_cert(
                 vec![server.cert.der().clone()],
                 PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.signing_key.serialize_der())),

@@ -52,10 +52,8 @@ rtdb-lineage = { path = "rust/crates/lineage" }
 rtdb-delivery = { path = "rust/crates/delivery" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
-rtdb-issuer-records = { path = "rust/crates/issuer-records" }
 rtdb-observe = { path = "rust/crates/observe" }
 rtdb-net = { path = "rust/crates/net" }
-rtdb-network-caps = { path = "rust/crates/network-caps" }
 rtdb-outbound = { path = "rust/crates/outbound" }
 rtdb-lang = { path = "rust/crates/lang" }
 rtdb-eval = { path = "rust/crates/eval" }
@@ -80,11 +78,9 @@ rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-host = { path = "rust/crates/host" }
-rtdb-metrics = { path = "rust/crates/metrics" }
 rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
-rtdb-tls = { path = "rust/crates/tls" }
 rtdb-trust = { path = "rust/crates/trust" }
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ad94dcf13a68a1e99a7ad08ece542ef91856c30e" }
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ad94dcf13a68a1e99a7ad08ece542ef91856c30e" }
@@ -95,11 +91,9 @@ logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev 
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ad94dcf13a68a1e99a7ad08ece542ef91856c30e" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
-rtdb-standing = { path = "rust/crates/standing" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
-rtdb-edge = { path = "rust/crates/edge" }
 rtdb-text = { path = "rust/crates/text" }
 arrow-array = { version = "=58.4.1", features = ["ffi"] }
 arrow-buffer = "=58.4.1"
