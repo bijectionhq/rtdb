@@ -5657,3 +5657,9 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `founder-installation-create` · installation Create crosses Control | ADDED BINDING | The admitted Admin request goes through the Control peer into the same lifecycle dispatcher as genesis and granted Create. The authenticated live member determines the installation's pool. |
 | `founder-installation-create` · pool peers cannot dispatch Create | ADDED BINDING | The pool desk refuses local dispatch and the peer gate excludes Create from writer forwarding. |
+
+## PC-D5 Wave 4 · census exclusion from index stage gates
+
+| Binding | Disposition | Law and control |
+| --- | --- | --- |
+| `ordered-stage-time` · stage planning, invitation arming and replay | STRENGTHENED | The mandatory hook rejects Census timing in stage planning and derivation, invitation arming and legacy index-expiry replay. Source controls reintroduce a Census fold or transaction census field at these gates. The ordered deadline inputs and exclusive edge remain bound. |

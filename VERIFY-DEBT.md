@@ -7261,3 +7261,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 Control roster projections and peer release.
   Run `cargo test --locked -p rtdb-cell --lib control_resolution_reopens_the_exact_live_registration_at_expiry` and `cargo test --locked -p rtdb-cell --lib one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation`.
   Qualify exact registration replay through the TLS handshake, the old and new Control contenders at the journal and class claim, and the corrupt roster and refresh-equality controls.
+
+## PC-D5 Wave 4 · census exclusion from index stage gates
+
+- Extended and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` now substitutes census time into the derivation, invitation and expiry replay gates. The mandatory static shell checks the live sources.

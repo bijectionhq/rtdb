@@ -2355,6 +2355,21 @@ class ShellTests(unittest.TestCase):
             ("stage.expires_at_micros > tx.receipt().system_time.0",
              "tx.receipt().system_time.0 < stage.expires_at_micros"),
         )
+        self.check_forbidden_replacements(
+            shell, "stage derivation reads census time",
+            "let lower = head.witnessed_lo().unwrap_or(Timestamp::MIN);",
+            ("let lower = head.census_fold().moment_time();",),
+        )
+        self.check_forbidden_replacements(
+            shell, "index expiry invitations read census time",
+            "stage_live_at(tx.receipt().system_time.0, stage.expires_at_micros)",
+            ("stage_live_at(tx.census_moment().0, stage.expires_at_micros)",),
+        )
+        self.check_forbidden_replacements(
+            shell, "index expiry replay reads census time",
+            "stage_live_at(receipt.system_time.0, expiry.expires_at_micros)",
+            ("stage_live_at(tx.census_moment().0, expiry.expires_at_micros)",),
+        )
         self.check_rejected_replacements(
             shell, "the next R127 instant uses the folded lower bound and the ordered head successor",
             "assign(None, Some(predecessor.0), TimeReq::Observed(lower.0)).map(Timestamp).map_err(time_refusal)",
