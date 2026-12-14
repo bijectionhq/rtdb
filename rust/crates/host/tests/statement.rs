@@ -1193,7 +1193,10 @@ async fn a_top_k_over_unorderable_keys_rejects_them_only_when_it_has_rows() {
         Err(error) => error,
         Ok(mut cursor) => loop { match cursor.next_batch().await { Err(error) => break error, Ok(Some(_)) => continue, Ok(None) => panic!("sorted unorderable keys") } },
     };
-    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.lang/function-type-mismatch", Some("compare is not applicable to these vector types")));
+    assert_eq!(error.code.name, "rtdb.lang/function-type-mismatch");
+    assert_eq!(error.message.as_deref(), Some(
+        "Cannot compare incompatible types Struct({\"a\": Scalar(I64)}) and Struct({\"a\": Scalar(I64)})",
+    ));
 }
 
 #[tokio::test]
