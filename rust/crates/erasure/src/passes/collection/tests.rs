@@ -556,6 +556,9 @@ async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes
 
 #[tokio::test]
 async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() {
+    use logkeeper_contract::{Ending, Next};
+    use rtdb_log::ended::{EndWitness, LogEnded};
+
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let collection = CollectionRecords::new(store.as_ref());
@@ -565,16 +568,22 @@ async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() 
     let attempt = Uuid::from_u128(37);
     let prepared = stages.prepare(attempt, 50).await.unwrap();
     let _writing = stages.start(prepared).await.unwrap();
+    let log = cell.observer(CHILD);
+    let cold = log.observe_head().await.unwrap().head;
+    let terminal = Next::End(Ending::Terminal { expected_end: cold.value.recorded(), memo: Bytes::new() });
+    let sealed = log.seal(cold.version, terminal).await.unwrap().into_head();
+    let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed.value)).unwrap();
+    let ending = DisposalEnd::Dropped { end: ended.end().0 };
+    collection.write_final_retirement(&FinalRetirement::from_keys(CHILD, ending, []).unwrap()).await.unwrap();
+    collection.write_tombstone(CHILD, None, ending).await.unwrap();
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
 
-    let (collected, progress) = reclamation.collect_disposal(CHILD, None).await.unwrap();
-    assert_eq!(collected, Collected::default());
+    let progress = reclamation.collect_disposed(&log).await.unwrap();
     assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
     assert!(collection.has_registered_root(CHILD).await.unwrap());
 
     stages.close_expired(attempt, 51).await.unwrap();
-    let (collected, progress) = reclamation.collect_disposal(CHILD, None).await.unwrap();
-    assert_eq!(collected, Collected::default());
+    let progress = reclamation.collect_disposed(&log).await.unwrap();
     assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
     assert!(collection.has_registered_root(CHILD).await.unwrap());
 
