@@ -531,6 +531,9 @@ entity SealedSnapshotRead {
 -- Schema, range and address-only events retain their admitted order, and resumption uses the ordinary covered cursor.
 -- A positioned delete or erase takes earlier readable puts from versions strictly below its own, including puts at the same system time.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
+-- A SQL cursor transfers its positioned input and cached result schema to the consuming pull before advancing the input.
+-- Only a successful pull with a prepared page restores the advanced input to the live cursor.
+-- Abandoning a consuming pull retires that position and its funding, so another pull cannot skip its lost page.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.

@@ -312,7 +312,7 @@ impl PreparedQuery {
         let context = Arc::clone(&context).under_span(parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
-        Ok(Some(QueryCursor { schema, runtime_schema, result_arrow: None, input: Some(QueryInput::Projection { batch: Some(projected), trace: operator_trace }), context,
+        Ok(Some(QueryCursor { schema, runtime_schema, positioned: Some(PositionedInput::new(QueryInput::Projection { batch: Some(projected), trace: operator_trace })), context,
             sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
     }
 
@@ -454,7 +454,7 @@ impl PreparedQuery {
             return Ok(cursor);
         }
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
-        Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), result_arrow: None, input: Some(input), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
+        Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), positioned: Some(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
     }
 }
 
@@ -832,7 +832,7 @@ fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
     })
 }
 
-pub struct QueryCursor { schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>, result_arrow: Option<ResultArrowSchema>, input: Option<QueryInput>, context: Arc<QueryContext>, sample: Option<ExecutionSample>, trace: Option<crate::trace::CursorTrace>, query_span: Option<crate::trace::QueryTrace>, plan_reservation: Option<Arc<MemoryReservation>> }
+pub struct QueryCursor { schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>, positioned: Option<PositionedInput>, context: Arc<QueryContext>, sample: Option<ExecutionSample>, trace: Option<crate::trace::CursorTrace>, query_span: Option<crate::trace::QueryTrace>, plan_reservation: Option<Arc<MemoryReservation>> }
 impl QueryCursor {
     /// The caller reserves before allocating rows; the reservation must cover their complete retained capacities.
     /// The returned cursor owns the rows and a child cancellation scope; its parent context stays usable after cancellation.
@@ -881,7 +881,7 @@ impl QueryCursor {
     fn from_output(schema: &Schema, input: QueryInput, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
         let runtime_schema = RuntimeSchema::fixed(schema, &context.memory)?;
         let sample = sample.or_else(|| Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query)));
-        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, result_arrow: None, input: Some(input), context: context.execution_child(), sample, trace: None, query_span: None, plan_reservation: None })
+        Ok(Self { schema: Arc::clone(&runtime_schema), runtime_schema, positioned: Some(PositionedInput::new(input)), context: context.execution_child(), sample, trace: None, query_span: None, plan_reservation: None })
     }
     pub fn schema(&self) -> &Schema { self.schema.schema() }
     pub fn context(&self) -> &Arc<QueryContext> { &self.context }
@@ -920,8 +920,13 @@ impl QueryCursor {
         let started = self.trace.as_ref().map(CursorTrace::pull);
         let retention = self.context.clone();
         let counter = self.context.query_cpu.clone();
+        let schema = self.runtime_schema.schema();
+        let mut consumed = None;
         let pull = async {
-            let mut pull = std::pin::pin!(self.pull_batch(emit));
+            // From the first consuming poll, this future owns the position until successful settlement.
+            let Some(input) = self.positioned.take() else { return Some(Ok(None)); };
+            let input = consumed.insert(input);
+            let mut pull = std::pin::pin!(input.pull(schema, &retention, emit));
             match counter {
                 Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull.as_mut()))).await,
                 None => owner.run_until_cancelled(token.run_until_cancelled(pull)).await,
@@ -934,7 +939,15 @@ impl QueryCursor {
             Ok(batch)
         });
         match result {
-            Ok(batch) => { if let (Some(trace), Some(started)) = (&mut self.trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.num_rows())); } if batch.is_none() { self.release_input(); } Ok(batch) }
+            Ok(batch) => {
+                if let (Some(trace), Some(started)) = (&mut self.trace, started) {
+                    trace.completed(started, batch.as_ref().map(|batch| batch.num_rows()));
+                }
+                if batch.is_some() {
+                    self.positioned = consumed;
+                }
+                Ok(batch)
+            }
             Err(error) => { self.release_input(); self.record_error(); Err(error) }
         }
     }
@@ -943,16 +956,27 @@ impl QueryCursor {
     /// Do not call this for `next_batch` failures, which the cursor already records.
     pub fn record_consumer_error(&self) { self.record_error(); }
     fn release_input(&mut self) {
-        self.input = None;
-        self.result_arrow = None;
+        self.positioned = None;
     }
     fn finish_trace(&mut self) {
         self.release_input();
         self.trace = None;
         self.query_span = None;
     }
-    async fn pull_batch(&mut self, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
-        let Some(input) = &mut self.input else { return Ok(None); };
+}
+
+struct PositionedInput {
+    input: QueryInput,
+    result_arrow: Option<ResultArrowSchema>,
+}
+
+impl PositionedInput {
+    fn new(input: QueryInput) -> Self {
+        Self { input, result_arrow: None }
+    }
+
+    async fn pull(&mut self, schema: &Schema, context: &QueryContext, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
+        let input = &mut self.input;
         let rows = match input {
             QueryInput::Projection { batch, trace } => {
                 let started = trace.as_ref().map(CursorTrace::pull);
@@ -962,13 +986,13 @@ impl QueryCursor {
                 return Ok(batch);
             }
             QueryInput::Columns(output) => {
-                return output.next(self.runtime_schema.schema(), &mut self.result_arrow, &self.context.memory, emit).await;
+                return output.next(schema, &mut self.result_arrow, &context.memory, emit).await;
             }
             QueryInput::TypedRows(next) => {
-                return next(self.runtime_schema.schema(), &mut self.result_arrow, &self.context);
+                return next(schema, &mut self.result_arrow, context);
             }
             QueryInput::Rows { input, offset } => {
-                let limit = self.context.options.batch_rows;
+                let limit = context.options.batch_rows;
                 match input {
                     ReportRows::Owned { rows, .. } => &rows.as_slice()[..rows.len().min(limit)],
                     ReportRows::Plan { plan, .. } => {
@@ -982,10 +1006,9 @@ impl QueryCursor {
             }
         };
         if rows.is_empty() { return Ok(None); }
-        let schema = self.runtime_schema.schema();
-        let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &self.context.memory)?;
+        let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &context.memory)?;
         let columns: Vec<FundedColumn> = schema.fields().iter().enumerate().map(|(column, field)| {
-            copy_funded_column_refs(&field.data_type, &rows.iter().map(|row| &row[column]).collect::<Vec<_>>(), &self.context.memory)
+            copy_funded_column_refs(&field.data_type, &rows.iter().map(|row| &row[column]).collect::<Vec<_>>(), &context.memory)
         }).collect::<Result<_>>()?;
         let count = rows.len();
         if let QueryInput::Rows { input: ReportRows::Owned { rows, .. }, .. } = input {
@@ -1198,6 +1221,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_abandoned_consuming_pull_retires_its_position() -> Result<()> {
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_value::timestamp::Timestamp;
+        use tokio::sync::oneshot;
+
+        struct Pages {
+            advanced: Option<oneshot::Sender<()>>,
+            later_page: Option<ColumnBatch>,
+        }
+
+        #[async_trait]
+        impl BatchCursor for Pages {
+            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+                if let Some(advanced) = self.advanced.take() {
+                    advanced.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                }
+                Ok(self.later_page.take())
+            }
+        }
+
+        let memory = MemoryBudget::new(1 << 20);
+        let parent = tokio_util::sync::CancellationToken::new();
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(), &parent)?;
+        let (advanced, reached) = oneshot::channel();
+        let charge = memory.reserve(256)?;
+        let retained = Arc::downgrade(&charge);
+        let input = QueryInput::Columns(ColumnOutput {
+            input: Box::new(Pages { advanced: Some(advanced), later_page: Some(ColumnBatch::settled(vec![], 1, charge)?) }),
+            limit: usize::MAX,
+            pending: None,
+        });
+        let mut cursor = QueryCursor::from_output(&Schema::default(), input, context, None)?;
+
+        drop(cursor.next_batch());
+        let mut pull = Box::pin(cursor.next_batch());
+        tokio::select! {
+            reached = reached => reached.unwrap(),
+            _ = &mut pull => panic!("the first pull was still consuming"),
+        }
+        assert!(retained.upgrade().is_some());
+        drop(pull);
+        assert!(retained.upgrade().is_none());
+        assert!(cursor.next_batch().await?.is_none());
+        assert!(cursor.next_batch().await?.is_none());
+        assert!(!parent.is_cancelled());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn columns_and_ordered_pages_share_a_funded_zero_field_schema() -> Result<()> {
         use rtdb_columnar::{BatchCursor, ColumnBatch};
         use std::collections::BTreeMap;
@@ -1220,7 +1293,7 @@ mod tests {
         let pages = Box::new(Pages(pages.into_iter()));
         let input = QueryInput::Columns(ColumnOutput { input: pages, limit: usize::MAX, pending: None });
         let mut cursor = QueryCursor {
-            schema: Arc::clone(&runtime), runtime_schema: runtime, result_arrow: None, input: Some(input),
+            schema: Arc::clone(&runtime), runtime_schema: runtime, positioned: Some(PositionedInput::new(input)),
             context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
         };
         let first = cursor.next_batch().await?.unwrap();
@@ -1229,7 +1302,7 @@ mod tests {
         assert_eq!(second.as_record_batch().num_rows(), 3);
         assert_eq!(first.as_record_batch().num_columns(), 0);
         assert!(Arc::ptr_eq(first.as_record_batch().schema_ref(), second.as_record_batch().schema_ref()));
-        let charge = Arc::downgrade(cursor.result_arrow.as_ref().unwrap().reservation());
+        let charge = Arc::downgrade(cursor.positioned.as_ref().unwrap().result_arrow.as_ref().unwrap().reservation());
         let sliced = second.slice(1, 1)?;
         drop((cursor, first, second));
         assert!(charge.upgrade().is_some());

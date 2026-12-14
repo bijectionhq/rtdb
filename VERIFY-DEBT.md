@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d12 cursor consuming input ownership.
+  Run `cargo test --locked -p rtdb-query --lib an_abandoned_consuming_pull_retires_its_position` and `cargo test --locked -p rtdb-query --lib columns_and_ordered_pages_share_a_funded_zero_field_schema`.
+  The pending first pull loses its input and funding when dropped, and the next pull cannot expose a later page.
+
 - pc-d12 scratch physical retirement and extent checks.
   Run `cargo test --locked -p rtdb-scratch --lib scratch_`.
   Qualify physical truncation and extension, typed quota after competing preflights, and failed unlink with the extent charge retained.
