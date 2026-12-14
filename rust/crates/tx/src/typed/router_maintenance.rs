@@ -400,7 +400,7 @@ async fn activation(
         } else {
             head.make_resident(&missing).await?
         };
-        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().position()).counts();
+        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().basis.position()).counts();
         if coverage.complete() {
             return Ok(Some(RouterChange::Activate { id: id.clone(), coverage }));
         }
