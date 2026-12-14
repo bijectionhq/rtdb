@@ -5616,3 +5616,10 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `ordered-stage-time` · `MaterializeMissingSections` | STRENGTHENED | Section enumeration and job construction use one passive gate. The prospective stage time is the checked R127 successor of the ordered head, or the greater folded witness. The wall-clock and missing-successor mutants fail. |
 | `ordered-stage-time` · `StageIndex` and legacy expiry | STRENGTHENED | Retirement discovery, invitation arming and replay use the common exclusive deadline predicate with their existing ordered inputs. Both directions of a raw comparison fail. The mandatory static hook enforces these forbids. |
+
+## PC-D5 Wave 4 · census moment naming
+
+| Binding | Disposition | Law and control |
+| --- | --- | --- |
+| `exact-before-fence`, `funded-clock-range`, `witnessed-assignment`, `window-pending`, `erased-units`, `hosted-history-basis` | MOVED BINDING | Existing gate controls follow the renamed census value and preserve their original operands and refusal ordering. |
+| `stage-leases`, `staged-publication` | MOVED BINDING | Lease, staging settlement and erase controls follow the renamed value at their existing decision and replay anchors. The private transaction field 7 remains byte-compatible. |

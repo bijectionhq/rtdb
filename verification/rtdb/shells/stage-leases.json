@@ -55,7 +55,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "a decision is refused unless its grant lies strictly before the earliest deadline of its staged parts, and a grant with no time is refused (SHARD-v2 R71)": "&& commit_ts\\.is_none_or\\(\\|at\\| at >= live_until\\)"
+        "a decision is refused unless its grant lies strictly before the earliest deadline of its staged parts, and a grant with no time is refused (SHARD-v2 R71)": "&& census_moment\\.is_none_or\\(\\|at\\| at >= live_until\\)"
       }
     },
     {

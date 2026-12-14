@@ -7229,3 +7229,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor` covers both operands of the R127 maximum, a regressing witness, exact expiry equality, and exhausted time.
 - Rerun `cargo test --locked -p rtdb-tx --lib only_a_detached_stage_without_a_retained_active_definition_can_retire` for legacy retirement using the shared deadline edge. Qualify planning and job construction against the same root after a Beacon and restore.
 - Written and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` covers wall time, both directions of raw deadline comparison, and the missing ordered successor.
+
+## PC-D5 Wave 4 · census moment name
+
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib an_aligned_record_round_trips_its_effects_receipt_and_admission` checks that the original field 7 preserves a census moment distinct from the receipt's system time.
+- Rerun the rebound admission, exact-before, funded-range and staged publication source controls during qualification.

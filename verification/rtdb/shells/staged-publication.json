@@ -71,7 +71,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, commit_ts\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
+        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {
@@ -298,7 +298,7 @@
       "require": {
         "protected payload keys are registered before uploading sealed pages": "(?s)if let Some\\(units\\) = protected \\{\\s*let seal = self\\.output\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(\\s*self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal, units: units\\.clone\\(\\) \\},\\s*\\)\\.await\\?;\\s*\\}\\s*self\\.output\\.store\\.put_unit",
         "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)held = Some\\(root\\.protected_payloads\\(&reader\\)\\.await\\?\\);.*?if payload\\.epoch > epoch \\|\\| held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\) \\{\\s*continue;\\s*\\}.*?if payload\\.seal\\.lineage != lineage \\{\\s*return Err\\(.*?records\\.retire_staged_payload.*?if !self\\.flush_read\\(\\)\\.settled_for_flush\\(authority\\)\\? \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s*let root = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\)\\.clone\\(\\);\\s*retire_unheld_payloads\\(&self\\.store, self\\.options\\.database, authority\\.epoch\\.0, self\\.options\\.units\\.lineage\\(\\), &root\\)",
-        "an erased staged part is removed from the ordered root before puncture": "(?s)let root = tx\\.staging_settlement\\(\\)\\.map_or\\(predecessor, \\|edit\\| &edit\\.next\\);.*?directory\\.settle_erased_units\\(predecessor, root, &units, write\\.version\\.0, tx\\.commit_ts\\(\\)\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;.*?write\\.entry\\.sections = writer\\.pipeline\\.settle_erased_staging\\(write\\.version\\.0, &write\\.entry\\.sections, edit\\)\\?;"
+        "an erased staged part is removed from the ordered root before puncture": "(?s)let root = tx\\.staging_settlement\\(\\)\\.map_or\\(predecessor, \\|edit\\| &edit\\.next\\);.*?directory\\.settle_erased_units\\(predecessor, root, &units, write\\.version\\.0, tx\\.census_moment\\(\\)\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;.*?write\\.entry\\.sections = writer\\.pipeline\\.settle_erased_staging\\(write\\.version\\.0, &write\\.entry\\.sections, edit\\)\\?;"
       }
     },
     {

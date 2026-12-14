@@ -98,7 +98,7 @@ impl WriterCore {
         let root = tx.staging_settlement().map_or(predecessor, |edit| &edit.next);
         let pages = self.publication_pages_under(authority, write.at);
         let directory = Directory::new(&pages, &self.options.memory);
-        let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.commit_ts()).await? else {
+        let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.census_moment()).await? else {
             return Ok(());
         };
         pages.finish().await?;
@@ -513,7 +513,7 @@ impl WriterCore {
     }
 
     pub(super) async fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
-        let assigned = self.commit_time_at(witness_upper).await?;
+        let assigned = self.census_moment_at(witness_upper).await?;
         Ok(assigned.max(self.durable_transactions().head().meta.publication_order_time()))
     }
 

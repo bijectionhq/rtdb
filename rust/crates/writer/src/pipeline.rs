@@ -253,14 +253,14 @@ impl Speculation {
     /// sequencer is in process and follows this writer's next log position and its pipeline's predecessor, so the
     /// grant is the reservation of the next records. Nothing is taken until the decision appends ([`Self::took`]).
     fn grant_witnessed(
-        &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, commit_ts: Timestamp,
+        &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, census_moment: Timestamp,
         window: rtdb_tx::time_window::TimeWindow,
     ) -> Result<Grant> {
         if stream.version(self.next)? <= self.sequencer.last() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
         }
         let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
-        let floor = commit_ts.max(witnessed.upper()).max(witnessed.lower());
+        let floor = census_moment.max(witnessed.upper()).max(witnessed.lower());
         let request = GrantRequest { window, ..GrantRequest::observed(floor, false) };
         self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
@@ -434,7 +434,7 @@ impl WriterCore {
         let head = self.head();
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
-        let time = self.commit_time().await?;
+        let time = self.census_moment().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
@@ -819,13 +819,13 @@ impl WriterCore {
         Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
     }
 
-    /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.
-    pub async fn commit_time(&self) -> Result<Timestamp> {
+    /// The next census moment, bounded by the keeper witness, prior moments and the census read fence.
+    pub async fn census_moment(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
-        self.commit_time_at(witnessed).await
+        self.census_moment_at(witnessed).await
     }
 
-    async fn commit_time_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
+    async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
         let fence = self.read_census_fence().await?;
         let previous = self.write_state.writer.as_ref()
             .map(|writer| writer.pipeline.meta().census_fold().moment_time())

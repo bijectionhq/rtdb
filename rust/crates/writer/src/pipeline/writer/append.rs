@@ -183,7 +183,7 @@ impl Authority {
             {
                 let fence = Timestamp(fence);
                 for write in &writes {
-                    let earliest = record_min_commit_ts(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
+                    let earliest = record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
                         .map_err(AttemptError::BeforeAppend)?;
                     if earliest.is_some_and(|ts| ts < fence) {
                         return Err(AttemptError::BeforeAppend(census_fence_advanced()));

@@ -22,7 +22,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
     validate_key(&request.key)?;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
@@ -35,7 +35,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if let Some((principal, submit)) = request.adapter_submit() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, witnessed_lower, now,
+            request, principal, submit, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound,
         });
@@ -118,9 +118,9 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if validation {
         return Ok(Decision::Answer(receipt));
     }
-    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, commit_ts,
+        fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position, tx, cut })

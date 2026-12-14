@@ -559,7 +559,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input, self.record_facts())
     }
 
@@ -627,8 +627,8 @@ impl TransactState {
             || receipt.basis.position() != position
             || receipt.basis.database_id() != head.basis.database_id()
             || receipt.system_time == Timestamp::MAX
-            || tx.commit_ts == Timestamp::MAX
-            || tx.commit_ts < self.head.meta.census_fold().moment_time()
+            || tx.census_moment == Timestamp::MAX
+            || tx.census_moment < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
@@ -682,7 +682,7 @@ impl TransactState {
             super::adapter_resolve::check_binding_copy(&view, &effects, receipt.system_time)?;
         }
         let Staged { write, meta, sections } =
-            stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
+            stage(&self.head, cut, tx.census_moment, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
@@ -768,7 +768,7 @@ pub(crate) struct Input<'a> {
     /// one, and the decision assigns its time after the head's.
     pub(crate) time: Option<super::frame::GrantedTime>,
     /// The keeper-witnessed commit time recorded for the batch.
-    pub(crate) commit_ts: Option<Timestamp>,
+    pub(crate) census_moment: Option<Timestamp>,
     pub(crate) witnessed_lower: Option<Timestamp>,
     pub(crate) now: Timestamp,
     pub(crate) features: &'a [&'a str],
@@ -860,7 +860,7 @@ pub(crate) fn prepare(
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
-            let staged = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);
+            let staged = stage(head, cut, tx.census_moment, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);
             let misses = reads.misses();
             if !misses.is_empty() {
                 return Ok(Resolved::NeedReads(misses));

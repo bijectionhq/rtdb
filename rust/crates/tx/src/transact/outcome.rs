@@ -32,7 +32,8 @@ impl TransactionRecord {
             effects: tx.effects.iter().map(effect).collect(),
             receipt_namespace: tx.receipt_namespace.map(|namespace| namespace.to_vec()),
             admitted_at: Some(tx.admitted_at.0),
-            commit_ts: Some(tx.commit_ts.0),
+            // Field 7 retains its original descriptor name and schema identity.
+            commit_ts: Some(tx.census_moment.0),
             request: Some(request.as_bytes().to_vec()),
             adapter_frame: tx.adapter_frame.clone(),
             text_erase: None,
@@ -75,7 +76,7 @@ impl TransactionRecord {
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
-            commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
+            census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
@@ -722,7 +723,7 @@ mod tests {
                 reservation_guard: None, extension: None,
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
-            metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
+            metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }
@@ -852,12 +853,14 @@ mod tests {
 
     #[test]
     fn an_aligned_record_round_trips_its_effects_receipt_and_admission() {
-        let tx = record(every_effect(), Metadata::default());
+        let mut tx = record(every_effect(), Metadata::default());
+        tx.census_moment = Timestamp(35);
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(tx.clone()).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert_eq!(decoded.effects(), tx.effects());
         assert_eq!(decoded.receipt(), tx.receipt());
         assert_eq!(decoded.admission(), tx.admission());
-        assert_eq!(decoded.commit_ts(), tx.commit_ts());
+        assert_eq!(decoded.census_moment(), Timestamp(35));
+        assert_ne!(decoded.census_moment(), decoded.receipt().system_time);
         assert_eq!(decoded.receipt_namespace(), tx.receipt_namespace());
         assert_eq!(decoded.canonical_request(), tx.canonical_request());
         assert!(decoded.metadata().is_empty());

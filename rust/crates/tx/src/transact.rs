@@ -1195,7 +1195,7 @@ pub struct ResolvedTransact {
     effects: Vec<Effect>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
-    commit_ts: Timestamp,
+    census_moment: Timestamp,
     request: Option<CanonicalRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
@@ -1223,8 +1223,8 @@ impl ResolvedTransact {
         (&self.receipt.key, self.admitted_at, self.fingerprint)
     }
 
-    /// The batch's recorded keeper-witnessed commit timestamp, weighting census moments.
-    pub fn commit_ts(&self) -> Timestamp { self.commit_ts }
+    /// The recorded instant that weights this batch's census deltas.
+    pub fn census_moment(&self) -> Timestamp { self.census_moment }
 
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
 

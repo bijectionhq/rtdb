@@ -221,27 +221,27 @@ rule FamilyErasureReclaimUsesDurableOwnerInventory {
 }
 
 rule UpdateCensusAtCommitTime {
-    -- Amendment 1: every census moment advances by delta_S * commit_ts (keeper-witnessed commit time, never bitemporal system_time);
-    when: CensusDeltaApplied(state, delta_qty, commit_ts_micros)
-    requires: not state.quarantined and commit_ts_micros >= state.census_as_of_micros
+    -- Amendment 1: every census moment advances by delta_S * census_moment (the keeper-witnessed census instant);
+    when: CensusDeltaApplied(state, delta_qty, census_moment_micros)
+    requires: not state.quarantined and census_moment_micros >= state.census_as_of_micros
 
     ensures:
         state.census_register.ungrouped_quantity = state.census_register.ungrouped_quantity + delta_qty
-        state.census_register.ungrouped_moment_mod_u128 = state.census_register.ungrouped_moment_mod_u128 + delta_qty * commit_ts_micros
-        state.census_as_of_micros = commit_ts_micros
+        state.census_register.ungrouped_moment_mod_u128 = state.census_register.ungrouped_moment_mod_u128 + delta_qty * census_moment_micros
+        state.census_as_of_micros = census_moment_micros
 }
 
 rule EditCensusRegister {
-    -- Amendment 2: editing the CensusRegister advances the register version, enforces <= 64 entries, and starts moments at S * commit_ts.
-    when: CensusRegisterEdited(state, next_register, commit_ts_micros)
+    -- Amendment 2: editing the CensusRegister advances the register version, enforces <= 64 entries, and starts moments at S * census_moment.
+    when: CensusRegisterEdited(state, next_register, census_moment_micros)
     requires: not state.quarantined
         and next_register.version > state.census_register.version
         and next_register.entries.length <= 64
-        and commit_ts_micros >= state.census_as_of_micros
+        and census_moment_micros >= state.census_as_of_micros
 
     ensures:
         state.census_register = next_register
-        state.census_as_of_micros = commit_ts_micros
+        state.census_as_of_micros = census_moment_micros
 }
 
 ---- Invariants

@@ -938,16 +938,16 @@ impl rtdb_fold_persisted::derived::DerivedPublisher for PlannedPublisher<'_> {
 mod append;
 pub(super) use append::{Append, AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 
-pub fn record_min_commit_ts(
+pub fn record_min_census_moment(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<Timestamp>> {
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts).ok().flatten() {
-        return Ok(Some(tx.commit_ts()));
+        return Ok(Some(tx.census_moment()));
     }
     Ok(projection.transactions().iter().filter_map(|transaction| {
         let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref(), facts).ok()?;
-        Some(tx.commit_ts())
+        Some(tx.census_moment())
     }).min())
 }
 
@@ -1609,12 +1609,12 @@ impl Writes<'_> {
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::OPEN)?;
+        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
+        let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
         let missing = head.unresident([&scope_table]);

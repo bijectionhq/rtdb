@@ -113,7 +113,7 @@ impl DecisionSnapshot {
             let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             write.legal_erasure_bound = self.legal_erasure_bound;
-            let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
+            let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(cut.system_time);
             let context = DecisionContext::for_write(frame, cut.system_time, write);
             let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts)? {
                 Dispatched::NeedReads(more) => more,
@@ -862,7 +862,7 @@ mod tests {
         let kernel = Request::Write(Box::new(timed));
         let (head, keys) = head_state.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let frame = Frame::at(Version(1)).granted(Ok(Timestamp(2_000))).with_commit_ts(Timestamp(5_000));
+        let frame = Frame::at(Version(1)).granted(Ok(Timestamp(2_000))).with_census_moment(Timestamp(5_000));
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[TIMED_TRANSACT], &NoClaims, None));
         loop {
             match head_state.decide_kernel(&kernel, &reads, context).unwrap() {

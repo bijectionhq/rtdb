@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "the grant takes the maximum of the seed upper bound and its admitted floors": "let after = Predecessor \\{ next_lsn: self\\.next, time: self\\.pipeline\\.grant_predecessor_time\\(\\) \\};\\s*let floor = commit_ts\\.max\\(witnessed\\.upper\\(\\)\\)\\.max\\(witnessed\\.lower\\(\\)\\);\\s*let request = GrantRequest \\{ window, \\.\\.GrantRequest::observed\\(floor, false\\) \\};\\s*self\\.sequencer\\.grant\\(stream, after, GlobalGate::Owner, &\\[request\\]\\)"
+        "the grant takes the maximum of the seed upper bound and its admitted floors": "let after = Predecessor \\{ next_lsn: self\\.next, time: self\\.pipeline\\.grant_predecessor_time\\(\\) \\};\\s*let floor = census_moment\\.max\\(witnessed\\.upper\\(\\)\\)\\.max\\(witnessed\\.lower\\(\\)\\);\\s*let request = GrantRequest \\{ window, \\.\\.GrantRequest::observed\\(floor, false\\) \\};\\s*self\\.sequencer\\.grant\\(stream, after, GlobalGate::Owner, &\\[request\\]\\)"
       }
     },
     {

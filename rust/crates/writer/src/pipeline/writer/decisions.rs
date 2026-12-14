@@ -60,14 +60,14 @@ impl Writes<'_> {
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::OPEN)?;
+        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let kernel = Request::Resolve(resolution.clone());
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
+        let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
         let decision = resolve_prefetched(
@@ -176,7 +176,7 @@ impl Writes<'_> {
             let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
             let reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
             let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
-                .with_witnessed_lower(time.lower()).with_commit_ts(time.upper()));
+                .with_witnessed_lower(time.lower()).with_census_moment(time.upper()));
             let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
             return match resolve_reads(
                 pipeline,
@@ -196,23 +196,23 @@ impl Writes<'_> {
         let witnessed = witnessed.ok_or_else(no_writer)?;
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
-        let commit_ts = if let Some(cutoff) = request.publication_live_until() {
+        let census_moment = if let Some(cutoff) = request.publication_live_until() {
             let at = self.database.publication_decision_time(witnessed.upper()).await?;
             self.database.require_live_publication_time(at, cutoff).await?;
             at
         } else {
-            self.database.commit_time_at(witnessed.upper()).await?
+            self.database.census_moment_at(witnessed.upper()).await?
         };
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;
+        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
-            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now,
+            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,
             write_ctx.with_counter_epoch(writer_epoch.epoch));
         let decision = resolve_reads(
             &mut writer.pipeline,
@@ -255,7 +255,7 @@ impl Writes<'_> {
         let mut decisions = Vec::with_capacity(requests.len());
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
-        let mut group_commit_time = None;
+        let mut group_census_moment = None;
         for (request, prefetched, order, basis) in requests {
             let decision = async {
                 if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {
@@ -266,11 +266,11 @@ impl Writes<'_> {
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
-                let commit_ts = match group_commit_time {
+                let census_moment = match group_census_moment {
                     Some(time) => time,
                     None => {
-                        let time = self.database.commit_time_at(witnessed.upper()).await?;
-                        group_commit_time = Some(time);
+                        let time = self.database.census_moment_at(witnessed.upper()).await?;
+                        group_census_moment = Some(time);
                         time
                     }
                 };
@@ -281,14 +281,14 @@ impl Writes<'_> {
                 let head = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.pipeline.meta();
                 let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-                let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
-                let commit_ts = commit_ts.max(witnessed.upper());
-                let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;
+                let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
+                let census_moment = census_moment.max(witnessed.upper());
+                let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
                 let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
                 let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
                 let context = rtdb_tx::decide::DecisionContext::for_write(
-                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),
+                    grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),
                     now,
                     rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                         .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),

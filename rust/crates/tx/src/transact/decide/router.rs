@@ -174,7 +174,7 @@ pub(crate) fn decide_calibration(
 
 fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp) -> Result<Decision> {
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
-    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let at = frame.position;
     let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
     let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
@@ -185,7 +185,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
     };
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
-        admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
+        admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })

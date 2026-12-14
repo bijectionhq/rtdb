@@ -45,7 +45,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let (key, fingerprint) = resolution.retry();
     let position = frame.position.0;
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
-    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;
     let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
@@ -76,7 +76,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         effects,
         receipt_namespace: key.namespace,
         admitted_at: now,
-        commit_ts,
+        census_moment,
         request: Some(request),
         adapter_frame: None,
         receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,

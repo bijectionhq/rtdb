@@ -24,7 +24,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) position: u64,
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(in crate::transact) time: Option<GrantedTime>,
-    pub(in crate::transact) commit_ts: Option<Timestamp>,
+    pub(in crate::transact) census_moment: Option<Timestamp>,
     pub(in crate::transact) witnessed_lower: Option<Timestamp>,
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
@@ -40,7 +40,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -64,7 +64,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         return Err(invalid_record());
     }
     if let Some(live_until) = adapter.publication_live_until
-        && commit_ts.is_none_or(|at| at >= live_until)
+        && census_moment.is_none_or(|at| at >= live_until)
     {
         return Err(Anomaly::publication_moved(
             rtdb_value::error::PublicationMoveCause::Lease,
@@ -105,7 +105,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, assigned, typed_places, answer_replays)?;
-    let binding_commit = commit_ts.unwrap_or_else(|| {
+    let binding_commit = census_moment.unwrap_or_else(|| {
         assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
     });
     // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
@@ -274,11 +274,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
-    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {
         position,
         tx: ResolvedTransact {
-            fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
+            fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             request: Some(input.canonical_request),
             adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         },

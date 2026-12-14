@@ -927,7 +927,7 @@ class ShellTests(unittest.TestCase):
         shell = "exact-before-fence"
         for law, original, mutant in (
             ("the grant takes the maximum of the seed upper bound and its admitted floors",
-             "commit_ts.max(witnessed.upper()).max(witnessed.lower())", "commit_ts.max(witnessed.lower())"),
+             "census_moment.max(witnessed.upper()).max(witnessed.lower())", "census_moment.max(witnessed.lower())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -943,8 +943,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
-            "let commit_ts = commit_ts.max(witnessed.upper());",
-            ("let commit_ts = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
+            "let census_moment = census_moment.max(witnessed.upper());",
+            ("let census_moment = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
@@ -5928,11 +5928,11 @@ class ShellTests(unittest.TestCase):
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
         one = (
-            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now,\n"
+            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,\n"
             "            write_ctx.with_counter_epoch(writer_epoch.epoch));"
         )
         group = (
-            "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n"
+            "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),\n"
             "                    now,\n"
             "                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())\n"
             "                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),"
@@ -5959,7 +5959,7 @@ class ShellTests(unittest.TestCase):
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             group, group.replace(".with_commit_ts(commit_ts)", "")),
+             group, group.replace(".with_census_moment(census_moment)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
@@ -5979,7 +5979,7 @@ class ShellTests(unittest.TestCase):
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
-        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
+        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
@@ -6004,7 +6004,7 @@ class ShellTests(unittest.TestCase):
              "Ok(None)"),
             (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
-            (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?",
+            (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
                                                "writer.grant(stream, GrantRequest::of(request, now, false))?")),
             (one, one_retry, ""),
             (one, "self.database.require_speculative_basis(basis)?;\n        if let Some(turn)",
@@ -7612,8 +7612,8 @@ class ShellTests(unittest.TestCase):
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
-             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_commit_time = None;",
-             "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_commit_time = None;"),
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_census_moment = None;",
+             "let closure: Result<()> = Ok(());\n        let family_mask_read = self.database.family_hold_mask_read();\n        let mut group_census_moment = None;"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
              "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("a record closes the units whose marker rows it puts into the marker table",
@@ -8517,8 +8517,8 @@ class ShellTests(unittest.TestCase):
              ("false",)),
             ("a Publish takes the earliest deadline", "if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {",
              ("if false {", "if earliest.is_some() && parts.values().all(|part| part.lease_until.is_none()) {")),
-            ("a decision is refused unless", "&& commit_ts.is_none_or(|at| at >= live_until)",
-             ("&& commit_ts.is_none_or(|at| at > live_until)", "&& commit_ts.is_some_and(|at| at >= live_until)")),
+            ("a decision is refused unless", "&& census_moment.is_none_or(|at| at >= live_until)",
+             ("&& census_moment.is_none_or(|at| at > live_until)", "&& census_moment.is_some_and(|at| at >= live_until)")),
         ):
             law = next(law for law in laws if law.startswith(prefix))
             self.check_rejected_replacements(shell, law, original, mutants)

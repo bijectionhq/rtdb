@@ -81,7 +81,7 @@ impl WriterCore {
             use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 
             let writer_epoch = self.authority()?;
-            let time = self.commit_time().await?;
+            let time = self.census_moment().await?;
             let removals = self.masked_deadline_rows(&masks).await?;
             let head = self.head();
             let fold = head.census_for_lineage_masks(time, &masks)?;

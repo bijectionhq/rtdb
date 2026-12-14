@@ -38,14 +38,14 @@ pub struct Frame {
     pub time: Option<GrantedTime>,
     /// The lower time bound witnessed by the keepers for this decision.
     pub witnessed_lower: Option<Timestamp>,
-    /// The batch's recorded keeper-witnessed commit time for census moments.
-    pub commit_ts: Option<Timestamp>,
+    /// The keeper-witnessed instant used to weight this batch's census deltas.
+    pub census_moment: Option<Timestamp>,
 }
 
 impl Frame {
     /// The frame of a decision that publishes at its own version.
     pub fn at(position: Version) -> Self {
-        Self { position, time: None, commit_ts: None, witnessed_lower: None }
+        Self { position, time: None, census_moment: None, witnessed_lower: None }
     }
 
     /// This frame with the time its grant assigned.
@@ -53,9 +53,9 @@ impl Frame {
         Self { time: Some(time), ..self }
     }
 
-    /// This frame with the keeper-witnessed commit time recorded for its batch.
-    pub fn with_commit_ts(self, commit_ts: Timestamp) -> Self {
-        Self { commit_ts: Some(commit_ts), ..self }
+    /// Records the census moment for this batch.
+    pub fn with_census_moment(self, census_moment: Timestamp) -> Self {
+        Self { census_moment: Some(census_moment), ..self }
     }
 
     pub fn with_witnessed_lower(self, witnessed_lower: Timestamp) -> Self {

@@ -113,7 +113,7 @@ impl Forks<'_> {
             let at_version = self.database.state().stream.version(at_lsn)?;
             let previous = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?
                 .pipeline.grant_predecessor_time();
-            let time = assign_restore_commit(previous, self.database.commit_time().await?)?;
+            let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),

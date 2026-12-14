@@ -36,7 +36,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a Restore marker is assigned with the R127 predecessor and keeper observation": "let previous = self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\s*\\.pipeline\\.grant_predecessor_time\\(\\);\\s*let time = assign_restore_commit\\(previous, self\\.database\\.commit_time\\(\\)\\.await\\?\\)\\?;[\\s\\S]*?assign\\(None, previous\\.map\\(\\|time\\| time\\.0\\), TimeReq::Observed\\(observed\\.0\\)\\)",
+        "a Restore marker is assigned with the R127 predecessor and keeper observation": "let previous = self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\s*\\.pipeline\\.grant_predecessor_time\\(\\);\\s*let time = assign_restore_commit\\(previous, self\\.database\\.census_moment\\(\\)\\.await\\?\\)\\?;[\\s\\S]*?assign\\(None, previous\\.map\\(\\|time\\| time\\.0\\), TimeReq::Observed\\(observed\\.0\\)\\)",
         "cold receipt retry checks the marker instant against the separately authenticated opening": "\\|\\| sealed_restore\\.cap_time_micros\\(\\) != expected_cap_time\\s*\\|\\| sealed_restore\\.restore_time_micros\\(\\) != recorded\\.restore\\.marker_commit\\.map\\(\\|time\\| time\\.0\\)"
       }
     },

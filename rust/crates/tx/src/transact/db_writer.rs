@@ -704,23 +704,23 @@ pub(super) fn admits_text_erase(head: &DbHead) -> bool {
 /// versions `histories` holds at `base`: the leader's decision reads, or a follower's prefetch of the entry it applies.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
+    base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
     memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
     let renewed = renewed_tables(&base.meta, record.metadata);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, commit_ts, record, receipt, floor, memory, adapter_frame, histories);
+        return stage_over(base, catalog, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, commit_ts, record, receipt.clone(), floor, memory, adapter_frame, histories)?;
+    let staged = stage_over(base, &estimate, cut, census_moment, record, receipt.clone(), floor, memory, adapter_frame, histories)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, commit_ts, record, receipt, floor, memory, adapter_frame, histories)?;
+    let restaged = stage_over(base, &written, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
@@ -729,7 +729,7 @@ pub(crate) fn stage(
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
@@ -752,7 +752,7 @@ fn stage_over(
     for (table, definition) in metadata.defines() {
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
     }
-    let mut meta = metadata.fold(&before.advance_at(cut, commit_ts)?, floor, &addresses, kept_owner)?;
+    let mut meta = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
     if let Some(edit) = metadata.staging() {
         let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
         meta = meta.fold_control(&section, cut.basis.position())?;
