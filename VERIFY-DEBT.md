@@ -7219,3 +7219,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib a_declared_founder_bound_is_signed_at_the_initial_revision`.
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib create_decodes_placement_and_preserves_wire_and_verb_refusals`, `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth`, `cargo test --locked -p rtdb-cell --lib birth_placement_peers_require_the_canonical_tenant_audience`, and `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed`.
 - Run the founder-authority mutation controls in the final phase and verify the Bijection hosted Create repin sends the original Store bound, including exact retry after a raise.
+
+## Land4 Wave 3 · Flight upload regressions
+
+- Updated and unrun: `cargo test --locked -p rtdb-grpc --lib flight_upload_` checks the independent LZ4 wire length and the nested descriptor-budget refusal.
+- Run `ShellTests.test_flight_upload_fixture_mutants` in the final source-mutation pass.

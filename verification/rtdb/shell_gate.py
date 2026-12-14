@@ -365,6 +365,17 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_flight_upload_fixture_mutants(self):
+        for law, original, mutant in (
+            ("the LZ4 fixture reads the wire length independently",
+             "i64::from_le_bytes(body[offset..offset + 8].try_into().unwrap())",
+             "compressed_length(&body[offset..]).unwrap()"),
+            ("nested admission renders the typed resource refusal on gRPC",
+             "assert_eq!(error.code(), tonic::Code::ResourceExhausted);\n        let anomaly =",
+             "assert_eq!(error.code(), tonic::Code::InvalidArgument);\n        let anomaly ="),
+        ):
+            self.check_rejected_replacements("flight-upload-fixtures", law, original, (mutant,))
+
     def test_signed_slice_replacement_mutants(self):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"

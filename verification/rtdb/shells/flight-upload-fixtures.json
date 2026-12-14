@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/grpc/src/arrow.rs"
+      ],
+      "require": {
+        "the LZ4 fixture reads the wire length independently": "fn flight_upload_accepts_lz4_and_rejects_an_understated_lz4_value_length\\(\\)[\\s\\S]*?assert_eq!\\(i64::from_le_bytes\\(body\\[offset\\.\\.offset \\+ 8\\]\\.try_into\\(\\)\\.unwrap\\(\\)\\), 4096\\);\\s*body\\[offset\\.\\.offset \\+ 8\\]\\.copy_from_slice\\(&8_i64\\.to_le_bytes\\(\\)\\);",
+        "nested admission renders the typed resource refusal on gRPC": "fn flight_upload_charges_nested_logical_rows_before_decoding\\(\\)[^}]*assert_eq!\\(error\\.code\\(\\), tonic::Code::ResourceExhausted\\);\\s*let anomaly = [^;]*;\\s*assert_eq!\\(anomaly\\.kind, rtdb_value::error::Kind::Busy\\(rtdb_value::error::BusyKind::ResourceExhausted\\)\\);"
+      }
+    }
+  ]
+}

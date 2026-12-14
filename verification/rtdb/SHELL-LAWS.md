@@ -5602,3 +5602,10 @@ No shared descriptor source changed in S3E.
 | `founder-authority` · Control selects the initial founder bound from the exact birth reservation | ADDED BINDING | A granted Create commits the original requested bound to its fingerprint and reservation. The dispatcher reads the exact database's reservation, checks its pool and copies its optional bound. |
 | `founder-authority` · The create-only founder entry starts at revision one with the selected bound | ADDED BINDING | The signed body carries the initial declaration in revision one. An existing authentic entry survives commissioning retries and subsequent raises. |
 | `route-journal` · granted creation dispatches only through the reserved pool and name | KEPT | The same request, pool and name checks precede dispatch, with the original bound also compared against the reservation. |
+
+## Land4 Wave 3 · Flight upload regressions
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `flight-upload-fixtures` · the LZ4 fixture reads the wire length independently | ADDED BINDING | The fixture reads eight little-endian bytes before understating the extent. The control restores the removed helper call. |
+| `flight-upload-fixtures` · nested admission renders the typed resource refusal on gRPC | ADDED BINDING | The fixture checks both the outer gRPC status and the structured busy kind. The control restores the stale outer status. |

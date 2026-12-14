@@ -803,7 +803,7 @@ mod tests {
 
         let error = decoder.decode(data).err().unwrap();
 
-        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        assert_eq!(error.code(), tonic::Code::ResourceExhausted);
         let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
         assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
     }
@@ -832,7 +832,7 @@ mod tests {
         let values = message.header_as_record_batch().unwrap().buffers().unwrap().get(2);
         let offset = values.offset() as usize;
         let mut body = data.data_body.to_vec();
-        assert_eq!(compressed_length(&body[offset..]).unwrap(), 4096);
+        assert_eq!(i64::from_le_bytes(body[offset..offset + 8].try_into().unwrap()), 4096);
         body[offset..offset + 8].copy_from_slice(&8_i64.to_le_bytes());
         let error = decoder.decode(FlightData { data_body: body.into(), ..data }).err().unwrap();
 
