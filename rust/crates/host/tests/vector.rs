@@ -127,7 +127,7 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
 async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact_route() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
-    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2)").await;
+    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 1.0)").await;
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
@@ -135,12 +135,16 @@ async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let vecs = TableRef::new("public", "vecs");
-    let catalog = placed.trie_catalog("rtdb", &vecs).await;
+    let head = placed.head_with_table("rtdb", &vecs).await;
+    let snapshot = head.snapshot();
+    let definition = head.meta.definition_at_version(&vecs, head.applied_version()).unwrap();
+    let declaration = definition.side_indexes.get("vecs_embedding").unwrap();
+    let targets = rtdb_fold_persisted::index::sql::targets(declaration, definition.generation).unwrap();
+    assert_eq!(targets.len(), 1);
     assert!(
-        catalog.current_tries(&vecs).into_iter()
-            .flat_map(|trie| trie.derived_files())
-            .any(|(record, _)| record.kind() == "vector"),
-        "the writer built a vector artefact"
+        snapshot.trie_catalog_ref().current_tries(&vecs).into_iter()
+            .any(|trie| trie.index_sections().runs(&targets[0].key).next().is_some()),
+        "the writer published the signed vector section"
     );
     assert_eq!(ids(rows(session.query_sql(&nearest("a"), vec![]).await.unwrap()).await), [3, 1, 2]);
 
