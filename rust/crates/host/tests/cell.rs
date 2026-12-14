@@ -49,7 +49,8 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
         peer::Dialer,
         pool_reads::HomeRoute,
     };
-    use rtdb_value::coord::{DatabaseId, Version};
+    use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
+    use rtdb_value::{cell::CellRange, coord::{DatabaseId, Version}, id::TableRef};
 
     let cell = Cell::new();
     let owner = cell.start_node().await.unwrap();
@@ -72,13 +73,20 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let access = reader.head_access();
     let changes = SealedChangesReader::new(pool.clone(), reader.storage().clone()).with_idle_beacon(beacon.clone());
     let archive = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
-    let at = archive.home().cut().basis.version();
+    let before = archive.home().cut();
+    let at = before.basis.version();
+    let table = archive.home().state().snapshot().table_entry(&TableRef::new("public", "docs")).unwrap().oid;
+    let selection = Selection { tables: vec![table], windows: vec![CellRange::ALL] };
     assert_eq!(beacon.request(database, at).await.unwrap(), Version(0));
     cell.advance_witness(Duration::from_secs(2));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(access.advance_idle_owner_time(pool.as_str(), &archive, at, Version(u64::MAX)).await.unwrap());
     let advanced = access.open_owner_archive(&changes, pool.as_str(), db.0).await.unwrap();
-    assert!(advanced.home().cut().basis.version() > at);
+    assert_eq!(advanced.home().cut().basis.version(), at);
+    let checked = advanced.certify(at, Version(u64::MAX), &selection, None, false).await.unwrap();
+    assert!(checked.certificate.version() > at.0);
+    assert_eq!(checked.certificate.proof().witness, Some(&SingleLogTimeWitness::Judge));
+    assert!(checked.owner.time.is_some_and(|time| time > before.system_time));
 }
 
 
