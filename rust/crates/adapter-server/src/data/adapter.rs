@@ -35,7 +35,8 @@ use rtdb_adapter_protocol::{
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
+use rtdb_adapter_protocol::principal::{principal_pin_name, submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::labels::ReaderScope;
@@ -1186,13 +1187,6 @@ impl WriteCall {
     }
 }
 
-pub(crate) fn submit_principal(principal: &Principal) -> [u8; 32] {
-    match principal.user_id() {
-        Some(user) => rtdb_typed::submit::principal_digest(user),
-        None => principal.receipt_namespace().into_bytes(),
-    }
-}
-
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
@@ -1286,13 +1280,6 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
     })
 }
 
-
-pub(crate) fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
-    match principal.user_id() {
-        Some(user) => feed_pin_name(user.as_bytes(), pin_id),
-        None => feed_pin_name(principal.receipt_namespace().as_bytes(), pin_id),
-    }
-}
 
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
 /// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the

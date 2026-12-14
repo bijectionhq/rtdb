@@ -24,9 +24,6 @@ pub trait GrantRootAdmin: Send + Sync + 'static {
     async fn edit(&self, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()>;
 }
 
-/// The root id under which a pool's node names that pool's own signer, as `rtdb.cell.v1.GrantRoots` does.
-pub const POOL_SIGNER_ROOT: &str = "pool-signer";
-
 /// Answers `ReadGrantRoots`: the cell's published set, each root in root id order. Pool signers are each pool's own
 /// and are not in it.
 pub async fn read(backend: &dyn GrantRootAdmin, _: proto::ReadGrantRootsRequest) -> Result<proto::GrantRootSet, Status> {

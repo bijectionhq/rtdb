@@ -15652,7 +15652,7 @@ class ShellTests(unittest.TestCase):
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
         self.check_rejected_replacements(
             "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-            "let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
+            "let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
             ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);\n        self.heads.access.fence_enrollments",),
         )
 

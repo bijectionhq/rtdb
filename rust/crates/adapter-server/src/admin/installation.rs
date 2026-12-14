@@ -1,28 +1,8 @@
 use rtdb_grpc::status;
-use std::fmt;
 
 use bytes::Bytes;
 use prost::Message;
 use tonic::Status;
-
-use rtdb_wire::admin::v1 as proto;
-
-/// CreateInstallation and DeleteInstallation once admitted: the cell's lifecycle create and drop, which the control plane
-/// decides under retry keys derived from the request.
-#[async_trait::async_trait]
-pub trait InstallationLifecycle: Send + Sync {
-    async fn create_installation(
-        &self, request: proto::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
-    ) -> rtdb_value::error::Result<proto::Installation>;
-
-    async fn delete_installation(&self, request: proto::DeleteInstallationRequest) -> rtdb_value::error::Result<proto::ErasureProof>;
-}
-
-impl fmt::Debug for dyn InstallationLifecycle {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("InstallationLifecycle")
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstallationAdminAction<'a> {

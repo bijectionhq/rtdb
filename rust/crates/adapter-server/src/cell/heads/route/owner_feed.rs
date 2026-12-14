@@ -18,7 +18,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
-use crate::data::adapter::principal_pin_name;
+use rtdb_adapter_protocol::principal::principal_pin_name;
 use rtdb_adapter_protocol::{
     ChangeFeedPort, FeedPage, FeedRead, SealedChangeResponse, database::to_wire,
     decode::data::{DecodedOwnerScope, DecodedSealedChanges},

@@ -11,7 +11,7 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::data::adapter::principal_pin_name;
+use rtdb_adapter_protocol::principal::principal_pin_name;
 use rtdb_adapter_protocol::decode::data::SealedChangeRange;
 use rtdb_adapter_protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};

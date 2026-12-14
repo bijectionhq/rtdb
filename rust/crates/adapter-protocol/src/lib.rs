@@ -17,6 +17,7 @@ pub mod errors;
 pub mod interests;
 pub mod lifecycle;
 pub mod pages;
+pub mod principal;
 mod native;
 mod ports;
 mod retention;

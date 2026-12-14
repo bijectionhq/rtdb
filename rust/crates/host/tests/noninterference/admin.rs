@@ -3,8 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use rtdb_adapter_api::AdminClient;
 use rtdb_adapter_server::admin::{
     AdminRoutes,
-    installation::{InstallationAdminAction, InstallationAdminAuthority, InstallationLifecycle},
+    installation::{InstallationAdminAction, InstallationAdminAuthority},
 };
+use rtdb_adapter_server::cell::lifecycle::InstallationLifecycle;
 use rtdb_auth::Principal;
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}, tenant::TenantMember};
 use rtdb_wire::admin::v1 as proto;

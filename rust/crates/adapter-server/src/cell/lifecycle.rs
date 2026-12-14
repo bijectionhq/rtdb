@@ -3,7 +3,7 @@ mod hosted;
 use hosted::LifecycleApi;
 use rtdb_adapter_protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use prost::Message;
 use rtdb_cell::control::BirthPlacement;
@@ -257,8 +257,25 @@ impl PoolLifecycle {
     }
 }
 
+/// CreateInstallation and DeleteInstallation once admitted: the cell's lifecycle create and drop, which the control plane
+/// decides under retry keys derived from the request.
 #[async_trait::async_trait]
-impl crate::admin::installation::InstallationLifecycle for PoolLifecycle {
+pub trait InstallationLifecycle: Send + Sync {
+    async fn create_installation(
+        &self, request: admin::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
+    ) -> rtdb_value::error::Result<admin::Installation>;
+
+    async fn delete_installation(&self, request: admin::DeleteInstallationRequest) -> rtdb_value::error::Result<admin::ErasureProof>;
+}
+
+impl fmt::Debug for dyn InstallationLifecycle {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("InstallationLifecycle")
+    }
+}
+
+#[async_trait::async_trait]
+impl InstallationLifecycle for PoolLifecycle {
     async fn create_installation(
         &self, request: admin::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
     ) -> Result<admin::Installation> {

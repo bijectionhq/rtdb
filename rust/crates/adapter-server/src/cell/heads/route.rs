@@ -35,6 +35,9 @@ mod owner_feed;
 pub(crate) use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
 
+/// The root id under which a pool's node names that pool's own signer, as `rtdb.cell.v1.GrantRoots` does.
+pub const POOL_SIGNER_ROOT: &str = "pool-signer";
+
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
 
@@ -92,7 +95,7 @@ impl NodeHeads {
         let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
             roots.push(proto::GrantRoot {
-                root_id: crate::admin::grant_roots::POOL_SIGNER_ROOT.into(),
+                root_id: POOL_SIGNER_ROOT.into(),
                 version: slot.version(),
                 rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
                 maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
@@ -198,14 +201,14 @@ impl BoundHeads {
     pub(crate) async fn swap_fence_lineage(
         &self, proposal: &rtdb_cell::fences::FenceLineageProposal, database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
-        let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));
+        let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));
         self.heads.access.swap_fence_lineage(namespace, proposal, database).await
     }
 
     pub(crate) async fn fence_enrollments(
         &self, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {
-        let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));
+        let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));
         self.heads.access.fence_enrollments(namespace, after, limit).await
     }
 
