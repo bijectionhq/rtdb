@@ -1218,8 +1218,9 @@ async fn retired_owned_actions_are_not_served() {
     let actions: Vec<_> = client.client.list_actions(request).await.unwrap().into_inner().try_collect().await.unwrap();
     assert!(actions.iter().all(|action| !action.r#type.starts_with("rtdb.owned.")));
     assert!(actions.iter().all(|action| !action.r#type.starts_with("rtdb.store.")));
-    assert!(actions.iter().any(|action| action.r#type == "rtdb.v1.Transact"));
-    for name in ["rtdb.owned.OpenRead.v3", "rtdb.owned.DecideHosted.v4", "rtdb.owned.OfferFundedMutationClock.v1", "rtdb.store.v1.Read", "rtdb.store.v1.Append"] {
+    assert!(actions.iter().all(|action| action.r#type != "rtdb.v1.Transact"));
+    assert!(actions.iter().any(|action| action.r#type == "BeginTransaction"));
+    for name in ["rtdb.owned.OpenRead.v3", "rtdb.owned.DecideHosted.v4", "rtdb.owned.OfferFundedMutationClock.v1", "rtdb.store.v1.Read", "rtdb.store.v1.Append", "rtdb.v1.Transact"] {
         assert_eq!(client.action(name, Bytes::new()).await.unwrap_err().code(), tonic::Code::Unimplemented);
     }
     let mut upload = client.request(futures::stream::empty::<arrow_flight::FlightData>());
