@@ -35,8 +35,15 @@ fn local() -> NodeServices {
 
 async fn opened() -> (Placed, Session) {
     let placed = Placed::start(local()).await;
-    let session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let session = placed.node.session("rtdb", session_principal(&placed).await).unwrap();
     (placed, session)
+}
+
+async fn session_principal(placed: &Placed) -> Arc<rtdb_auth::Principal> {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    authz::configured_principal("rtdb", [("*".into(), PolicyGrant::rights(rights))].into(), placed.node.memory()).await
 }
 
 fn insert() -> TxOp { TxOp::sql("INSERT INTO docs (_id, value) VALUES (1, 1)".into(), None) }
@@ -786,7 +793,7 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     assert_eq!(state.image().unwrap_err().code.name, "rtdb.session/image-requires-idle");
     state.rollback_tx().unwrap();
 
-    let mut restored = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let mut restored = placed.node.session("rtdb", session_principal(&placed).await).unwrap();
     restored.state_mut().restore(image.clone()).unwrap();
     assert_eq!(restored.state().settings(), session.state().settings());
     assert_eq!(restored.state().effective_timezone(), "Europe/Paris");
