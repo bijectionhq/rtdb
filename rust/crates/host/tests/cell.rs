@@ -2322,10 +2322,12 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     assert_eq!(exact_seal(evidence.sealed_batch, at.position).last, through, "the batch ending at the parked end");
 
     let awake = node.create("awake").await.unwrap();
+    let awake_session = node.session(awake).await.unwrap();
     node.put(awake, &[(1, "written")]).await.unwrap();
     let stranger = Db(uuid::Uuid::new_v4());
-    let moved = seal_terminal(&node, awake, stranger, TerminalCut { position: 0, time_micros: None }, 0).await.unwrap_err();
+    let moved = seal_terminal(&node, awake, stranger, TerminalCut { position: u64::MAX, time_micros: None }, 0).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::HEAD_MOVED);
+    drop(awake_session);
     node.park(awake).await.unwrap();
     let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: awake_end, .. }, .. }) = head(&node, awake).await else { panic!("parked") };
     let awake_cut = TerminalCut { position: awake_end.0, time_micros: node.head_evidence(awake).await.unwrap().time_micros };
