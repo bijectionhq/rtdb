@@ -587,8 +587,11 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
 }
 
 #[tokio::test]
-async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_writer_epoch() {
-    let (cell, parent, _child) = erased_in_a_family().await;
+async fn collection_keeps_an_outstanding_erase_upload_across_another_pass_and_writer_epoch() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, _parent, _child) = erased_in_a_family().await;
     let raw: Arc<UnitStore> = cell.store.clone();
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -604,12 +607,19 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     }
     assert!(cell.stored(&key).await, "a swap still in flight may yet name the upload");
 
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    assert_eq!(outcomes[&position].audit, Some(EraseAudit::default()));
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(!cell.stored(&key).await, "once its erase job finishes, an unreached upload goes");
+    let records = CollectionRecords::new(raw.as_ref());
+    let outstanding: BTreeSet<_> = records.claims(DATABASE).await.unwrap().into_iter().filter_map(|(key, claims)| {
+        claims.iter().any(|claim| claim.claimant == Claimant::EraseJob { issuer: DATABASE, position }).then_some(key)
+    }).collect();
+    assert_eq!(outstanding, BTreeSet::from([key.clone()]));
+    assert!(rtdb_erase_ledger::erase_ledger::listed(raw.as_ref(), "test", DATABASE).await.unwrap().contains(&position));
+    assert!(cell.stored(&key).await);
 }
 
 #[tokio::test]
