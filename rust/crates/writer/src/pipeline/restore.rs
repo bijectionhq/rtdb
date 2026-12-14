@@ -1178,12 +1178,14 @@ impl ForkHistory<'_> {
             ForkCut::Exact { position, time, .. } if Version(position) == version =>
                 (time != Timestamp::MIN).then_some(time.0),
             ForkCut::Head => {
-                let root = RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
-                let (_, _, opened) = rtdb_fold_persisted::catalog::roots::open_fork_basis(
-                    root, BasisRequest::Head, None, &self.database.catalogs,
-                ).await?;
-                if opened.cut().version() != version { return Err(invalid_restore()); }
-                opened.recorded_time().map(|time| time.0)
+                if let Some(projected) = &fork.filtered {
+                    if Version(projected.position) != version { return Err(invalid_restore()); }
+                    (projected.time != Timestamp::MIN).then_some(projected.time.0)
+                } else {
+                    let opened = rtdb_fold_persisted::catalog::roots::open_fork_birth_head_basis(&birth, &self.database.catalogs).await?;
+                    if opened.cut().version() != version { return Err(invalid_restore()); }
+                    opened.recorded_time().map(|time| time.0)
+                }
             }
             _ => return Err(invalid_restore()),
         };

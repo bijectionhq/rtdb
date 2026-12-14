@@ -2019,7 +2019,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let inherited = writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, CHILD).await;
@@ -2039,6 +2039,12 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let fork = birth.fork();
     assert_eq!(RegisteredRetainedRoot::require(cell.store.as_ref(), DATABASE, Lsn(fork.at), fork.root)
         .await.unwrap_err().code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    let log = handle.sibling(CHILD);
+    let observed = log.observe_head().await.unwrap();
+    let child = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head.clone()).await.unwrap();
+    let (floor, _) = child.fork_history().restore_floor(&log, &observed).await.unwrap();
+    assert_eq!(floor.position, child.head().meta.inherited_birth_version().unwrap().0);
+    assert_eq!(floor.time_micros, Some(inherited.system_time.0));
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1);
 }
