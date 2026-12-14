@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
-use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
+use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
@@ -59,7 +59,7 @@ impl IndexedSelection {
         let predicate = &self.predicate;
         let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
         predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
-        let encoding = rtdb_index::witness::witness_encoding();
+        let encoding = rtdb_index_witness::witness::witness_encoding();
         let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
         let invalid = <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid;
         let identity = encoding.serialize(&(predicate, self.ids_only, scope.read_fingerprint())).map_err(|_| invalid())?;
@@ -209,7 +209,7 @@ pub struct WitnessInterest {
 impl WitnessInterest {
     /// The retained evidence and row projection are both charged to the feed's residency limit.
     pub fn captured_bytes(&self) -> Result<usize> {
-        use rtdb_index::witness::witness_encoding;
+        use rtdb_index_witness::witness::witness_encoding;
         let sized = || -> bincode::Result<u64> {
             let evidence = witness_encoding().serialized_size(&self.evidence)?;
             let rows = self.rows.as_ref().map(|rows| witness_encoding().serialized_size(rows)).transpose()?.unwrap_or(0);

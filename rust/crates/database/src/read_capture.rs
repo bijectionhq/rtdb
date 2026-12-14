@@ -44,7 +44,7 @@ impl CapturedHead {
 fn resolve_feed_hold(
     name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
     witnessed: rtdb_value::timestamp::Timestamp, floor: u64,
-) -> Result<rtdb_index::witness::PlaceCensusHold> {
+) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
     let expired = |floor: u64| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The feed needs its live named history hold")
         .with_context("position", floor.into());
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
@@ -97,7 +97,7 @@ impl CapturedHead {
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
 
     pub async fn live_witness(
-        &self, storage: &DatabaseFiles, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         let mut tables = vec![witness.selection().table.table_ref()];
@@ -120,7 +120,7 @@ impl CapturedHead {
     /// Resolves the same named history hold as a place census, using this page's keeper time.
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
-    ) -> Result<rtdb_index::witness::PlaceCensusHold> {
+    ) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
         let floor = self.raised_floor().map_or(0, |floor| floor.position);
         let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
         resolve_feed_hold(name, pin, after, witnessed, floor)

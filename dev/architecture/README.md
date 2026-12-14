@@ -29,7 +29,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-sql-indexes` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-value` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-text-epochs`, `rtdb-index-witness`, `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtdb-plan` types.
 `spec/sql.allium` records SQL expression and statement semantics.
@@ -48,7 +48,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
@@ -75,7 +75,9 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
-`rtdb-index` owns projections, signed version-exact entries, exact additive summaries, index generations, text statistics epochs, derived-read witnesses and the passive AES-SIV read-token envelope.
+`rtdb-index` owns projections, signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, exact additive summaries, index generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
+`rtdb-text-epochs` owns cut-pinned text corpus deltas, drift-bounded per-label statistics epochs, multi-owner partials and source-backed erasure folds.
+`rtdb-index-witness` owns derived-read footprints, sealed witness evidence and live commit matchers over signed index sections.
 `rtdb-typed` owns the portable typed table and query models and the shared typed commit judge, including the escrowed bound ledger (`bound::ledger`) the judge moves.
 Its serving contracts include managed read-index scope, speculative decision notices and the descendant binding probe port.
 It adapts typed declarations and row images to the index model and executes cut-pinned queries through its section source.

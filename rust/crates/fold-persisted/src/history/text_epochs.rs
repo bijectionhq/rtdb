@@ -5,7 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas}};
+use rtdb_index::{projection::VersionId, section::SectionKey};
+use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
 use super::{DbHead, HistoryCorrection};
@@ -551,7 +552,7 @@ impl DbHead {
     /// appended to its stream and folded ([`DbHead::fold_control`]), is the publication. A place this head holds no
     /// history of is born split: its first sample starts from the empty history ([`super::TextSamplePublished::born`]).
     pub fn text_sample(
-        &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>,
+        &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_text_epochs::epochs::TextLabel, rtdb_text_epochs::epochs::PartitionDelta>,
         owed: Vec<HistoryCorrection>,
     ) -> Result<super::TextSamplePublished> {
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
@@ -630,9 +631,9 @@ impl DbHead {
     /// which a consumer outside the fold and handoff code reads this owner's share. A partial is never read on its own.
     pub fn text_partial_sum(
         &self, key: &SectionKey, place: &[u8],
-    ) -> Result<BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>> {
+    ) -> Result<BTreeMap<rtdb_text_epochs::epochs::TextLabel, rtdb_text_epochs::epochs::PartitionDelta>> {
         let partials = self.text_partials(key, place)?;
-        rtdb_index::text::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))
+        rtdb_text_epochs::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))
     }
 
     /// Whether this owner keeps `place` under `key` as partials (SHARD-v2 R57 §3.1): it holds a partial of it, own or absorbed,
@@ -653,7 +654,7 @@ impl DbHead {
     /// `at`, with the same-cut changes it carries (SHARD-v2 R57 §3.1, R51, [`OwnerPartial::erase`]): the erase subtracts from
     /// the partial of the owner of the rows' cells, never from another owner's or from the place's published history.
     fn erase_text_partial(
-        &mut self, key: &SectionKey, place: &[u8], at: Version, edit: &rtdb_index::text::epochs::SourceErase, owner: u32,
+        &mut self, key: &SectionKey, place: &[u8], at: Version, edit: &rtdb_text_epochs::epochs::SourceErase, owner: u32,
     ) -> Result<()> {
         let own = self.own_text_partial(key, place)?.ok_or_else(invalid)?;
         let (next, corrections) = own.erase(at, edit)?;
@@ -860,7 +861,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::text::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
+    use rtdb_text_epochs::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     #[test]
@@ -970,7 +971,7 @@ mod tests {
 
     #[test]
     fn text_statistics_erase_evidence_round_trips_and_folds_at_its_bound_cut() -> Result<()> {
-        use rtdb_index::text::epochs::SourceErase;
+        use rtdb_text_epochs::epochs::SourceErase;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1022,7 +1023,7 @@ mod tests {
     #[test]
     fn numeric_erase_replay_accepts_an_unplaced_aggregate_checkpoint() -> Result<()> {
         use rtdb_format::log_record::scope::{PlaceRange};
-        use rtdb_index::text::epochs::{SampleSubtraction, StatisticsAxis};
+        use rtdb_text_epochs::epochs::{SampleSubtraction, StatisticsAxis};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
@@ -1059,7 +1060,8 @@ mod tests {
 
     #[test]
     fn text_statistics_erase_evidence_retires_historical_sources_with_same_cut_writes() -> Result<()> {
-        use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
+        use rtdb_index::projection::VersionId;
+        use rtdb_text_epochs::epochs::SourceErase;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1208,7 +1210,7 @@ mod tests {
     /// Today's bug recounted the receiver's rows (2 and 3) into a set of its own while the giver still counted them.
     #[test]
     fn a_shared_place_s_deletes_at_both_owners_fold_into_their_partials_and_never_count_twice() -> Result<()> {
-        use rtdb_index::text::epochs::sum_partials;
+        use rtdb_text_epochs::epochs::sum_partials;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
@@ -1250,7 +1252,7 @@ mod tests {
     /// fold does not reproduce the recorded history is refused.
     #[test]
     fn an_anchor_s_sample_record_reproduces_its_publication_on_replay_and_failover() -> Result<()> {
-        use rtdb_index::text::epochs::sum_partials;
+        use rtdb_text_epochs::epochs::sum_partials;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1308,7 +1310,7 @@ mod tests {
     /// rows' records from the owner's own partial, and a correction that names a label partition there is refused.
     #[test]
     fn a_shared_place_s_erase_retires_the_rows_from_the_owner_s_partial() -> Result<()> {
-        use rtdb_index::text::epochs::SourceErase;
+        use rtdb_text_epochs::epochs::SourceErase;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
@@ -1330,7 +1332,7 @@ mod tests {
         assert!(applied.text_epochs(&key, b"place").is_none(), "no set is installed or recounted");
 
         let labelled = TextEraseCorrections::from_transitions(cut(11, 110), BTreeMap::from([((key.clone(), b"place".to_vec()),
-            BTreeMap::from([(None, rtdb_index::text::epochs::ErasePartition::default())]))]), BTreeMap::from([((key.clone(), b"place".to_vec()),
+            BTreeMap::from([(None, rtdb_text_epochs::epochs::ErasePartition::default())]))]), BTreeMap::from([((key.clone(), b"place".to_vec()),
             SourceErase { retired: [row(1)].into_iter().collect(), changes: BTreeMap::new() })]))?;
         assert!(staged.with_owner_text_erase_corrections(1, labelled).is_err());
         Ok(())
@@ -1342,7 +1344,7 @@ mod tests {
     /// GUESSED fixture (unrun): three one-document rows published at cut 10; the anchor is the owner.
     #[test]
     fn an_owner_s_erase_correction_reaches_the_anchor_s_published_history_once() -> Result<()> {
-        use rtdb_index::text::epochs::{SourceErase, sum_partials};
+        use rtdb_text_epochs::epochs::{SourceErase, sum_partials};
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1459,7 +1461,7 @@ mod tests {
     /// the anchor cell holds the only partial, two one-document rows, and the table has no visibility.
     #[test]
     fn a_place_born_split_publishes_on_its_first_sample() -> Result<()> {
-        use rtdb_index::text::epochs::sum_partials;
+        use rtdb_text_epochs::epochs::sum_partials;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };

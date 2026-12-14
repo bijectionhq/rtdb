@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {
     rtdb_index::read_token::{DerivedReadToken, TokenPayload, TokenSealer},
-    rtdb_index::witness::WitnessEvidence,
+    rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
 };
 use rtdb_crypto::symmetric::fill_random;
@@ -476,7 +476,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
-        use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow, witness::{DerivedFootprint, TotalWitness}};
+        use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow};
+        use rtdb_index_witness::witness::{DerivedFootprint, TotalWitness};
         use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, labels::ReaderScope};
 
         let database = Uuid::from_u128(42);

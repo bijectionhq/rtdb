@@ -189,7 +189,7 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 pub fn published_text_statistics(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
     terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version, system_time: Timestamp, limit: usize,
-) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
+) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     published_text_statistics_at_clock(head, erasures, key, place, terms, access, at, system_time, system_time, limit)
 }
 
@@ -199,7 +199,7 @@ pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
     terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version,
     system_time: Timestamp, clock: Timestamp, limit: usize,
-) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
+) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     use rtdb_value::labels::RowAccess;
 
     if !head.meta.admits_text_statistics(&key.table, erasures) {

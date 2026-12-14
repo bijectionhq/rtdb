@@ -7,7 +7,7 @@ use rtdb_value::{coord::Version, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{CorpusDelta, ErasePartition, PartitionDelta, SampleSubtraction, StatisticsAxis, TextLabel, invalid};
-use crate::projection::VersionId;
+use rtdb_index::projection::VersionId;
 
 pub type SourceDeltas = BTreeMap<VersionId, (TextLabel, PartitionDelta)>;
 

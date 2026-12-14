@@ -914,7 +914,7 @@ impl HostedDatabase {
     }
 
 
-    pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<rtdb_index::witness::PlaceCensusHold> {
+    pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
         self.serve(async {
             let time = self.handle.writes.keeper_time().await?.witness().await?;
             self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower())
@@ -972,7 +972,7 @@ impl HostedDatabase {
     }
 
     pub async fn adapter_live_witness(
-        &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
     ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
         self.serve(async {

@@ -165,7 +165,7 @@ pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
     Ok(Total { count, sums })
 }
 
-pub(crate) fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
+pub fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
     match overflow {
         Overflow::Refuse => sum.to_i128(),
         Overflow::Clamp => Some(sum.to_i128().unwrap_or(if sum < i256::ZERO { i128::MIN } else { i128::MAX })),

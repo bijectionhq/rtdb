@@ -47,7 +47,7 @@ use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
 use rtdb_database::serving::{AdapterLifecyclePort, HostedDatabase, ServingAttachment};
 use rtdb_tx::transact::LiveWitness;
-use rtdb_index::witness::WitnessEvidence;
+use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;

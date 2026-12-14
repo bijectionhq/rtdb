@@ -6,7 +6,7 @@ use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
     rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
-use rtdb_index::witness::WitnessEvidence;
+use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
 use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer}};
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};

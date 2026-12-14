@@ -914,7 +914,8 @@ fn ordered_erase_replay(
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::{persisted::ReadSet, sections::{TextEraseCorrections, TextWriteUpdates}};
     use rtdb_history::admission::SchemaAdmitted;
-    use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
+    use rtdb_index::{projection::VersionId, section::SectionKey};
+    use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
     use rtdb_value::{coord::Version, schema::Schema};
 
     let idempotency_key = b"ordered-erase-replay";
@@ -1006,7 +1007,8 @@ fn ordered_erase_replay(
 fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Result<()> {
     use rtdb_fold_persisted::sections::TextEraseCorrections;
     use rtdb_history::admission::SchemaAdmitted;
-    use rtdb_index::{section::SectionKey, text::epochs::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SampleSubtraction, StatisticsAxis}};
+    use rtdb_index::section::SectionKey;
+    use rtdb_text_epochs::epochs::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SampleSubtraction, StatisticsAxis};
     use rtdb_value::{coord::Version, schema::Schema};
 
     let idempotency_key = b"erase-text-replay";

@@ -45,7 +45,8 @@ fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork
 
 #[test]
 fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
-    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}, witness::{DerivedFootprint, MembershipRange}};
+    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
+    use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
     use rtdb_typed::filter::ValidSelect;
     use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
 
@@ -84,7 +85,8 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
 
 #[test]
 fn membership_selectors_are_judged_independently_in_one_commit() {
-    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}, witness::{DerivedFootprint, MembershipRange}};
+    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
+    use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
     use rtdb_typed::filter::ValidSelect;
     use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
 
@@ -131,9 +133,10 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
 #[test]
 fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     use rtdb_typed::filter::ValidSelect;
-    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}, footprint::Footprint};
+    use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}};
+    use rtdb_index_witness::footprint::Footprint;
     use rtdb_value::index_key::{ordered_place, prefix_range};
-    use rtdb_index::witness::DerivedFootprint;
+    use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_typed::filter::WitnessSelection;
 
     let key = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };

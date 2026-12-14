@@ -157,7 +157,7 @@ pub enum AggregateFragment {
 /// One query's answer, parameterised by row, section continuation and derived dependency.
 /// The transport can carry sealed values in the same shapes the engine uses for its open values.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer<R, C = SectionCursor, D = rtdb_index::witness::DerivedFootprint<SummaryWitness>> {
+pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     /// `resume` is the last row's position when more rows follow.
     Rows { rows: Vec<R>, resume: Option<Keyset> },
     SectionRows { rows: Vec<R>, resume: C },

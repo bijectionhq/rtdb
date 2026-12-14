@@ -18,7 +18,7 @@ use rtdb_typed::{
 pub(crate) struct FeedPort {
     opened: ReadCall,
     family_basis: tokio::sync::OnceCell<Option<FeedFamilyBasis>>,
-    history_pin: Option<rtdb_index::witness::PlaceCensusHold>,
+    history_pin: Option<rtdb_index_witness::witness::PlaceCensusHold>,
     /// The listener's chain admission; absent, it admits no capability chain.
     chains: Option<ChainAdmission>,
     /// The stream's origin, whose proved client key each interest's chain is admitted against.

@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 arrow-buffer.workspace = true
-bincode = "1"
 imbl.workspace = true
 rtdb-crypto.workspace = true
 rtdb-geometry.workspace = true

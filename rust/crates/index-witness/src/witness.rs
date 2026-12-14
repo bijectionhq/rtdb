@@ -3,13 +3,15 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary}};
+use crate::footprint::{Effect, Footprint, Matcher, Use};
+use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
-use crate::read_token::{DerivedReadToken, TokenPayload};
+use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{total::{Overflow, TotalFrame}, text::epochs::{EpochSelection, TextEpochs}};
+use rtdb_index::total::{Overflow, TotalFrame};
+use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,7 +217,7 @@ impl MembershipRange {
         &'read self, read: &'read IndexRead<'section>, time: Timestamp,
     ) -> impl Iterator<Item = &'section [u8]> + use<'section, 'read> {
         let temporal = self.valid.map(|window| (window, time.0));
-        crate::derive::ordered_keys(read, &self.range, ScanDirection::Forward, temporal)
+        rtdb_index::derive::ordered_keys(read, &self.range, ScanDirection::Forward, temporal)
     }
 
     /// The member ids nominated by already-admitted sections at one pin.
@@ -231,7 +233,7 @@ impl MembershipRange {
         &'read self, read: &'read IndexRead<'section>, time: Timestamp,
     ) -> impl Iterator<Item = Vec<u8>> + use<'section, 'read> {
         self.keys_at(read, time).filter(|key| self.member(key).is_some())
-            .filter_map(|key| crate::derive::entry_row(key, self.arity))
+            .filter_map(|key| rtdb_index::derive::entry_row(key, self.arity))
     }
 
     pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
@@ -299,7 +301,7 @@ impl SummaryMatch for TotalWitness {
         for (sum, delta) in sums.iter_mut().zip(delta.sums) {
             let before = i256::from_le_bytes(*sum);
             let after = before + delta;
-            changed |= crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow);
+            changed |= rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow);
             *sum = after.to_le_bytes();
         }
         if changed { Effect::Recheck } else { Effect::Stable }
@@ -309,8 +311,8 @@ impl SummaryMatch for TotalWitness {
 impl<A: Clone> DerivedFootprint<A> {
     pub fn place_census(table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32]) -> Self {
         Self { projections: vec![ProjectionFootprint {
-            sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: crate::occupancy::key(table), generation, erasure })),
-            keys: Arc::new(Footprint::keys(vec![crate::occupancy::after(None)])),
+            sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure })),
+            keys: Arc::new(Footprint::keys(vec![rtdb_index::occupancy::after(None)])),
             epochs: Arc::default(),
         }], total_time: None }
     }
@@ -326,7 +328,7 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn place_census_range(
         table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32], range: KeyRange, hold: PlaceCensusHold,
     ) -> Self {
-        let census = PlaceCensusPremise { section: crate::occupancy::key(table), generation, erasure };
+        let census = PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure };
         Self { projections: vec![ProjectionFootprint {
             keys: Arc::new(Footprint::keys(vec![range.clone()])),
             sections: Arc::new(Sections::PlaceCensusRange(PlaceCensusRangePremise { census, range, hold })),
@@ -564,7 +566,7 @@ impl<A: Clone> DerivedFootprint<A> {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
-                Sections::PlaceCensus(premise) => visit(&premise.section, &crate::occupancy::after(None)),
+                Sections::PlaceCensus(premise) => visit(&premise.section, &rtdb_index::occupancy::after(None)),
                 Sections::PlaceCensusRange(premise) => visit(&premise.census.section, &premise.range),
                 Sections::Rows { .. } => {},
                 Sections::Partitioned(partitions) => {
@@ -676,7 +678,7 @@ impl SummaryClock {
     /// Add the remaining temporal transitions of this signed contribution.
     /// At a commit the return value also says whether the contribution is visible immediately.
     fn schedule(&mut self, entry: &SignedEntry, time: Timestamp) -> bool {
-        use crate::section::clock_at_valid_boundary;
+        use rtdb_index::section::clock_at_valid_boundary;
 
         if !self.keys.contains_candidate(&entry.key) { return false; }
         let bounds = entry.temporal_bounds();
@@ -713,7 +715,7 @@ impl SummaryClock {
     fn admit_kept(&mut self, count: KeptCount, time: Timestamp) -> i128 {
         if count.rows == 0 || !self.keys.contains_candidate(&count.key) { return 0; }
         if let SummaryWindow::Moving(valid_at) = self.valid && count.at.0 > valid_at {
-            if let Some(admission) = crate::section::clock_at_valid_boundary(self.start.0, valid_at, count.at.0).map(Timestamp) {
+            if let Some(admission) = rtdb_index::section::clock_at_valid_boundary(self.start.0, valid_at, count.at.0).map(Timestamp) {
                 if admission <= time {
                     return i128::from(count.rows);
                 }
@@ -844,7 +846,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{projection::VersionId, section::Summary};
+    use rtdb_index::{projection::VersionId, section::Summary};
     use rtdb_value::id::TableRef;
 
     #[test]
@@ -891,7 +893,7 @@ mod tests {
 
     #[test]
     fn membership_owner_discovery_uses_the_pinned_cut_valid_window_and_range() {
-        use crate::section::{EraseMask, Section};
+        use rtdb_index::section::{EraseMask, Section};
         use rtdb_value::index_key::{FieldValue, ordered_field};
 
         let place = b"registry";
@@ -1043,7 +1045,7 @@ mod tests {
 
     #[test]
     fn epoch_witness_rechecks_only_its_postings_or_a_published_epoch() {
-        use crate::text::epochs::{CorpusDelta, PlaceEpochs};
+        use rtdb_text_epochs::epochs::{CorpusDelta, PlaceEpochs};
 
         let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let place = b"home".to_vec();

@@ -116,7 +116,7 @@ fn axis_values(documents: i128, length: i128, terms: impl IntoIterator<Item = ([
     digest.finalize().into()
 }
 
-pub type TextEpochs = BTreeMap<(crate::section::SectionKey, Vec<u8>), EpochSelection>;
+pub type TextEpochs = BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>), EpochSelection>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartitionDelta {
@@ -405,7 +405,7 @@ impl PlaceEpochs {
         self.sources.is_some() && self.images.clock.is_some()
     }
 
-    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = crate::projection::VersionId> + '_ {
+    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = rtdb_index::projection::VersionId> + '_ {
         self.sources.iter().flat_map(move |sources| sources.versions_of(iid))
     }
 
@@ -1077,7 +1077,7 @@ fn add_count(count: i128, delta: i128) -> Result<i128> {
 }
 
 fn invalid() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid cut-bound text statistics")
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cut-bound text statistics")
 }
 
 #[cfg(test)]
@@ -1138,7 +1138,7 @@ mod tests {
 
     #[test]
     fn sql_source_reconciliation_keeps_old_samples_and_clears_the_due_boundary() -> Result<()> {
-        use crate::projection::VersionId;
+        use rtdb_index::projection::VersionId;
 
         let old = VersionId { iid: [1; 16], system_from: 100, version: 0, ordinal: 1 };
         let kept = VersionId { iid: [2; 16], ..old };

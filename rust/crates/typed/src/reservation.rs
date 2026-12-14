@@ -6,7 +6,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
 use bincode::Options;
-use rtdb_index::{footprint::{Effect, Use}, section::{IndexDelta, Sign}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
+use rtdb_index::section::{IndexDelta, Sign};
+use rtdb_index_witness::{footprint::{Effect, Use}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, prefix_range}, timestamp::Timestamp};
 
@@ -608,7 +609,8 @@ mod tests {
 
     #[test]
     fn census_reservation_uses_the_authenticated_table_and_half_open_key_interval() {
-        use rtdb_index::{occupancy, projection::VersionId, witness::PlaceCensusHold};
+        use rtdb_index::{occupancy, projection::VersionId};
+        use rtdb_index_witness::witness::PlaceCensusHold;
         use rtdb_value::{coord::Version, index_key::ordered_place};
 
         let held = TableRef::new("app", "census");

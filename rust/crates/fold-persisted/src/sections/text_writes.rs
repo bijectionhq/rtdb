@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::SourceDeltas};
+use rtdb_index::{projection::VersionId, section::SectionKey};
+use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},

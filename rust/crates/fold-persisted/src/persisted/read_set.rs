@@ -973,7 +973,7 @@ pub async fn label_index_versions(
     table: &TableRef, label_column: &str,
     mut versions: BTreeSet<rtdb_index::projection::VersionId>,
     visibility: &rtdb_value::labels::ReadVisibility, cancellation: &CancellationToken,
-) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_index::text::epochs::TextLabel>> {
+) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_text_epochs::epochs::TextLabel>> {
     if versions.is_empty() { return Ok(BTreeMap::new()); }
     let _reservation = memory.reserve(versions.len().saturating_mul(96))?;
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();

@@ -103,7 +103,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     };
     let mut meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;
     if publish {
-        use rtdb_index::text::epochs::{CorpusDelta, PlaceEpochs};
+        use rtdb_text_epochs::epochs::{CorpusDelta, PlaceEpochs};
 
         let lineage = snapshot.lineage_keys();
         let report = lineage.text_statistics_term(&key.identity, b"", b"report").to_vec();

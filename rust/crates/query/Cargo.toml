@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-delivery.workspace = true
 rtdb-index.workspace = true
+rtdb-text-epochs.workspace = true
 rtdb-keys.workspace = true
 rtdb-text.workspace = true
 rtdb-blob.workspace = true

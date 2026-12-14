@@ -3,12 +3,8 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use rtdb_history::history_pin::HistoryPinState;
-use rtdb_index::{
-    occupancy,
-    read_token::TokenPayload,
-    section::IndexRead,
-    witness::{DerivedFootprint, PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence},
-};
+use rtdb_index::{occupancy, read_token::TokenPayload, section::IndexRead};
+use rtdb_index_witness::witness::{DerivedFootprint, PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Result},

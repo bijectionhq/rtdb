@@ -90,7 +90,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code (SHARD-v2 R57 §3.1)": "pub fn text_partial_sum\\([\\s\\S]*?let partials = self\\.text_partials\\(key, place\\)\\?;\\s*rtdb_index::text::epochs::sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|\\(_, partial\\)\\| partial\\.as_ref\\(\\)\\)\\)"
+        "a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code (SHARD-v2 R57 §3.1)": "pub fn text_partial_sum\\([\\s\\S]*?let partials = self\\.text_partials\\(key, place\\)\\?;\\s*rtdb_text_epochs::epochs::sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|\\(_, partial\\)\\| partial\\.as_ref\\(\\)\\)\\)"
       }
     }
   ]

@@ -1,5 +1,7 @@
 //! Signed corpus changes and cut-pinned text statistics.
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 
 use rtdb_value::{
@@ -7,7 +9,7 @@ use rtdb_value::{
     labels::RowAccess,
 };
 
-use crate::{
+use rtdb_index::{
     derive::sliced_entry_key,
     projection::{TEXT_DOCUMENT, TEXT_TERM},
     section::{Sign, SignedEntry, ValidSlice},
@@ -61,16 +63,16 @@ pub fn signed_corpus_delta<'a>(
 }
 
 pub fn corrupt_document() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
 }
 
 pub fn corrupt_posting() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid posting")
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text section has an invalid posting")
 }
 
 /// A restricted scorer requires complete, funded evidence for its exact corpus.
 pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Anomaly {
-    if access != RowAccess::All && (error.code == crate::errors::SECTION_MISSING
+    if access != RowAccess::All && (error.code == rtdb_index::errors::SECTION_MISSING
         || error.is(&Kind::Busy(BusyKind::ResourceExhausted)))
     {
         let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
@@ -83,7 +85,7 @@ pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Ano
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::projection::VersionId;
+    use rtdb_index::projection::VersionId;
     use rtdb_value::index_key::{ordered_bytes, ordered_place};
 
     fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
@@ -96,7 +98,7 @@ mod tests {
         ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
         SignedEntry {
             key, version, at: 7, time: 7, sign, payload: i64::MAX.to_be_bytes().to_vec(),
-            summary: crate::section::Summary { rows: 1, length, sums: Vec::new() },
+            summary: rtdb_index::section::Summary { rows: 1, length, sums: Vec::new() },
         }
     }
 
@@ -127,7 +129,7 @@ mod tests {
         let scoped = RowAccess::Labels(&labels);
         for error in [
             Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "a section exceeds the budget"),
-            Anomaly::from_code(crate::errors::SECTION_MISSING, "a section has no coverage"),
+            Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "a section has no coverage"),
         ] {
             let refused = text_corpus_admission_error(scoped, error.clone());
             assert!(refused.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));

@@ -399,7 +399,7 @@ impl<A> InterestIndex<A> {
 
     pub fn witness_candidates<'a>(
         &'a self, activity: &rtdb_database::read_progress::FeedActivity, now: WallTime,
-    ) -> impl Iterator<Item = (InterestId, &'a rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
+    ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
         self.witnesses.candidates(activity, now).into_iter().map(move |id| {
             let registered = &self.interests[&id];
             let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };

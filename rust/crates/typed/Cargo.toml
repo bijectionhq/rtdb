@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 rtdb-index.workspace = true
+rtdb-index-witness.workspace = true
+rtdb-text-epochs.workspace = true
 bincode = "1"
 bytes.workspace = true
 rtdb-text.workspace = true

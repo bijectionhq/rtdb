@@ -676,7 +676,8 @@ mod tests {
     #[test]
     fn a_shared_place_s_text_evidence_is_split_by_the_cells_of_its_rows() -> Result<()> {
         use std::collections::BTreeMap;
-        use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, SourceErase}};
+        use rtdb_index::{projection::VersionId, section::SectionKey};
+        use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta, SourceErase};
         use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, timestamp::Timestamp};
 
         let cut = TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) };

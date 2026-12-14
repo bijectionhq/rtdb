@@ -4,7 +4,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
 use rtdb_format::event::StoredOperation;
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey, text::epochs::{PartitionLimit, PublishedStatistics}};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey};
+use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, LocalRankedSections, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{

@@ -10,7 +10,7 @@ use rtdb_effects::{Monotonic, WallClock, WallTime};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
-use rtdb_index::witness::PlaceCensusHold;
+use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
     interest::{IndexedSelection, Selection as Rows},

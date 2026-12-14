@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, PlaceEpochs, PublishedCorrection, TextLabel}};
+use rtdb_index::section::SectionKey;
+use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, PublishedCorrection, TextLabel};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},

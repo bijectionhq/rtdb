@@ -11,7 +11,8 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}, text::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas}};
+use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
+use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, key_terms, labelled_corpus_deltas, statistics_label};
@@ -382,7 +383,7 @@ mod tests {
     #[test]
     fn sql_text_write_evidence_replays_the_numeric_seed_and_signed_boundary_transition() -> Result<()> {
         use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextWriteProjections};
-        use rtdb_index::text::epochs::{CorpusDelta, PartitionDelta};
+        use rtdb_text_epochs::epochs::{CorpusDelta, PartitionDelta};
         use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed};
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };

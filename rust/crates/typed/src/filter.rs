@@ -847,7 +847,8 @@ impl WitnessSelection {
 #[cfg(test)]
 mod witness_tests {
     use super::*;
-    use rtdb_index::{section::SectionKey, witness::{DerivedFootprint, WitnessEvidence}};
+    use rtdb_index::section::SectionKey;
+    use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
     use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
 

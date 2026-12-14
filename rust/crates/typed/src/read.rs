@@ -35,7 +35,9 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
+use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
+use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
@@ -2037,7 +2039,7 @@ async fn text_page<S: RankedPageSource>(
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
-    let corpus_error = |error| rtdb_index::text::text_corpus_admission_error(access, error);
+    let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
     let held = match ranges.section_range() {
         Some(range) => Some(captured.sections(&key, &range, places, &[], budget).await.map_err(corpus_error)?),
         None => None,

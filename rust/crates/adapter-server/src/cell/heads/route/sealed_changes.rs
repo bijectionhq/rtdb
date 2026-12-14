@@ -43,7 +43,7 @@ impl BoundHeads {
 
     async fn archive_pin(
         &self, request: SealedChangeRange, pool: &str, home: &CapturedHead,
-    ) -> Reply<Option<rtdb_index::witness::PlaceCensusHold>> {
+    ) -> Reply<Option<rtdb_index_witness::witness::PlaceCensusHold>> {
         let Some(id) = request.pin_id else { return Ok(None) };
         let name = principal_pin_name(&self.principal, id);
         let database = uuid::Uuid::from_bytes(request.database.0);

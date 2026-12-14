@@ -2,12 +2,8 @@
 
 use std::{collections::BTreeSet, future::ready};
 
-use rtdb_index::{
-    occupancy,
-    read_token::{DerivedReadToken, TokenPayload, TokenSealer},
-    section::{EraseMask, IndexRead, Section},
-    witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence},
-};
+use rtdb_index::{occupancy, read_token::{DerivedReadToken, TokenPayload, TokenSealer}, section::{EraseMask, IndexRead, Section}};
+use rtdb_index_witness::witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, ForbiddenKind, Kind},

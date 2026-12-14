@@ -422,7 +422,7 @@ impl SectionSource for DurableSections<'_> {
 
     fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
-    ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
+    ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
         self.range.text_statistics(key, place, terms, access, limit)
     }
 

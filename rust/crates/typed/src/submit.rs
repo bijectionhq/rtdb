@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
-use rtdb_index::{total::Overflow, witness::{DerivedFootprint, MembershipRange, WitnessEvidence}};
+use rtdb_index::total::Overflow;
+use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
 use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};

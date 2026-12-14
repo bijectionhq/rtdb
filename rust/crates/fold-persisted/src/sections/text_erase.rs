@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, SourceErase, TextLabel}};
+use rtdb_index::{projection::VersionId, section::SectionKey};
+use rtdb_text_epochs::epochs::{ErasePartition, SourceErase, TextLabel};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -72,7 +73,7 @@ impl TextEraseCorrections {
     /// This evidence restricted to one owner (SHARD-v2 R57 §3.1): each place as `keep` shares it. A place one owner owns keeps
     /// its evidence whole. A shared place keeps only the source transitions of the rows at the owner's cells (`row`, by iid),
     /// and no label partition: a place's partitions sum every owner's rows, and an owner's own corrections are its partial's
-    /// ([`rtdb_index::text::epochs::OwnerPartial::erase`]). Evidence with no source transitions cannot be split, and is refused.
+    /// ([`rtdb_text_epochs::epochs::OwnerPartial::erase`]). Evidence with no source transitions cannot be split, and is refused.
     pub fn retaining_places(
         &self, mut keep: impl FnMut(&SectionKey, &[u8]) -> Result<super::TextEvidenceShare>, row: &dyn Fn([u8; 16]) -> bool,
     ) -> Result<Option<Self>> {

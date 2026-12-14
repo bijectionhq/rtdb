@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_index::occupancy;
 use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, router_target, section_keys};
-use rtdb_index::text::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
+use rtdb_text_epochs::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_index::{projection::{Kind, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
 use std::sync::Arc;
@@ -241,7 +241,7 @@ pub(crate) fn labelled_corpus_deltas<'a>(
     Ok(places)
 }
 
-pub(crate) fn key_terms(corpus: &mut rtdb_index::text::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
+pub(crate) fn key_terms(corpus: &mut rtdb_text_epochs::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
     corpus.frequencies = std::mem::take(&mut corpus.frequencies).into_iter().map(|(term, count)| {
         (snapshot.lineage_keys().text_statistics_term(&key.identity, place, &term).to_vec(), count)
     }).collect();
@@ -715,7 +715,7 @@ fn occupancy_section(events: &[StoredEvent]) -> Result<Section> {
 /// prefixes outside the answer's validity and expiry clocks, and passes no window.
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
-    valid: Option<rtdb_typed::filter::ValidSelect>, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index::witness::DerivedFootprint<SummaryWitness>,
+    valid: Option<rtdb_typed::filter::ValidSelect>, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let time = footprint.total_time();
     let live_at = time.map_or(after.system_time, |time| time.frame.live_at);
@@ -1015,7 +1015,8 @@ impl TypedProjections {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::index::derive::derive_event;
-    use rtdb_index::{derive::entry_row, text::epochs::CorpusDelta};
+    use rtdb_index::derive::entry_row;
+    use rtdb_text_epochs::epochs::CorpusDelta;
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
     use rtdb_typed::{index_projection::{projection, section_key}, query::Staged, text::{RankedText, TextRead}};
@@ -1455,7 +1456,7 @@ mod tests {
         assert!(rebuilt.select(Version(2), 0, Some([None]), &terms, 1).unwrap().is_none());
         let selection = rebuilt.select(Version(3), 0, Some([None]), &terms, 1).unwrap().unwrap();
         assert_eq!(selection.statistics.documents, 1);
-        assert_eq!(selection.rare, vec![rtdb_index::text::epochs::RareTerm::Exact; 2]);
+        assert_eq!(selection.rare, vec![rtdb_text_epochs::epochs::RareTerm::Exact; 2]);
     }
 
     #[test]
@@ -1848,7 +1849,7 @@ mod tests {
     #[test]
     fn an_empty_text_result_witnesses_later_exact_and_previously_unseen_pattern_terms() {
         use rtdb_typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::TextRead};
-        use rtdb_index::footprint::{Effect, Use};
+        use rtdb_index_witness::footprint::{Effect, Use};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -1881,8 +1882,8 @@ mod tests {
     #[test]
     fn ordered_witnesses_match_committed_valid_slices_at_the_selected_instant() {
         use rtdb_typed::filter::ValidSelect;
-        use rtdb_index::witness::DerivedFootprint;
-        use rtdb_index::footprint::{Effect, Use};
+        use rtdb_index_witness::witness::DerivedFootprint;
+        use rtdb_index_witness::footprint::{Effect, Use};
 
         let mut defined = parts();
         defined.def.valid_time = true;
@@ -1909,7 +1910,7 @@ mod tests {
 
     #[test]
     fn a_typed_witness_includes_the_next_commit_at_its_system_time() {
-        use rtdb_index::witness::DerivedFootprint;
+        use rtdb_index_witness::witness::DerivedFootprint;
 
         let defined = parts();
         let key = section_key(&defined.def, "by_part", 0).unwrap();

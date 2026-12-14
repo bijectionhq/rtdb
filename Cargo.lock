@@ -3453,6 +3453,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
@@ -3753,6 +3754,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-lineage",
@@ -3760,6 +3762,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-text-epochs",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -4047,6 +4050,7 @@ dependencies = [
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4237,6 +4241,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-store-fs",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -4340,7 +4345,6 @@ name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
  "arrow-buffer",
- "bincode",
  "imbl",
  "rtdb-crypto",
  "rtdb-geometry",
@@ -4350,6 +4354,18 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-index-witness"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "rtdb-index",
+ "rtdb-text",
+ "rtdb-text-epochs",
+ "rtdb-value",
+ "serde",
 ]
 
 [[package]]
@@ -4728,6 +4744,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-store",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -5107,6 +5124,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-text-epochs"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "imbl",
+ "rtdb-index",
+ "rtdb-text",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-trust"
 version = "0.1.0"
 dependencies = [
@@ -5149,11 +5179,13 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5175,7 +5207,9 @@ dependencies = [
  "bytes",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -5194,6 +5228,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-typed",
  "rtdb-value",
  "sha2 0.10.9",
@@ -5220,6 +5255,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-read-tiers",
@@ -5312,6 +5348,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
  "rtdb-store",
+ "rtdb-text-epochs",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",

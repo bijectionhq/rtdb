@@ -54,7 +54,7 @@ fn stale(message: &'static str) -> Anomaly {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadFootprint<D = rtdb_index::witness::DerivedFootprint<SummaryWitness>> {
+pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub table: TableName,
     pub places: BTreeSet<Vec<u8>>,
     pub families: BTreeSet<Vec<u8>>,
@@ -88,7 +88,7 @@ pub struct VectorServed {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RankedPage<R, D = rtdb_index::witness::DerivedFootprint<SummaryWitness>> {
+pub struct RankedPage<R, D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub rows: Vec<(R, F64)>,
     pub resume: Option<RankedCursor>,
     pub footprint: ReadFootprint<D>,

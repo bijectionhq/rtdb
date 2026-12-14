@@ -45,15 +45,8 @@ use rtdb_typed::{
     recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
 };
 
-use rtdb_index::{
-    derive::{Asserted, ProjectableImage, derive_event},
-    footprint::{Effect, Use},
-    kept_total::{KeptGroup, KeptTotalIdentity},
-    projection::VersionId,
-    read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
-    section::{HeadSection, IndexDelta, Section, SectionKey},
-    witness::{KeptCount, SummaryClock, WitnessEvidence},
-};
+use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
+use rtdb_index_witness::{footprint::{Effect, Use}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
 
 mod deadlines;
 mod place_census;

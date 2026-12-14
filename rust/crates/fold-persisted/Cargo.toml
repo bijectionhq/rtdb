@@ -15,6 +15,7 @@ rtdb-lineage.workspace = true
 rtdb-catalog.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index.workspace = true
+rtdb-text-epochs.workspace = true
 rtdb-layout.workspace = true
 rtdb-typed.workspace = true
 rtdb-text.workspace = true

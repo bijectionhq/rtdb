@@ -16,7 +16,7 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{PartitionCounters, ZeroCounts, CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
-use crate::total::{self, Overflow};
+use rtdb_index::total::{self, Overflow};
 
 /// One label's exact signed share of a place at one owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,10 +92,10 @@ impl OwnerPartial {
     }
 
     /// The versions of the row `iid` whose records this partial holds, oldest first.
-    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = crate::projection::VersionId> + '_ { self.sources.versions_of(iid) }
+    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = rtdb_index::projection::VersionId> + '_ { self.sources.versions_of(iid) }
 
     /// Whether this partial holds the record of `version`.
-    pub fn contains_source(&self, version: crate::projection::VersionId) -> bool { self.sources.contains(version) }
+    pub fn contains_source(&self, version: rtdb_index::projection::VersionId) -> bool { self.sources.contains(version) }
 
     /// This owner's share of `label`, zero where it holds none.
     pub fn label(&self, label: TextLabel) -> LabelPartial { self.labels.get(&label).cloned().unwrap_or_default() }
@@ -233,7 +233,8 @@ mod tests {
         assert_eq!(sum[&None].expiries[&300], 2 * i128::from(i64::MAX));
         Ok(())
     }
-    use crate::{projection::VersionId, text::epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit}};
+    use crate::epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit};
+    use rtdb_index::projection::VersionId;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
     fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) } }
@@ -287,12 +288,12 @@ mod tests {
         let giver = OwnerPartial::of_whole(&set).unwrap();
         let history = set.history();
         let frequent = |history: &PlaceEpochs, at| history.select(Version(at), 0, Some([label]), &[term], 64).unwrap().unwrap().rare;
-        assert_eq!(frequent(&history, 1), vec![crate::text::epochs::RareTerm::Published]);
+        assert_eq!(frequent(&history, 1), vec![crate::epochs::RareTerm::Published]);
         // A moved row's retraction at the receiver takes the term's df below the threshold only in the sum.
         let receiver = OwnerPartial::default().apply(Version(2), &BTreeMap::from([(row(0, 1), document(label, -1, &[term]))])).unwrap();
         let retired = history.publish_sum(cut(3), Version(0), sum_partials([&giver, &receiver]).unwrap()).unwrap();
-        assert_eq!(frequent(&retired, 3), vec![crate::text::epochs::RareTerm::Exact], "the term retires on the sum, for every owner");
-        assert_eq!(frequent(&retired, 1), vec![crate::text::epochs::RareTerm::Published]);
+        assert_eq!(frequent(&retired, 3), vec![crate::epochs::RareTerm::Exact], "the term retires on the sum, for every owner");
+        assert_eq!(frequent(&retired, 1), vec![crate::epochs::RareTerm::Published]);
         // Every row of the label moved and was deleted at the receiver: the label's sum is zero, the giver's partial is not.
         let mut gone = BTreeMap::new();
         for (version, (label, delta)) in sources_of(&set) {

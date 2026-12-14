@@ -9,14 +9,8 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_index::{
-    derive::signed,
-    projection::VersionId,
-    read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload},
-    section::{SectionKey, Sign, WideSummary},
-    total,
-    witness::{DerivedFootprint, WitnessEvidence, witness_encoding},
-};
+use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
+use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
 use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
@@ -778,7 +772,7 @@ mod tests {
 
     #[test]
     fn a_recorded_answer_opens_only_under_its_original_address_and_cut() {
-        use rtdb_index::witness::MembershipRange;
+        use rtdb_index_witness::witness::MembershipRange;
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selection = WitnessSelection {

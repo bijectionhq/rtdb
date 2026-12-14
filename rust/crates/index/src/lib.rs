@@ -13,7 +13,6 @@
 pub mod derive;
 mod encoding;
 pub mod errors;
-pub mod footprint;
 pub mod generation;
 pub mod kept_total;
 pub mod lifecycle;
@@ -24,6 +23,4 @@ pub mod section;
 pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
-pub mod text;
 pub mod total;
-pub mod witness;

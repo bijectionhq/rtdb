@@ -245,10 +245,8 @@ impl Expiries {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::{
-        section::SectionKey,
-        witness::{DerivedFootprint, MembershipRange, WitnessEvidence},
-    };
+    use rtdb_index::section::SectionKey;
+    use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
     use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
 

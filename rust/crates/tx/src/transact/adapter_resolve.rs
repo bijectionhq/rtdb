@@ -32,7 +32,8 @@ use {
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
 };
 use crate::erased_units;
-use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};
+use rtdb_index::section::{SectionKey, SignedEntry};
+use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};
 use rtdb_typed::recorded_answer::RecordedAnswer;
 
 

@@ -66,6 +66,8 @@ rtdb-sql = { path = "rust/crates/sql" }
 rtdb-sql-ident = { path = "rust/crates/sql-ident" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
+rtdb-index-witness = { path = "rust/crates/index-witness" }
+rtdb-text-epochs = { path = "rust/crates/text-epochs" }
 rtdb-typed = { path = "rust/crates/typed" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-resolve = { path = "rust/crates/resolve" }

@@ -33,7 +33,7 @@ pub use adapter_resolve::{
     ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part, judge_unchanged_witness_parts,
     judge_witness_parts, live_witness, witness_part, witness_part_for_tables,
 };
-pub use rtdb_index::footprint::Use;
+pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod fences;
 pub use fences::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
@@ -120,7 +120,7 @@ impl GuardRound {
 
 #[derive(Clone, Debug)]
 pub(crate) enum OpenedWitness {
-    Derived(rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
+    Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
     ReactionLayout(reaction_layout::LayoutWitness),
 }
 

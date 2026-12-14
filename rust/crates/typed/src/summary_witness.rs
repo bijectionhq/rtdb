@@ -2,12 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_index::{
-    footprint::Effect,
-    section::{ContributorDigest, SignedEntry, WideSummary},
-    total::Overflow,
-    witness::{SummaryMatch, TotalWitness},
-};
+use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
+use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
 use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, ordered_field, skip_ordered_field, split_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
 
@@ -160,7 +156,7 @@ impl SummaryMatch for SummaryWitness {
 mod tests {
     use super::*;
     use bincode::Options;
-    use rtdb_index::witness::witness_encoding;
+    use rtdb_index_witness::witness::witness_encoding;
 
     #[test]
     fn total_witness_preserves_the_positional_encoding() {

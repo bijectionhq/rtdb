@@ -14,10 +14,8 @@ use rtdb_text::{
     score::Scorer,
     spec::SearchSpec,
 };
-use rtdb_index::{
-    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SectionKey, SignedEntry},
-    text::{epochs, text_corpus_admission_error},
-};
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}};
+use rtdb_text_epochs::{epochs, text_corpus_admission_error};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,

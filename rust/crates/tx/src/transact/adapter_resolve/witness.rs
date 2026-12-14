@@ -1,7 +1,7 @@
 //! Projects and judges witness evidence at the transaction cut.
 
 use super::*;
-use rtdb_index::witness::KeptCount as KeptSummaryCount;
+use rtdb_index_witness::witness::KeptCount as KeptSummaryCount;
 
 /// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
 /// `None` reads every place, the unsharded evaluation.
@@ -653,7 +653,7 @@ fn witness_part_at(
             if place_selection { return Some(Timestamp(expiry)); }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
             let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_, _| true, |_| true);
-            (matched == rtdb_index::footprint::Effect::Recheck).then_some(Timestamp(expiry))
+            (matched == rtdb_index_witness::footprint::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
         None
@@ -712,7 +712,7 @@ fn history_erased_since<'a>(
 
 fn membership_commits(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    table: &TableRef, memberships: &[&rtdb_index::witness::MembershipRange],
+    table: &TableRef, memberships: &[&rtdb_index_witness::witness::MembershipRange],
     scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
 ) -> Result<Option<BTreeMap<u64, rtdb_index::section::IndexDelta>>> {
     let at = witness.cut();

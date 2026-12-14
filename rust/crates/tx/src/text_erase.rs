@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place, sql_place_key}, sections::TextEraseSources};
-use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
+use rtdb_index::projection::VersionId;
+use rtdb_text_epochs::epochs::SourceErase;
 use rtdb_value::{coord::TimedCut, error::Result, id::Iid, timestamp::Timestamp};
 
 use crate::{transact::{Effect, invalid_record}, typed::derive::erased_epoch_place};

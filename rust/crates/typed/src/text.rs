@@ -3,7 +3,8 @@
 use crate::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{SignedEntry, ValidSlice, WideSummary}, footprint::Footprint};
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{SignedEntry, ValidSlice, WideSummary}};
+use rtdb_index_witness::footprint::Footprint;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
@@ -17,10 +18,11 @@ use rtdb_value::error::Result;
 #[cfg(test)]
 use rtdb_index::section::IndexRead;
 
-use rtdb_index::text::{corrupt_document, corrupt_posting, epochs};
+use rtdb_text_epochs::{corrupt_document, corrupt_posting, epochs};
 
 use super::{index_projection::CoveredFilter, filter::{Filter, ValidSelect}, model::{F64, Row, TextAnalyzer, Value}, query::Staged};
-use rtdb_index::{derive::sliced_entry_key, ranked_sections::RankedSectionSource, witness::DerivedFootprint};
+use rtdb_index::{derive::sliced_entry_key, ranked_sections::RankedSectionSource};
+use rtdb_index_witness::witness::DerivedFootprint;
 
 /// One text candidate with its score at the read cut.
 pub struct Hit<'r> {
