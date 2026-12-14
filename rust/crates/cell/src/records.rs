@@ -34,6 +34,7 @@ use crate::pool_envelope::PoolClass;
 
 pub(crate) mod control_members;
 mod authority_cut;
+pub use authority_cut::AuthorityEpoch;
 mod drop;
 mod fork;
 mod founder_authority;

@@ -746,6 +746,12 @@ impl ControlPlane {
         Ok(self.grant_roots.current().await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
     }
 
+    /// Opens the cell's root authority epoch before serving. A fresh cell activates its first cut here, before its
+    /// first grant root, and a cell holding legacy authority stays closed.
+    pub async fn open_authority_epoch(&self) -> Result<crate::records::AuthorityEpoch> {
+        self.desk.records().open_authority_epoch(self.desk.cell()).await
+    }
+
     /// Registers the deployment's assignment root as the cell's first root when the cell has published no root set,
     /// under this process's own control-pool tenure, and wakes the data pools' nodes when it did.
     pub async fn genesis(&self, root: &rtdb_trust::access::AssignmentRoot) -> Result<rtdb_trust::admin::Genesis> {

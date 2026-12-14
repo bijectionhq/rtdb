@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/store/src/register.rs"],
+      "paths": [
+        "rust/crates/store/src/register.rs"
+      ],
       "require": {
         "Control-only register keys are cell scoped": "Self::CellControlOnly => ScopeKind::Cell,"
       }
@@ -42,6 +44,25 @@
       ],
       "require": {
         "the mounted policy denies removal of the exact cut family without exception": "\\{\"Sid\": \"DenyAuthorityCutRemoval\", \"Effect\": \"Deny\", \"Principal\": \"\\*\", \"Action\": \\[\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"\\], \"Resource\": \\$\\{jsonencode\\(\\[\"\\$\\{registers\\}/registers/rtdb/cell/\\$\\{cell\\}/cell-control/rtdb-cell/authority-cut/\\*\"\\]\\)\\}\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/authority_cut.rs"
+      ],
+      "require": {
+        "a fresh plan follows two complete scans that find no authority record": "(?s)async fn fresh_plan.*?for _ in 0\\.\\.2 \\{\\s*if !self\\.scan_authority_records\\(cell\\)\\.await\\?\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);",
+        "the fresh scan covers every pool scope of each pool-scoped evidence family": "(?s)let pool_keys = self\\.store\\(\\)\\.list_all\\(&format!\\(\\\"\\{\\}/\\{\\}/\\\", RegisterNamespace::ROOT, ScopeKind::Pool\\)\\)\\.await\\?;.*?for family in families \\{",
+        "only the recorded fresh plan completes without legacy closure evidence": "let fresh = plan\\.legacy\\.is_empty\\(\\)\\s*&& plan\\.successor_owners == \\[grant_root_owner\\(cell\\)\\]\\s*&& Family::ALL\\.iter\\(\\)\\.all\\(\\|family\\| plan\\.complete_scans\\.get\\(family\\) == Some\\(&empty_scan\\(cell, \\*family\\)\\)\\);",
+        "any other closing plan stays closed": "Some\\(CutState::Closing \\{ plan \\}\\) => \\{\\s*let Some\\(closure\\) = fresh_closure\\(cell, &plan\\) else \\{ return Ok\\(AuthorityEpoch::LegacyClosed\\) \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/control.rs"
+      ],
+      "require": {
+        "Control opens the authority epoch before its first grant root": "(?s)match plane\\.open_authority_epoch\\(\\)\\.await\\? \\{.*?if let Some\\(root\\) = &assignment_root \\{\\s*let genesis = plane\\.genesis\\(root\\)\\.await\\?;"
       }
     }
   ]

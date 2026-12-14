@@ -2769,6 +2769,18 @@ class ShellTests(unittest.TestCase):
             ("an active epoch reopens only against the exact authenticated successor predecessor",
              "incarnation != plan.successor || closure.installed.binary_search(&(owner, restored_predecessor)).is_err()",
              "incarnation != plan.successor"),
+            ("a fresh plan follows two complete scans that find no authority record",
+             "if !self.scan_authority_records(cell).await?.is_empty() {", "if false {"),
+            ("the fresh scan covers every pool scope of each pool-scoped evidence family",
+             'let pool_keys = self.store().list_all(&format!("{}/{}/", RegisterNamespace::ROOT, ScopeKind::Pool)).await?;',
+             "let pool_keys: Vec<String> = Vec::new();"),
+            ("only the recorded fresh plan completes without legacy closure evidence",
+             "let fresh = plan.legacy.is_empty()", "let fresh = true"),
+            ("any other closing plan stays closed",
+             "let Some(closure) = fresh_closure(cell, &plan) else { return Ok(AuthorityEpoch::LegacyClosed) };",
+             "let closure = CutClosure { legacy: Vec::new(), installed: Vec::new() };"),
+            ("Control opens the authority epoch before its first grant root",
+             "match plane.open_authority_epoch().await? {", "match Ok::<_, Anomaly>(rtdb_cell::records::AuthorityEpoch::LegacyClosed)? {"),
         ):
             self.check_rejected_replacements("authz-authority-cut", law, original, (mutant,))
 

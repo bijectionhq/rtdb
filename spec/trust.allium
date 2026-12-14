@@ -772,3 +772,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Only Control can read or advance the managed cut record.
 -- An owner reopening the active authority must prove the same cell, incarnation and installed predecessor.
 -- A different plan cannot reopen or replace the active cut.
+-- At Control start, a cell whose two complete scans find no record in any family's Control evidence begins and activates its first cut in one owner step, before its first grant root.
+-- That fresh plan has no legacy item, and its one successor owner is the cell's grant-root stream installed on its authenticated empty predecessor.
+-- A crash after the durable fresh plan completes that same plan, and a concurrent Control completes whichever fresh plan was recorded first.
+-- A cell holding any legacy authority record without a recorded cut, or with any other Closing plan, stays closed.

@@ -1,12 +1,18 @@
 //! Durable state of the one-way root authorization cut.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_store::register::{RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, names::CellName};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey};
+
+const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
+const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
+const EMPTY_PREDECESSOR_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-predecessor/empty/v1\0";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,6 +49,56 @@ impl Family {
 
     fn holder(self) -> bool {
         matches!(self, Self::Issuance | Self::Ingress | Self::Egress | Self::Relays | Self::Writers | Self::Homes | Self::Lifecycle)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Issuance => "issuance",
+            Self::Grants => "grants",
+            Self::Births => "births",
+            Self::Publications => "publications",
+            Self::Revocations => "revocations",
+            Self::RevocationFolds => "revocation-folds",
+            Self::Receipts => "receipts",
+            Self::Staging => "staging",
+            Self::Pins => "pins",
+            Self::Tickets => "tickets",
+            Self::HeldAnswers => "held-answers",
+            Self::Logs => "logs",
+            Self::Checkpoints => "checkpoints",
+            Self::Backups => "backups",
+            Self::Ingress => "ingress",
+            Self::Egress => "egress",
+            Self::Relays => "relays",
+            Self::Writers => "writers",
+            Self::Homes => "homes",
+            Self::Lifecycle => "lifecycle",
+        }
+    }
+
+    /// The Control register families whose authenticated emptiness proves this family holds no legacy item.
+    /// Data-host resources, ordered folds and serving holders exist only under a routed birth, a published grant
+    /// root or an activated pool signer, so their evidence is those Control registers.
+    fn evidence(self) -> &'static [ControlFamily] {
+        use ControlFamily as C;
+        const BORN: &[ControlFamily] = &[C::Route, C::NameBinding, C::GenesisDatabase];
+        match self {
+            Self::Issuance => &[C::PoolSigner, C::GrantRoots],
+            Self::Grants => &[C::GrantRoots, C::FounderAuthority, C::FounderTrust],
+            Self::Births => &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
+            Self::Publications => &[C::ForkDisposition],
+            Self::Revocations => &[C::TerminalPrincipalRevocation],
+            Self::Receipts => &[C::Receipt, C::ReceiptWatermark, C::PrincipalReceiptBirth, C::LifecycleRetry],
+            Self::RevocationFolds | Self::Staging | Self::Pins | Self::Tickets | Self::HeldAnswers | Self::Logs
+            | Self::Checkpoints | Self::Backups => BORN,
+            Self::Ingress | Self::Egress | Self::Relays => &[C::GrantRoots, C::PoolSigner, C::Route, C::NameBinding],
+            Self::Writers | Self::Homes => &[C::Route, C::RoutePoolReference, C::Quarantine],
+            Self::Lifecycle => &[
+                C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::DropEvidence, C::TerminalSealEvidence,
+                C::QuarantineEvidence, C::ParkedSeal, C::FenceEnrollment, C::FenceLineage, C::FenceInstallation,
+                C::FenceRebuild,
+            ],
+        }
     }
 }
 
@@ -129,6 +185,15 @@ enum CutState {
     Active { plan: CutPlan, closure: CutClosure },
 }
 
+/// Control's answer to opening the cell's authority epoch at start.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthorityEpoch {
+    /// The cut is active under this successor incarnation.
+    Active(Uuid),
+    /// The cell holds legacy authority and no closed cut; it stays closed until its owners settle the inventory.
+    LegacyClosed,
+}
+
 /// The exact owning node can use the active incarnation only after opening its installed predecessor.
 pub(super) struct ActiveAuthority {
     incarnation: Uuid,
@@ -179,6 +244,81 @@ impl ControlRecords {
         Ok(ActiveAuthority { incarnation })
     }
 
+    /// Opens the cell's authority epoch at Control start.
+    /// A cell whose two complete scans find no authority record in any family begins and activates its first cut
+    /// in one owner step, with the grant-root stream as its successor owner installed on an empty predecessor.
+    /// A crash after the durable fresh plan completes that same plan. Any other cell stays closed.
+    pub async fn open_authority_epoch(&self, cell: &Cell) -> Result<AuthorityEpoch> {
+        let (register, key) = self.authority_cut(cell)?;
+        for _ in 0..2 {
+            match register.read(&key).await?.map(|row| row.value) {
+                Some(CutState::Active { plan, closure }) => {
+                    plan.validate(cell)?;
+                    closure.validate(&plan)?;
+                    return Ok(AuthorityEpoch::Active(plan.successor));
+                }
+                Some(CutState::Closing { plan }) => {
+                    let Some(closure) = fresh_closure(cell, &plan) else { return Ok(AuthorityEpoch::LegacyClosed) };
+                    self.activate_authority_cut(cell, &plan, &closure).await?;
+                    return Ok(AuthorityEpoch::Active(plan.successor));
+                }
+                None => {
+                    let Some(plan) = self.fresh_plan(cell).await? else { return Ok(AuthorityEpoch::LegacyClosed) };
+                    if self.begin_authority_cut(cell, &plan).await.is_ok() {
+                        let closure = fresh_closure(cell, &plan).ok_or_else(unavailable)?;
+                        self.activate_authority_cut(cell, &plan, &closure).await?;
+                        return Ok(AuthorityEpoch::Active(plan.successor));
+                    }
+                }
+            }
+        }
+        Err(unavailable())
+    }
+
+    /// The fresh plan when two complete scans of every family's evidence find no record.
+    async fn fresh_plan(&self, cell: &Cell) -> Result<Option<CutPlan>> {
+        for _ in 0..2 {
+            if !self.scan_authority_records(cell).await?.is_empty() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(CutPlan {
+            cell: CellName::try_from(cell.as_str().to_owned())?,
+            successor: Uuid::new_v4(),
+            complete_scans: Family::ALL.into_iter().map(|family| (family, empty_scan(cell, family))).collect(),
+            legacy: Vec::new(),
+            successor_owners: vec![grant_root_owner(cell)],
+        }))
+    }
+
+    /// Every key of an evidence family, across the cell scope and every pool scope.
+    async fn scan_authority_records(&self, cell: &Cell) -> Result<BTreeSet<String>> {
+        let families: BTreeSet<ControlFamily> =
+            Family::ALL.into_iter().flat_map(|family| family.evidence().iter().copied()).collect();
+        let mut found = BTreeSet::new();
+        let pool_keys = self.store().list_all(&format!("{}/{}/", RegisterNamespace::ROOT, ScopeKind::Pool)).await?;
+        for family in families {
+            let declaration = family.declaration();
+            match declaration.scope_kind() {
+                ScopeKind::Cell => {
+                    let prefix = declaration.prefix(cell.as_str(), &[])?;
+                    found.extend(self.store().list_all(prefix.as_str()).await?);
+                }
+                ScopeKind::Pool => {
+                    let (head, tail) = RegisterNamespace::Family(declaration).path_parts();
+                    found.extend(pool_keys.iter().filter(|key| {
+                        key.strip_prefix(head.as_str())
+                            .and_then(|scoped| scoped.split_once('/'))
+                            .and_then(|(_, rest)| rest.strip_prefix(&tail[1..]))
+                            .is_some_and(|rest| rest.starts_with('/'))
+                    }).cloned());
+                }
+                ScopeKind::Domain => return Err(unavailable()),
+            }
+        }
+        Ok(found)
+    }
+
     pub(crate) async fn require_active_authority_cut(&self, cell: &Cell) -> Result<()> {
         self.active_authority_cut(cell).await.map(drop)
     }
@@ -196,6 +336,45 @@ impl ControlRecords {
         closure.validate(&plan)?;
         Ok((plan, closure))
     }
+}
+
+/// The closure of a fresh plan: no legacy item and the grant-root stream installed on its empty predecessor.
+fn fresh_closure(cell: &Cell, plan: &CutPlan) -> Option<CutClosure> {
+    let fresh = plan.legacy.is_empty()
+        && plan.successor_owners == [grant_root_owner(cell)]
+        && Family::ALL.iter().all(|family| plan.complete_scans.get(family) == Some(&empty_scan(cell, *family)));
+    fresh.then(|| CutClosure { legacy: Vec::new(), installed: vec![(grant_root_owner(cell), empty_predecessor(cell))] })
+}
+
+/// Commits the family and the exact Control namespaces whose complete scans were empty.
+fn empty_scan(cell: &Cell, family: Family) -> Digest {
+    let mut digest = framed(SCAN_DOMAIN, cell);
+    frame(&mut digest, family.name().as_bytes());
+    digest.update((family.evidence().len() as u64).to_be_bytes());
+    for evidence in family.evidence() {
+        let (head, tail) = RegisterNamespace::Family(evidence.declaration()).path_parts();
+        frame(&mut digest, head.as_bytes());
+        frame(&mut digest, tail.as_bytes());
+        digest.update(0_u64.to_be_bytes());
+    }
+    digest.finalize().into()
+}
+
+/// The cell's grant-root stream, the successor owner whose incarnation every data host observes.
+pub(crate) fn grant_root_owner(cell: &Cell) -> Digest { framed(GRANT_ROOT_OWNER_DOMAIN, cell).finalize().into() }
+
+fn empty_predecessor(cell: &Cell) -> Digest { framed(EMPTY_PREDECESSOR_DOMAIN, cell).finalize().into() }
+
+fn framed(domain: &[u8], cell: &Cell) -> Sha256 {
+    let mut digest = Sha256::new();
+    digest.update(domain);
+    frame(&mut digest, cell.as_str().as_bytes());
+    digest
+}
+
+fn frame(digest: &mut Sha256, bytes: &[u8]) {
+    digest.update((bytes.len() as u64).to_be_bytes());
+    digest.update(bytes);
 }
 
 fn nonzero(digest: &Digest) -> bool { *digest != [0; 32] }
@@ -217,6 +396,72 @@ mod tests {
             assert!(!Disposition::Fenced([1; 32]).valid(family));
             assert!(Disposition::Imported([1; 32]).valid(family));
             assert!(Disposition::Quarantined([1; 32]).valid(family));
+        }
+    }
+
+    async fn seed(store: &RegisterStore, family: ControlFamily, scope: &str) {
+        let register = store.family::<u32>(family.declaration());
+        assert!(register.create(&register.key(scope, &["seeded"]).unwrap(), &1).await.unwrap().applied().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_fresh_cell_activates_its_first_cut_once_and_reopens_the_same_incarnation() {
+        let store = RegisterStore::in_memory();
+        let cell = Cell::new("home");
+        seed(&store, ControlFamily::Member, "data").await;
+        let records = ControlRecords::on(store.clone());
+        let AuthorityEpoch::Active(incarnation) = records.open_authority_epoch(&cell).await.unwrap() else {
+            panic!("a cell with only membership records is fresh");
+        };
+        records.require_active_authority_cut(&cell).await.unwrap();
+        assert_eq!(records.active_authority_incarnation(&cell).await.unwrap(), incarnation);
+        records.open_active_authority(&cell, incarnation, grant_root_owner(&cell), empty_predecessor(&cell)).await.unwrap();
+
+        seed(&store, ControlFamily::GrantRoots, "home").await;
+        let restarted = ControlRecords::on(store);
+        assert_eq!(restarted.open_authority_epoch(&cell).await.unwrap(), AuthorityEpoch::Active(incarnation));
+        assert!(restarted.open_authority_epoch(&Cell::new("other")).await.is_ok_and(|epoch| epoch != AuthorityEpoch::Active(incarnation)));
+    }
+
+    #[tokio::test]
+    async fn a_cell_holding_legacy_authority_stays_closed() {
+        let cell = Cell::new("home");
+        for (family, scope) in [
+            (ControlFamily::NameBinding, "home"),
+            (ControlFamily::Receipt, "data"),
+            (ControlFamily::TerminalPrincipalRevocation, "home"),
+            (ControlFamily::PoolSigner, "data"),
+            (ControlFamily::GrantRoots, "home"),
+        ] {
+            let store = RegisterStore::in_memory();
+            seed(&store, family, scope).await;
+            let records = ControlRecords::on(store);
+            assert_eq!(records.open_authority_epoch(&cell).await.unwrap(), AuthorityEpoch::LegacyClosed, "{family:?}");
+            assert!(records.require_active_authority_cut(&cell).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_durable_fresh_plan_completes_after_a_crash_and_any_other_plan_stays_closing() {
+        let cell = Cell::new("home");
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let plan = records.fresh_plan(&cell).await.unwrap().unwrap();
+        records.begin_authority_cut(&cell, &plan).await.unwrap();
+        seed(&store, ControlFamily::GrantRoots, "home").await;
+        assert_eq!(ControlRecords::on(store).open_authority_epoch(&cell).await.unwrap(), AuthorityEpoch::Active(plan.successor));
+
+        let mut legacy = plan.clone();
+        legacy.legacy = vec![InventoryItem { family: Family::Writers, owner: [1; 32], resource: [2; 32], predecessor: [3; 32] }];
+        let mut foreign_owner = plan.clone();
+        foreign_owner.successor_owners = vec![[9; 32]];
+        let mut unscanned = plan;
+        unscanned.complete_scans.insert(Family::Backups, [9; 32]);
+        for closing in [legacy, foreign_owner, unscanned] {
+            let records = ControlRecords::on(RegisterStore::in_memory());
+            records.begin_authority_cut(&cell, &closing).await.unwrap();
+            assert_eq!(records.open_authority_epoch(&cell).await.unwrap(), AuthorityEpoch::LegacyClosed);
+            assert!(records.require_active_authority_cut(&cell).await.is_err());
         }
     }
 

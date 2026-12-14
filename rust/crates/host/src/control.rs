@@ -62,6 +62,14 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let (plane, appender) = ControlPlane::new(
         store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound,
     );
+    match plane.open_authority_epoch().await? {
+        rtdb_cell::records::AuthorityEpoch::Active(incarnation) => {
+            tracing::info!(%incarnation, "The cell's root authority epoch is active");
+        }
+        rtdb_cell::records::AuthorityEpoch::LegacyClosed => {
+            tracing::warn!("The cell holds legacy authority without a closed cut; root authority stays closed");
+        }
+    }
     // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
     // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
     if let Some(root) = &assignment_root {
