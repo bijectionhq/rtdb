@@ -784,7 +784,6 @@
    "rtdb.format/negative-position",
    "rtdb.format/non-byte-bloom",
    "rtdb.format/page-directory",
-   "rtdb.format/page-layout",
    "rtdb.format/page-patch",
    "rtdb.format/patched-page-outgrown",
    "rtdb.format/publication-descriptor",
@@ -926,6 +925,7 @@
    "rtdb.lang/unsupported-cast",
    "rtdb.lang/unsupported-precision",
    "rtdb.lang/unsupported-setting",
+   "rtdb.layout/page-layout",
    "rtdb.lineage/key-derivation",
    "rtdb.log/fork-header",
    "rtdb.log/invalid-keepers",
@@ -1462,8 +1462,8 @@
    "rtdb.restore-cold/time",
    "rtdb.s3/domain-key-answer",
    "rtdb.s3/key-bucket-answer",
+   "rtdb.seal/invalid-envelope",
    "rtdb.seal/invalid-range",
-   "rtdb.seal/io",
    "rtdb.search/invalid-columns",
    "rtdb.search/invalid-option",
    "rtdb.search/invalid-partition",
@@ -16337,6 +16337,13 @@
     "proto.message rtdb.fold.EdepCoverStamp.Floor"
    ],
    "reason": "Remove uncompiled orphaned fold-persisted/proto/edep_cover.proto"
+  },
+  {
+   "names": [
+    "error.code rtdb.format/page-layout",
+    "error.code rtdb.seal/io"
+   ],
+   "reason": "Move page-layout errors to rtdb-layout, name seal envelope errors under rtdb.seal, and preserve native I/O errors for frame callers."
   }
  ]
 }
