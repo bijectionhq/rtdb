@@ -1075,7 +1075,7 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
     }
     async fn after_erase(&self, issuer: Db, after: &rtdb_cell::due::AfterErase) -> Result<()> {
         self.ops.lock().push(format!("after_erase:{issuer}:{}", after.position));
-        self.settled.lock().insert(*after);
+        self.settled.lock().insert(after.clone());
         Ok(())
     }
     async fn hold_fence_close(&self, issuer: rtdb_cell::due::HoldFenceClose) -> Result<rtdb_cell::due_runner::node_executor::HoldCloseOutcome> {
