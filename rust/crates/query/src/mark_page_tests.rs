@@ -270,16 +270,24 @@ async fn mark_publishes_one_complete_page_for_each_nonempty_probe_page() {
 }
 
 #[tokio::test]
-async fn correlated_mark_finishes_current_dependent_page_then_skips_later_pages_after_true() {
-    let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-    let separate = mark(table(0,&[1]),union(table(1,&[1]),table(1,&[0])),inverse_equals_one(column(1)),true);
-    let mut cursor = open(separate,&execution).await;
-    assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()),[[Value::I64(1),Value::Bool(true)]]);
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
-    let together = mark(table(0,&[1]),table(1,&[1,0]),inverse_equals_one(column(1)),true);
-    let mut cursor = open(together,&execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+async fn correlated_mark_finishes_dependent_pages_after_true() {
+    let execution = execution(1);
+    let baseline = execution.context.memory.used_bytes();
+    for dependent in [union(table(1, &[1]), table(1, &[0])), table(1, &[1, 0])] {
+        let relation = mark(table(0, &[1]), dependent, inverse_equals_one(column(1)), true);
+        let mut cursor = open(relation, &execution).await;
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
+        drop(cursor);
+        assert_eq!(execution.context.memory.used_bytes(), baseline);
+        assert_eq!(execution.context.spill_bytes(), 0);
+    }
+    let relation = mark(table(0, &[1]), union(table(1, &[1]), table(1, &[2])), inverse_equals_one(column(1)), true);
+    let mut cursor = open(relation, &execution).await;
+    assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()), [[Value::I64(1), Value::Bool(true)]]);
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    drop(cursor);
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+    assert_eq!(execution.context.spill_bytes(), 0);
 }
 
 #[tokio::test]
