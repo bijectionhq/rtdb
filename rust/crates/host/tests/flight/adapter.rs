@@ -2460,6 +2460,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.stop().await;
     }
 
+    /// Each count owns the connection fenced by its answer window. The
+    /// publication channel remains available across the writes and retries.
+    async fn publication_count(server: &ServerHandle, at: Option<u64>) -> u64 {
+        let mut reader = Data::connect(server, Some("rtdb:secret")).await;
+        count(&mut reader, at).await
+    }
+
     #[tokio::test]
     async fn both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut() {
         use std::sync::atomic::{AtomicI64, Ordering};
@@ -2506,7 +2513,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let initial = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(initial.lane_count, Some(1));
         assert_eq!(initial.layout_generation, initial.cut.as_ref().map(|cut| cut.position));
-        assert_eq!(count(&mut client, None).await, 0);
+        assert_eq!(publication_count(&running.server, None).await, 0);
 
         let target = |retry| proto::PublicationTarget {
             database: "tenant".into(), database_id: database_id.clone(), writer_epoch: Some(epoch),
@@ -2539,7 +2546,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(lookup());
         let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(before.layout_generation, initial.layout_generation);
-        assert_eq!(count(&mut client, None).await, 0);
+        assert_eq!(publication_count(&running.server, None).await, 0);
         let publish = proto::PublishRequest { target: Some(target(3)), manifest: first.manifest, ..Default::default() };
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
@@ -2553,20 +2560,20 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let second = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(second.layout_generation, Some(unary_cut.position));
         assert_eq!(second.lane_count, Some(2));
-        assert_eq!(count(&mut client, Some(unary_cut.position)).await, 1);
+        assert_eq!(publication_count(&running.server, Some(unary_cut.position)).await, 1);
 
         let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, ..Default::default() });
         let reply = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Refusal(refused))
             if matches!(&refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
-        assert_eq!(count(&mut client, None).await, 1);
+        assert_eq!(publication_count(&running.server, None).await, 1);
 
         let request = client.request(stage(4, program(4, b"paged-program", second.witness)));
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(lookup());
         let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(before.layout_generation, second.layout_generation);
-        assert_eq!(count(&mut client, None).await, 1);
+        assert_eq!(publication_count(&running.server, None).await, 1);
         let publish = proto::PublishRequest {
             target: Some(target(4)), manifest: staged.manifest,
             terminal: Some(proto::PublicationPart { mutations: vec![repartition(second.layout_generation, 4)], ..Default::default() }),
@@ -2575,6 +2582,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(publish.clone());
         let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
         let reply = pages.message().await.unwrap().unwrap();
+        assert!(pages.message().await.unwrap().is_none());
         let commitment = reply.commitment.unwrap();
         rtdb_adapter_api::evidence::publication::check_request(&commitment, &publish).unwrap();
         let decoded = rtdb_adapter_api::evidence::publication::open(&commitment, reply.payload).unwrap();
@@ -2584,7 +2592,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let current = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(current.layout_generation, Some(paged_cut.position));
         assert_eq!(current.lane_count, Some(4));
-        assert_eq!(count(&mut client, Some(paged_cut.position)).await, 2);
+        assert_eq!(publication_count(&running.server, Some(paged_cut.position)).await, 2);
         let mut next = program(5, b"joined-program", current.witness.clone());
         next.mutations.push(repartition(current.layout_generation, 8));
         let request = client.request(stage(5, next));
@@ -2608,7 +2616,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(lookup());
         let unchanged = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(unchanged.layout_generation, current.layout_generation);
-        assert_eq!(count(&mut client, None).await, 2);
+        assert_eq!(publication_count(&running.server, None).await, 2);
 
         let request = client.request(proto::AdmitPublicationPartRequest {
             expected_part: Some(competing.part_digest),
@@ -2627,7 +2635,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let after = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(after.layout_generation, Some(repaired_cut.position));
         assert_eq!(after.lane_count, Some(8));
-        assert_eq!(count(&mut client, Some(repaired_cut.position)).await, 3);
+        assert_eq!(publication_count(&running.server, Some(repaired_cut.position)).await, 3);
         running.stop().await;
     }
 
@@ -2690,14 +2698,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
             assert_ne!(manifest, staged.manifest);
             manifest = staged.manifest;
         }
-        assert_eq!(count(&mut client, None).await, 0);
+        assert_eq!(publication_count(&running.server, None).await, 0);
 
         let publish = proto::PublishRequest { target: Some(target(2)), manifest, ..Default::default() };
         let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
         let failed = client.client.publish(wrong).await.unwrap_err();
         assert!(matches!(decode_status_refusal(&failed).unwrap().reason,
             Some(Reason::PublicationMoved(moved)) if moved.cause == proto::refusal::publication_moved::Cause::Manifest as i32));
-        assert_eq!(count(&mut client, None).await, 0);
+        assert_eq!(publication_count(&running.server, None).await, 0);
         let mut cuts = Vec::new();
         for _ in 0..2 {
             let request = client.request(publish.clone());
@@ -2725,7 +2733,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }],
             ..Default::default()
         };
-        let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a read page") };
+        let mut reader = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let read_reply::Outcome::Page(page) = reader.read_outcome(read).await else { panic!("expected a read page") };
+        drop(reader);
         let decoded = rtdb_adapter_api::typed::answer(&definition(), &page.answers[0]).unwrap();
         let rtdb_typed::query::Answer::Rows { rows, .. } = decoded.answer else { panic!("expected committed rows") };
         assert_eq!(rows.len(), 3);
@@ -2760,8 +2770,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(applied.erasures.len(), 1);
         let erased_at = applied.cut.as_ref().unwrap().position;
         assert!(erased_at > commit_version);
-        assert_eq!(count(&mut client, Some(commit_version)).await, 2);
-        assert_eq!(count(&mut client, Some(erased_at)).await, 3);
+        assert_eq!(publication_count(&running.server, Some(commit_version)).await, 2);
+        assert_eq!(publication_count(&running.server, Some(erased_at)).await, 3);
 
         let retry = client.request(publish.clone());
         let retry = client.client.publish(retry).await.unwrap().into_inner();
@@ -2784,7 +2794,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(abandon);
         assert!(released.released_bytes > 0);
         assert_eq!(client.client.abandon(request).await.unwrap().into_inner(), released);
-        assert_eq!(count(&mut client, None).await, 3);
+        assert_eq!(publication_count(&running.server, None).await, 3);
 
         let mut guarded = stage(5, b"e", unprotected(b"e"));
         guarded.part.as_mut().unwrap().guards = vec![proto::Guard {
@@ -2806,7 +2816,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let grant = failed.dedicated_turn.unwrap();
         assert!(grant.lease_micros > 0);
-        assert_eq!(count(&mut client, None).await, 3);
+        assert_eq!(publication_count(&running.server, None).await, 3);
 
         let replacement = proto::AdmitPublicationPartRequest { expected_part: Some(staged.part_digest), ..stage(5, b"e", unprotected(b"e")) };
         let request = client.request(replacement);
@@ -2820,7 +2830,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let Some(submit_reply::Outcome::Applied(applied)) = reply.outcome else { panic!("expected an applied publication") };
         let cut = applied.cut.unwrap();
         let frame = applied.frame.unwrap();
-        assert_eq!(count(&mut client, None).await, 4);
+        assert_eq!(publication_count(&running.server, None).await, 4);
 
         assert!(matches!(send(&mut client, puts(6, &[unprotected(b"undone")])).await, submit_reply::Outcome::Applied(_)));
         let cap = cut.time_micros.unwrap();
@@ -2864,7 +2874,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             assert_eq!(refused.effect(), proto::refusal::Effect::MayHaveApplied);
             assert!(matches!(refused.reason, Some(Reason::Fenced(fenced)) if fenced.epoch == Some(epoch)));
         }
-        assert_eq!(count(&mut client, None).await, 4);
+        assert_eq!(publication_count(&running.server, None).await, 4);
         let after = seat.maintenance().applied_head().await.unwrap();
         assert_eq!(after.cut(), head.cut());
         assert_eq!(after.meta.reservation_register(), &book);
