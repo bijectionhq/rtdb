@@ -13,20 +13,37 @@ pub async fn write_frame<T: Serialize>(
     protocol: &str,
     message: &T,
 ) -> Result<()> {
-    let body = serde_json::to_vec(message)
-        .map_err(|e| Anomaly::from_code(crate::errors::PEER_CODEC, e.to_string()))?;
-    let total = 2 + protocol.len() + body.len();
-    if total > MAX_PEER_FRAME_BYTES {
-        return Err(Anomaly::from_code(crate::errors::FRAME_SIZE, "Peer frame exceeds maximum size"));
+    PreparedFrame::encode(protocol, message)?.write(stream).await
+}
+
+/// A framed payload whose length and encoding have already been checked.
+pub(crate) struct PreparedFrame<'a> {
+    protocol: &'a str,
+    body: Vec<u8>,
+    length: u32,
+}
+
+impl<'a> PreparedFrame<'a> {
+    pub(crate) fn encode<T: Serialize>(protocol: &'a str, message: &T) -> Result<Self> {
+        let body = serde_json::to_vec(message)
+            .map_err(|e| Anomaly::from_code(crate::errors::PEER_CODEC, e.to_string()))?;
+        let total = 2 + protocol.len() + body.len();
+        if total > MAX_PEER_FRAME_BYTES {
+            return Err(Anomaly::from_code(crate::errors::FRAME_SIZE, "Peer frame exceeds maximum size"));
+        }
+        let length = u32::try_from(total).expect("checked frame length");
+        Ok(Self { protocol, body, length })
     }
-    let len = u32::try_from(total).expect("checked frame length");
-    let proto_len = u16::try_from(protocol.len()).expect("bounded protocol id");
-    stream.write_all(&len.to_be_bytes()).await.map_err(io_error)?;
-    stream.write_all(&proto_len.to_be_bytes()).await.map_err(io_error)?;
-    stream.write_all(protocol.as_bytes()).await.map_err(io_error)?;
-    stream.write_all(&body).await.map_err(io_error)?;
-    stream.flush().await.map_err(io_error)?;
-    Ok(())
+
+    pub(crate) async fn write(self, stream: &mut (impl AsyncWrite + Unpin)) -> Result<()> {
+        let proto_len = u16::try_from(self.protocol.len()).expect("bounded protocol id");
+        stream.write_all(&self.length.to_be_bytes()).await.map_err(io_error)?;
+        stream.write_all(&proto_len.to_be_bytes()).await.map_err(io_error)?;
+        stream.write_all(self.protocol.as_bytes()).await.map_err(io_error)?;
+        stream.write_all(&self.body).await.map_err(io_error)?;
+        stream.flush().await.map_err(io_error)?;
+        Ok(())
+    }
 }
 
 /// Reads and validates one framed message for `expected_protocol`, returning a typed refusal on
