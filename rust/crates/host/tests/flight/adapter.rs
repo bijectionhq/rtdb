@@ -1375,8 +1375,11 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
     let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
-    assert!(asked.contains(&("deployment".into(), "ledger".into(), LifecycleVerb::Create)), "{asked:?}");
-    assert!(asked.contains(&("deployment".into(), "ledger".into(), LifecycleVerb::Drop)), "{asked:?}");
+    assert_eq!(asked, vec![
+        ("rtdb".into(), "ledger".into(), LifecycleVerb::Create),
+        ("deployment".into(), "ledger".into(), LifecycleVerb::Read),
+        ("deployment".into(), "ledger".into(), LifecycleVerb::Drop),
+    ]);
 
     let nil = admin::CreateInstallationRequest { database_id: Some(vec![0; 16]), ..create.clone() };
     assert_eq!(client.create_installation(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
