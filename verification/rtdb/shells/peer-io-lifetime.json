@@ -10,7 +10,7 @@
       }
     },
     {
-      "paths": ["rust/crates/host/src/routed_ingress.rs"],
+      "paths": ["rust/crates/adapter-server/src/ingress.rs"],
       "require": {
         "ingress verifies the presented client chain at the stream's paired sample": "stream\\.admit_peer_lifetime\\(self\\.effects\\.wall\\(\\)\\.clone\\(\\), \\|stream, now\\| \\{[\\s\\S]*?let client = self\\.clients\\.client\\(chain, now\\)\\?;\\s*let not_after = client\\.not_after\\(\\);\\s*Ok\\(\\(Arc::new\\(client\\), not_after\\)\\)"
       }

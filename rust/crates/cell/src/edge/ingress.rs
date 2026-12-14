@@ -180,7 +180,7 @@ pub async fn serve(listener: Box<dyn BoundListener>, splice: Arc<Splice>, cancel
         let splice = splice.clone();
         async move {
             if let Err(error) = splice.splice(client).await {
-                tracing::debug!(target: "rtdb_multi::ingress", code = %error.code.name, "Edge connection ended");
+                tracing::debug!(target: "rtdb_cell::edge::ingress", code = %error.code.name, "Edge connection ended");
             }
         }
     }, |_| async {}).await

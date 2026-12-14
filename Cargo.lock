@@ -3426,6 +3426,7 @@ dependencies = [
  "bytes",
  "futures",
  "http 1.5.0",
+ "hyper",
  "hyper-util",
  "logkeeper",
  "logkeeper-contract",
@@ -3433,6 +3434,7 @@ dependencies = [
  "minicbor",
  "parking_lot",
  "prost",
+ "rcgen",
  "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-blob",
@@ -3476,6 +3478,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tower",
+ "tracing",
  "uuid",
 ]
 

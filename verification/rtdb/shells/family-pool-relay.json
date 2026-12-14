@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/routed_ingress/family.rs"
+        "rust/crates/adapter-server/src/ingress/family.rs"
       ],
       "require": {
         "FX1 an ingress family step carries the original query and credentials without any pool delegation": "if &target == home\\s*\\|\\| body\\.delegation\\.is_some\\(\\)[\\s\\S]*?body\\.query = Some\\(opening\\.clone\\(\\)\\);\\s*let mut call = Request::from_parts\\(metadata\\.clone\\(\\), Default::default\\(\\), body\\);\\s*target_family_member\\(&mut call, &target, home\\);[\\s\\S]*?let target = admit_route\\(&mut route, client, now, remote\\)\\?;[\\s\\S]*?let channel = Arc::clone\\(&self\\)\\.channel\\(target, hint, false\\)\\.await\\?;",

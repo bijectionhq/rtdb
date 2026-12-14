@@ -7,6 +7,7 @@ pub mod admin;
 pub mod cell;
 pub mod data;
 mod dispatch;
+pub mod ingress;
 pub mod protocol;
 pub mod verbs;
 

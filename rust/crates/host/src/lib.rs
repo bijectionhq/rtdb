@@ -20,7 +20,6 @@ pub mod providers;
 pub mod due_signing;
 pub mod spec;
 pub mod process;
-mod routed_ingress;
 pub mod database_runtime;
 mod worker;
 mod follower;

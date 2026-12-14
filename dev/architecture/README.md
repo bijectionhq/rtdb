@@ -323,6 +323,7 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
+`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
@@ -346,7 +347,7 @@ The adapter server uses catalog, storage, lifecycle and writer implementations i
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
-`rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
+`rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams and SSLRequest TLS upgrades.
 

@@ -4,8 +4,8 @@ use std::result::Result;
 
 use futures::stream::{self, BoxStream};
 use rtdb_adapter_api::{DataClient, data::v1 as proto, data_paths};
-use rtdb_adapter_server::protocol::status::unsupported_status;
-use rtdb_adapter_server::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_member, serve_forwarded_read};
+use crate::protocol::status::unsupported_status;
+use crate::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_member, serve_forwarded_read};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
 use rtdb_wire::grpc::pool::target_family_member;
 use tokio::sync::mpsc;
@@ -24,10 +24,7 @@ pub(super) fn requires_family_hits(headers: &http::HeaderMap) -> bool {
 }
 
 fn unavailable() -> Status {
-    anomaly(Anomaly::from_code(
-        rtdb_writer::errors::INCOMPLETE,
-        "The family scan exchange is incomplete",
-    ))
+    anomaly(rtdb_database::errors::incomplete_family_member("The family scan exchange is incomplete"))
 }
 
 fn negotiated(status: Status) -> Status {

@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/routed_ingress.rs"
+        "rust/crates/adapter-server/src/ingress.rs"
       ],
       "require": {
         "each RPC authorizes its selected route before forwarding to the exact target": "fn forward\\([\\s\\S]*?let pool = admit_route\\(&mut request, &client, now, remote\\)\\?;[\\s\\S]*?let mut channel = Arc::clone\\(&self\\)\\.channel\\(pool, hint, watch\\)\\.await\\?;\\s*let mut response = Self::send\\(&mut channel, request\\.map\\(Body::new\\)\\)\\.await\\?;[\\s\\S]*?fn admit_route<B>\\([\\s\\S]*?let target = take_target\\(&mut metadata\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), &target\\.pool, authorized_pool, key, remote\\);\\s*Ok\\(target\\.pool\\)",

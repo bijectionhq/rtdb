@@ -871,7 +871,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
             }
             let tls = routed.identity.ingress_listener_config(&routed.clients)?;
             let dialer = rtdb_cell::peer::Dialer::new(network.clone(), routed.identity, options.node_within, wall.clone())?;
-            let ingress = crate::routed_ingress::RoutedIngress::new(router, dialer, routed.clients, effects, options.k);
+            let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router, dialer, routed.clients, effects, options.k);
             let listening = network.bind(addr.into()).await?;
             bound.push(listening.local_addr());
             driver.spawn(ingress.serve(splice.http2_listener(listening, tls, cancellation.clone())));

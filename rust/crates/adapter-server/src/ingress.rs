@@ -1,4 +1,5 @@
-//! One cell-wide client HTTP/2 session, with a pool selected and authorized for each RPC.
+//! The cell ingress: one cell-wide client HTTP/2 session, with a pool selected and authorized for each RPC and the
+//! call forwarded to a serving node of that pool.
 
 use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc, time::SystemTime};
 
@@ -27,7 +28,7 @@ const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
 const DATA_READ: &str = "/rtdb.data.v1.Data/Read";
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
-pub(crate) struct RoutedIngress {
+pub struct RoutedIngress {
     router: Arc<CellRouter>,
     dialer: Dialer,
     clients: ClientPoolTrust,
@@ -52,13 +53,16 @@ struct CachedChannel {
 }
 
 impl RoutedIngress {
-    pub(crate) fn new(
+    /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
+    /// at most `candidates` members of its pool.
+    pub fn new(
         router: Arc<CellRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
         Arc::new(Self { router, dialer, clients, effects, candidates, channels: Mutex::default() })
     }
 
-    pub(crate) async fn serve(self: Arc<Self>, listening: Listening) -> Result<()> {
+    /// Serves each client session `listening` accepts until it stops.
+    pub async fn serve(self: Arc<Self>, listening: Listening) -> Result<()> {
         listening.run(move |stream| {
             let ingress = Arc::clone(&self);
             async move {

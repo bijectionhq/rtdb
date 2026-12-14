@@ -83,7 +83,7 @@ USES = {
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
-    'adapter-server': 'cell grpc keys log net pool-feed trust tx',  # Peer relays carry NetStream.
+    'adapter-server': 'cell grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
@@ -170,8 +170,6 @@ def permits(src_crate, dst_crate, kind):
     if src == 'fold-core':
         return target == 'Foundation'
     if src == 'metrics':
-        return target == 'Foundation'
-    if src == 'edge':
         return target == 'Foundation'
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
