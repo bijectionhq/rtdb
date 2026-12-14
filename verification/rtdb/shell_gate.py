@@ -5639,7 +5639,8 @@ class ShellTests(unittest.TestCase):
         shell = "logkeeper-head-domains"
         for law, original, mutant in (
             ("head resources derive only from the registered domain",
-             'Resource::DomainHeads => one("head/${domain}/*".into())', 'Resource::DomainHeads => one("head/*".into())'),
+             'Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern())',
+             'Resource::DomainHeads => one(cell_prefixes(cell).heads.pattern())'),
             ("the node swap is an If-Match put of only heads in its domain",
              'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CompareAndSwap)',
              'vec![Resource::AllHeadObjects], Some(Condition::CompareAndSwap)'),
