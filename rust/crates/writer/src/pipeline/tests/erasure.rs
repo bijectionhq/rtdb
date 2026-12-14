@@ -10,14 +10,14 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
     writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    writer.options.erase_ledger_bytes = rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
+    let one_erased_row_with_its_boundary = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = one_erased_row_with_its_boundary;
     let error = writer.apply_transaction(&erase(4, 2)).await.unwrap_err();
-    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase),
-        "two erased iids cost more than the bytes of one");
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
-    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase), "and each refresh refuses alike");
-    writer.options.erase_ledger_bytes = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    writer.erasure_work().refresh_ledgers().await.expect("two erased iids fit the bytes of two");
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
+    writer.options.erase_ledger_bytes = 2 * one_erased_row_with_its_boundary;
+    writer.erasure_work().refresh_ledgers().await.unwrap();
 }
 
 #[tokio::test]
