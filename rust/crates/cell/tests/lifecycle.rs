@@ -22,7 +22,7 @@ use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
-async fn created(node: &Node, name: &str) -> Db {
+async fn created<L>(node: &Node<L>, name: &str) -> Db {
     node.create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
 }
 
@@ -91,8 +91,8 @@ impl ActDispatcher for MoveDispatch {
     }
 }
 
-async fn run_move(
-    registers: &Registers, source: &Node, destination: &Node, name: DatabaseName, db: Db,
+async fn run_move<L>(
+    registers: &Registers, source: &Node<L>, destination: &Node<L>, name: DatabaseName, db: Db,
     after_prepare: impl Fn() + Send + Sync + 'static,
 ) -> Result<(LifecycleOutcome, Versioned<Head>)> {
     let records = registers.control_records();
@@ -120,15 +120,9 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let (a, b) = (pool("a"), pool("b"));
-    let (log_a, log_b) = one_cell_ca();
-    let x = node(&registers, &storage, vec![
-        (a.clone(), log_a.as_writer(key(1))),
-        (b.clone(), log_b.as_writer(key(1))),
-    ], "x", key(1));
-    let y = node(&registers, &storage, vec![
-        (b.clone(), log_b.as_writer(key(2))),
-        (a.clone(), log_a.as_writer(key(2))),
-    ], "y", key(2));
+    let logs = ScopedLogs::new();
+    let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
+    let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
     let name = DatabaseName::parse("n").unwrap();
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
@@ -143,7 +137,7 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     assert_eq!(adopted.pool, pool_id(&b).expect("pool"));
     assert_eq!(adopted.value, parked.value);
     assert_eq!(head(&x.log, db).await, adopted);
-    assert_eq!(adopted.version, HeadVersion(parked.version.0 + 1));
+    assert_eq!(adopted.version, HeadVersion(parked.version.0 + 2));
     assert!(matches!(
         registers.control_records().name(&a, "n").await.expect("name").map(|n| n.value),
         Some(NameRecord::Moved { pool, .. }) if pool == b
@@ -211,8 +205,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
@@ -240,8 +233,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
-    let shared = SharedLog::default();
-    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();

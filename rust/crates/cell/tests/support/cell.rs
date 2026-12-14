@@ -608,27 +608,29 @@ impl PoolLogs for Pools {
 // -------------------------------------------------------------------------------------------------
 // A node over the Pass C control plane
 
-pub struct Node {
+pub struct Node<L = MemoryLog> {
     pub acts: Arc<LifecycleActs>,
     pub seats: Arc<Seats>,
     pub due_runner: Arc<DueRunner>,
     /// The node's log of its first pool.
     pub log: PoolLog,
     /// The node's bare handle of its first pool, for a test's own calls as this node.
-    handle: Arc<MemoryLog>,
+    handle: Arc<L>,
 }
 
-impl Node {
-    /// `db`'s log in the node's first pool.
-    pub fn db(&self, db: Db) -> DatabaseLog {
-        self.log.database(db.0)
-    }
-
+impl Node<MemoryLog> {
     /// The capability to write `db`'s segment, as this node's key.
     pub fn writer_of(&self, db: Db) -> Box<dyn LogWriter> {
         self.handle
             .writer_of(&self.log.database(db.0).db)
             .expect("this node writes the head's segment")
+    }
+}
+
+impl<L> Node<L> {
+    /// `db`'s log in the node's first pool.
+    pub fn db(&self, db: Db) -> DatabaseLog {
+        self.log.database(db.0)
     }
 
     /// Creates a new database named `name` with `window`, born parked.
@@ -664,14 +666,57 @@ pub fn node(
     name: &str,
     me: KeyDigest,
 ) -> Node {
-    let databases: Arc<dyn WriterDatabases> = storage.databases();
-    let logs: Vec<(Pool, (PoolLog, Arc<MemoryLog>))> = logs
+    let logs = logs
         .into_iter()
         .map(|(pool, log)| {
             let bound = log.bind(&pool, &storage.roots);
             (pool, bound)
         })
         .collect();
+    node_with_logs(registers, storage, logs, name, me)
+}
+
+/// A keeper cell with the scoped head register used to select terminal and move evidence.
+pub struct ScopedLogs {
+    keepers: logkeeper_testkit::MemoryKeepers,
+    heads: Arc<logkeeper::MemoryRegisters>,
+    keys: Arc<logkeeper_testkit::MemorySegmentKeys>,
+}
+
+impl ScopedLogs {
+    pub fn new() -> Self {
+        Self {
+            keepers: logkeeper_testkit::MemoryKeepers::new(3, 3, QUIET.as_millis() as u64).in_cell(test_cell()).unwrap(),
+            heads: Arc::new(logkeeper::MemoryRegisters::new()),
+            keys: Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+        }
+    }
+
+    pub fn node(&self, registers: &Registers, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)
+        -> Node<logkeeper::Log> {
+        use rtdb_log::keeper::{LogTier, Placement};
+
+        let logs = pools.into_iter().map(|pool| {
+            let cell = test_cell();
+            let pool_id = pool_id(&pool).unwrap();
+            let scope = Scope { cell: cell.clone(), pool: pool_id.clone() };
+            let port = self.keepers.port(me, LogNode(u128::from(me[0])), cell.clone(), pool_id.clone());
+            let tier = LogTier::new(port, self.heads.clone(), Placement::Static(self.keepers.members()),
+                cell, pool_id, QUIET.as_millis() as u64, logkeeper::LogConfig::new(QUIET), self.keepers.identities(),
+                self.keys.clone(), storage.roots.clone()).unwrap();
+            let log = tier.log().unwrap();
+            let pool_log = PoolLog::new(Arc::clone(&log), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_scoped_heads(tier.scoped_heads());
+            (pool, (pool_log, log))
+        }).collect();
+        node_with_logs(registers, storage, logs, name, me)
+    }
+}
+
+fn node_with_logs<L>(
+    registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, (PoolLog, Arc<L>))>, name: &str, me: KeyDigest,
+) -> Node<L> {
+    let databases: Arc<dyn WriterDatabases> = storage.databases();
     let pool = logs[0].0.clone();
     let (log, handle) = logs[0].1.clone();
     let pools: Arc<dyn PoolLogs> = Arc::new(Pools {
