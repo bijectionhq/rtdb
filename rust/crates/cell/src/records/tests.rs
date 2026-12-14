@@ -56,7 +56,9 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
     assert!(!nodes.contains(&NodeId::new(format!("{beyond_bound:04}"))));
 
     let dotted_pool = Pool::new("dotted");
-    let dotted = NodeId::new(".member");
+    let hidden = NodeId::new(".member");
+    assert_eq!(records.member_key(&dotted_pool, &hidden).unwrap_err().code, rtdb_store::errors::KEY);
+    let dotted = NodeId::new("dot.member");
     let register = records.members();
     let mut member = register.read(&records.member_key(&pool, &NodeId::new("0001")).unwrap())
         .await.unwrap().unwrap().value;
