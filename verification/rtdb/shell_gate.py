@@ -12476,6 +12476,9 @@ class ShellTests(unittest.TestCase):
              "records.require_versioned_terminal_evidence(&cell).await?;", ""),
             ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
              "evidence.database != db || !recorded.matches_head(&head.value)", "false"),
+            ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
+             "predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }",
+             "false { return Err(terminal_unsettled()); }"),
             ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
              "selected.as_ref().is_none_or(|selected| selected.as_str() != key)", "true"),
         ):

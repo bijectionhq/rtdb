@@ -170,6 +170,45 @@ pub(crate) fn decode_drop_envelope(db: Db, head: &Versioned<Head>, bytes: &[u8])
     Ok(evidence)
 }
 
+/// The evidence named by the committed End, including its keeper-witnessed hold.
+pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versioned<Head>)
+    -> Result<Option<crate::records::TerminalSealEvidenceRecord>>
+{
+    let needs_evidence = matches!(
+        &head.value,
+        Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()
+    ) || matches!(&head.value, Head::End { cause: EndCause::Split { .. }, .. });
+    if !needs_evidence {
+        return Ok(None);
+    }
+    let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+    let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+        .await.map_err(|_| terminal_unsettled())?;
+    let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
+    let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
+    if predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
+    let cause = if evidence.is_split() {
+        TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
+    } else {
+        TerminalCause::Successor(Db(evidence.successor))
+    };
+    let recorded = RecordedTerminalDecision {
+        cause,
+        expected: TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros },
+        capture_digest: evidence.capture_digest,
+        retain_for: evidence.retain_for,
+    };
+    if evidence.database != db || !recorded.matches_head(&head.value) {
+        return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
+            "The versioned terminal evidence disagrees with the committed End"));
+    }
+    if (evidence.retain_for > 0) != evidence.retain_until_micros.is_some() {
+        return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION,
+            "The sealed terminal decision and its retention deadline disagree"));
+    }
+    Ok(Some(evidence))
+}
+
 fn terminal_unsettled() -> Anomaly {
     Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
@@ -219,44 +258,12 @@ impl PoolHeads {
             if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
                 self.open_loss(db, &observed.head).await?;
             }
-            terminal_standing(&observed.head, self.sealed_evidence(db, &observed.head).await?)?
+            let sealed = open_sealed_terminal(&log, db, &observed.head).await?.map(|evidence| evidence.digest());
+            terminal_standing(&observed.head, sealed)?
         } else {
             Standing::read_live(&log, &observed.head).await?
         };
         Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros, standing }))
-    }
-
-    async fn sealed_evidence(&self, db: Db, head: &Versioned<Head>) -> Result<Option<[u8; 32]>> {
-        let needs_evidence = matches!(
-            &head.value,
-            Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()
-        ) || matches!(&head.value, Head::End { cause: EndCause::Split { .. }, .. });
-        if !needs_evidence {
-            return Ok(None);
-        }
-        let log = self.log(db);
-        let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
-        let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-            .await.map_err(|_| terminal_unsettled())?;
-        let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
-        let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
-        if predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
-        let cause = if evidence.is_split() {
-            TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
-        } else {
-            TerminalCause::Successor(Db(evidence.successor))
-        };
-        let recorded = RecordedTerminalDecision {
-            cause,
-            expected: TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros },
-            capture_digest: evidence.capture_digest,
-            retain_for: evidence.retain_for,
-        };
-        if evidence.database != db || !recorded.matches_head(&head.value) {
-            return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
-                "The versioned terminal evidence disagrees with the committed End"));
-        }
-        Ok(Some(evidence.digest()))
     }
 
     async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {

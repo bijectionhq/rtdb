@@ -16,7 +16,6 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
-use rtdb_log::terminal_register::TerminalRecord;
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
@@ -103,7 +102,7 @@ impl Seats {
         match &place {
             Place::Ended { .. } if moving => {}
             Place::Ended { .. } => {
-                if !self.retained_terminal_cut(parent, &current, version).await? {
+                if !self.retained_terminal_cut(&parent_log, parent, &current, version).await? {
                     return Err(Anomaly::gone(format!("{parent} has ended")));
                 }
             }
@@ -406,7 +405,11 @@ impl Seats {
             match self.kept_fork_seal(parent, at).await? {
                 Some(exact) => exact,
                 None if at == head.recorded() => {
-                    self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?
+                    let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(&log, parent, &observed.head).await?;
+                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_deref()).and_then(WriterSeal::decode) {
+                        Some(witness) => witness,
+                        None => self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?,
+                    }
                 }
                 None => return Err(evidence_mismatch()),
             }
@@ -434,37 +437,24 @@ impl Seats {
         Ok(())
     }
 
-    /// Whether an ended parent head is still retained for forks at `cut`.
+    /// Whether the ended parent still retains forks at the selected cut.
     async fn retained_terminal_cut(
         &self,
+        log: &DatabaseLog,
         parent: Db,
         head: &logkeeper_contract::Versioned<Head>,
         cut: Version,
     ) -> Result<bool> {
-        let Head::End { .. } = &head.value else { return Ok(false) };
-        let terminals = self.registers.shared().terminals();
-        let Some(record) = terminals.terminal(&self.cell, parent).await?.map(|record| record.value) else {
-            return Ok(false);
-        };
-        if record.pool != self.pool {
-            return Ok(false);
-        }
-        if matches!(&record.record, TerminalRecord::Deciding(decision)
-            if decision.retain_for > 0 && decision.matches_head(&head.value))
-        {
-            return Err(Anomaly::from_code(crate::errors::TERMINAL_UNDECIDED, "The parent's terminal retention is still settling; retry the fork"));
-        }
-        let Some(until) = record
-            .retain_until
-            .filter(|_| record.record.replay().is_some_and(|decision| decision.matches_head(&head.value)))
-        else {
+        if head.pool != log.db.pool { return Ok(false); }
+        let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(log, parent, head).await?;
+        let Some(until) = evidence.and_then(|evidence| evidence.retain_until_micros) else {
             return Ok(false);
         };
         let (lower, upper) = self.fork_time().await?;
-        if lower >= until.0 {
+        if lower >= until {
             return Ok(false);
         }
-        if upper >= until.0 {
+        if upper >= until {
             return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;

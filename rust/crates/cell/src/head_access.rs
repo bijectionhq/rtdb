@@ -7,11 +7,10 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, write
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use crate::registers::Registers;
-use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DatabaseOpener;
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::PoolLogs;
@@ -104,6 +103,7 @@ impl From<Anomaly> for SealedChangesError {
 
 pub struct SealedHold {
     head: Versioned<Head>,
+    seal: Option<WriterSeal>,
     pub terminal: u64,
     pub pinned_floor: RestorableFloor,
 }
@@ -112,8 +112,7 @@ pub struct SealedDatabase {
     head: CapturedHead,
     handle: DatabaseHandle,
     log: DatabaseLog,
-    registers: Registers,
-    cell: Cell,
+    seal: Option<WriterSeal>,
     terminal: u64,
     pinned_floor: RestorableFloor,
 }
@@ -159,9 +158,7 @@ impl SealedDatabase {
             Err(error) => return Err(keeper_refusal(error)),
         }
         if position == self.terminal
-            && let Some(TerminalEvidence::Exact(bytes)) =
-                self.registers.shared().terminals().terminal_seal(&self.cell, Db(self.log.database())).await?
-            && let Some(witness) = WriterSeal::decode(&bytes)
+            && let Some(witness) = self.seal.clone()
         {
             return Ok(verified_exact(&self.log, witness, position));
         }
@@ -385,17 +382,13 @@ impl HeadAccess {
             Head::End { root: None, .. } => return Err(SealedChangesError::Disposed),
             Head::End { end, root: Some(_), .. } => end.0,
         };
-        let Some(kept) = self.registers.shared().terminals().terminal(&self.cell, db).await? else {
+        let Some(evidence) = crate::lifecycle::pool_heads::open_sealed_terminal(&log, db, &head).await? else {
             return Err(SealedChangesError::NotSealed);
         };
-        if kept.value.pool.as_str() != pool
-            || !kept.value.record.replay().is_some_and(|decision| decision.matches_head(&head.value))
-        {
-            return Err(SealedChangesError::NotSealed);
-        }
-        let Some(retain_until) = kept.value.retain_until else {
+        let Some(retain_until) = evidence.retain_until_micros.map(Timestamp) else {
             return Err(SealedChangesError::HoldExpired);
         };
+        let seal = evidence.sealed_batch.as_deref().and_then(WriterSeal::decode);
         let now = KeeperTime::new(&log).witness().await?;
         if now.lower() >= retain_until {
             return Err(SealedChangesError::HoldExpired);
@@ -404,7 +397,7 @@ impl HeadAccess {
             return Err(SealedChangesError::Disposed);
         }
         let pinned_floor = RestorableFloor::from_head(&head).map_err(keeper_refusal)?;
-        Ok(SealedHold { head, terminal, pinned_floor })
+        Ok(SealedHold { head, seal, terminal, pinned_floor })
     }
 
     /// Opens a terminally sealed database within its retention hold, read-only, for changes inspection and typed
@@ -425,7 +418,7 @@ impl HeadAccess {
             pinned_floor = RestorableFloor { position, time_micros: None };
         }
         Ok(SealedDatabase {
-            head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
+            head, handle, log, seal: hold.seal,
             terminal: hold.terminal, pinned_floor,
         })
     }
