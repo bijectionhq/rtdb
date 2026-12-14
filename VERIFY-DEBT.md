@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d24 stored pager and native complete-stream baseline.
+  Run `cargo test --locked -p rtdb-format --lib structural_paging_accepts_unchanged_extents_with_invalid_utf8`, `cargo test --locked -p rtdb-format --lib complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_funded`, and `cargo test --locked -p rtdb-format --lib batch_digest_matches_buffered_ipc_bytes_and_admission`.
+  Carry the retained pager, receipt digest and exact-end framing controls through the shared admission cutover and the ingest, flush, retained restore and read qualification.
+
 - pc-d24 Flight input and shared checked IPC buffer layout.
   Run `cargo test --locked -p rtdb-grpc --lib arrow::`, `cargo test --locked -p rtdb-format --lib ipc::`, `cargo test --locked -p rtdb-pgwire --lib copy::`, and `cargo test --locked -p rtdb-flight-sql --lib upload`.
   Qualify exact and mismatched LZ4 lengths, phase-specific resource refusals, Flight upload framing and delta dictionary rollback with prior pages retained.

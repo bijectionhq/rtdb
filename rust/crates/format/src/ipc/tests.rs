@@ -851,6 +851,9 @@ fn complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_fu
     assert_eq!(valid.code.name, "rtdb/memory-budget-exceeded");
     let malformed = OwnedStream::read(&bytes[..position + 1], &memory).err().unwrap();
     assert_eq!(malformed.message.as_deref(), Some("Arrow IPC prefix is truncated"));
+    let no_end = &bytes[..bytes.len() - super::canonical::EOS_MARKER.len()];
+    let missing = OwnedStream::read(no_end, &memory).err().unwrap();
+    assert_eq!(missing.message.as_deref(), Some("IPC stream has no end marker"));
     let mut trailing = bytes;
     trailing.push(1);
     let malformed = OwnedStream::read(&trailing, &memory).err().unwrap();

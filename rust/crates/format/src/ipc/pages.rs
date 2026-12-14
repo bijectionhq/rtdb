@@ -250,4 +250,31 @@ mod tests {
         assert!(refused(&[7; 64]), "bytes that are no Arrow file");
         assert!(refused(&[]), "an empty object");
     }
+
+    #[test]
+    fn structural_paging_accepts_unchanged_extents_with_invalid_utf8() {
+        use arrow_buffer::Buffer;
+        use std::io::Cursor;
+
+        let bytes = arrow_file(1);
+        let layout = ARROW_FILE.layout_bytes(&bytes).unwrap();
+        let mut malformed = bytes.clone();
+        let value = b"value 47";
+        let start = malformed.windows(value.len()).position(|bytes| bytes == value).unwrap();
+        malformed[start] = 0xff;
+        assert_eq!(ARROW_FILE.layout_bytes(&malformed).unwrap(), layout);
+
+        let mut retained = super::super::ArrowFile::from_buffer(Buffer::from_vec(malformed.clone()), None).unwrap();
+        let mut copied = super::super::ArrowFile::from_reader(Cursor::new(malformed.clone()), None).unwrap();
+        for file in [&mut retained, &mut copied] {
+            let error = file.read_page(0).unwrap_err();
+            assert_eq!(error.code, rtdb_columnar::errors::INVALID_ARROW);
+        }
+        let mut projected = super::super::ArrowFile::from_buffer(Buffer::from_vec(malformed), Some(vec![0])).unwrap();
+        let page = projected.read_page(0).unwrap();
+        assert_eq!(page.num_columns(), 1);
+        assert_eq!(page.schema_ref().field(0).name(), "a");
+        let values = page.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+        assert!(values.values().iter().copied().eq(0..100));
+    }
 }
