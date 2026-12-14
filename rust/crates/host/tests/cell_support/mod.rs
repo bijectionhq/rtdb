@@ -622,14 +622,14 @@ impl Cell {
             membership,
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
-        {
+        let agent_task = {
             let agent = Arc::clone(&agent);
             let cancellation = cancellation.clone();
-            tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
-        }
+            tasks.spawn(async move { agent.run(cancellation).await; Ok(()) })
+        };
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
         self.wait_for_member(&pool, &node_id).await?;
-        Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, pgwire_tls, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+        Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, pgwire_tls, cancellation, agent_task, tasks, keepers: self.keepers.clone(), _standing })
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
@@ -984,6 +984,7 @@ pub struct Node {
     pgwire: std::net::SocketAddr,
     pgwire_tls: Arc<rustls::ClientConfig>,
     cancellation: CancellationToken,
+    agent_task: tokio::task::AbortHandle,
     tasks: JoinSet<Result<()>>,
     keepers: MemoryKeepers,
     _standing: watch::Sender<Standing>,
@@ -1473,6 +1474,8 @@ impl Node {
         for member in self.keepers.members() {
             self.keepers.cut(self.me, member.keeper, true);
         }
+        // Graceful agent cancellation withdraws membership. A crash leaves the current record to expire.
+        self.agent_task.abort();
         self.cancellation.cancel();
         self.server.shutdown();
         while self.tasks.join_next().await.is_some() {}
