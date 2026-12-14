@@ -1201,7 +1201,7 @@ async fn arrow_copy_reserves_before_submission_and_before_footer_agreement() {
     file[length_offset..length_offset + 8].copy_from_slice(&short);
 
     assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (0)").await), b"CZ");
-    let applied = running.copy_applied_position().await;
+    let applied = running.copy_applied_version().await;
     for (format, bytes, low_credit, expected) in [
         ("arrow-stream", stream.as_slice(), true, "53000"),
         ("arrow-file", file.as_slice(), true, "53000"),
@@ -1218,7 +1218,7 @@ async fn arrow_copy_reserves_before_submission_and_before_footer_agreement() {
         let (state, message, _) = error_fields(&reply[0].1);
         if low_credit { assert_eq!(state, expected, "{format}: {message}"); }
         else { assert_eq!(message, expected, "{format}: {state}"); }
-        assert_eq!(running.copy_applied_position().await, applied);
+        assert_eq!(running.copy_applied_version().await, applied);
         assert_eq!(rows(&client.query("SELECT _id FROM docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
     }
     drop(client);
@@ -1241,7 +1241,7 @@ async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_t
     assert_eq!(rows(&client.query("SELECT _id FROM autocommit_docs ORDER BY _id").await), [vec![Some(b"1".to_vec())]]);
 
     assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (0)").await), b"CZ");
-    let applied = running.copy_applied_position().await;
+    let applied = running.copy_applied_version().await;
     assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
     assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (3)").await), b"CZ");
     start_arrow_copy(&mut client, "explicit_docs", "arrow-stream").await;
@@ -1253,7 +1253,7 @@ async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_t
     assert_eq!(tags(&commit), b"EZ");
     assert_eq!(error_fields(&commit[0].1).2["code"], "rtdb.session/tx-failed");
     assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
-    assert_eq!(running.copy_applied_position().await, applied);
+    assert_eq!(running.copy_applied_version().await, applied);
     assert_eq!(rows(&client.query("SELECT _id FROM explicit_docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
 
     drop(client);
