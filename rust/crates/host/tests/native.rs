@@ -1359,22 +1359,35 @@ async fn a_session_on_a_placed_node_sees_its_own_database_and_no_other() {
 async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it() {
     let placed = placed().await;
     let node = &placed.node;
-    let metadata = || {
-        let mut options = AutonomousTxOptions::default();
-        options.user_metadata = Some(rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
-        options
+    let key = rtdb_session::txn::ClientKey::new(b"charge-7".to_vec(), Timestamp(11_000_000)).unwrap();
+    let settings = TransactionSettings {
+        access: Some(AccessSettings::ReadWrite(rtdb_session::session::ReadWriteSettings {
+            key: Some(key),
+            ..Default::default()
+        })),
+        ..Default::default()
     };
+    async fn commit(
+        session: &mut Session, settings: TransactionSettings, operation: TxOp,
+    ) -> rtdb_tx::transaction_result::TransactionResult {
+        let state = session.state_mut();
+        state.begin_with(settings).unwrap();
+        state.execute_operation(operation).await.unwrap();
+        match state.commit_tx(None).await.unwrap() {
+            rtdb_session::session::CommitResult::Executed(result) => result,
+            other => panic!("a keyed commit is executed: {other:?}"),
+        }
+    }
     let mut first = node.session("rtdb", placed::principal().await).unwrap();
     let mut second = node.session("rtdb", placed::principal().await).unwrap();
     let (a, b) = tokio::join!(
-        first.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
-        second.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
+        commit(&mut first, settings.clone(), put(node, 1, 10)),
+        commit(&mut second, settings.clone(), put(node, 1, 10)),
     );
-    let (a, b) = (a.unwrap(), b.unwrap());
-    assert!(a.committed() && b.committed(), "both callers are told the keyed transaction committed");
+    assert!(a.committed() && b.committed(), "both callers are told the keyed transaction committed: {a:?}, {b:?}");
     assert_eq!(a.tx_key(), b.tx_key(), "and both are told it is the same transaction");
     assert_eq!(rows(first.query_sql("SELECT COUNT(*) FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(1)]], "only one of them ran");
-    let different = first.state_mut().execute_tx(vec![put(node, 2, 20).into()], metadata()).await.unwrap();
+    let different = commit(&mut first, settings, put(node, 2, 20)).await;
     assert_eq!(different.error().map(|error| error.code.name), Some("rtdb/idempotency-conflict"), "the key cannot name a different transaction");
     assert_eq!(rows(first.query_sql("SELECT COUNT(*) FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
     drop((first, second));
