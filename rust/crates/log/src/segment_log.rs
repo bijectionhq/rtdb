@@ -262,6 +262,11 @@ impl FreshHead {
     }
 }
 
+/// The first pause of a caught-up tail poll before it reads the log again.
+const TAIL_POLL_FIRST_BACKOFF: std::time::Duration = std::time::Duration::from_millis(5);
+/// The longest pause between two reads of a caught-up tail poll.
+const TAIL_POLL_MAX_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// One log long poll shared by every waiter of a database log: the first waiter
 /// polls, the others wait for what it finds, and one of them takes over when
 /// it ends without news.
@@ -284,6 +289,27 @@ impl Drop for Polling<'_> {
     fn drop(&mut self) {
         drop(self.guard.take());
         self.ended.notify_waiters();
+    }
+}
+
+/// Reads the committed position until it passes `applied` or `until` passes, publishing each read to `found`.
+/// Between reads of a caught-up log it pauses with bounded exponential backoff.
+async fn poll_committed<F>(
+    found: &tokio::sync::watch::Sender<u64>, applied: Lsn, until: tokio::time::Instant, mut read: impl FnMut() -> F,
+) -> Result<()>
+where
+    F: Future<Output = Result<Lsn>>,
+{
+    let mut backoff = TAIL_POLL_FIRST_BACKOFF;
+    loop {
+        let committed = read().await?;
+        found.send_replace(committed.0);
+        let now = tokio::time::Instant::now();
+        if committed > applied || now >= until {
+            return Ok(());
+        }
+        tokio::time::sleep_until(until.min(now + backoff)).await;
+        backoff = (backoff * 2).min(TAIL_POLL_MAX_BACKOFF);
     }
 }
 
@@ -590,6 +616,7 @@ impl SegmentLog {
 
     /// Waits until `until` for a committed record after `applied`, sharing one
     /// log long poll among this log's concurrent waiters.
+    /// A caught-up log holds the waiter until `until`: the poll repeats with bounded exponential backoff, never spinning.
     pub async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
         let tail = &*self.tail;
         let mut found = tail.found.subscribe();
@@ -601,10 +628,7 @@ impl SegmentLog {
             ended.as_mut().enable();
             if let Ok(guard) = tail.polling.try_lock() {
                 let _polling = Polling { guard: Some(guard), ended: &tail.ended };
-                if self.holds_after(applied).await? {
-                    tail.found.send_replace(applied.0 + 1);
-                }
-                return Ok(());
+                return self.poll_after(applied, until).await;
             }
             tokio::select! {
                 _ = found.changed() => {
@@ -618,12 +642,20 @@ impl SegmentLog {
         }
     }
 
-    /// Whether a committed record follows `applied`.
-    /// A reader below the retained floor also has a record to apply.
-    async fn holds_after(&self, applied: Lsn) -> Result<bool> {
-        match self.page(next(applied)?, 1, commitment::OpeningPurpose::Read).await {
-            Ok(page) => Ok(!page.records.is_empty()),
-            Err(SegmentLogError::Trimmed { .. }) => Ok(true),
+    /// The shared poll: reads the log after `applied` until it holds a record or `until` passes, publishing each
+    /// committed position it finds so waiters behind a lower position wake without polling themselves.
+    async fn poll_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
+        poll_committed(&self.tail.found, applied, until, move || self.committed_after(applied)).await
+    }
+
+    /// The highest position the log holds committed, read by one page after `applied`: past `applied` when a record
+    /// follows it. A reader below the retained floor also has a record to apply.
+    async fn committed_after(&self, applied: Lsn) -> Result<Lsn> {
+        let from = next(applied)?;
+        match self.page(from, 1, commitment::OpeningPurpose::Read).await {
+            Ok(page) if page.records.is_empty() => Ok(page.head.min(applied)),
+            Ok(page) => Ok(page.head.max(from)),
+            Err(SegmentLogError::Trimmed { .. }) => Ok(from),
             Err(error) => Err(segment_log_error(error)),
         }
     }
@@ -1497,6 +1529,35 @@ mod tests {
         let log = log.with_record_protection(installed.clone());
         assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_caught_up_tail_poll_holds_until_its_deadline_without_spinning() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (found, _) = tokio::sync::watch::channel(0u64);
+        let reads = AtomicUsize::new(0);
+        let start = tokio::time::Instant::now();
+        let until = start + std::time::Duration::from_secs(1);
+        poll_committed(&found, Lsn(4), until, || {
+            reads.fetch_add(1, Ordering::Relaxed);
+            std::future::ready(Ok(Lsn(4)))
+        }).await.unwrap();
+        assert!(tokio::time::Instant::now() >= until);
+        let reads = reads.load(Ordering::Relaxed);
+        assert!((2..=10).contains(&reads), "a caught-up poll backs off between reads: {reads}");
+        assert_eq!(*found.borrow(), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_tail_poll_returns_once_a_record_follows_the_applied_position() {
+        let (found, _) = tokio::sync::watch::channel(0u64);
+        let mut committed = [Lsn(4), Lsn(4), Lsn(6)].into_iter();
+        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        poll_committed(&found, Lsn(4), until, || std::future::ready(Ok(committed.next().unwrap()))).await.unwrap();
+        assert!(tokio::time::Instant::now() < until);
+        assert_eq!(*found.borrow(), 6);
+        assert!(committed.next().is_none());
     }
 
     #[test]
