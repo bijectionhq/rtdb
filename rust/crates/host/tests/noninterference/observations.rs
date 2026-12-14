@@ -11,6 +11,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures::TryStreamExt;
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data::v1 as data};
+use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload, TokenSealer};
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_wire::v1 as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
@@ -289,9 +290,14 @@ pub async fn data_read(
     let mut client = DataClient::new(channel);
     let mut replies: Vec<data::ReadReply> = client.read(request).await?.into_inner().try_collect().await?;
     assert!(!replies.is_empty());
+    let tokens = TokenSealer::new(id);
     for reply in &mut replies {
         match reply.outcome.as_mut().expect("Data.Read returns a page or typed refusal") {
             data::read_reply::Outcome::Page(page) => {
+                for answer in &mut page.answers {
+                    observe_answer_token::<AnswerReadToken>(&tokens, &mut answer.recorded_answer);
+                    observe_answer_token::<AnswerRecipeToken>(&tokens, &mut answer.answer_recipe);
+                }
                 for work in &mut page.work {
                     work.serve_ns = 0;
                 }
@@ -302,4 +308,15 @@ pub async fn data_read(
         }
     }
     Ok(replies)
+}
+
+// Each world has its own token keys. Compare the validated envelope's generation and length.
+fn observe_answer_token<P: TokenPayload>(sealer: &TokenSealer, token: &mut bytes::Bytes) {
+    if token.is_empty() {
+        return;
+    }
+    let generation = sealer.generation::<P>(token).expect("an answer token for this database and purpose");
+    let mut observation = vec![0; token.len()];
+    observation[..8].copy_from_slice(&generation.to_be_bytes());
+    *token = observation.into();
 }
