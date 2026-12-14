@@ -3214,7 +3214,7 @@ async fn a_finished_disposal_keeps_its_receipt_and_a_repeat_writes_no_tombstone(
 }
 
 #[tokio::test]
-async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_and_goes_with_the_pin() {
+async fn a_disposed_leaf_releases_its_birth_reference_and_keeps_its_parents_rows() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -3223,17 +3223,16 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
-    assert!(matches!(Reclamation::over(&cell.passes, cell.keeper_time(CHILD))
-        .collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(!rtdb_unit_store::crypt::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap(), "the child has left the lineage");
-    assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
+    let end = cell.end(CHILD).await;
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), end).await.unwrap();
+    let receipt = settled_disposal(&cell, CHILD).await;
+    assert_eq!(receipt.end, end.end().0);
+    assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the leaf tombstone has been removed");
+    assert!(!rtdb_unit_store::crypt::lineage::has_child(cell.store.as_ref(), DATABASE, CHILD).await.unwrap());
+    assert!(rtdb_unit_store::crypt::lineage::incoming_birth_catalog(cell.store.as_ref(), CHILD).await.unwrap().is_none());
 
     parent.erasure_work().reclaim_keys().await.unwrap();
-    assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the release of the pin takes the tombstone");
-    let _ = Reclamation::over(&cell.passes, cell.keeper_time(CHILD))
-        .collect_disposed(&cell.logs.observer(CHILD)).await.unwrap();
-    settled_disposal(&cell, CHILD).await;
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "the parent still reads its row");
 }
 
 /// A pass that deletes what a retirement record retires and fails before puncturing it keeps the record, and the next
