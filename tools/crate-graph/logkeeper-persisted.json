@@ -1,5 +1,5 @@
 {
-  "revision": "af2ebda2a4e1cbb3b2d4bd4e92f2fa3c110370cf",
+  "revision": "fe4dd34c6720c89ada5a8f3ea01d838e88eac570",
   "names": {
     "key.prefix": [
       "dir/",
@@ -13,6 +13,7 @@
       "logkeeper segment wire=0xD6",
       "logkeeper/hint-bucket/v2",
       "logkeeper/segment/v25",
+      "logkeeper/tenure/v1",
       "logkeeper/writer-binding/v1"
     ]
   }
