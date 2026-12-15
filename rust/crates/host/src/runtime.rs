@@ -49,7 +49,8 @@ impl ServerHandle {
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_read_tiers::DiskCache>> { self.disk_cache.as_ref() }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
-    pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }
+    pub fn metrics(&self) -> &impl rtdb_observe::CatalogMetrics { self.metrics.as_ref() }
+    pub(crate) fn metric_registry(&self) -> &Arc<Registry> { &self.metrics }
     pub fn addresses(&self) -> &ListenerAddresses { &self.addresses }
     /// The node's gRPC listener, absent when `grpc` is off.
     pub fn grpc(&self) -> Option<&rtdb_grpc::server::ServerHandle> { self.grpc.as_ref() }
