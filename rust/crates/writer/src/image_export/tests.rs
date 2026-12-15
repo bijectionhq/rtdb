@@ -27,6 +27,15 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
     }
 }
 
+/// The writer epoch the committed record at `at` carries, read back from the keepers.
+async fn epoch_at(cell: &Cell, at: Lsn) -> WriterEpoch {
+    let reader = cell.reader(DATABASE).await;
+    let log = reader.segment_log();
+    let mut scan = log.records_for_replay(at..=at);
+    let (_, bytes) = scan.next().await.unwrap().unwrap();
+    log.decode_record_frame(&bytes).unwrap().2.epoch
+}
+
 async fn export(cell: &Cell, at: ExportCut) -> Result<ExportedHistory> {
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
@@ -43,11 +52,12 @@ async fn an_export_refuses_a_cut_the_keepers_have_not_committed() {
     let tail = writer.apply_transaction(&put(2, 2, "tail")).await.unwrap();
     let committed = cell.committed(DATABASE).await;
 
-    let above = ExportCut { position: Lsn(committed.0 + 1), recorded_time: tail.system_time };
+    let writer_epoch = epoch_at(&cell, committed).await;
+    let above = ExportCut { position: Lsn(committed.0 + 1), recorded_time: tail.system_time, writer_epoch };
     let refused = export(&cell, above).await.err().expect("an uncommitted cut is refused");
     assert_eq!(refused.code, crate::errors::RECOVERY_UNCOMMITTED);
 
-    let wrong_time = ExportCut { position: committed, recorded_time: Timestamp(tail.system_time.0 + 1) };
+    let wrong_time = ExportCut { position: committed, recorded_time: Timestamp(tail.system_time.0 + 1), writer_epoch };
     let refused = export(&cell, wrong_time).await.err().expect("a cut recorded at another time is refused");
     assert_eq!(refused.code, crate::errors::RECOVERY_CUT_UNREACHABLE);
 }
@@ -58,7 +68,8 @@ async fn an_export_below_the_first_root_is_refused_until_the_database_flushes() 
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.apply_transaction(&put(1, 1, "unflushed")).await.unwrap();
-    let at = ExportCut { position: cell.committed(DATABASE).await, recorded_time: first.system_time };
+    let position = cell.committed(DATABASE).await;
+    let at = ExportCut { position, recorded_time: first.system_time, writer_epoch: epoch_at(&cell, position).await };
     let refused = export(&cell, at).await.err().expect("a cut with no root of its own is refused");
     assert_eq!(refused.code, crate::errors::RECOVERY_UNROOTED);
 }
@@ -71,7 +82,8 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
     writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tail = writer.apply_transaction(&put(2, 2, "tail")).await.unwrap();
-    let at = ExportCut { position: cell.committed(DATABASE).await, recorded_time: tail.system_time };
+    let position = cell.committed(DATABASE).await;
+    let at = ExportCut { position, recorded_time: tail.system_time, writer_epoch: epoch_at(&cell, position).await };
     // A later commit above the cut never reaches the export.
     writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
 
@@ -100,4 +112,42 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
         let (lsn, bytes) = scan.next().await.unwrap().unwrap();
         assert_eq!((lsn.0, bytes.as_ref()), (record.position, record.batch.as_slice()));
     }
+}
+
+#[tokio::test]
+async fn an_export_refuses_a_cut_whose_record_another_writer_tenure_wrote() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let tail = writer.apply_transaction(&put(2, 2, "tail")).await.unwrap();
+    let position = cell.committed(DATABASE).await;
+    let writer_epoch = epoch_at(&cell, position).await;
+
+    let held = ExportCut { position, recorded_time: tail.system_time, writer_epoch };
+    assert_eq!(export(&cell, held).await.unwrap().through(), (position.0, tail.system_time));
+    let other = ExportCut { writer_epoch: WriterEpoch(writer_epoch.0 + 1), ..held };
+    let refused = export(&cell, other).await.err().expect("a cut named under another tenure is refused");
+    assert_eq!(refused.code, crate::errors::RECOVERY_WRITER_EPOCH);
+}
+
+#[tokio::test]
+async fn an_export_at_its_root_position_still_checks_the_cut_records_writer_epoch() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let reader = cell.reader(DATABASE).await;
+    let root = reader.state().root.clone().expect("the reader opens from the flushed root");
+    let position = Lsn(root.root_publish.through.0);
+    let writer_epoch = epoch_at(&cell, position).await;
+
+    let at = ExportCut { position, recorded_time: root.root_publish.t_through, writer_epoch };
+    let exported = export(&cell, at).await.unwrap();
+    assert!(exported.suffix.is_empty());
+    assert_eq!(exported.through(), (position.0, root.root_publish.t_through));
+    let other = ExportCut { writer_epoch: WriterEpoch(writer_epoch.0 + 1), ..at };
+    assert_eq!(export(&cell, other).await.err().unwrap().code, crate::errors::RECOVERY_WRITER_EPOCH);
 }

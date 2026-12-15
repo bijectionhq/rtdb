@@ -28,6 +28,9 @@ pub const RECOVERY_UNCOMMITTED: Code = Code::new("rtdb.writer/recovery-uncommitt
 /// The committed log no longer reaches exactly the recovery cut above its root.
 pub const RECOVERY_CUT_UNREACHABLE: Code =
     Code::new("rtdb.writer/recovery-cut-unreachable", Kind::NotFound(NotFoundKind::IncompleteHistory));
+/// The record at a recovery cut was written under another writer tenure than the cut names.
+pub const RECOVERY_WRITER_EPOCH: Code =
+    Code::new("rtdb.writer/recovery-writer-epoch", Kind::Conflict(ConflictKind::Fenced));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));

@@ -4,6 +4,7 @@
 //! names, and the committed log records above it, read back from the keepers through a reader seat of its own.
 //! It never touches the serving writer's in-memory head, so it neither stalls nor races the writer.
 //! A cut the keepers have not committed, or whose records above the root are no longer retained, is refused.
+//! The record at the cut must carry the writer epoch the cut names, so a cut is never certified under another tenure.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +18,7 @@ use rtdb_keys::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUni
 use rtdb_log::{DatabaseLog, segment_log::ScanError};
 use rtdb_unit_store::page_view::UnitSource;
 use rtdb_value::{
-    coord::{Cut, TimedCut},
+    coord::{Cut, TimedCut, WriterEpoch},
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -29,11 +30,13 @@ use crate::DatabaseOpener;
 /// The most committed batches one suffix object holds.
 pub const SUFFIX_RECORDS: usize = 1024;
 
-/// The committed cut an export reaches: the keeper position and the system time recorded there.
+/// The committed cut an export reaches: the keeper position, the system time recorded there and the writer epoch whose
+/// tenure wrote the record at that position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExportCut {
     pub position: Lsn,
     pub recorded_time: Timestamp,
+    pub writer_epoch: WriterEpoch,
 }
 
 /// The catalog closure of the newest root at or below the cut.
@@ -86,26 +89,38 @@ impl DatabaseOpener {
             units: self.closure(database, catalog).await?,
         };
 
+        // The scan always reaches the record at the cut, even when the root covers it, to read its writer epoch.
         let mut records = Vec::new();
-        if at.position.0 > publish.through.0 {
-            let mut time = base.cut.system_time;
-            let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1)..=at.position);
-            while let Some(record) = scan.next().await {
-                let (lsn, bytes) = record.map_err(unreachable_cut)?;
-                let (header, coordinates, _) = db_log.decode_record_frame(&bytes)?;
-                // An untimed frame (a beacon) keeps the time the cut already reached.
-                time = header.system_time()?.unwrap_or(time);
-                records.push(ImageRecord {
-                    position: lsn.0, version: coordinates.version(lsn)?.0, system_time: time,
-                    batch: Zeroizing::new(bytes.to_vec()),
-                });
+        let mut cut_epoch = None;
+        let mut time = base.cut.system_time;
+        let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(at.position)..=at.position);
+        while let Some(record) = scan.next().await {
+            let (lsn, bytes) = record.map_err(unreachable_cut)?;
+            let (header, coordinates, framed) = db_log.decode_record_frame(&bytes)?;
+            if lsn == at.position {
+                cut_epoch = Some(framed.epoch);
             }
+            if lsn.0 <= publish.through.0 {
+                continue;
+            }
+            // An untimed frame (a beacon) keeps the time the cut already reached.
+            time = header.system_time()?.unwrap_or(time);
+            records.push(ImageRecord {
+                position: lsn.0, version: coordinates.version(lsn)?.0, system_time: time,
+                batch: Zeroizing::new(bytes.to_vec()),
+            });
         }
         let history = ExportedHistory { base, suffix: split(database, records) };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
         }
-        Ok(history)
+        match cut_epoch {
+            Some(epoch) if epoch == at.writer_epoch => Ok(history),
+            Some(_) => Err(Anomaly::from_code(
+                crate::errors::RECOVERY_WRITER_EPOCH, "The record at the recovery cut was written under another writer tenure",
+            )),
+            None => Err(unreachable_cut(ScanError::Gap)),
+        }
     }
 
     /// The plaintext of every catalog page and file a root reaches, each once, ordered by name.

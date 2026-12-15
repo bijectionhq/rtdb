@@ -1,6 +1,7 @@
 //! The source Cell's production [`ImageSource`]: one database's plaintext history at exactly its barrier cut.
 //!
-//! The writer's durable export supplies the catalog closure and the committed suffix (`rtdb_writer::image_export`), and
+//! The writer's durable export supplies the catalog closure and the committed suffix (`rtdb_writer::image_export`),
+//! refusing a cut whose record another writer tenure wrote than the barrier names, and
 //! this Cell's Control birth record supplies the database's immutable birth facts.
 //! The witness-backed [`CaptureBinding`] supplies the family revision, live bucket, writer tenure signer and the issuer
 //! marks and retirement effects the base closure reflects.
@@ -23,7 +24,7 @@ use rtdb_keys::family_head::{
 };
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Result}};
 use rtdb_writer::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
 
@@ -97,7 +98,9 @@ impl ImageSource for WriterImageSource {
         }
         let log = self.logs.database(at.database);
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let cut = ExportCut { position: Lsn(at.position), recorded_time: at.recorded_time };
+        let cut = ExportCut {
+            position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
+        };
         let ExportedHistory { base, suffix } = self.databases.opener().export_image(log, head, cut).await?;
         let birth = self.birth(at.database).await?;
         let CaptureAuthority { family, writer, bucket, certified, issuer_marks, retired_effects } =
