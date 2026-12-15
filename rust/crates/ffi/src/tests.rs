@@ -72,15 +72,19 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
     };
     let pgwire = port(abi().database_pgwire_port);
     assert!(pgwire > 0, "a node serving pgwire reports where its clients reach it");
-    let (mut host, mut length) = ([0u8; 64], 0usize);
-    ok(unsafe { (abi().database_pgwire_client_host)(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
-    let host: std::net::IpAddr = std::str::from_utf8(&host[..length]).unwrap().parse().unwrap();
+    let (mut host_bytes, mut length) = ([0u8; 64], 0usize);
+    ok(unsafe { (abi().database_pgwire_client_host)(native.database, host_bytes.as_mut_ptr(), host_bytes.len(), &mut length, &mut error) }, error);
+    let host: std::net::IpAddr = std::str::from_utf8(&host_bytes[..length]).unwrap().parse().unwrap();
     assert!(std::net::TcpStream::connect((host, pgwire as u16)).is_ok());
     let flight = port(abi().database_flight_sql_port);
     assert!(flight == -1 || std::net::TcpStream::connect((host, flight as u16)).is_ok());
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
-    let mut closed_port = 0;
-    let status = unsafe { (abi().database_pgwire_port)(native.database, &mut closed_port, &mut error) };
+    for read_port in [abi().database_pgwire_port, abi().database_flight_sql_port] {
+        let mut closed_port = 0;
+        let status = unsafe { read_port(native.database, &mut closed_port, &mut error) };
+        incorrect(status, error, "rtdb.ffi/closed");
+    }
+    let status = unsafe { (abi().database_pgwire_client_host)(native.database, host_bytes.as_mut_ptr(), host_bytes.len(), &mut length, &mut error) };
     incorrect(status, error, "rtdb.ffi/closed");
 }
 

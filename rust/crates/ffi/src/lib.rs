@@ -907,7 +907,7 @@ unsafe extern "C" fn memory_used(database: u64, out: *mut usize, error: *mut u64
 unsafe extern "C" fn database_pgwire_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            *output(out)? = handles::database(database)?.0.endpoints.pgwire.map_or(-1, |address| i32::from(address.port()));
+            *output(out)? = handles::database(database)?.0.endpoints()?.pgwire.map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }
@@ -918,7 +918,7 @@ unsafe extern "C" fn database_pgwire_client_host(
 ) -> i32 {
     unsafe {
         call(error, || {
-            write_client_host(handles::database(database)?.0.endpoints.pgwire, out, capacity, length)
+            write_client_host(handles::database(database)?.0.endpoints()?.pgwire, out, capacity, length)
         })
     }
 }
@@ -1019,7 +1019,7 @@ unsafe extern "C" fn database_auth_method(
 unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            *output(out)? = handles::database(database)?.0.endpoints.flight_sql.map_or(-1, |address| i32::from(address.port()));
+            *output(out)? = handles::database(database)?.0.endpoints()?.flight_sql.map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }

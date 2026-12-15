@@ -56,6 +56,7 @@ struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
 /// Where an embedding's clients reach the node: a local deployment's loopback listener in plaintext, or else the node's
 /// client front, which terminates client TLS.
+#[derive(Clone, Copy)]
 pub(crate) struct Endpoints {
     pub pgwire: Option<std::net::SocketAddr>,
     pub flight_sql: Option<std::net::SocketAddr>,
@@ -75,7 +76,7 @@ impl Endpoints {
 
 pub(crate) struct EmbeddedRegion {
     pub server: ServerHandle,
-    pub endpoints: Endpoints,
+    endpoints: Endpoints,
     /// The attached database's name in the cell, and the catalog name its sessions open under.
     name: String,
     catalog: String,
@@ -199,6 +200,10 @@ impl EmbeddedRegion {
         }))
     }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
+    pub(crate) fn endpoints(&self) -> Result<Endpoints> {
+        let _admitted = self.enter()?;
+        Ok(self.endpoints)
+    }
     pub(crate) fn serving_scope_json(&self) -> Result<Vec<u8>> {
         let node = self.node.lock();
         let scope = node.as_ref().ok_or_else(super::closed)?.attachment.serving_scope();
