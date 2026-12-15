@@ -857,26 +857,35 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
         Mutation::Put { table, row }
     };
     let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold });
-    let hold = || Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source });
+    let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source });
     apply(&mut db, 1, vec![definition()]);
     apply_with_generations(&mut db, 2, vec![image(1, b"old-subject", old)], [independent, old]);
     apply_with_generations(&mut db, 3, vec![image(2, b"new-subject", next)], [independent, next]);
-    apply(&mut db, 4, vec![erase(b"old-subject".to_vec(), hold()), erase(b"new-subject".to_vec(), hold())]);
+    apply(&mut db, 4, vec![
+        erase(b"old-subject".to_vec(), hold(b"old-hold")),
+        erase(b"new-subject".to_vec(), hold(b"new-hold")),
+    ]);
     let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
 
     let inherited = child.head;
     apply(&mut child, 5, vec![put(3, "unrelated", b"unrelated")]);
-    assert_eq!(held_count(&child), Answer::Count(2));
-    let observe = |unit: GenerationUnit| {
+    let count_held = |db: &MemoryDatabase| {
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.table = legal_hold_definition().table;
-        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_unit()) });
+        complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
+            .unwrap().result.answers.remove(0).answer
+    };
+    assert_eq!(count_held(&child), Answer::Count(2));
+    let observe = |hold: &[u8]| {
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.table = legal_hold_definition().table;
+        query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(hold)) });
         let mut read = complete(child.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, child.cut().system_time, None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(1));
         read.recorded_answers.pop().unwrap().unwrap()
     };
-    let before = observe(old);
-    let successor = observe(next);
+    let before = observe(b"old-hold");
+    let successor = observe(b"new-hold");
     let open = |observation: &AnswerObservation| {
         let closed = child.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(child.id));
         child.open_recorded_answer(&observation.sealed, &observation.recipe, &closed)
@@ -884,12 +893,12 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     assert!(open(&before).is_ok());
     assert!(open(&successor).is_ok());
     apply(&mut db, 5, vec![erase(old.to_unit(), None)]);
-    assert_eq!(held_count(&db), Answer::Count(1));
-    assert_eq!(held_count(&child), Answer::Count(1));
+    assert_eq!(count_held(&db), Answer::Count(1));
+    assert_eq!(count_held(&child), Answer::Count(1));
     assert!(open(&before).is_err());
     assert!(open(&successor).is_ok());
     child.restore(inherited, Timestamp(6)).unwrap();
-    assert_eq!(held_count(&child), Answer::Count(1));
+    assert_eq!(count_held(&child), Answer::Count(1));
     child.purge(Timestamp(7)).unwrap();
     let held = &child.state.tables[&legal_hold_definition().table];
     let remaining: Vec<_> = held.rows.values().flatten().filter_map(Event::row).collect();
