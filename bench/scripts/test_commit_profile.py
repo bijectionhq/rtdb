@@ -81,3 +81,32 @@ class CommitProfileTests(unittest.TestCase):
         reports = list(map(json.loads, out.getvalue().splitlines()))
         self.assertEqual([r["visible_rows"] for r in reports], [50, 100])
         self.assertGreater(reports[0]["delays"][0]["cycles_per_sec"], 0)
+        for report in reports:
+            for case in report["concurrency"] + report["batches"] + report["delays"]:
+                self.assertNotIn("phases", case)
+
+    def test_host_phases_pair_each_fixed_table_case_with_its_own_snapshot(self):
+        args = ["commit_profile.py", "test", "--fixed-table", "--host-phases", "--rounds", "1",
+                "--writes", "2", "--samples", "1", "--clients", "2"]
+        replies = "".join(f'null\n{{"writer": {index}}}\n' for index in range(7))
+        counts = iter([2, 3, 11, 43, 44, 45, 46])
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+
+        def execute(sql):
+            if sql.startswith("SELECT COUNT"):
+                return Mock(fetchone=lambda: (next(counts),))
+            if sql == "SELECT 1":
+                return Mock(fetchone=lambda: (1,))
+
+        conn.execute.side_effect = execute
+        with (patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as out,
+              patch("sys.stdin", io.StringIO(replies)), patch("commit_profile.time.sleep"),
+              patch("temporal_compare.connect", return_value=conn), patch("commit_profile.connect", return_value=conn)):
+            main()
+        *markers, line = out.getvalue().splitlines()
+        self.assertEqual(markers, ["begin-case", "end-case"] * 7)
+        report = json.loads(line)
+        cases = report["concurrency"] + report["batches"] + report["delays"]
+        self.assertEqual([case["phases"]["writer"] for case in cases], list(range(7)))
+        self.assertEqual(report["visible_rows"], 46)

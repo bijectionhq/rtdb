@@ -192,7 +192,11 @@ The last JSON line should report 8,832 visible rows for the default run or 9,600
 
 Set RTDB_PROFILE_PHASES=1 when running one ignored profile in its own test process to collect debug events across the runtime.
 The test emits a JSON summary on stderr at each client report with count, sum, mean and maximum for each numeric field.
-A report boundary is when the host receives a client line, so a concurrent maintenance event can fall in the adjacent round.
+For the fixed-table profiles, each entry in concurrency, batches and delays also carries a phases object in the ordinary stdout JSON.
+The Python client waits for the host to reset collection after setup and requests a snapshot after timing ends, before checking visible rows.
+The host merges those snapshots for the round summary on stderr.
+The many-table profile still snapshots when the host receives a report line.
+Events belong to the window in which the host observes them, so background maintenance may contribute and a late burst may fall outside the window.
 The collector retains one aggregate per field and takes a lock per event, so measure headline rates separately with collection off.
 The same events are available through the rtdb::session::commit, rtdb::writer::commit and rtdb::writer::burst debug targets.
 
@@ -206,6 +210,32 @@ The writer_head_us count measures callers waiting for linearizable heads.
 The head_barrier_us count measures individual confirmed heads, including other callers such as maintenance.
 Group size and flight depth are sampled once per landed append, with depth counting the remaining flights.
 Counts of groups, attempts and client commands can differ.
+
+Read the following values under `phases.writer` alongside each case's commits/s and latency.
+All ratios use sums over completed bursts in the window.
+Missing observations and zero denominators yield JSON null.
+
+[cols="1,3",options="header"]
+|===
+|Field |Interpretation
+|writes_per_group |Total writes_sent divided by groups_sent, including sends that may be retried.
+Compare with `phases.fields.group_size.mean` at ordered outcomes and with the admitted count under `phases.fields.admitted.sum`.
+|mean_in_flight |Integral of outstanding groups over time (flight_us) divided by burst_us.
+|pipeline_occupancy |Integral of outstanding groups divided by the sum of burst_us times pipeline_depth for each burst.
+Any unlimited depth (zero) makes this fraction unavailable.
+|peak_in_flight |Largest observed number of outstanding groups.
+|staging_fraction |Share of burst time spent staging work, a measure of writer utilization during bursts.
+It excludes idle gaps between bursts and does not measure CPU usage.
+|quorum_wait_fraction and capacity_wait_fraction |Shares of burst time spent waiting for quorum and capacity respectively.
+Do not add overlapping timers or substitute send_to_land_us, which can span other work.
+|longest_stage_us |Maximum blocked_us across bursts.
+A long individual stage can hold up following work at the head of the line.
+Compare with queue_us and the mean of per-burst maxima in `phases.fields.blocked_us.mean` to distinguish a spike from recurring stalls.
+|===
+
+The pinned Logkeeper can flush several changes in one physical WAL sync.
+It exposes no physical sync measurements at this boundary, so `phases.keeper.physical_syncs`, `sync_us` and `groups_per_sync` are null.
+Neither acknowledged batches nor ordered writer outcomes provide a physical sync denominator.
 
 ==== Local qualification, 2026-12-15
 

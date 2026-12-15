@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import statistics
+import sys
 import time
 
 from temporal_compare import WriteTable, connect, scale
@@ -14,10 +15,18 @@ def summarize(samples_ns):
                 p95_ms=ordered[math.ceil(0.95 * len(ordered)) - 1] / 1e6)
 
 
-def measure(conn, rows, commits, pause_ms, target):
+def host_phases(boundary):
+    """The loopback host acknowledges the reset or returns the completed snapshot."""
+    print(boundary, flush=True)
+    return json.loads(sys.stdin.readline())
+
+
+def measure(conn, rows, commits, pause_ms, target, phases=None):
     name = target.name
     base = target.begin(conn)
     writes, first, second = [], [], []
+    if phases:
+        phases("begin-case")
     start = time.perf_counter_ns()
     for offset in range(base, base + rows * commits, rows):
         values = ",".join(f"({key},1)" for key in range(offset, offset + rows))
@@ -35,6 +44,7 @@ def measure(conn, rows, commits, pause_ms, target):
                 if result != (1,):
                     raise ValueError(f"unexpected read result {result}")
     elapsed = time.perf_counter_ns() - start
+    diagnostics = phases("end-case") if phases else None
     target.check(conn, rows * commits)
     rate = commits * 1e9 / sum(writes)
     report = dict(rows_per_commit=rows, commits=commits, insert=summarize(writes),
@@ -42,6 +52,8 @@ def measure(conn, rows, commits, pause_ms, target):
     if pause_ms is not None:
         report.update(pause_ms=pause_ms, first_read=summarize(first), second_read=summarize(second),
                       cycles_per_sec=commits * 1e9 / elapsed)
+    if phases:
+        report["phases"] = diagnostics
     return report
 
 
@@ -59,7 +71,9 @@ def main():
     parser.add_argument("--samples", type=int, default=32, help="commits per batch-size and read-delay case")
     parser.add_argument("--clients", nargs="+", type=int, default=[1, 4, 8])
     parser.add_argument("--fixed-table", action="store_true", help="reuse one table per server across all cases and rounds")
+    parser.add_argument("--host-phases", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    phases = host_phases if args.host_phases else None
     if args.rounds < 1 or args.samples < 1 or not 1 <= min(args.clients) <= max(args.clients) <= args.writes:
         parser.error("require positive rounds and samples, and 1 <= clients <= writes")
     tables = {name: WriteTable() for name in args.env} if args.fixed_table else {}
@@ -67,10 +81,10 @@ def main():
         def target():
             return tables.get(name) or WriteTable()
 
-        concurrency = [scale(name, n, args.writes, target()) for n in args.clients]
+        concurrency = [scale(name, n, args.writes, target(), phases) for n in args.clients]
         with connect(name) as conn:
-            batches = [measure(conn, rows, args.samples, None, target()) for rows in (1, 8, 32)]
-            delays = [measure(conn, 1, args.samples, ms, target()) for ms in (0, 10, 30)]
+            batches = [measure(conn, rows, args.samples, None, target(), phases) for rows in (1, 8, 32)]
+            delays = [measure(conn, 1, args.samples, ms, target(), phases) for ms in (0, 10, 30)]
         report = dict(round=number, server=name, concurrency=concurrency, batches=batches, delays=delays)
         if args.fixed_table:
             report.update(table=tables[name].name, visible_rows=tables[name].next_key)

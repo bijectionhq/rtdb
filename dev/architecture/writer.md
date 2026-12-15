@@ -49,6 +49,13 @@ Neither speculation nor a local enqueue is a durable acknowledgement.
 A missing or stale preparation can still hold its ordered turn during a refresh.
 Explicit flush, park and recovery remain barriers.
 
+The [fixed-table benchmark](../../bench/scripts/temporal-comparison.adoc) observes this pipeline with a passive host test subscriber.
+The client waits for a reset before each timed workload and requests its snapshot after the workload completes.
+The subscriber swaps a bounded set of numeric summaries under one lock, keeping landing and burst depth samples separate.
+The host merges case counts, sums and maxima before computing round ratios.
+It integrates available slot time at the depth of each burst, so a change in depth does not distort occupancy.
+Physical WAL sync accounting belongs to the keeper that flushes the pending changes.
+
 ## Ordered queue and group commit
 
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.

@@ -99,7 +99,7 @@ class WriteTable:
         self.next_key = expected
 
 
-def scale(env, clients, writes, target):
+def scale(env, clients, writes, target, phases=None):
     name = target.name
     with ExitStack() as stack:
         connections = [stack.enter_context(connect(env)) for _ in range(clients)]
@@ -117,13 +117,19 @@ def scale(env, clients, writes, target):
                 samples.append((time.perf_counter_ns() - before) / 1e6)
             return start, time.perf_counter_ns(), samples
 
+        if phases:
+            phases("begin-case")
         with ThreadPoolExecutor(clients) as pool:
             batches = list(pool.map(worker, range(clients)))
+        diagnostics = phases("end-case") if phases else None
         elapsed = max(b[1] for b in batches) - min(b[0] for b in batches)
         latencies = sorted(ms for _, _, batch in batches for ms in batch)
         target.check(connections[0], writes)
-        return dict(clients=clients, writes=writes, commits_per_sec=writes * 1e9 / elapsed,
-                    **{f"p{p}_ms": latencies[math.ceil(writes * p / 100) - 1] for p in (50, 95, 99)})
+        report = dict(clients=clients, writes=writes, commits_per_sec=writes * 1e9 / elapsed,
+                      **{f"p{p}_ms": latencies[math.ceil(writes * p / 100) - 1] for p in (50, 95, 99)})
+        if phases:
+            report["phases"] = diagnostics
+        return report
 
 
 def main():

@@ -3,6 +3,11 @@
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
 -- Publication and retention observations can be nested and are not additive.
+-- Fixed-table diagnostics count group size once per ordered outcome and compute sent writes per group from burst totals.
+-- Pipeline occupancy divides outstanding group time by the sum of each burst duration times its finite depth.
+-- An unbounded depth makes the capacity fraction unavailable.
+-- Staging and wait shares use total observed burst time and the longest stage survives aggregation by maximum.
+-- A keeper acknowledgement establishes no physical sync count or duration.
 -- The ordered home pre-enrolls a previously unseen ledger in the cell directory before it reads the current lineage for an issuer-carrying fence operation.
 -- The home reads, enrolls and stamps under the lineage namespace derived from the authenticated principal and the submit's lineage name, never under a namespace the caller sent.
 -- The first stamp in a ledger requires a CAS-confirmed namespace marker in that ledger's current head before the stamp append.

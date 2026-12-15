@@ -1,4 +1,5 @@
-//! Aggregates only numeric commit fields. One bounded summary per static field, independent of run length.
+//! Numeric commit observations only. Storage is bounded by the static fields, independent of run length.
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock}};
 use tracing::{Event, Metadata, Subscriber, field::{Field, Visit}, span};
 
@@ -10,24 +11,96 @@ struct Summary {
 }
 
 #[derive(Default)]
-struct Fields(BTreeMap<&'static str, Summary>);
+pub(super) struct Fields(BTreeMap<&'static str, Summary>);
+
+impl Fields {
+    fn add(&mut self, name: &'static str, value: f64) {
+        let summary = self.0.entry(name).or_default();
+        summary.count += 1;
+        summary.sum += value;
+        summary.max = summary.max.max(value);
+    }
+
+    pub(super) fn merge(&mut self, case: &Self) {
+        for (&name, sample) in &case.0 {
+            let total = self.0.entry(name).or_default();
+            total.count += sample.count;
+            total.sum += sample.sum;
+            total.max = total.max.max(sample.max);
+        }
+    }
+
+    fn ratio(&self, numerator: &str, denominator: &str) -> Option<f64> {
+        let divisor = self.0.get(denominator)?.sum;
+        let dividend = self.0.get(numerator)?.sum;
+        (divisor > 0.0).then(|| dividend / divisor)
+    }
+
+    pub(super) fn report(&self) -> Value {
+        let mut fields = serde_json::Map::new();
+        for (&name, s) in &self.0 {
+            fields.insert(name.to_owned(), json!({
+                "count": s.count, "sum": s.sum, "max": s.max, "mean": s.sum / s.count as f64,
+            }));
+        }
+        // Depth zero means no finite limit. A mixed run has no meaningful capacity fraction.
+        let occupancy = self.0.get("slot_us").zip(self.0.get("burst_us"))
+            .filter(|(slots, bursts)| slots.count == bursts.count)
+            .and_then(|_| self.ratio("flight_us", "slot_us"));
+        json!({
+            "fields": fields,
+            "writer": {
+                "writes_per_group": self.ratio("writes_sent", "groups_sent"),
+                "mean_in_flight": self.ratio("flight_us", "burst_us"),
+                "pipeline_occupancy": occupancy,
+                "peak_in_flight": self.0.get("peak_in_flight").map(|s| s.max),
+                "staging_fraction": self.ratio("staging_us", "burst_us"),
+                "quorum_wait_fraction": self.ratio("quorum_wait_us", "burst_us"),
+                "capacity_wait_fraction": self.ratio("capacity_wait_us", "burst_us"),
+                "longest_stage_us": self.0.get("blocked_us").map(|s| s.max),
+            },
+            "keeper": { "physical_syncs": null, "sync_us": null, "groups_per_sync": null },
+        })
+    }
+}
+
+enum Sample {
+    Phase,
+    Landing,
+    Burst { duration: Option<f64>, depth: Option<f64> },
+}
 
 struct Observation<'a> {
     fields: &'a mut Fields,
-    landed: bool,
+    sample: Sample,
 }
 
 impl Visit for Observation<'_> {
     fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
     fn record_u64(&mut self, field: &Field, value: u64) { self.record_f64(field, value as f64); }
     fn record_f64(&mut self, field: &Field, value: f64) {
-        if !field.name().ends_with("_us") && !field.name().starts_with("decide_us_")
-            && !matches!(field.name(), "group_size" | "batches_in_flight" | "pipeline_depth" | "resident_tables" | "drained_batch_size") { return; }
-        if matches!(field.name(), "group_size" | "batches_in_flight" | "pipeline_depth") && !self.landed { return; }
-        let summary = self.fields.0.entry(field.name()).or_default();
-        summary.count += 1;
-        summary.sum += value;
-        summary.max = summary.max.max(value);
+        let name = field.name();
+        match &mut self.sample {
+            Sample::Burst { duration, depth } => {
+                match name {
+                    "burst_us" => *duration = Some(value),
+                    "pipeline_depth" => {
+                        *depth = Some(value);
+                        self.fields.add("burst_pipeline_depth", value);
+                        return;
+                    }
+                    "staging_us" | "quorum_wait_us" | "capacity_wait_us" | "peak_in_flight"
+                    | "blocked_us" | "groups_sent" | "writes_sent" | "flight_us" | "admitted" => {}
+                    _ => return,
+                }
+            }
+            Sample::Landing if matches!(name, "group_size" | "batches_in_flight" | "pipeline_depth") => {}
+            Sample::Phase | Sample::Landing => {
+                if !name.ends_with("_us") && !name.starts_with("decide_us_")
+                    && !matches!(name, "resident_tables" | "drained_batch_size") { return; }
+            }
+        }
+        self.fields.add(name, value);
     }
 }
 
@@ -45,22 +118,29 @@ impl Subscriber for CommitMetrics {
     fn exit(&self, _: &span::Id) {}
     fn event(&self, event: &Event<'_>) {
         if !self.enabled(event.metadata()) { return; }
-        // Only a landed group counts towards observed group size and flight depth.
-        let landed = event.metadata().fields().field("send_to_land_us").is_some();
-        event.record(&mut Observation { fields: &mut self.0.lock().unwrap(), landed });
+        let metadata = event.metadata();
+        let writer = metadata.target() == "rtdb::writer::burst";
+        let sample = if writer && metadata.fields().field("burst_us").is_some() {
+            Sample::Burst { duration: None, depth: None }
+        } else if writer && metadata.fields().field("send_to_land_us").is_some() {
+            Sample::Landing
+        } else {
+            Sample::Phase
+        };
+        let mut fields = self.0.lock().unwrap();
+        let mut observation = Observation { fields: &mut fields, sample };
+        event.record(&mut observation);
+        if let Sample::Burst { duration: Some(duration), depth: Some(depth) } = observation.sample {
+            if depth > 0.0 {
+                fields.add("slot_us", duration * depth);
+            }
+        }
     }
 }
 
 impl CommitMetrics {
-    pub(super) fn take(&self) -> serde_json::Value {
-        let fields = std::mem::take(&mut *self.0.lock().unwrap());
-        let mut result = serde_json::Map::new();
-        for (name, s) in fields.0 {
-            result.insert(name.to_owned(), serde_json::json!({
-                "count": s.count, "sum": s.sum, "max": s.max, "mean": s.sum / s.count as f64,
-            }));
-        }
-        serde_json::Value::Object(result)
+    pub(super) fn take(&self) -> Fields {
+        std::mem::take(&mut *self.0.lock().unwrap())
     }
 
     /// The ignored profile runs alone in its test process. All runtime workers report to the same subscriber.

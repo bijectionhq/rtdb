@@ -3557,22 +3557,48 @@ async fn run_profile(running: &Running, args: &[&str]) {
     let phases = std::env::var_os("RTDB_PROFILE_PHASES").map(|_| commit_metrics::CommitMetrics::install());
     let address = running.server.address().as_tcp().unwrap();
     let scripts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bench/scripts");
-    let mut client = tokio::process::Command::new("python3")
-        .current_dir(&scripts)
-        .args(args)
+    let mut command = tokio::process::Command::new("python3");
+    command.current_dir(&scripts).args(args);
+    let cases = phases.filter(|_| args.contains(&"--fixed-table"));
+    if cases.is_some() {
+        command.arg("--host-phases").stdin(std::process::Stdio::piped());
+    }
+    let mut client = command
         .env("LOOPBACK", format!("postgresql://rtdb@{address}/rtdb?sslmode=disable"))
         .stdout(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn().unwrap();
     let mut output = tokio::io::BufReader::new(client.stdout.take().unwrap()).lines();
     let reports = async {
+        let mut round = commit_metrics::Fields::default();
         while let Some(line) = output.next_line().await.unwrap() {
+            if let Some(metrics) = cases {
+                let reply = match line.as_str() {
+                    "begin-case" => {
+                        metrics.take();
+                        Some(serde_json::Value::Null)
+                    }
+                    "end-case" => {
+                        let case = metrics.take();
+                        round.merge(&case);
+                        Some(case.report())
+                    }
+                    _ => None,
+                };
+                if let Some(reply) = reply {
+                    let input = client.stdin.as_mut().unwrap();
+                    input.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                    continue;
+                }
+            }
             println!("{line}");
             if let Some(metrics) = phases {
                 let report: serde_json::Value = serde_json::from_str(&line).unwrap();
-                eprintln!("commit phases {}", serde_json::json!({
-                    "client": args[0], "round": report["round"], "fields": metrics.take(),
-                }));
+                let snapshot = if cases.is_some() { std::mem::take(&mut round) } else { metrics.take() };
+                let mut summary = snapshot.report();
+                summary["client"] = args[0].into();
+                summary["round"] = report["round"].clone();
+                eprintln!("commit phases {summary}");
             }
         }
         client.wait().await.unwrap()
