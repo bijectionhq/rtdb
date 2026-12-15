@@ -22,6 +22,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use super::{
     ClosureLink, ClosureReplay, CommittedRecoveryState, IssuerMark,

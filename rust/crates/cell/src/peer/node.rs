@@ -184,7 +184,10 @@ impl Handler for NodeHandler {
                 )),
             },
             Request::RefreshParkRecovery { db, expected_version } => match &self.images {
-                Some(images) if images.admits(&peer) => done(self.node.residency().refresh_park_recovery(db, expected_version).await),
+                Some(images) if images.admits(&peer) => match self.node.residency().refresh_park_recovery(db, expected_version).await {
+                    Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                },
                 _ => Answer::refused(&peer::unauthenticated()),
             },
             Request::RootsRotated { version, .. } => {
