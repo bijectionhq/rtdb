@@ -541,7 +541,7 @@ pub(super) async fn stage_batch(
             keys.clear();
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
-        if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
+        if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)) {
             drop(work.prefetched.take());
             joined.0.entry(key).or_default().push(work);
         } else if !deferred.is_empty() {
@@ -819,7 +819,7 @@ mod tests {
         assert_eq!(staged.len(), 1);
         assert!(matches!(barrier, Some(Submission::Refresh(_))));
         assert_eq!(writer.seat.phase.writer().unwrap().next, Lsn(next.0 + 1));
-        assert!(!writer.seat.phase.writer().unwrap().pipeline.is_deciding(&request.key, None));
+        assert!(!writer.seat.phase.writer().unwrap().pipeline.is_deciding(&TxKey { namespace: None, key: request.key.clone() }));
         assert!(matches!(second_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         let authority = writer.authority().unwrap();
         let Staged { work, write } = staged.pop_front().unwrap();

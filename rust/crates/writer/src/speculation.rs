@@ -7,7 +7,7 @@
 //! If the writer discards the suffix, it reports withdrawal for decisions definitely absent from the log and an unknown outcome for appends that may have landed.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
@@ -202,7 +202,7 @@ pub struct SpeculativeHead {
     /// The ordered suffix owns the writes and the metadata and cut at each position.
     in_flight: VecDeque<InFlight>,
     /// Keys decided but not yet durable.
-    deciding: BTreeMap<TxKey, u64>,
+    deciding: BTreeSet<TxKey>,
     max_in_flight: usize,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
@@ -222,7 +222,7 @@ impl SpeculativeHead {
         Ok(Self {
             durable,
             in_flight: VecDeque::new(),
-            deciding: BTreeMap::new(),
+            deciding: BTreeSet::new(),
             max_in_flight: max_in_flight.max(1),
             erasures: LineageErasures::none(),
             deadline_index: None,
@@ -412,13 +412,13 @@ impl SpeculativeHead {
             .with_applied_version(root.applied_version()))
     }
 
-    pub(crate) fn is_deciding(&self, key: &[u8], namespace: Option<[u8; 32]>) -> bool {
-        self.deciding.contains_key(&TxKey { namespace, key: key.to_vec() })
+    pub(crate) fn is_deciding(&self, key: &TxKey) -> bool {
+        self.deciding.contains(key)
     }
 
     /// `TxStatus`: a key still in flight reports `rtdb/transaction-pending`.
     pub(crate) fn tx_status(&self, reads: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
-        if self.deciding.contains_key(&TxKey { namespace, key: key.to_vec() }) {
+        if self.is_deciding(&TxKey { namespace, key: key.to_vec() }) {
             return Err(pending_error());
         }
         self.durable.tx_status(reads, key, namespace)
@@ -474,7 +474,7 @@ impl SpeculativeHead {
             Request::RouterCalibration(router) => router.retry()?,
             Request::Publication(_) => unreachable!("handled above"),
         };
-        if self.deciding.contains_key(&identity) {
+        if self.is_deciding(&identity) {
             return Err(pending_error());
         }
         if let Request::Write(write) = request
@@ -536,7 +536,7 @@ impl SpeculativeHead {
     /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
     pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> rtdb_history::Entry {
         let UnpublishedDecision { pending, footprint, entry } = candidate;
-        let InFlight { position, key, write, .. } = &pending;
+        let InFlight { key, write, .. } = &pending;
         let bytes = write.retained_batch_bytes();
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });
@@ -544,7 +544,7 @@ impl SpeculativeHead {
             let removed = self.written.pop_front().expect("a retained decision exceeds the bound");
             self.written_bytes -= removed.bytes;
         }
-        self.deciding.insert(key.clone(), *position);
+        self.deciding.insert(key.clone());
         self.in_flight.push_back(pending);
         entry
     }
@@ -582,9 +582,7 @@ impl SpeculativeHead {
 
     /// Drops every unacknowledged decision and returns their keys.
     pub fn withdraw(&mut self) -> Vec<TxKey> {
-        let dropped = self.end_generation_and_withdraw_from(0);
-        self.deciding.clear();
-        dropped
+        self.end_generation_and_withdraw_from(0)
     }
 
     /// Ends the current generation, then removes unacknowledged decisions at or above `position`.

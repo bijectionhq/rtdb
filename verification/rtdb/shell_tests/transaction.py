@@ -2526,7 +2526,7 @@ class TransactionShellTests(ShellCase):
             ("protected payload keys are registered before uploading sealed pages",
              "StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() }", "StagedPayloadKey { address, epoch: self.epoch, seal, units: ProtectedUnits::new(Default::default()).unwrap() }"),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
-             "let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;", "let authority = self.authority()?;"),
+             "let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;\n        let root = self.state()", "let authority = self.authority()?;\n        let root = self.state()"),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
              "payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address))",
              "held.as_ref().is_some_and(|held| held.contains(&payload.address))"),

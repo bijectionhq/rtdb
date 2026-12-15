@@ -958,7 +958,7 @@ mod tests {
         let expired = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
         assert_eq!(refused.code, expired.code);
         assert_eq!(refused.message, expired.message);
-        assert!(!writer.pipeline.is_deciding(&rejected.key, None));
+        assert!(!writer.pipeline.is_deciding(&TxKey { namespace: None, key: rejected.key.clone() }));
         assert_eq!(writer.pipeline.decision_snapshot().unwrap().mark, snapshot.mark);
         assert_eq!(writer.next, next);
 

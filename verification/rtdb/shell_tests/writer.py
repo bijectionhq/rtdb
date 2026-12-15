@@ -457,7 +457,7 @@ class WriterShellTests(ShellCase):
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
-        group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
+        group_now = "                let now = witnessed.lower();\n                let checked = self.database.check_local_turn"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
@@ -474,7 +474,7 @@ class WriterShellTests(ShellCase):
              "        return Ok(Decision::NotYet { retry_after });\n    }\n" + stored),
             ("a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging",
              "Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),",
-             "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
+             "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone()); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
             ("only a candidate from the Append arm checks and takes its grant",
              "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
              "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::time_window::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
@@ -1124,8 +1124,8 @@ class WriterShellTests(ShellCase):
             ("the installed candidate follows every decided position and fits the available staging room",
              "if write.retained_batch_bytes() > staging_room {", "if write.retained_batch_bytes() > u64::MAX {"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
-             "let dropped = self.end_generation_and_withdraw_from(0);",
-             "let dropped = Vec::new();"),
+             "self.end_generation_and_withdraw_from(0)",
+             "Vec::new()"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "incarnation: uuid::Uuid::new_v4().into_bytes(), generation: 0", "incarnation: [0; 16], generation: 0"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
