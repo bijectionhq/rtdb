@@ -159,6 +159,9 @@ pub enum Operation {
         save: Mark,
     },
     PinFeed { pin: u64, after: Mark, until: Timestamp },
+    /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
+    Seal,
+    SealedIndexedChanges { after: Mark, selection: Selection },
     ReactionLayout { reaction: uuid::Uuid },
     /// Fired wakes of one keyed enrollment through a witnessed time; a single due is saved under `save`.
     ReactionDues { table: TableName, reaction: uuid::Uuid, through: Timestamp, save: Option<Mark> },
@@ -311,6 +314,14 @@ pub struct ReactionDebt {
     pub earliest_armed_at_micros: Option<i64>,
 }
 
+/// One complete page of an indexed window over a terminally sealed database.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SealedWindow {
+    pub keys: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The first cut whose admitted membership differs, which ends the window.
+    pub registry_changed_at: Option<u64>,
+}
+
 /// What a live interest follows: a selection, or a committed read's held answer.
 #[derive(Clone, Debug)]
 pub enum InterestTarget {
@@ -411,6 +422,7 @@ pub enum Expected {
     GlobalChanges { through: Mark, edits: Vec<(Vec<u8>, Mark)> },
     CensusPages(Vec<Vec<Vec<u8>>>),
     HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
+    SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
     ReactionLayout { generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
     ReactionDues { places: Vec<Vec<u8>>, generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
     ReactionDebt { armed: u64, fired: u64, earliest: bool },
@@ -470,6 +482,8 @@ pub trait Runner {
     ) -> impl Future<Output = Result<CensusPage>>;
     fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> impl Future<Output = Result<()>>;
     fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
+    fn seal(&mut self) -> impl Future<Output = Result<()>>;
+    fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
     fn reaction_layout(
         &mut self, reaction: uuid::Uuid,
     ) -> impl Future<Output = Result<(Version, rtdb_typed::changes::lanes::LaneCount)>>;
@@ -834,6 +848,16 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     },
                 })));
                 observed.decision(runner.submit(&batch).await?, expected);
+            }
+            Operation::Seal => {
+                assert!(matches!(expected, Expected::Done));
+                runner.seal().await?;
+            }
+            Operation::SealedIndexedChanges { after, selection } => {
+                let Expected::SealedIndexed { keys, registry_changed_at } = expected else { panic!("expected a sealed indexed window") };
+                let window = runner.sealed_indexed_changes(observed.position(after), selection).await?;
+                assert_eq!(&window.keys, keys, "{}", vector.name);
+                assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| observed.position(mark)), "{}", vector.name);
             }
             Operation::ReleaseFeedPin { pin } => {
                 assert!(matches!(expected, Expected::Done));

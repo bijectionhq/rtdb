@@ -34,7 +34,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Result, Runner, SealedWindow};
 use rtdb_typed::changes::lanes::LaneCount;
 
 #[derive(Clone)]
@@ -380,6 +380,43 @@ impl Runner for Adapter {
         Ok(ReactionLane {
             key: typed::changes::keyed::key_selector(reply.key.as_ref())?, guard, range: (range.start(), range.end()),
         })
+    }
+
+    async fn seal(&mut self) -> Result<()> {
+        Err("a terminal seal needs a disposable database outside the shared fixture".into())
+    }
+
+    async fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> Result<SealedWindow> {
+        use wire::sealed_changes_reply::Outcome;
+
+        let request = self.request(wire::SealedChangesRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
+            interests: vec![wire::Interest { id: 1, target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))) }],
+            ..Default::default()
+        });
+        let reply = self.data.sealed_changes(request).await?.into_inner();
+        let keys = |page: Option<&wire::RowChangePage>| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+            let page = page.ok_or("a sealed window lacks its page")?;
+            let mut keys = Vec::new();
+            for group in typed::changes::from_wire(page, &self.definitions)? {
+                for event in group.events {
+                    let typed::changes::HostedChange::Row(change) = event.change else { return Err("unexpected non-row sealed change".into()) };
+                    keys.push((change.place, change.id));
+                }
+            }
+            Ok(keys)
+        };
+        match reply.outcome.ok_or("missing sealed changes outcome")? {
+            Outcome::IndexedPage(page) => Ok(SealedWindow { keys: keys(page.page.as_ref())?, registry_changed_at: None }),
+            Outcome::RegistryChanged(changed) => {
+                let pin = changed.registry_pin.and_then(|pin| pin.cut).ok_or("a registry change lacks its pin")?;
+                Ok(SealedWindow {
+                    keys: keys(changed.prefix.as_ref().and_then(|prefix| prefix.page.as_ref()))?,
+                    registry_changed_at: Some(pin.position),
+                })
+            }
+            other => Err(format!("unexpected sealed changes outcome {other:?}").into()),
+        }
     }
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {

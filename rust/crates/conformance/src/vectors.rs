@@ -70,6 +70,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.keyed_reactions());
+    vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
     vectors.push(f.erased_address());
@@ -1937,6 +1938,61 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn indexed_sealed_changes(&self) -> Vector {
+        let def = self.def("sealed_indexed");
+        let mut registry = self.def("sealed_registry");
+        registry.columns = vec![
+            column("rank", ColumnType::Int64, false, None),
+            column("member", ColumnType::Id, false, None),
+        ];
+        registry.indexes.push(IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] },
+        });
+        let registry_place = b"registry";
+        let grant = |id, rank, member: &[u8]| {
+            let mut record = row(registry_place, id, "");
+            record.columns = BTreeMap::from([
+                ("rank".into(), Term::Value(Value::Int64(rank))),
+                ("member".into(), Term::Value(Value::Id(member.to_vec()))),
+            ]);
+            put(&registry, record)
+        };
+        let interval = |family: &[u8], lower, upper| MembershipInterval {
+            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+        };
+        let selector = PlaceSetSelector::IndexedIntervals {
+            registry: MembershipRegistry {
+                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                valid: None, member_column: "member".into(),
+            },
+            intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
+        };
+        let selection = Selection {
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), ids_only: false,
+            filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([selector]).unwrap(), residual: None }),
+        };
+        let window = |after, keys: Vec<(&[u8], u8)>, registry_changed_at| Check {
+            operation: Operation::SealedIndexedChanges { after, selection: selection.clone() },
+            expected: Expected::SealedIndexed {
+                keys: keys.into_iter().map(|(place, id)| (place.to_vec(), vec![id])).collect(), registry_changed_at,
+            },
+        };
+        Vector {
+            name: "a sealed indexed window ends at the first membership change and reopens there",
+            features: &["typed.indexed-sealed-changes"],
+            setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
+            operation: vec![
+                applied(self.batch(2, vec![grant(1, 1, HERE)]), "granted"),
+                applied(self.batch(3, vec![put(&def, row(HERE, 1, "first")), put(&def, row(THERE, 2, "outside"))]), "first"),
+                applied(self.batch(4, vec![grant(2, 5, THERE)]), "admitted"),
+                applied(self.batch(5, vec![put(&def, row(THERE, 3, "second"))]), "second"),
+                Check { operation: Operation::Seal, expected: Expected::Done },
+                window("granted", vec![(HERE, 1)], Some("admitted")),
+                window("admitted", vec![(THERE, 3)], None),
+            ],
+        }
     }
 
     fn keyed_reactions(&self) -> Vector {

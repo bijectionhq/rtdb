@@ -133,6 +133,7 @@ async fn adapter_server() -> Result<()> {
 
     // Atlas's Store contract owns the fork vector on this shared parent. A second fork would
     // leave an older birth pin and change the floor that vector is meant to observe.
+    // A terminal seal would end the shared parent for every later vector.
     let epoch = now();
     let vectors_at_epoch = vectors(epoch);
     let cases: Vec<_> = vectors_at_epoch
@@ -142,7 +143,7 @@ async fn adapter_server() -> Result<()> {
             !vector
                 .operation
                 .iter()
-                .any(|check| matches!(&check.operation, Operation::Fork { .. }))
+                .any(|check| matches!(&check.operation, Operation::Fork { .. } | Operation::Seal))
         })
         .map(|(index, vector)| {
             let mut due_wait = Duration::ZERO;

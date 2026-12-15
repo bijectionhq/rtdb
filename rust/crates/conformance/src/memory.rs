@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
-use rtdb_typed_memory::memory::{CursorPin, MemoryDatabase, SubmitOrder, WitnessChanges};
+use rtdb_typed_memory::memory::{CursorPin, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
@@ -21,7 +21,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Receipt, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -113,6 +113,28 @@ impl Runner for Memory {
         let lookup = self.parent.reaction_lane_for_firing(&firing, PRINCIPAL, &ReaderScope::Unrestricted)?;
         let range = lookup.lane.range();
         Ok(ReactionLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
+    }
+
+    async fn seal(&mut self) -> Result<()> {
+        self.parent.seal()?;
+        Ok(())
+    }
+
+    async fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> Result<SealedWindow> {
+        let indexed = IndexedSelection::new(selection.clone()).ok_or("a sealed indexed window needs an indexed selection")?;
+        let keys = |changes: Changes| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+            let Changes::Page { groups, .. } = changes else { return Err("unexpected restore in a sealed window".into()) };
+            Ok(groups.into_iter().flat_map(|group| group.events).map(|event| (event.change.place, event.change.id)).collect())
+        };
+        match self.parent.sealed_indexed_changes(
+            after, None, ChangeLimits::default(), (1, &indexed), &ReaderScope::Unrestricted, 1 << 20, None,
+        ).await? {
+            IndexedSealedChanges::Page { changes, .. } => Ok(SealedWindow { keys: keys(changes)?, registry_changed_at: None }),
+            IndexedSealedChanges::RegistryChanged { prefix, registry_pin, .. } => Ok(SealedWindow {
+                keys: keys(prefix)?, registry_changed_at: Some(registry_pin.cut.basis.position()),
+            }),
+            IndexedSealedChanges::Restored { .. } => Err("unexpected restore in a sealed window".into()),
+        }
     }
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
