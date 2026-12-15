@@ -78,7 +78,7 @@ impl ScanFixture {
         let running = Running::start_with_grpc(
             None, FlightTransport::default(), FlightPorts::default(),
             Grpc {
-                data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(ChangesTrustRoots(Arc::clone(&roots)))),
+                data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(FixtureTrustRoots(Arc::clone(&roots)))),
                 tls: Some(server_tls), ..Grpc::default()
             },
             &[],
