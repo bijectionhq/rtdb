@@ -198,7 +198,7 @@ impl CaptureBinding for WitnessCaptureBinding {
 /// the signer of a writer tenure this node holds.
 ///
 /// - Only the seat of the certified database whose seal won writer epoch `epoch` here signs, never an erase-only seat.
-/// - It lends its current segment's writer key (`Seat::tenure`) only once that segment's keeper-authenticated tenure
+/// - It lends its current segment's writer key (`WriterHandle::tenure`) only once that segment's keeper-authenticated tenure
 ///   holds the certified cut, and only after recording the evidence in the witness, so every reader, the partner
 ///   region's included, checks the certificate against the same segment key without this node or its keepers.
 /// - A cut its writer already rolled past lies below the current segment's base: no signer is lent, and the next
@@ -229,7 +229,7 @@ impl WriterTenures for ResidentTenures {
         if seated.seat_version != epoch.get() || seated.transient_erase() {
             return Err(not_held());
         }
-        let (signer, evidence) = seated.seat.tenure().await.map_err(rtdb_log::log_error)?;
+        let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;
         let domain = StorageDomain::new(bucket.domain.as_str())?;
         self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
         Ok(Arc::new(WriterTenureSigner::new(signer)?))

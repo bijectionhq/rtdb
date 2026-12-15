@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, Versioned};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, TenureEvidence, TenureSigner, Versioned};
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
@@ -20,7 +20,7 @@ use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
-    rtdb_value::{coord::{TimedCut as Cut, DatabaseId, Version}, timestamp::Timestamp},
+    rtdb_value::{coord::{TimedCut as Cut, DatabaseId, Version, WriterEpoch}, timestamp::Timestamp},
 };
 
 use super::*;
@@ -102,6 +102,7 @@ pub(super) enum WriterControl {
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
     SeatGrant(Reply<SeatGrant>),
+    Tenure { epoch: WriterEpoch, reply: Reply<(TenureSigner, TenureEvidence)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
     TakeEquivocation(Reply<Option<EquivocationReport>>),
     ReadFresh { probe: FreshProbe, reply: Reply<()> },
@@ -453,6 +454,10 @@ impl WriterControl {
             }
             Self::SeatGrant(reply) => {
                 let result = Ok(db.seat_lifecycle().seat_grant());
+                finish(db, status, reply, result);
+            }
+            Self::Tenure { epoch, reply } => {
+                let result = db.seat_status().tenure(epoch).await;
                 finish(db, status, reply, result);
             }
             Self::Restrict { narrowing, reply } => {
@@ -1019,6 +1024,11 @@ impl WriterHandle {
 
     pub async fn seat_grant(&self) -> Result<SeatGrant> {
         self.call_control(WriterControl::SeatGrant).await
+    }
+
+    /// Lends the segment key and evidence only while this actor holds the requested writer epoch.
+    pub async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
+        self.call_control(|reply| WriterControl::Tenure { epoch, reply }).await
     }
 
     pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {

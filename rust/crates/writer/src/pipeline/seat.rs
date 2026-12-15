@@ -7,7 +7,7 @@ use crate::recovery::{Withdrawn, Won, walk, walk_recorded};
 use std::sync::Arc;
 
 use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
+    Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, TenureEvidence, TenureSigner, Versioned, WriteError, root_digest,
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
@@ -452,6 +452,14 @@ impl WriterCore {
 }
 
 impl SeatStatus<'_> {
+    pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
+        if self.database.authority()?.epoch != epoch {
+            return Err(rtdb_log::log_error(Refusal::Fenced));
+        }
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        seat.writer.tenure().await.map_err(rtdb_log::log_error)
+    }
+
     pub fn writer_epoch_on(&self, segment: logkeeper_contract::SegmentId) -> Option<u64> {
         let epoch = self.database.authority().ok()?.epoch;
         (self.database.db_log.seat()?.segment().id == segment).then_some(epoch.0)
