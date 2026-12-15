@@ -65,7 +65,9 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
             }).collect::<Result<Vec<_>>>()?;
             let ids = (0..fields.len()).map(|i| i as i8);
             let union = UnionFields::try_new(ids, fields).map_err(super::arrow_error)?;
-            Ok(Field::new(name, DataType::Union(union, UnionMode::Dense), false))
+            // Arrow checks the field's nullability when the union is a list or struct child.
+            let nullable = non_null.len() != legs.len();
+            Ok(Field::new(name, DataType::Union(union, UnionMode::Dense), nullable))
         }
         LogicalType::Struct(children) => {
             let fields = children.iter().map(|(name, ty)| to_field(name, ty).map(Arc::new)).collect::<Result<Vec<_>>>()?;
