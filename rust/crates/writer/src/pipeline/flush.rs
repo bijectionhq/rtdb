@@ -106,20 +106,39 @@ impl FlushCut {
         trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest)
     }
 
-    /// Writes the pages of `catalog`, the head's image, named since the previous root, sealed as the root's own
-    /// publication, and returns the `RootPublish` that names the new one by the version `frontier` it covers, the log
-    /// position `through` of the record holding that version, and the system time of the newest transaction folded
-    /// into it, with the image the root is of: `catalog` holding its sketch pages as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
-    /// `RootPublish` at once.
-    pub(crate) async fn root_publish(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, frontier: Version, through: Lsn, t_through: Timestamp, chain: Digest,
-        reader_lease_floor: Timestamp, writer_history_floor: u64, publication: &Publication,
-    ) -> Result<(RootPublish, BoundedCatalog)> {
+}
+
+/// Immutable pages of one publication, before binding the reader and writer floors.
+struct RootImage {
+    catalog: BoundedCatalog,
+    root: ObjectRef,
+    fold: Digest,
+}
+
+impl RootImage {
+    async fn write(catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication) -> Result<Self> {
         let through = rtdb_value::coord::Lsn(through.0);
-        let (root, image) = write_root(catalog, since, through, &publication.store).await?;
+        let (root, catalog) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let root_publish = RootPublish { frontier, through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest(through)?, t_through, reader_lease_floor, writer_history_floor };
-        Ok((root_publish, image))
+        let fold = catalog.fold_digest(through)?;
+        Ok(Self { catalog, root, fold })
+    }
+
+    async fn retirement(&self, since: &BoundedCatalog, previous: Option<ObjectRef>, through: u64, store: &UnitStore) -> Result<Retirement> {
+        let changes = rtdb_fold_persisted::catalog::retirement::root_changes(
+            since, &self.catalog, previous, &self.root, self.catalog.names(), store,
+        ).await?;
+        Retirement::from_keys(through, self.root.digest, changes.retired, changes.added)
+    }
+
+    fn publish(
+        &self, frontier: Version, through: Lsn, t_through: Timestamp, chain: Digest,
+        reader_lease_floor: Timestamp, writer_history_floor: u64,
+    ) -> RootPublish {
+        RootPublish {
+            frontier, through: rtdb_value::coord::Lsn(through.0), root: self.root.digest, codec: CATALOG_CODEC,
+            chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
+        }
     }
 }
 
@@ -460,6 +479,13 @@ impl FlushWriter<'_> {
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(super) async fn finish_cut(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<Lsn>> {
+        let Some(cut) = self.append_tables(writer_epoch, uploaded).await? else { return Ok(None) };
+        let root_published = self.publish_root(writer_epoch, cut).await?;
+        self.complete_cut(writer_epoch).await?;
+        Ok(Some(root_published))
+    }
+
+    pub(super) async fn append_tables(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<RootCut>> {
         let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
         let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
@@ -471,10 +497,12 @@ impl FlushWriter<'_> {
                 .collect::<Result<Vec<_>>>()?;
             self.database.writes().append_section_group(writer_epoch, entries).await?;
         }
-        let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Version(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
+        Ok(Some(RootCut::Flush { through: Version(cut.through()), meta: cut.meta }))
+    }
+
+    async fn complete_cut(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        self.drop_covered_segments(writer_epoch).await?;
-        Ok(Some(root_published))
+        self.drop_covered_segments(writer_epoch).await
     }
 
     /// Publishes the head's catalog as a root through what `cut` covers, with the fold metadata there.
@@ -565,11 +593,12 @@ impl FlushWriter<'_> {
         let chain = self.database.flush_read().chain_at(through).await?;
         let publication = self.database.flush_read().publications()?.publication();
         let through_lsn = state.stream.own_lsn(through)?;
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
+        let image = RootImage::write(&catalog, &since, through_lsn, &publication).await?;
+        let root_publish = image.publish(through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor);
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
-        let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
+        let retires = self.database.flush_read().record_retirement(&image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         Ok((root_publish, retires))
@@ -578,6 +607,10 @@ impl FlushWriter<'_> {
     /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
     async fn publish_root_once(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<Lsn>> {
         let (root_publish, retires) = self.stage_root(writer_epoch, cut).await?;
+        self.append_root(writer_epoch, root_publish, retires).await
+    }
+
+    async fn append_root(&mut self, writer_epoch: AppendAuthority, root_publish: RootPublish, retires: bool) -> Result<Option<Lsn>> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty() {
             return Ok(None);
@@ -926,14 +959,14 @@ impl FlushWriter<'_> {
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
-        let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, end, meta.head().system_time, chain,
-            reader_lease_floor, writer_history_floor, &publication).await?;
+        let image = RootImage::write(&catalog, &since, end, &publication).await?;
+        let root_publish = image.publish(through, end, meta.head().system_time, chain, reader_lease_floor, writer_history_floor);
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, meta.head().system_time, meta.readable_window(),
             ).await?;
         }
-        self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
+        self.database.flush_read().record_retirement(&image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
@@ -1075,22 +1108,9 @@ impl FlushRead<'_> {
         }
     }
 
-    /// Records what the root `publish` names retires relative to `since`, the image of `previous`, the root it
-    /// supersedes, and what it adds, before the `RootPublish` (IDEAL §5 GC step 1). Answers whether it retires anything.
-    pub(super) async fn record_retirement(
-        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>,
-        root_publish: &RootPublish,
-    ) -> Result<bool> {
-        let root = rtdb_fold_persisted::catalog::roots::root(self.database.options.database, root_publish);
-        let names = self.database.options.lineage_keys.object_names();
-        let changes = rtdb_fold_persisted::catalog::retirement::root_changes(since, catalog, previous, &root, names, self.database.store.as_ref()).await?;
-        let (retired, added) = (changes.retired, changes.added);
-        // The catalog delta is shared by all checkpoint objects certifying this publication.
-        // Collection resolves their claims from the stored objects once the publication lands.
-        let retires = !retired.is_empty();
-        let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;
-        CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, &retirement).await?;
-        Ok(retires)
+    async fn record_retirement(&self, retirement: &Retirement) -> Result<bool> {
+        CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, retirement).await?;
+        Ok(!retirement.retired.is_empty())
     }
 
     /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
@@ -1197,12 +1217,16 @@ impl FlushRead<'_> {
 
     /// Links the retained frames between the newest root and the cut the next root covers.
     pub(super) async fn chain_at(&self, through: Version) -> Result<Digest> {
+        self.chain_scan(through)?.read().await
+    }
+
+    fn chain_scan(&self, through: Version) -> Result<ChainScan> {
         let state = self.database.state();
         let target = state.stream.own_lsn(through)?;
         if target > state.head {
             return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
-        let (mut chain, from) = match state.root_publishes.as_ref() {
+        let (chain, from) = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.frontier <= through => {
                 (newest.root_publish.chain, next(Lsn(newest.root_publish.through.0))?)
             }
@@ -1214,16 +1238,31 @@ impl FlushRead<'_> {
             None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
         };
         if from > target {
-            return Ok(chain);
+            return Ok(ChainScan::Applied { chain, frames: Vec::new() });
         }
-        // The applied prefix already holds the authenticated digest of each acknowledged frame.
-        // A keeper read can still lag that prefix while the commit beacon is in flight.
+        // Keep the authenticated prefix with the checkpoint. Keeper reads may
+        // still lag these acknowledged frames while the beacon is in flight.
         if let Some(digests) = state.frame_digests(from, target) {
-            let (digests, remainder) = digests.as_chunks::<32>();
+            let (frames, remainder) = digests.as_chunks::<32>();
             debug_assert!(remainder.is_empty());
-            return Ok(digests.iter().copied().fold(chain, chain_link));
+            return Ok(ChainScan::Applied { chain, frames: frames.to_vec() });
         }
-        let mut records = self.database.db_log.records(from..=target);
+        Ok(ChainScan::Log { log: self.database.db_log.clone(), chain, from, target })
+    }
+}
+
+enum ChainScan {
+    Applied { chain: Digest, frames: Vec<Digest> },
+    Log { log: rtdb_log::segment_log::SegmentLog, chain: Digest, from: Lsn, target: Lsn },
+}
+
+impl ChainScan {
+    async fn read(self) -> Result<Digest> {
+        let (log, mut chain, from, target) = match self {
+            Self::Applied { chain, frames } => return Ok(frames.into_iter().fold(chain, chain_link)),
+            Self::Log { log, chain, from, target } => (log, chain, from, target),
+        };
+        let mut records = log.records(from..=target);
         while let Some(record) = records.next().await {
             let (_, bytes) = record.map_err(flush_chain_scan_error)?;
             chain = chain_link(chain, rtdb_log::segment_log::commitment::frame_digest(&bytes)?);
