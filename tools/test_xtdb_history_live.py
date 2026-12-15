@@ -2,6 +2,8 @@
 import os
 import unittest
 import uuid
+from datetime import datetime, time
+from decimal import Decimal
 
 import psycopg
 
@@ -66,3 +68,16 @@ class LiveReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 migrate(source, target, names, False, resume=True)
             self.assertEqual(markers(), completed)
+
+    def test_exact_numeric_and_local_temporal_columns(self):
+        name = "typed_replay_" + uuid.uuid4().hex
+        with (psycopg.connect(os.environ["XTDB_SOURCE"], autocommit=True, prepare_threshold=None) as source,
+              psycopg.connect(os.environ["RTDB_TARGET"], autocommit=True, prepare_threshold=None) as target):
+            source.execute(f"INSERT INTO {name} (_id, amount, scheduled, starts) "
+                           "VALUES (1, CAST('9007199254740993.4500' AS DECIMAL(20,4)), "
+                           "TIMESTAMP '2024-10-27T02:30:00.123456', TIME '02:30:00.123456')")
+            migrate(source, target, [name], False)
+            rows = target.execute(f"SELECT amount, scheduled, starts FROM {name} FOR ALL VALID_TIME").fetchall()
+            self.assertEqual(rows, [(Decimal("9007199254740993.4500"), datetime(2024, 10, 27, 2, 30, 0, 123456),
+                                     time(2, 30, 0, 123456))])
+            self.assertEqual(rows[0][0].as_tuple().exponent, -4)

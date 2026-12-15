@@ -7,7 +7,8 @@ import os
 import math
 import uuid
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
 
 import psycopg
 from psycopg import sql
@@ -31,10 +32,22 @@ def literal(value):
         return sql.Literal(value)
     if type(value) is float and math.isfinite(value):
         return sql.SQL("CAST({} AS DOUBLE PRECISION)").format(sql.Literal(str(value)))
+    if isinstance(value, Decimal) and value.is_finite():
+        _, digits, exponent = value.as_tuple()
+        scale = max(-exponent, 0)
+        precision = max(scale, len(digits) + max(exponent, 0))
+        if precision > 64:
+            raise ValueError("decimal exceeds RTDB's 64-digit precision")
+        return sql.SQL("CAST({} AS DECIMAL({},{}))").format(
+            sql.Literal(format(value, "f")), sql.Literal(precision), sql.Literal(scale))
     if isinstance(value, uuid.UUID):
         return sql.SQL("UUID {}").format(sql.Literal(str(value)))
     if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return sql.SQL("TIMESTAMP {}").format(sql.Literal(value.isoformat()))
         return instant(value)
+    if isinstance(value, time) and value.tzinfo is None:
+        return sql.SQL("TIME {}").format(sql.Literal(value.isoformat()))
     if isinstance(value, date):
         return sql.SQL("DATE {}").format(sql.Literal(value.isoformat()))
     if isinstance(value, list):
@@ -59,6 +72,8 @@ def fingerprint(value):
     if isinstance(value, (list, tuple)):
         return [type(value).__name__, list(map(fingerprint, value))]
     if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return ["local_timestamp", value.isoformat(timespec="microseconds")]
         return ["datetime", stamp(value)]
     return [type(value).__name__, str(value)]
 

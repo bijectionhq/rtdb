@@ -1,7 +1,7 @@
 import unittest
 import sqlite3
-from datetime import datetime, timezone, timedelta
-
+from datetime import datetime, time, timezone, timedelta
+from decimal import Decimal
 from unittest.mock import MagicMock
 
 from xtdb_history import (checkpoints, fingerprint, identifier, literal, replay_plan,
@@ -138,3 +138,26 @@ class ReplayTests(unittest.TestCase):
             verify_prefix(self.db, rows(source, 1000), ticks)
         with self.assertRaisesRegex(ValueError, "unexpected target"):
             verify_prefix(self.db, [next(rows(target, 1))] * 2, ticks)
+
+    def test_exact_decimal_literals_preserve_large_coefficients_and_explicit_scale(self):
+        for text, expected in [
+            ("9007199254740993.4500", "CAST('9007199254740993.4500' AS DECIMAL(20,4))"),
+            ("-0.000123", "CAST('-0.000123' AS DECIMAL(6,6))"),
+            ("1E+4", "CAST('10000' AS DECIMAL(5,0))"),
+            ("0", "CAST('0' AS DECIMAL(1,0))"),
+        ]:
+            self.assertEqual(literal(Decimal(text)).as_string(), expected)
+        for text in ["1E+64", "1E-65", "Infinity", "NaN"]:
+            with self.assertRaises(ValueError):
+                literal(Decimal(text))
+        self.assertNotEqual(fingerprint(Decimal("1")), fingerprint(1))
+
+    def test_local_temporal_values_remain_distinct_from_instants(self):
+        local = datetime(2024, 10, 27, 2, 30, 0, 123456)
+        self.assertEqual(literal(local).as_string(), "TIMESTAMP '2024-10-27T02:30:00.123456'")
+        self.assertEqual(literal(local.time()).as_string(), "TIME '02:30:00.123456'")
+        self.assertNotEqual(fingerprint(local), fingerprint(local.replace(tzinfo=timezone.utc)))
+        with self.assertRaises(ValueError):
+            stamp(local)
+        with self.assertRaises(ValueError):
+            literal(time(1, 2, 3, tzinfo=timezone.utc))

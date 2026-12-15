@@ -165,5 +165,8 @@ Run `PYTHONPATH=tools python3 -m unittest test_xtdb_history_live` with disposabl
 
 Erased records, failed transactions, transaction metadata and distinctions lost by the source pgwire representation cannot be reconstructed.
 SQL null and missing top-level columns are treated alike.
-The tool supports finite numeric primitives, booleans, text, dates, zoned timestamps, UUIDs, lists and objects.
+The tool supports integers, finite floats, finite decimals, booleans, text, dates, local times, local and zoned timestamps, UUIDs, lists and objects.
+Decimal literals use their exact coefficient and fractional scale without passing through a binary float.
+A precision or fractional scale above 64 digits stops staging before any target writes.
+Local document times and timestamps retain their wall-clock values, while temporal interval boundaries and snapshot lookups require explicit time zones.
 Unsupported value types stop the import.
