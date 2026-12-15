@@ -112,11 +112,14 @@ A round at least twice the smoothed acknowledged time or an Unknown outcome halv
 The smoothing gives a new sample one eighth of the weight and takes the slow sample as the baseline after a latency reduction so the depth can recover at a new steady latency.
 One change invalidates feedback from earlier sends for the controller, so a failed suffix cannot repeatedly reduce the depth.
 Already claimed rounds drain normally after a decrease.
-A group that encounters the adaptive limit partway through defers its remaining appends until the groups already sent return.
+A batch that encounters the adaptive limit defers the remaining appends until a slot opens.
 The effective depth divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.
 The node has no estimate once the window contains no acknowledgements.
 `SegmentLog::send` splits a batch at the log's limits and reserves any deferred suffix with `SegmentPending::holds`.
-After delivering the prefix, the pending batch pipelines groups beginning with a segment-bound frame up to the seat's current limit.
+Logkeeper drives claimed appends independently of its reply handles.
+For a split batch, one caller-owned `FuturesOrdered` polls the claimed groups together while delivering their results and folding their witnesses in position order.
+A single successful claim with no suffix awaits its reply directly.
+After delivering the oldest group, the pending batch can refill available slots with segment-bound frames while the rest of the prefix is still in flight.
 On Busy it delivers the oldest pending group and retries the same position, waiting for the capability only when it holds no sends.
 It drains in order before an unframed group's rolling `Seat::append`, a later refusal or final success.
 This gives a busy keeper more chances to group work without adding a timer or changing the sealed positions.

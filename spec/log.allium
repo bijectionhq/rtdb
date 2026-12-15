@@ -28,8 +28,9 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
--- A deferred suffix reserves its positions until completion and first drains the prefix already sent.
--- Segment-bound groups in that suffix may then fill available seat slots in order.
+-- A split append drives the seat's claimed groups concurrently and delivers outcomes and witnesses in position order.
+-- A deferred suffix reserves its positions until completion.
+-- After observing the oldest outstanding group it may refill freed slots with segment-bound groups in order while other prefix groups remain in flight.
 -- On Busy the suffix observes its oldest pending outcome before retrying and waits for the capability only with no pending sends.
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
 -- Failure after any committed prefix leaves the batch outcome unknown.

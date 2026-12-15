@@ -989,7 +989,7 @@ mod tests {
         assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other).await.err(), Some(Refusal::Fenced.into()));
     }
 
-    struct DelayedAck(Box<dyn Writer>, Arc<dyn rtdb_effects::Monotonic>);
+    struct DelayedAck(Box<dyn Writer>, Arc<dyn rtdb_effects::Monotonic>, fn(u64) -> Duration);
 
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
@@ -998,9 +998,10 @@ mod tests {
             let pending = self.0.send(at, records)?;
             let (at, last) = (pending.at(), pending.last());
             let monotonic = Arc::clone(&self.1);
+            let delay = (self.2)(at.0 - self.segment().genesis.base.0);
             Ok(Pending::new(at, last, Box::pin(async move {
                 let result = pending.await;
-                monotonic.sleep(Duration::from_millis(100)).await;
+                monotonic.sleep(delay).await;
                 result
             })))
         }
@@ -1030,7 +1031,7 @@ mod tests {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
-            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic)), Vec::new(), now)
+            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
                 .with_append_capacity(Some(Arc::clone(&capacity)));
             let at = writer.segment().genesis.base;
             assert!(writer.send(Lsn(at.0 + 1), record(), AppendKind::Submits).await.unwrap().await.is_err());
@@ -1054,6 +1055,58 @@ mod tests {
             assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
                 groups: 3, overlapping_groups: 1, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(400),
             }));
+        });
+    }
+
+    #[test]
+    fn split_append_refills_a_two_slot_seat_before_draining_the_prefix() {
+        use crate::segment_log::{Claim, SeatedLog, SegmentLog, commitment::StoredFrame};
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let clock = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (world, handle, capability) = hot_writer().await;
+            let db = capability.segment().db();
+            let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+            let database = uuid::Uuid::from_u128(db.db.0);
+            let log = {
+                let world = world.lock().unwrap();
+                crate::PoolLog::over(Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                    .database(database)
+            };
+            let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
+            let delayed = DelayedAck(capability, Arc::clone(&clock), |offset| {
+                Duration::from_millis(if offset == 1 + logkeeper_contract::MAX_APPEND_RECORDS as u64 { 150 } else { 100 })
+            });
+            let writer = Seat::new(Box::new(delayed), Vec::new(), std::time::Instant::now)
+                .with_append_capacity(Some(Arc::clone(&capacity)));
+            let base = writer.segment().genesis.base;
+            writer.append(base, record(), AppendKind::Other).await.unwrap();
+            assert_eq!(capacity.effective_depth(), 2);
+
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+                coordinates: Default::default(), digest: [3; 32], commitment: None,
+            });
+            let opening = FrameOpening { header, record_leaf: [7; 32] };
+            let commitment = opening.commitment().unwrap();
+            let stored = StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
+            let segment = SegmentLog::new(database).seated(SeatedLog {
+                log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+            });
+            let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
+            let records = (1..=count).map(|i| (Lsn(base.0 + i), Record::plain(stored.clone(), commitment))).collect();
+            let started = clock.now();
+            let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
+            assert!(pending.holds());
+            assert_eq!(pending.await.unwrap().0, Lsn(base.0 + count));
+            assert!(clock.now() - started < Duration::from_millis(250));
+            let totals = capacity.try_totals().unwrap();
+            assert_eq!((totals.submit_groups, totals.submits, totals.overlapping_groups), (3, count, 2));
         });
     }
 
@@ -1097,7 +1150,7 @@ mod tests {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
-            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic)), Vec::new(), now);
+            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now);
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(100).is_none());
         });

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::{fmt, future::Future};
 
 use bytes::Bytes;
+use futures::{StreamExt, stream::FuturesOrdered};
 use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, Stamps, Unknown, UnknownCause,
     WriteError, WriteResult,
@@ -960,7 +961,7 @@ impl SegmentLog {
     ///
     /// [`Claim::Busy`] claims nothing: the seat is rolling or full. A refusal of the first group claims nothing and is
     /// returned here. Once a group is claimed, the batch is the caller's: a later group waits for room in the seat's
-    /// pipeline. After a busy or expired group the pending batch drains its prefix, pipelines segment-bound frames
+    /// pipeline. After a busy or expired group the pending batch refills freed slots with segment-bound frames
     /// and sends unframed groups through the rolling [`Seat::append`] with no outstanding sends.
     /// [`SegmentPending::holds`] prevents the caller from sending behind that suffix. Any other refusal
     /// of a later group leaves the batch partly sent, so its outcome is unknown.
@@ -982,17 +983,8 @@ impl SegmentLog {
         let mut deferred = Vec::new();
         let mut refused = None;
         while let Some((at, group)) = groups.next() {
-            let outcome = loop {
-                let outcome = seat.writer.send(at, group.clone(), kind).await;
-                // A later group waits for room in the pipeline, never for the capability: a roll or a withdrawal
-                // waiting for it waits for this batch's own earlier groups too.
-                if matches!(outcome, Err(WriteError::Definite(Refusal::Busy))) && !sent.is_empty() && seat.writer.room().await {
-                    continue;
-                }
-                break outcome;
-            };
-            match outcome {
-                Ok(pending) => sent.push(pending),
+            match seat.writer.send(at, group.clone(), kind).await {
+                Ok(pending) => sent.push((at, Lsn(at.0 + (group.len() as u64 - 1)), pending)),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
                 Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
                     deferred.push((at, group));
@@ -1010,26 +1002,33 @@ impl SegmentLog {
         let quorum = seat.log.verifier.replication().quorum();
         let outcome = async move {
             let mut landed = Landed::default();
-            for pending in sent {
-                let expected = pending.last();
-                let at = pending.at();
+            if sent.len() == 1 && !holds && refused.is_none() {
+                let (at, expected, pending) = sent.pop().expect("one sent group");
                 landed.group(&witnessed, quorum, at, expected, pending.await)?;
+                return landed.into_head();
             }
-            let mut inflight = std::collections::VecDeque::new();
+            let mut inflight = sent.into_iter().map(|(at, expected, pending)| delivery(at, expected, pending))
+                .collect::<FuturesOrdered<_>>();
             if let Some(error) = refused {
+                landed.drain(&witnessed, quorum, &mut inflight).await?;
                 return Err(AppendFailure::Unknown(write_error(error)));
             }
+            // The first deferred send already encountered Busy or Expired. Release one
+            // slot before retrying it, keeping the rest of the prefix in flight.
+            if holds && let Some((first, last, outcome)) = inflight.next().await {
+                landed.group(&witnessed, quorum, first, last, outcome)?;
+            }
             for (at, group) in deferred {
-                let expected = Lsn(at.0 + group.len() as u64 - 1);
                 // A frame bound to this segment cannot roll on pending expiry. Refill the
                 // seat in order, never waiting for the capability while still holding it.
+                let expected = Lsn(at.0 + (group.len() as u64 - 1));
                 if commitment::StoredFrame::bound_segment(&group[0].bytes).is_some() {
                     loop {
                         match writer.send(at, group.clone(), kind).await {
-                            Ok(pending) => inflight.push_back((at, expected, pending)),
+                            Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
                             Err(WriteError::Definite(Refusal::Busy)) => {
-                                if let Some((first, last, pending)) = inflight.pop_front() {
-                                    landed.group(&witnessed, quorum, first, last, pending.await)?;
+                                if let Some((first, last, outcome)) = inflight.next().await {
+                                    landed.group(&witnessed, quorum, first, last, outcome)?;
                                 } else {
                                     writer.ready().await;
                                 }
@@ -1121,6 +1120,13 @@ impl AppendFailure {
     }
 }
 
+type Delivery = (Lsn, Lsn, WriteResult<logkeeper_contract::Appended>);
+
+/// Carry the requested span through concurrent polling so only ordered delivery folds evidence.
+async fn delivery(at: Lsn, expected: Lsn, pending: logkeeper_contract::Pending) -> Delivery {
+    (at, expected, pending.await)
+}
+
 /// The groups of one batch that returned so far, in position order.
 #[derive(Default)]
 struct Landed {
@@ -1131,10 +1137,10 @@ struct Landed {
 impl Landed {
     async fn drain(
         &mut self, time: &crate::WitnessedTime, quorum: usize,
-        inflight: &mut std::collections::VecDeque<(Lsn, Lsn, logkeeper_contract::Pending)>,
+        inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
     ) -> std::result::Result<(), AppendFailure> {
-        while let Some((first, last, pending)) = inflight.pop_front() {
-            self.group(time, quorum, first, last, pending.await)?;
+        while let Some((first, last, outcome)) = inflight.next().await {
+            self.group(time, quorum, first, last, outcome)?;
         }
         Ok(())
     }
@@ -1581,6 +1587,56 @@ mod tests {
         let log = log.with_record_protection(installed.clone());
         assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn split_append_polls_past_a_held_reply_but_folds_only_in_order() {
+        use logkeeper_contract::{Appended, Pending};
+
+        let (release, held) = tokio::sync::oneshot::channel();
+        let (started, mut later) = tokio::sync::oneshot::channel();
+        let appended = |end| Appended { end, chain: [7; 32], stamps: crate::signed_time::test_stamps(end, 10, 20) };
+        let first = Pending::new(Lsn(1), Lsn(2), Box::pin(async move {
+            held.await.unwrap();
+            Ok(appended(Lsn(2)))
+        }));
+        let second = Pending::new(Lsn(3), Lsn(3), Box::pin(async move {
+            started.send(()).unwrap();
+            Ok(appended(Lsn(3)))
+        }));
+        let mut inflight = FuturesOrdered::new();
+        inflight.push_back(delivery(Lsn(1), Lsn(2), first));
+        inflight.push_back(delivery(Lsn(3), Lsn(3), second));
+        let time = crate::WitnessedTime::new();
+        let mut landed = Landed::default();
+        {
+            let drain = landed.drain(&time, 2, &mut inflight);
+            futures::pin_mut!(drain);
+            assert!(futures::poll!(&mut drain).is_pending());
+            assert_eq!(later.try_recv(), Ok(()));
+            assert_eq!(time.latest(), None);
+            release.send(()).unwrap();
+            drain.await.unwrap();
+        }
+        assert_eq!(landed.into_head().unwrap().0, Lsn(3));
+        assert_eq!(time.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
+    }
+
+    #[tokio::test]
+    async fn split_append_rejects_a_short_quorum_after_a_committed_prefix() {
+        use logkeeper_contract::{Appended, Pending};
+
+        let mut inflight = FuturesOrdered::new();
+        for end in [Lsn(1), Lsn(2)] {
+            let mut stamps = crate::signed_time::test_stamps(end, 10, 20);
+            if end == Lsn(2) { stamps.stamps.truncate(1); }
+            let pending = Pending::new(end, end, Box::pin(async move { Ok(Appended { end, chain: [7; 32], stamps }) }));
+            inflight.push_back(delivery(end, end, pending));
+        }
+        let time = crate::WitnessedTime::new();
+        assert_eq!(Landed::default().drain(&time, 2, &mut inflight).await,
+            Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+        assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 
     #[tokio::test(start_paused = true)]

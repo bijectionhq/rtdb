@@ -1013,15 +1013,15 @@ class WriterShellTests(ShellCase):
              "            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),",
              "            Err(error) => return Err(AppendFailure::of(error)),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "return Err(AppendFailure::Unknown(write_error(error)));\n            }\n            for (at, group) in deferred {",
-             "return Err(AppendFailure::of(error));\n            }\n            for (at, group) in deferred {"),
+             "return Err(AppendFailure::Unknown(write_error(error)));\n            }",
+             "return Err(AppendFailure::of(error));\n            }"),
             ("only a definite refusal other than equivocation leaves a batch to be sent again",
              "Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })",
              "Self::Definite(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })"),
-            ("a deferred suffix holds the pipeline and drains the prefix before refilling bound groups or rolling unframed groups",
+            ("a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
              "let holds = !deferred.is_empty();", "let holds = false;"),
-            ("a later group waits for room in the seat's pipeline, never for the capability",
-             "&& !sent.is_empty() && seat.writer.room().await {", "&& !sent.is_empty() && { seat.writer.ready().await; true } {"),
+            ("a busy initial send defers behind claimed groups without waiting for the capability",
+             "deferred.extend(groups.by_ref());", "seat.writer.ready().await; deferred.extend(groups.by_ref());"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

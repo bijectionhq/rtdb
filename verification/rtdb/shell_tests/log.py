@@ -12,16 +12,25 @@ from shell_tests.base import ShellCase
 class LogShellTests(ShellCase):
     def test_keeper_client_group_delivery_and_observation(self):
         self.check_rejected_replacements(
-            "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "= inflight.pop_front() {\n                                    landed.group", ("= inflight.pop_back() {\n                                    landed.group",),
+            "group-commit", "a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
+            ".collect::<FuturesOrdered<_>>();", (".collect::<FuturesUnordered<_>>();",),
+        )
+        self.check_rejected_replacements(
+            "group-commit", "a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
+            "if holds && let Some((first, last, outcome)) = inflight.next().await {",
+            ("while let Some((first, last, outcome)) = inflight.next().await {",),
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "inflight.push_back((at, expected, pending))", ("inflight.push_front((at, expected, pending))",),
+            "= inflight.next().await {\n                                    landed.group", ("= inflight.next_back().await {\n                                    landed.group",),
+        )
+        self.check_rejected_replacements(
+            "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
+            "inflight.push_back(delivery(at, expected, pending))", ("inflight.push_front(delivery(at, expected, pending))",),
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "self.group(time, quorum, first, last, pending.await)?;", ("drop(pending);",),
+            "self.group(time, quorum, first, last, outcome)?;", ("drop(outcome);",),
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
