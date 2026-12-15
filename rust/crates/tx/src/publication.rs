@@ -501,17 +501,17 @@ fn publication_part(part: &Part) -> proto::PublicationPart {
 }
 
 fn publication_part_of(wire: proto::PublicationPart) -> Result<Part, PartError> {
-    let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
+    let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let (condition, on_false) = match wire.alternative {
         Some(alternative) => (
             alternative.condition.map(condition_of).transpose().map_err(|_| PartError::InvalidEncoding)?,
-            alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?,
+            alternative.on_false.into_iter().map(mutation_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?,
         ),
         None => (None, Vec::new()),
     };
     let fence_claims = wire.fence_claims.into_iter().map(fences::claim_of)
-        .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+        .collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
         .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
     Part::fragment(guards, ops, condition, on_false)?

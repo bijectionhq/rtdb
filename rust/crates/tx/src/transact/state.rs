@@ -9,8 +9,10 @@ use rtdb_fold_persisted::sections::TextEraseCorrections;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
+use crate::record_effect::Effect;
+
 use super::db_writer::{
-    Effect, DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
+    DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
