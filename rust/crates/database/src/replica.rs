@@ -337,7 +337,7 @@ mod tests {
         let mut progress = ReadCutProgress::Replica(watch);
         let attempts = Cell::new(0);
         let projected = Cell::new(0);
-        let mut admit = Box::pin(progress.admit(clock.as_ref(), || {
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), READ_CUT_WAIT, || {
             attempts.set(attempts.get() + 1);
             let visible = projected.get();
             ready(if visible < 1 { Err(behind(1, visible)) } else { Ok(visible) })
@@ -364,7 +364,7 @@ mod tests {
         let (head, watch) = watch::channel(applied(0, false));
         let mut progress = ReadCutProgress::Replica(watch);
         let attempts = Cell::new(0);
-        let mut admit = Box::pin(progress.admit(clock.as_ref(), || {
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), READ_CUT_WAIT, || {
             attempts.set(attempts.get() + 1);
             ready(Err::<(), _>(behind(1, 0)))
         }));
@@ -387,7 +387,7 @@ mod tests {
         let clock = rtdb_effects::system::monotonic();
         let (head, watch) = watch::channel(applied(0, false));
         let mut progress = ReadCutProgress::Replica(watch);
-        let mut admit = Box::pin(progress.admit(clock.as_ref(), || ready(Err::<(), _>(behind(1, 0)))));
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), READ_CUT_WAIT, || ready(Err::<(), _>(behind(1, 0)))));
         assert!(futures::poll!(&mut admit).is_pending());
 
         head.send_replace(applied(0, true));
