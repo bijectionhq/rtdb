@@ -37,6 +37,7 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-tx.workspace = true
 
 [lints]

@@ -37,6 +37,7 @@ async-stream.workspace = true
 hmac = "=0.12.1"
 
 [dev-dependencies]
+rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-outbound.workspace = true
 rtdb-format.workspace = true
 zeroize.workspace = true

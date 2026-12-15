@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/auth/src/lib.rs"],
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
       "require": {
         "configured account admission consumes the proved account": "pub fn configured\\(&self, account: ProvedAccount\\) -> Result<Arc<Principal>> \\{\\s*self\\.configured_with_proof\\(account\\.identity, AccountProof::Proved, account\\.refresh\\)",
         "configured Named admission preserves the proof class": "pub fn configured_named\\(&self, name: UserName\\).*?\\n\\s*self\\.configured_with_proof\\(AccountIdentity::Local\\(name\\), AccountProof::Named, None\\)"
@@ -11,16 +13,39 @@
       }
     },
     {
-      "paths": ["rust/crates/host/tests/fixtures/authz.rs"],
+      "paths": [
+        "rust/crates/host/tests/fixtures/authz.rs"
+      ],
       "require": {
         "the configured host fixture uses the verifier": "(?s)pub async fn configured_principal\\(.*?Authenticator::open\\(AuthConfig::UserList.*?auth\\.verify_password\\(user, \"fixture-password\"\\)\\.await\\.unwrap\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/host/tests/noninterference/open.rs"],
+      "paths": [
+        "rust/crates/host/tests/noninterference/open.rs"
+      ],
       "require": {
         "the tenant proof regression controls for the same name and Trust rule on an open attachment": "(?s)async fn tenant_membership_requires_proof_of_the_account\\(\\).*?world\\.pg_client\\(TENANT_B, TENANT\\)\\.await;.*?MethodRule::any\\(Method::Trust\\).*?wire::Client::startup\\(&listener, TENANT_B, MAIN, None, None\\)\\.await.*?wire::rows\\(&named\\.query\\(.*?wire::Client::startup\\(&listener, TENANT_B, TENANT, None, None\\)\\.await.*?assert_eq!\\(wire::error_fields\\(&refusal\\)\\.0, \"42501\"\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "the cell-less authenticator opens only in tests": "#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub async fn open\\("
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/runtime.rs"
+      ],
+      "require": {
+        "a production serving node outside any cell is refused": "(?s)#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*None => Authenticator::open\\(.*?#\\[cfg\\(not\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\)\\]\\s*None => Err\\(Anomaly::from_code\\(crate::errors::CELL_TRUST,",
+        "the cell-less hosted opener is test-only": "#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub async fn open_hosted_application\\("
+      },
+      "forbid": {}
     }
   ]
 }

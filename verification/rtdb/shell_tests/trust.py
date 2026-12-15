@@ -519,6 +519,19 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
 
+    def test_cell_less_serving_is_test_only_mutants(self):
+        for law, original, mutant in (
+            ("the cell-less authenticator opens only in tests",
+             '    #[cfg(any(test, feature = "test-support"))]\n    pub async fn open(', "    pub async fn open("),
+            ("a production serving node outside any cell is refused",
+             'None => Err(Anomaly::from_code(crate::errors::CELL_TRUST, "A serving node is placed in a cell")),',
+             "None => Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await,"),
+            ("the cell-less hosted opener is test-only",
+             '    #[cfg(any(test, feature = "test-support"))]\n    pub async fn open_hosted_application(',
+             "    pub async fn open_hosted_application("),
+        ):
+            self.check_rejected_replacements("authz-configured-construction", law, original, (mutant,))
+
     def test_configured_construction_mutants(self):
         self.check_forbidden_replacements(
             "authz-configured-construction", "raw configured proof constructor remains retired",

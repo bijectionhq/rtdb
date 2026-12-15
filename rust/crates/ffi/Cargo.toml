@@ -35,6 +35,7 @@ tokio-util.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-auth = { workspace = true, features = ["test-support"] }
 prost-types.workspace = true
 
 [lints]

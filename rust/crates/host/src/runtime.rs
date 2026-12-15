@@ -113,6 +113,7 @@ impl ServerDriver {
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     /// Every frontend seals its portable session state under `session_state`, the keyring of the node's pool.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open_hosted_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
@@ -187,13 +188,16 @@ impl ServerDriver {
                 return Err(error);
             }
         };
-        // A cell node's configured access holds only while the cell records its policy; a node outside a cell has no
-        // grant-root stream.
+        // A cell node's configured access holds only while the cell records its policy. Every serving placement is in a
+        // cell; only a test opens a node outside one, which has no grant-root stream.
         let opened = match &config.cell_trust {
             Some(trust) => Authenticator::open_in_cell(
                 config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc, trust.realm.clone(), trust.roots.clone(),
             ).await,
+            #[cfg(any(test, feature = "test-support"))]
             None => Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await,
+            #[cfg(not(any(test, feature = "test-support")))]
+            None => Err(Anomaly::from_code(crate::errors::CELL_TRUST, "A serving node is placed in a cell")),
         };
         let auth = match opened {
             Ok(auth) => auth,

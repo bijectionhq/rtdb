@@ -9,6 +9,8 @@ publish.workspace = true
 
 [features]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
+# Cell-less serving nodes, which only tests open: every production node is placed in a cell.
+test-support = ["rtdb-auth/test-support"]
 
 [dependencies]
 rtdb-domain.workspace = true
@@ -94,6 +96,7 @@ prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-host = { path = ".", features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true

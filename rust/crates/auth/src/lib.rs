@@ -482,7 +482,9 @@ pub struct Authenticator {
 pub const ROOT_USERNAME: &str = "rtdb";
 
 impl Authenticator {
-    /// Discovery completes before returning; no task or runtime is started by this factory.
+    /// A node outside any cell, which only tests open: every serving node is placed in a cell
+    /// ([`Self::open_in_cell`]). Discovery completes before returning; no task or runtime is started by this factory.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn open(
         config: AuthConfig,
         memory: Arc<MemoryBudget>,

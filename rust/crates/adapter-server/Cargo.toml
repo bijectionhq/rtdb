@@ -57,6 +57,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-auth = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 logkeeper.workspace = true
 rcgen = "=0.14.10"
