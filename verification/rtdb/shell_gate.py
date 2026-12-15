@@ -58,8 +58,12 @@ class SourceTree:
             path = Path(pattern)
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"shell path must stay in the repository: {pattern}")
+            skip = {".lake", "target"} - set(path.parts)
             matched = self._matches[pattern] = frozenset(
-                path for path in self.root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(self._resolved)
+                candidate for candidate in self.root.glob(pattern)
+                if candidate.is_file()
+                and not (skip & set(candidate.relative_to(self.root).parts))
+                and candidate.resolve().is_relative_to(self._resolved)
             )
         return matched
 
