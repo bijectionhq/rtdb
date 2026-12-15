@@ -150,3 +150,8 @@ output "security_groups" {
 output "ingress_task_role_arn" {
   value = aws_iam_role.ingress.arn
 }
+
+output "declared_loss_reader_role_arn" {
+  description = "This Cell's declared-loss reader role, which a commissioned partner names as its recovery_source.reader_role_arn; null with no partner."
+  value       = one(aws_iam_role.declared_loss_reader[*].arn)
+}

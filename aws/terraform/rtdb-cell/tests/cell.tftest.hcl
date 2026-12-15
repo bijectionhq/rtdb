@@ -774,8 +774,8 @@ run "the_recovery_history_bucket_refuses_other_principals" {
 run "declared_loss_reads_only_the_certified_recovery_prefix" {
   command = apply
   variables {
+    recovery_partners = [{ cell = "cell-b", account = "111122223333", pool = "recovery" }]
     declared_loss_reader = {
-      role_arn       = "arn:aws:iam::111122223333:role/rtdb-loss/replace-cell"
       covered_prefix = "log/00112233445566778899001122334455/segments/aabbccddeeff00112233445566778899/"
       expires_at     = "2030-01-02T03:04:05Z"
     }
@@ -788,7 +788,7 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
       ]) == {
       Sid       = "DeclaredLossRead"
       Effect    = "Allow"
-      Principal = { AWS = var.declared_loss_reader.role_arn }
+      Principal = { AWS = aws_iam_role.declared_loss_reader[0].arn }
       Action    = ["s3:GetObject"]
       Resource  = ["${aws_s3_bucket.recovery_history.arn}/${var.declared_loss_reader.covered_prefix}*"]
       Condition = { DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at } }
@@ -803,7 +803,7 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
       ]) == {
       Sid       = "DeclaredLossListCover"
       Effect    = "Allow"
-      Principal = { AWS = var.declared_loss_reader.role_arn }
+      Principal = { AWS = aws_iam_role.declared_loss_reader[0].arn }
       Action    = ["s3:ListBucket"]
       Resource  = [aws_s3_bucket.recovery_history.arn]
       Condition = {
@@ -817,7 +817,7 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
   assert {
     condition = toset([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
-      if try(statement.Effect == "Allow" && statement.Principal.AWS == var.declared_loss_reader.role_arn, false)
+      if try(statement.Effect == "Allow" && statement.Principal.AWS == aws_iam_role.declared_loss_reader[0].arn, false)
     ]) == toset(["DeclaredLossRead", "DeclaredLossListCover"])
     error_message = "The recovery role has exactly the prefix read and the prefix listing."
   }
@@ -825,12 +825,108 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
   assert {
     condition = toset([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
-      if try(statement.Effect == "Deny" && statement.Condition.ArnEquals["aws:PrincipalArn"] == var.declared_loss_reader.role_arn, false)
+      if try(statement.Effect == "Deny" && statement.Condition.ArnEquals["aws:PrincipalArn"] == "arn:aws:iam::123456789012:role/rtdb-loss/cell-a", false)
     ]) == toset([
       "DenyDeclaredLossListOutsideCover", "DenyDeclaredLossReadOutsideCover", "DenyDeclaredLossOtherAccess",
       "DenyExpiredDeclaredLossRead",
     ])
     error_message = "Other prefixes, other operations, listings outside the prefix and expired reads and listings are denied even if the role has broader identity grants."
+  }
+}
+
+run "a_declared_loss_operation_needs_a_commissioned_partner" {
+  command = plan
+  variables {
+    declared_loss_reader = { covered_prefix = "log/0011/segments/aabb/", expires_at = "2030-01-02T03:04:05Z" }
+  }
+  expect_failures = [var.declared_loss_reader]
+}
+
+run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_reader" {
+  command = apply
+  variables {
+    recovery_partners = [
+      { cell = "cell-b", account = "111122223333", pool = "recovery" },
+      { cell = "cell-c", account = "444455556666", pool = "rescue" },
+    ]
+  }
+
+  assert {
+    condition = (
+      aws_iam_role.declared_loss_reader[0].name == "cell-a" &&
+      aws_iam_role.declared_loss_reader[0].path == "/rtdb-loss/" &&
+      aws_iam_role.declared_loss_reader[0].max_session_duration == 3600
+    )
+    error_message = "The source's reader is `role/rtdb-loss/<cell>`, the name the partner's recoverySource.reader_role_arn takes."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.declared_loss_reader[0].assume_role_policy).Statement == [
+      {
+        Sid       = "PartnerDesignatedNode0"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::111122223333:root" }
+        Action    = ["sts:AssumeRole"]
+        Condition = {
+          ArnEquals    = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node" }
+          StringEquals = { "aws:PrincipalAccount" = "111122223333", "aws:PrincipalTag/rtdb_pool" = "recovery" }
+          StringLike   = { "sts:RoleSessionName" = "rtdb-loss-*" }
+        }
+      },
+      {
+        Sid       = "PartnerDesignatedNode1"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::444455556666:root" }
+        Action    = ["sts:AssumeRole"]
+        Condition = {
+          ArnEquals    = { "aws:PrincipalArn" = "arn:aws:iam::444455556666:role/rtdb.cell-c.rescue.node" }
+          StringEquals = { "aws:PrincipalAccount" = "444455556666", "aws:PrincipalTag/rtdb_pool" = "rescue" }
+          StringLike   = { "sts:RoleSessionName" = "rtdb-loss-*" }
+        }
+      },
+    ]
+    error_message = "Each partner's designated node role alone, from its own account with its pool tag and a loss session name, assumes the reader."
+  }
+
+  assert {
+    condition = (
+      [for statement in jsondecode(aws_iam_role_policy.declared_loss_reader[0].policy).Statement : statement.Sid] ==
+      ["ReadDeclaredLossHistory", "ListDeclaredLossHistory", "DecryptDeclaredLossHistory"] &&
+      alltrue([
+        for statement in jsondecode(aws_iam_role_policy.declared_loss_reader[0].policy).Statement :
+        contains([["s3:GetObject"], ["s3:ListBucket"], ["kms:Decrypt"]], statement.Action)
+      ]) &&
+      jsondecode(aws_iam_role_policy.declared_loss_reader[0].policy).Statement[2].Resource == aws_kms_replica_key.domain.arn
+    )
+    error_message = "The reader's own grants are history reads, the history listing and Decrypt through S3 for the history bucket, which each session narrows to its prefix and expiry."
+  }
+
+  assert {
+    condition = (
+      one([
+        for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
+        if statement.Sid == "DenyHistoryOutsideNodeRoles"
+      ]).Condition.ArnNotLike["aws:PrincipalArn"] == [
+        "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node", "arn:aws:iam::123456789012:role/rtdb-loss/cell-a",
+      ] &&
+      one([
+        for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
+        if statement.Sid == "DenyDeclaredLossOtherAccess"
+      ]).Condition.ArnEquals["aws:PrincipalArn"] == "arn:aws:iam::123456789012:role/rtdb-loss/cell-a" &&
+      length([
+        for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+        if startswith(statement.Sid, "DeclaredLoss")
+      ]) == 0
+    )
+    error_message = "With no admitted operation the reader still reaches the history bucket only to read and list it."
+  }
+}
+
+run "a_cell_without_recovery_partners_has_no_declared_loss_reader" {
+  command = apply
+  assert {
+    condition     = length(aws_iam_role.declared_loss_reader) == 0 && length(aws_iam_role_policy.declared_loss_reader) == 0
+    error_message = "With no commissioned partner no other Cell can assume a reader of this Cell's history."
   }
 }
 
@@ -1194,7 +1290,7 @@ run "the_recovery_witness_needs_a_third_distinct_region" {
 run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_witness_replica" {
   command = apply
   variables {
-    recovery_partners = [{ cell = "cell-b", account = "111122223333" }]
+    recovery_partners = [{ cell = "cell-b", account = "111122223333", pool = "recovery" }]
   }
 
   assert {
@@ -1352,7 +1448,7 @@ run "a_cell_without_recovery_partners_grants_no_cross_cell_recovery_reads" {
 run "recovery_partners_are_distinct_other_cells_with_their_accounts" {
   command = plan
   variables {
-    recovery_partners = [{ cell = "cell-a", account = "111122223333" }]
+    recovery_partners = [{ cell = "cell-a", account = "111122223333", pool = "recovery" }]
   }
   expect_failures = [var.recovery_partners]
 }

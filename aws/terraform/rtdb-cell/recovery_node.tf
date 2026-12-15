@@ -44,7 +44,8 @@ variable "recovery_source" {
   description = <<-EOT
     The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region):
     its Cell name, account and storage domain, its recovery witness table and history bucket, its recovery-region key
-    bucket and domain-key replica, its dedicated declared-loss reader role, and its CA anchors, PEM. Requires
+    bucket and domain-key replica, its declared-loss reader role `role/rtdb-loss/<cell>` (the source's
+    recovery_reader.tf, which trusts this Cell's designated node role), and its CA anchors, PEM. Requires
     `recovery_node`. Null commissions nothing.
   EOT
   type = object({
@@ -65,12 +66,12 @@ variable "recovery_source" {
       can(regex("^[a-z0-9-]{1,63}$", var.recovery_source.cell)) && var.recovery_source.cell != var.cell &&
       can(regex("^[0-9]{12}$", var.recovery_source.account)) &&
       can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:${var.recovery_source.account}:key/", var.recovery_source.replica_kms_key_arn)) &&
-      can(regex("^arn:[a-z0-9-]+:iam::${var.recovery_source.account}:role/rtdb-loss/[A-Za-z0-9_+=,.@-]+$", var.recovery_source.reader_role_arn)) &&
+      can(regex("^arn:[a-z0-9-]+:iam::${var.recovery_source.account}:role/rtdb-loss/${var.recovery_source.cell}$", var.recovery_source.reader_role_arn)) &&
       length(var.recovery_source.domain) > 0 && length(var.recovery_source.witness_table) > 0 &&
       length(var.recovery_source.history_bucket) > 0 && length(var.recovery_source.replica_key_bucket) > 0 &&
       length(var.recovery_source.trust_pem) > 0
     )
-    error_message = "Name another Cell, its 12-digit account, domain, witness, buckets, domain-key replica in that account, rtdb-loss reader role and trust anchors."
+    error_message = "Name another Cell, its 12-digit account, domain, witness, buckets, domain-key replica in that account, its declared-loss reader role/rtdb-loss/<cell> and trust anchors."
   }
 }
 

@@ -100,9 +100,12 @@ A Bijection assignment, receipt or archive key stays in its own region: verifyin
 
 The cell provisions a dedicated unversioned history bucket in the recovery region, encrypted with the cell domain key's replica.
 The bucket policy admits ordinary data access for the cell's node roles, including member nodes that meet the organization, OU and pool-tag predicates.
-An admitted regional loss can declare one dedicated reader role and a literal covered prefix in the lost cell's history bucket.
+A cell with commissioned recovery partners owns one dedicated declared-loss reader, `role/rtdb-loss/<cell>` (`rtdb-cell` `recovery_reader.tf`).
+Only each partner's designated recovery node role may assume it, from the partner's own account, carrying that pool's `rtdb_pool` tag and an `rtdb-loss-<operation>` session name.
+Its own grants are reads and listings of the history bucket and `kms:Decrypt` through S3 for that bucket; the bucket denies it every other operation at all times.
+An admitted regional loss can bind a literal covered prefix and an expiry to that reader in the lost cell's history bucket.
 The reader can get and list objects under that prefix until the grant expires.
-The bucket denies writes, reads and listings outside the prefix, and reads and listings after expiry, for that reader.
+The bucket denies reads and listings outside the prefix, and reads and listings after expiry, for that reader.
 The prefix listing exists only to settle absence: S3 answers a `GetObject` for a missing key with 403 unless the caller may list the whole bucket, so a denied read is settled by one strongly consistent listing of exactly that key, and only S3's `NoSuchKey` or a listing without the key reads as definitively missing (`rtdb.deploy/recovery-object-missing`); any other failure is unavailable.
 The replica domain key permits it to decrypt only through S3 for this bucket.
 The key and history buckets deny enabling versioning and Object Lock.

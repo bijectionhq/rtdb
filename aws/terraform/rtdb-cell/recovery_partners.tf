@@ -16,7 +16,9 @@
 
 variable "recovery_partners" {
   description = <<-EOT
-    The commissioned partner Cells of this Cell: each partner Cell's name and account. Its Control role
+    The commissioned partner Cells of this Cell: each partner Cell's name, account and designated recovery pool. Its
+    designated node role `rtdb.<cell>.<pool>.node` alone may assume this Cell's declared-loss reader
+    (recovery_reader.tf). Its Control role
     `rtdb.<cell>.control` and pool node roles `rtdb.<cell>.<pool>.node` in that account gain read-only recovery access
     to this Cell's recovery-region key bucket, domain-key replica and witness replica, and its Control alone the
     conditional put of this Cell's witness record, which admits a declared loss and fences the lost writer. Empty
@@ -25,15 +27,17 @@ variable "recovery_partners" {
   type = list(object({
     cell    = string
     account = string
+    pool    = string
   }))
   default = []
 
   validation {
     condition = alltrue([
       for partner in var.recovery_partners :
-      can(regex("^[a-z0-9-]{1,63}$", partner.cell)) && can(regex("^[0-9]{12}$", partner.account)) && partner.cell != var.cell
+      can(regex("^[a-z0-9-]{1,63}$", partner.cell)) && can(regex("^[0-9]{12}$", partner.account)) && partner.cell != var.cell &&
+      can(regex("^[a-z0-9-]{1,63}$", partner.pool)) && !contains(["control", "ingress", "keepers"], partner.pool)
     ]) && length(toset([for partner in var.recovery_partners : partner.cell])) == length(var.recovery_partners)
-    error_message = "Name each partner by a distinct Cell other than this one and its 12-digit account."
+    error_message = "Name each partner by a distinct Cell other than this one, its 12-digit account and its designated recovery data pool."
   }
 }
 
