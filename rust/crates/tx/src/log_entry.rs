@@ -665,14 +665,14 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
 /// under `key`: what an exact retry and `TxStatus` disclose. The log is the one authority for it; the receipt row never
 /// holds a copy (`spec/transaction.allium`). The entry must hold that decision, whole or as one owner's share.
 pub fn committed_write_admission(
-    entry: &Entry<Record>, key: &[u8], facts: &dyn RecordFacts,
+    record: &Record, sections: &HistoryEntry, key: &[u8], facts: &dyn RecordFacts,
 ) -> Result<Option<rtdb_format::event::EventAdmission>> {
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(&entry.sections, facts)?
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)?
         && tx.receipt().key == key
     {
         return Ok(tx.into_write_admission());
     }
-    for transaction in record_projection(&entry.record, facts)?.transactions() {
+    for transaction in record_projection(record, facts)?.transactions() {
         let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
         if tx.receipt().key == key {
             return Ok(tx.into_write_admission());

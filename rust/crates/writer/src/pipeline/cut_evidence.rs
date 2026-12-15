@@ -64,14 +64,19 @@ impl WriteView<'_> {
         use rtdb_tx::log_entry::RecordLog;
 
         if !receipt.names_committed_entry() { return Ok(None); }
-        let (at, retained) = {
-            let state = self.database.state();
-            let Some(at) = state.stream.lsn(receipt.basis.version()) else { return Ok(None) };
-            let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
-            (at, at <= state.head && at >= state.log_floor && at.0 > inherited_through)
-        };
-        if !retained { return Ok(None); }
+        let state = self.database.state();
+        let Some(at) = state.stream.lsn(receipt.basis.version()) else { return Ok(None) };
+        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
+        if at > state.head || at < state.log_floor || at.0 <= inherited_through {
+            return Ok(None);
+        }
         let log = &self.database.db_log;
+        // A fenced writer can still answer from its committed replay prefix.
+        // Entries below the opened root's replay boundary still need a log read.
+        let offset = at.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
+        if let Some((record, sections)) = offset.and_then(|offset| state.records.get(offset).zip(state.entry_sections.get(offset))) {
+            return rtdb_tx::log_entry::committed_write_admission(record, sections, &receipt.key, log.record_facts());
+        }
         let bytes = match log.records(at..=at).next().await {
             Some(Ok((read, bytes))) if read == at => bytes,
             Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => return Err(Anomaly::from_code(
@@ -81,7 +86,7 @@ impl WriteView<'_> {
             Some(Err(ScanError::Read(error))) => return Err(rtdb_log::segment_log::segment_log_error(error)),
         };
         let entry = log.decode(at, &bytes)?;
-        rtdb_tx::log_entry::committed_write_admission(&entry, &receipt.key, log.record_facts())
+        rtdb_tx::log_entry::committed_write_admission(&entry.record, &entry.sections, &receipt.key, log.record_facts())
     }
 
     /// Resolves the Home log position that the stream maps to the requested version.
