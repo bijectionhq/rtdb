@@ -132,7 +132,7 @@ pub fn encode_trace_response(response: &OtlpExportTraceResponse) -> Vec<u8> {
     response.encode_to_vec()
 }
 
-fn string_attribute(key: &str, value: &str) -> OtlpKeyValue {
+pub(crate) fn string_attribute(key: &str, value: &str) -> OtlpKeyValue {
     OtlpKeyValue { key: key.into(), value: Some(OtlpAnyValue { value: Some(OtlpValue::StringValue(value.into())) }) }
 }
 
@@ -174,7 +174,7 @@ impl TraceRecord {
     /// Encodes `records` as one OTLP/HTTP protobuf `ExportTraceServiceRequest` whose one scope carries every span, in order.
     /// The reservation bounds the request messages and their encoding while both live, then shrinks to the encoded bytes
     /// the payload retains.
-    pub(crate) fn encode_batch(records: &[TraceRecord], service: &str, memory: &Arc<MemoryBudget>) -> Result<TracePayload> {
+    pub(crate) fn encode_batch(records: &[TraceRecord], service: &str, memory: &Arc<MemoryBudget>) -> Result<crate::otlp::Payload> {
         let resource = [
             ("service.name", service),
             ("telemetry.sdk.language", "rust"),
@@ -186,7 +186,7 @@ impl TraceRecord {
         let bytes = resource.iter().try_fold(envelope, |bytes, (key, value)| size(bytes, attribute_bytes(key.len(), value.len())?))?;
         let bytes = records.iter().try_fold(bytes, |bytes, record| size(bytes, record.span_bytes()?))?;
         // The messages and their encoding are each at most `bytes`, and live together until the messages drop.
-        let mut reservation = memory.reserve(bytes.checked_mul(2).ok_or_else(overflow)?)?;
+        let reservation = memory.reserve(bytes.checked_mul(2).ok_or_else(overflow)?)?;
         let request = OtlpExportTraceRequest {
             resource_spans: vec![OtlpResourceSpans {
                 resource: Some(OtlpResource {
@@ -198,10 +198,7 @@ impl TraceRecord {
                 }],
             }],
         };
-        let bytes = request.encode_to_vec();
-        drop(request);
-        if let Some(lease) = Arc::get_mut(&mut reservation) { lease.shrink_to(bytes.capacity())?; }
-        Ok(TracePayload { bytes, _reservation: reservation })
+        crate::otlp::Payload::encode(request, reservation)
     }
     /// An upper bound on this span's message and on its encoding.
     fn span_bytes(&self) -> Result<usize> {
@@ -237,10 +234,6 @@ const MESSAGE_FRAMING: usize = 64;
 fn attribute_bytes(key: usize, value: usize) -> Result<usize> {
     size(size(std::mem::size_of::<OtlpKeyValue>() + std::mem::size_of::<OtlpAnyValue>() + 2 * MESSAGE_FRAMING, key)?, value)
 }
-pub(crate) struct TracePayload { bytes: Vec<u8>, _reservation: Arc<MemoryReservation> }
-impl AsRef<[u8]> for TracePayload { fn as_ref(&self) -> &[u8] { &self.bytes } }
-impl TracePayload { pub(crate) fn into_bytes(self) -> bytes::Bytes { bytes::Bytes::from_owner(self) } }
-
 struct Queue { closed: bool, records: VecDeque<TraceRecord> }
 struct Shared {
     queue: Mutex<Queue>, ready: Notify, capacity: usize, memory: Arc<MemoryBudget>,
@@ -374,7 +367,7 @@ impl crate::metrics::Registry {
         self.register_observed_counters(series, Arc::new(totals), crate::metrics::MetricScope::Process)
     }
 }
-fn nanos(time: WallTime) -> u64 {
+pub(crate) fn nanos(time: WallTime) -> u64 {
     u64::try_from(time.as_micros().max(0)).unwrap_or(0).saturating_mul(1_000)
 }
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }

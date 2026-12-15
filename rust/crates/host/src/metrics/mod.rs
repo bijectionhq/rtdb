@@ -16,7 +16,7 @@ pub(crate) use observed::{ObservedSeries, ObservedTotals};
 pub(crate) use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
-    OtlpScopeSpans, OtlpSpan, OtlpValue, TracePayload, TraceReceiver, TraceRecord, TraceRecorder,
+    OtlpScopeSpans, OtlpSpan, OtlpValue, TraceReceiver, TraceRecord, TraceRecorder,
     TraceStats, decode_trace_request, decode_trace_response, encode_trace_response,
 };
 

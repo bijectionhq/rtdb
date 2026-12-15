@@ -95,16 +95,14 @@ impl ServerDriver {
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
-        let telemetry = rtdb_outbound::binding::bind(
-            rtdb_outbound::binding::ServerTelemetry {
-                otlp: config.tracing.enabled.then(|| rtdb_outbound::binding::ExportEndpoint {
-                    url: config.tracing.endpoint.clone(),
-                    anchors: config.tracing.ca_anchors.clone(),
-                }),
+        let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
+            rtdb_outbound::binding::ExportEndpoint {
+                url: config.tracing.endpoint.clone(),
+                anchors: config.tracing.ca_anchors.clone(),
             },
             &network,
             &memory,
-        )?;
+        ));
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,
             config.cloudwatch.clone(),
@@ -114,7 +112,7 @@ impl ServerDriver {
             Arc::clone(effects.wall()),
             Arc::clone(effects.entropy()),
         ).await?;
-        let tracing = if let Some(export) = telemetry.otlp {
+        let tracing = if let Some(export) = telemetry {
             match export.and_then(|export| crate::tracing::TraceExporter::open(
                 &config.tracing,
                 Arc::clone(&memory),

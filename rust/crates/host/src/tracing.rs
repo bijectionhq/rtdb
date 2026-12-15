@@ -8,7 +8,7 @@ use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, WallClock};
 use crate::metrics::{TraceReceiver, TraceRecord};
-use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
+use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -90,43 +90,17 @@ impl TraceExporter {
     /// Sends `records` as one OTLP request and returns how many of them the endpoint rejected.
     async fn export(&self, records: &[TraceRecord]) -> Result<u64> {
         let payload = TraceRecord::encode_batch(records, &self.service, &self.memory)?.into_bytes();
-        let deadline = self.monotonic.now().saturating_add(Duration::from_secs(10));
-        let work = async {
-            for attempt in 0..5 {
-                let response = self.export.post(payload.clone()).await;
-                let mut delay = Duration::from_millis(1000u64 << attempt);
-                match response {
-                    Ok(response) => {
-                        let status = response.status();
-                        if status.is_success() {
-                            let _reservation = self.memory.reserve(MAX_EXPORT_RESPONSE.get() * 32)?;
-                            let body = response.bytes().await.map_err(|_| unavailable())?;
-                            if body.is_empty() { return Ok(0); }
-                            let response = crate::metrics::decode_trace_response(&body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
-                            let Some(partial) = response.partial_success else { return Ok(0) };
-                            let rejected = u64::try_from(partial.rejected_spans).unwrap_or(0);
-                            if rejected > 0 { ::tracing::warn!("OTLP rejected {rejected} span(s): {}", partial.error_message); }
-                            else if !partial.error_message.is_empty() { ::tracing::warn!("OTLP export warning: {}", partial.error_message); }
-                            return Ok(rejected);
-                        }
-                        if ![429, 502, 503, 504].contains(&status.as_u16()) { return Err(invalid(format!("OTLP endpoint returned HTTP {}", status.as_u16()))); }
-                        if let Some(seconds) = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<u64>().ok()) { delay = Duration::from_secs(seconds); }
-                    }
-                    Err(_) => (),
-                }
-                if attempt == 4 { return Err(unavailable()); }
-                self.monotonic.sleep(delay).await;
-            }
-            Err(unavailable())
-        };
-        tokio::select! {
-            biased;
-            res = work => res,
-            _ = self.monotonic.sleep_until(deadline) => Err(unavailable()),
-        }
+        crate::otlp::send(&self.export, &self.memory, self.monotonic.as_ref(), payload, invalid, decode).await
     }
+}
+fn decode(body: &[u8]) -> Result<u64> {
+    let response = crate::metrics::decode_trace_response(body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
+    let Some(partial) = response.partial_success else { return Ok(0) };
+    let rejected = u64::try_from(partial.rejected_spans).unwrap_or(0);
+    if rejected > 0 { ::tracing::warn!("OTLP rejected {rejected} span(s): {}", partial.error_message); }
+    else if !partial.error_message.is_empty() { ::tracing::warn!("OTLP export warning: {}", partial.error_message); }
+    Ok(rejected)
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::TRACING_EXPORT, message) }
-fn unavailable() -> Anomaly { Anomaly::from_code(crate::errors::UNAVAILABLE, "OTLP endpoint was unavailable before the export deadline") }
 fn size_error() -> Anomaly { invalid("Trace exporter allocation size overflow") }

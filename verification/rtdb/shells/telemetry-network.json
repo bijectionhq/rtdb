@@ -10,16 +10,16 @@
     {
       "paths": ["rust/crates/host/src/runtime.rs"],
       "require": {
-        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = rtdb_outbound::binding::bind\\([\\s\\S]*?otlp: config\\.tracing\\.enabled\\.then\\([\\s\\S]*?if let Some\\(export\\) = telemetry\\.otlp[\\s\\S]*?export\\.and_then\\(\\|export\\| crate::tracing::TraceExporter::open\\("
+        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = config\\.tracing\\.enabled\\.then\\(\\|\\| rtdb_outbound::binding::bind\\([\\s\\S]*?url: config\\.tracing\\.endpoint\\.clone\\(\\)[\\s\\S]*?if let Some\\(export\\) = telemetry[\\s\\S]*?export\\.and_then\\(\\|export\\| crate::tracing::TraceExporter::open\\("
       }
     },
     {
-      "paths": ["rust/crates/host/src/tracing.rs"],
+      "paths": ["rust/crates/host/src/tracing.rs", "rust/crates/host/src/otlp.rs"],
       "forbid": {
         "exporters cannot build transports": "\\b(?:HttpClient|InfrastructureEndpoint|Infrastructure)::new\\("
       },
       "require": {
-        "OTLP uses the same bound port for each retry": "self\\.export\\.post\\(payload\\.clone\\(\\)\\)\\.await"
+        "OTLP uses the same bound port for each retry": "export\\.post\\(payload\\.clone\\(\\)\\)\\.await"
       }
     }
   ]

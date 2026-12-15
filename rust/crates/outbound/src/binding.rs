@@ -20,16 +20,6 @@ pub struct ExportEndpoint {
     pub anchors: Option<TrustAnchors>,
 }
 
-/// Telemetry uses selected by the server role from its deployment snapshot.
-pub struct ServerTelemetry {
-    pub otlp: Option<ExportEndpoint>,
-}
-
-/// Named telemetry projections. A trace binding failure disables that optional exporter.
-pub struct TelemetryPorts {
-    pub otlp: Option<Result<Otlp>>,
-}
-
 /// A process role's closed description of the network uses it requires.
 pub trait Role: sealed::Role {
     type Ports;
@@ -58,15 +48,14 @@ pub fn bind<R: Role>(
     sealed::Role::issue(settings, network, context)
 }
 
-impl Role for ServerTelemetry {
-    type Ports = TelemetryPorts;
+impl Role for ExportEndpoint {
+    type Ports = Otlp;
     type Context = Arc<MemoryBudget>;
 }
 
-impl sealed::Role for ServerTelemetry {
+impl sealed::Role for ExportEndpoint {
     fn issue(self, network: &Arc<dyn Network>, memory: &<Self as Role>::Context) -> Result<<Self as Role>::Ports> {
-        let otlp = self.otlp.map(|endpoint| Export::bind(endpoint, network, memory).map(Otlp));
-        Ok(TelemetryPorts { otlp })
+        Export::bind(self, network, memory).map(Otlp)
     }
 }
 
@@ -132,8 +121,8 @@ mod tests {
             ("https://telemetry.example/v1/traces", OUTBOUND_TLS),
             ("http://169.254.169.254/v2/track", OUTBOUND_EGRESS),
         ] {
-            let endpoint = || ExportEndpoint { url: url.into(), anchors: None };
-            let trace = bind(ServerTelemetry { otlp: Some(endpoint()) }, &network, &memory).unwrap().otlp.unwrap();
+            let endpoint = ExportEndpoint { url: url.into(), anchors: None };
+            let trace = bind(endpoint, &network, &memory);
             assert!(matches!(trace, Err(error) if error.code == code));
         }
     }

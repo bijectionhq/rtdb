@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_outbound::binding::{ExportEndpoint, Otlp, ServerTelemetry, bind};
+use rtdb_outbound::binding::{ExportEndpoint, Otlp, bind};
 use rtdb_host::tracing::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response};
 use rtdb_observe::{TraceValue, Tracer};
 use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
@@ -10,12 +10,10 @@ fn bind_otlp(settings: &TracingSettings, memory: &Arc<MemoryBudget>) -> Otlp {
     let network: Arc<dyn rtdb_net::Network> =
         Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     bind(
-        ServerTelemetry {
-            otlp: Some(ExportEndpoint { url: settings.endpoint.clone(), anchors: settings.ca_anchors.clone() }),
-        },
+        ExportEndpoint { url: settings.endpoint.clone(), anchors: settings.ca_anchors.clone() },
         &network,
         memory,
-    ).unwrap().otlp.unwrap().unwrap()
+    ).unwrap()
 }
 
 async fn capture(response_body: Vec<u8>) -> (std::net::SocketAddr, tokio::task::JoinHandle<OtlpExportTraceRequest>) {
