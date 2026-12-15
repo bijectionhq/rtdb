@@ -360,7 +360,10 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let cell = Cell::new(MEMORY_CELL);
     let operator_root = RootId::try_from("operator".to_owned()).unwrap();
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    GrantRoots::new(media.registers.clone(), cell.clone()).apply(2, RootTransition::Register {
+    // Control's start records the configured policy and terminal revocations in the stream first.
+    let grants = GrantRoots::new(media.registers.clone(), cell.clone());
+    let next = grants.current().await.unwrap().expect("Control installed the grant roots").version() + 1;
+    grants.apply(next, RootTransition::Register {
         id: operator_root.clone(),
         ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
         rule: operator.slot().rule(),
@@ -414,7 +417,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let leaf = Leaf {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
-        root: RootRef::Operator(operator_root), root_version: 2, parent_digest: [0; 32],
+        root: RootRef::Operator(operator_root), root_version: next, parent_digest: [0; 32],
         subject_key: holder, coverage: Coverage::Cell, rights, access: None,
         expires_at: Timestamp(now.as_micros() + 120_000_000),
     };
