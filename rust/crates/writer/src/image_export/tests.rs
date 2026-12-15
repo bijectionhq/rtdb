@@ -97,7 +97,8 @@ async fn an_export_at_a_cut_is_what_a_reader_at_that_cut_sees() {
     assert!(exported.base.units.windows(2).all(|pair| pair[0].name < pair[1].name));
     for unit in &exported.base.units {
         let key = rtdb_blob::key::ObjectKey::new(unit.name.clone()).unwrap();
-        let plain = cell.storage.store().read_source(UnitSource::Unit(&key), None).await.unwrap();
+        let expected = rtdb_store::ExpectedObject { sha256: unit.sealed_digest, length: None };
+        let plain = cell.storage.store().read_object(&key, rtdb_store::ObjectRead::Sealed(&expected)).await.unwrap();
         assert_eq!(unit.bytes.as_slice(), plain.as_ref());
     }
 

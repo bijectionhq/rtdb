@@ -18,7 +18,6 @@
 
 use std::sync::Arc;
 
-use bytes::Bytes;
 use rtdb_fold_persisted::{
     catalog::{PageCache, database_id, roots::{self, Catalogs}},
     durable_roots::{ColdImage, ColdRoot, ImportedRoot},
@@ -26,10 +25,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::RecordLog, replay::{Committed, RootPublished}};
-use rtdb_unit_store::{
-    publication::{UploadTag, WriterEpoch},
-    unit_name::UnitName,
-};
+use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
     coord::{Lsn as RootLsn, Version},
     error::{Anomaly, IncorrectKind, Kind, Result},
@@ -70,17 +66,9 @@ impl WriterCore {
 
         // Stage the base closure under the inherited lineage, as the source's own pages and files.
         // Its own memory key home seals the staged copy, so no staging keyring reaches this Cell's key home.
-        let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await?;
-        let staged = rtdb_unit_store::memory::units_of(&rtdb_blob::memory::MemoryBlobStore::new("recovery-image"), keyrings)
-            .confined_to(self.options.units.lineage());
-        let (keys, staging) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
-        for unit in &base.units {
-            let name = UnitName::new(rtdb_blob::key::ObjectKey::new(unit.name.as_str())?)?;
-            staging.put_unit(&name, &rtdb_layout::FIXED, Bytes::copy_from_slice(&unit.bytes)).await?;
-        }
-        keys.publish().await?;
+        let staged = rtdb_unit_store::memory::stage_recovery_image(image, self.options.units.lineage()).await?;
         let catalogs = Catalogs {
-            store: staged.store(),
+            store: staged,
             cache: PageCache::new(Arc::clone(&self.catalogs.memory)),
             ..self.catalogs.clone()
         };

@@ -45,7 +45,7 @@ use super::{
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v2";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v3";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -55,6 +55,8 @@ type Cbor = Encoder<Vec<u8>>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageUnit {
     pub name: String,
+    /// Digest of the source unit's stored ciphertext, paired with the plaintext opened from that ciphertext.
+    pub sealed_digest: [u8; 32],
     pub bytes: Zeroizing<Vec<u8>>,
 }
 
@@ -234,7 +236,7 @@ impl ImageBase {
         }
         out.bytes(&self.catalog_root)?.bytes(&self.root_publish)?.array(self.units.len() as u64)?;
         for unit in &self.units {
-            out.array(2)?.str(&unit.name)?.bytes(&unit.bytes)?;
+            out.array(3)?.str(&unit.name)?.bytes(&unit.sealed_digest)?.bytes(&unit.bytes)?;
         }
         write_birth(out, &self.birth)?;
         write_founder(out, self.founder)
@@ -252,9 +254,10 @@ impl ImageBase {
             catalog_root: fixed(input)?,
             root_publish: input.bytes().ok()?.to_vec(),
             units: list(input, |input| {
-                array(input, 2)?;
+                array(input, 3)?;
                 Some(ImageUnit {
                     name: input.str().ok()?.to_owned(),
+                    sealed_digest: fixed(input)?,
                     bytes: Zeroizing::new(input.bytes().ok()?.to_vec()),
                 })
             })?,

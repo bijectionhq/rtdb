@@ -215,10 +215,17 @@ pub trait RecoveryCopies: Send + Sync {
     async fn retire(&self, key: &ObjectKey) -> Result<()>;
 }
 
+/// The source seal authenticated by the recovery image and the replacement memory seal written for that same unit.
+pub(super) struct RecoveryDigest {
+    pub(super) source: [u8; 32],
+    pub(super) staged: [u8; 32],
+}
+
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<ProviderBackend>,
     recovery_history: Option<Arc<dyn RecoveryCopies>>,
+    recovery_digests: Option<Arc<HashMap<ObjectKey, RecoveryDigest>>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     fork_staging: Option<WritingForkStaging>,
@@ -254,6 +261,7 @@ impl UnitStore {
             Ok(Self {
                 inner: backend,
                 recovery_history: None,
+                recovery_digests: None,
                 keys,
                 sealing: None,
                 fork_staging: None,
@@ -273,6 +281,18 @@ impl UnitStore {
 
     pub fn has_recovery_history(&self) -> bool {
         self.recovery_history.is_some()
+    }
+
+    pub(super) fn with_recovery_digests(self, digests: HashMap<ObjectKey, RecoveryDigest>) -> Self {
+        Self { recovery_digests: Some(Arc::new(digests)), ..self }
+    }
+
+    /// Opens a source unit for certification and records the digest of the same provider ciphertext.
+    pub async fn read_for_recovery(&self, name: &UnitName) -> Result<(Bytes, [u8; 32])> {
+        let key = name.key();
+        let sealed = self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await?;
+        let plaintext = self.open_sealed(key, &sealed).await?;
+        Ok((plaintext, sha256(&sealed)))
     }
 
     /// Sends the original stored bytes of an immutable object in a checked recovery image.
@@ -824,6 +844,15 @@ impl UnitStore {
         if PageView::parse(key)?.is_some() {
             return Err(Error::Unsupported("A page view has no sealed representation".into()));
         }
+        let staged;
+        let expected = if let Some(digests) = &self.recovery_digests {
+            let digest = digests.get(key).filter(|digest| digest.source == expected.sha256)
+                .ok_or_else(|| digest_mismatch(key))?;
+            staged = ExpectedObject { sha256: digest.staged, ..*expected };
+            &staged
+        } else {
+            expected
+        };
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
             return Ok(plaintext);
         }

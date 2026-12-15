@@ -30,8 +30,8 @@ fn base() -> ImageBase {
         retired_effects: vec![[1; 32], [7; 32]],
         catalog_root: [3; 32],
         units: vec![
-            ImageUnit { name: "catalog/root".into(), bytes: Zeroizing::new(b"root".to_vec()) },
-            ImageUnit { name: "data/0001".into(), bytes: Zeroizing::new(b"rows".to_vec()) },
+            ImageUnit { name: "catalog/root".into(), sealed_digest: [1; 32], bytes: Zeroizing::new(b"root".to_vec()) },
+            ImageUnit { name: "data/0001".into(), sealed_digest: [2; 32], bytes: Zeroizing::new(b"rows".to_vec()) },
         ],
         root_publish: b"publish".to_vec(),
         birth: birth(),

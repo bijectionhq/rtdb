@@ -9,7 +9,7 @@
 //! A cut the keepers have not committed, or whose records above the root are no longer retained, is refused.
 //! The record at the cut must carry the writer epoch the cut names, so a cut is never certified under another tenure.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, Versioned};
@@ -20,7 +20,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
-use rtdb_unit_store::page_view::UnitSource;
+use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
     coord::{Cut, TimedCut, WriterEpoch},
     error::{Anomaly, Result},
@@ -180,12 +180,13 @@ impl DatabaseOpener {
                 keys.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
             }
         }
-        let mut units = BTreeMap::new();
+        let mut units = Vec::with_capacity(keys.len());
         for key in keys {
-            let bytes = store.read_source(UnitSource::Unit(&key), None).await?;
-            units.insert(key.as_str().to_owned(), Zeroizing::new(bytes.to_vec()));
+            let name = key.as_str().to_owned();
+            let (bytes, sealed_digest) = store.read_for_recovery(&UnitName::new(key)?).await?;
+            units.push(ImageUnit { name, sealed_digest, bytes: Zeroizing::new(bytes.to_vec()) });
         }
-        Ok(units.into_iter().map(|(name, bytes)| ImageUnit { name, bytes }).collect())
+        Ok(units)
     }
 }
 

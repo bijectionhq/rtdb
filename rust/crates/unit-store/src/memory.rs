@@ -3,21 +3,21 @@
 //! [`units`] and [`units_of`] open a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], so every unit is
 //! sealed on memory media as on any provider; [`publisher`] is a writer sealing under a publication keyring.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
 use rtdb_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
-use rtdb_keys::names::LineageId;
+use rtdb_keys::{family_head::recovery::image::CertifiedImage, names::LineageId};
 
 use crate::{
     StoredUnit,
     keyrings::UnitKeyrings,
     publication::{UploadTag, WriterEpoch},
     unit_name::UnitName,
-    unit_store::{PlaintextTier, UnitStore},
+    unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
 };
 
 /// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
@@ -29,6 +29,24 @@ pub fn units() -> UnitStore {
 pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
     let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
     UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
+}
+
+/// Stages an authenticated source image on its own memory leaf using temporary keys.
+/// Source sealed references are translated only on this reader, against the digests the image certifies.
+pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
+    let source = image.database();
+    let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await?;
+    let staged = units_of(&MemoryBlobStore::new("recovery-image"), keyrings).confined_to(lineage);
+    let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
+    let mut digests = HashMap::with_capacity(image.base().units.len());
+    for unit in &image.base().units {
+        let key = ObjectKey::new(unit.name.as_str())?;
+        let name = UnitName::new(key.clone())?;
+        let stored = writer.put_unit(&name, &rtdb_layout::FIXED, Bytes::copy_from_slice(&unit.bytes)).await?;
+        digests.insert(key, RecoveryDigest { source: unit.sealed_digest, staged: stored.sha256 });
+    }
+    keys.publish().await?;
+    Ok(Arc::new(staged.units().clone().with_recovery_digests(digests)))
 }
 
 /// The fork family every [`writer`] seals under.
@@ -117,6 +135,29 @@ mod tests {
         let stored = put(&store, &key, &FIXED, bytes.clone()).await.unwrap();
         assert_eq!(stored.sealed.unwrap().pages, 1);
         assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn recovery_reads_require_both_the_certified_source_seal_and_the_staged_seal() {
+        use rtdb_blob::error::Error;
+        use rtdb_store::ExpectedObject;
+
+        let store = writer();
+        let key = ObjectKey::new("catalog/recovery/sketch").unwrap();
+        let plaintext = Bytes::from_static(b"sketch page");
+        let staged = put(&store, &key, &FIXED, plaintext.clone()).await.unwrap();
+        let source = ExpectedObject { sha256: [7; 32], length: Some(staged.length) };
+        let reader = store.as_ref().clone().with_recovery_digests(HashMap::from([
+            (key.clone(), RecoveryDigest { source: source.sha256, staged: staged.sha256 }),
+        ]));
+        assert_eq!(reader.read_object(&key, ObjectRead::Sealed(&source)).await.unwrap(), plaintext);
+        let unknown = ExpectedObject { sha256: staged.sha256, ..source };
+        assert!(matches!(reader.read_object(&key, ObjectRead::Sealed(&unknown)).await, Err(Error::CorruptUnit { .. })));
+
+        let conflicting = store.as_ref().clone().with_recovery_digests(HashMap::from([
+            (key.clone(), RecoveryDigest { source: source.sha256, staged: [0; 32] }),
+        ]));
+        assert!(matches!(conflicting.read_object(&key, ObjectRead::Sealed(&source)).await, Err(Error::CorruptUnit { .. })));
     }
 
     #[tokio::test]
