@@ -404,7 +404,10 @@ async fn a_read_of_a_long_history_prunes_the_files_of_versions_superseded_before
             assert_eq!(fixture.rows(&sql, vec![]).await, [vec![Value::I64(week)]], "{sql}");
         }
         let counters = fixture.counters(&format!("SELECT n FROM prices FOR VALID_TIME AS OF {instant}"), vec![]).await;
-        assert!(counters["scan_files_used"] <= 3 && counters["scan_files_pruned"] >= tries - 3, "week {week} of {tries} files: {counters:?}");
+        // The catalog rounds valid-time bounds outwards over several weekly files.
+        let files_per_grain = (rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS + WEEK - 1) / WEEK + 1;
+        assert!(counters["scan_files_used"] <= files_per_grain && counters["scan_files_pruned"] >= tries - files_per_grain,
+            "week {week} of {tries} files: {counters:?}");
     }
     assert_eq!(fixture.rows("SELECT COUNT(*) FROM prices FOR ALL VALID_TIME", vec![]).await, [vec![Value::I64(WEEKS)]]);
     fixture.close().await;
