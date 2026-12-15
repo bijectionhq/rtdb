@@ -78,11 +78,11 @@ mod tests {
         let mut roots = RootCertStore::empty();
         roots.add(ca_cert.der().clone()).unwrap();
         let roots = Arc::new(roots);
-        let verifier = WebPkiClientVerifier::builder(Arc::clone(&roots))
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider))
             .build()
             .unwrap();
 
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let server_cfg = ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions()
             .unwrap()
