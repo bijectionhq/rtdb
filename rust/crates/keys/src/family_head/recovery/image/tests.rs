@@ -1,0 +1,176 @@
+use super::*;
+use crate::family_head::recovery::{Generation, RegionalKey};
+
+const DATABASE: Uuid = Uuid::from_u128(1);
+
+fn bucket() -> Bucket {
+    Bucket {
+        domain: "test".into(),
+        database: DATABASE,
+        founder: Uuid::from_u128(2),
+        class: "small".into(),
+        epoch: NonZeroU64::MIN,
+        start: Timestamp(10),
+        expires_at: Timestamp(40),
+        regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey {
+            region: region.into(),
+            generation: Generation { database: DATABASE, number },
+        }),
+        escrow: Generation { database: DATABASE, number: 3 },
+    }
+}
+
+fn base() -> ImageBase {
+    ImageBase {
+        database: DATABASE,
+        position: 4,
+        cut: TimedCut { basis: Cut::new(*DATABASE.as_bytes(), 9), system_time: Timestamp(12) },
+        issuer_marks: vec![IssuerMark { issuer: Uuid::from_u128(5), position: 2, chain: [5; 32] }],
+        retired_effects: vec![[1; 32], [7; 32]],
+        catalog_root: [3; 32],
+        units: vec![
+            ImageUnit { name: "catalog/root".into(), bytes: Zeroizing::new(b"root".to_vec()) },
+            ImageUnit { name: "data/0001".into(), bytes: Zeroizing::new(b"rows".to_vec()) },
+        ],
+    }
+}
+
+fn record(position: u64, version: u64, time: i64) -> ImageRecord {
+    ImageRecord { position, version, system_time: Timestamp(time), batch: Zeroizing::new(vec![position as u8; 3]) }
+}
+
+fn suffix(records: Vec<ImageRecord>) -> ImageSuffix {
+    ImageSuffix { database: DATABASE, records }
+}
+
+fn entry(locator: &str, first: u64, last: u64, plain: &[u8]) -> Object {
+    Object {
+        locator: locator.into(),
+        sha256: Sha256::digest(plain).into(),
+        size: NonZeroU64::new(plain.len() as u64).unwrap(),
+        first,
+        last,
+    }
+}
+
+fn certified_cut(position: u64, time: i64) -> DatabaseCut {
+    DatabaseCut {
+        bucket: bucket(),
+        writer_epoch: NonZeroU64::MIN,
+        covered_position: position,
+        covered_time: Timestamp(time),
+        certificate_locator: "recovery/cell/scope/certificate".into(),
+        certificate_digest: [9; 32],
+    }
+}
+
+#[test]
+fn the_image_objects_round_trip_exactly_and_refuse_trailing_or_foreign_bytes() {
+    let base = base();
+    let encoded = base.encode().unwrap();
+    assert_eq!(ImageBase::decode(&encoded).unwrap(), base);
+    let mut trailing = encoded.to_vec();
+    trailing.push(0);
+    assert!(ImageBase::decode(&trailing).is_err());
+
+    let extent = suffix(vec![record(5, 10, 13), record(6, 11, 13)]);
+    let encoded = extent.encode().unwrap();
+    assert_eq!(ImageSuffix::decode(&encoded).unwrap(), extent);
+    assert!(ImageBase::decode(&encoded).is_err(), "a suffix never decodes as a base");
+    assert!(suffix(Vec::new()).encode().is_err());
+
+    let mut unordered = base.clone();
+    unordered.units.reverse();
+    assert!(unordered.encode().is_err());
+    let mut foreign = base;
+    foreign.cut.basis = Cut::new([8; 16], 9);
+    assert!(foreign.encode().is_err());
+}
+
+#[tokio::test]
+async fn the_builder_opens_the_exact_certified_cut_from_the_base_and_contiguous_suffix() {
+    let base_bytes = base().encode().unwrap();
+    let extent = suffix(vec![record(5, 10, 13), record(6, 11, 14)]);
+    let suffix_bytes = extent.encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let suffix_entry = entry("recovery/cell/scope/suffix-5", 5, 6, &suffix_bytes);
+
+    let image = CertifiedImageBuilder
+        .build(&bucket(), &base_entry, std::slice::from_ref(&suffix_entry), vec![base_bytes.clone(), suffix_bytes.clone()])
+        .await
+        .unwrap();
+    assert_eq!(image.cut(), (Lsn(6), TimedCut { basis: Cut::new(*DATABASE.as_bytes(), 11), system_time: Timestamp(14) }));
+    assert_eq!(image.base_issuer_marks(), base().issuer_marks.as_slice());
+    assert!(image.certified_basis_covers_retirement([7; 32]).unwrap());
+    assert!(!image.certified_basis_covers_retirement([8; 32]).unwrap());
+    assert!(image.check_certified(&certified_cut(6, 14)).is_ok());
+}
+
+#[tokio::test]
+async fn an_image_that_disagrees_with_its_certificate_is_refused() {
+    let base_bytes = base().encode().unwrap();
+    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let build = |base_entry: Object, suffix_entry: Object, objects: Vec<Zeroizing<Vec<u8>>>, bucket: Bucket| async move {
+        CertifiedImageBuilder.build(&bucket, &base_entry, std::slice::from_ref(&suffix_entry), objects).await
+    };
+    let objects = || vec![base_bytes.clone(), suffix_bytes.clone()];
+
+    let wrong_extent = entry("recovery/cell/scope/suffix-5", 5, 7, &suffix_bytes);
+    assert!(build(base_entry.clone(), wrong_extent, objects(), bucket()).await.is_err());
+
+    let shifted_base = entry("recovery/cell/scope/base", 3, 3, &base_bytes);
+    let suffix_entry = entry("recovery/cell/scope/suffix-5", 5, 6, &suffix_bytes);
+    assert!(build(shifted_base, suffix_entry.clone(), objects(), bucket()).await.is_err());
+
+    let mut other = bucket();
+    other.database = Uuid::from_u128(99);
+    assert!(build(base_entry.clone(), suffix_entry.clone(), objects(), other).await.is_err());
+
+    let gap = suffix(vec![record(6, 10, 13)]).encode().unwrap();
+    let gap_entry = entry("recovery/cell/scope/suffix-6", 6, 6, &gap);
+    assert!(build(base_entry.clone(), gap_entry, vec![base_bytes.clone(), gap], bucket()).await.is_err());
+
+    let rewound = suffix(vec![record(5, 9, 13)]).encode().unwrap();
+    let rewound_entry = entry("recovery/cell/scope/suffix-5", 5, 5, &rewound);
+    assert!(build(base_entry.clone(), rewound_entry, vec![base_bytes.clone(), rewound], bucket()).await.is_err());
+
+    assert!(build(base_entry.clone(), suffix_entry.clone(), vec![base_bytes.clone()], bucket()).await.is_err());
+
+    let image = build(base_entry, suffix_entry, objects(), bucket()).await.unwrap();
+    assert!(image.check_certified(&certified_cut(5, 14)).is_err(), "a different covered position");
+    assert!(image.check_certified(&certified_cut(6, 13)).is_err(), "a different covered time");
+    let mut foreign = certified_cut(6, 14);
+    foreign.bucket.database = Uuid::from_u128(99);
+    assert!(image.check_certified(&foreign).is_err(), "a different database");
+}
+
+#[tokio::test]
+async fn closures_apply_only_in_advancing_issuer_order_above_the_base_marks() {
+    let base_bytes = base().encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
+    let issuer = Uuid::from_u128(5);
+    assert!(image.apply_closure(issuer, 2, b"replayed").is_err());
+    image.apply_closure(issuer, 3, b"erase").unwrap();
+    assert!(image.apply_closure(issuer, 3, b"erase").is_err());
+    image.apply_closure(Uuid::from_u128(6), 1, b"first").unwrap();
+    assert!(image.apply_closure(Uuid::nil(), 1, b"nil").is_err());
+    assert_eq!(image.closures().iter().map(|closure| (closure.issuer, closure.position)).collect::<Vec<_>>(),
+        vec![(issuer, 3), (Uuid::from_u128(6), 1)]);
+}
+
+#[test]
+fn every_shipment_attempt_has_its_own_scope_under_the_cell_prefix() {
+    let attempt = Uuid::from_u128(7);
+    let layout = ImageLayout::new("recovery/cell/source", DATABASE, 6, attempt).unwrap();
+    let certificate = layout.certificate();
+    let (scope, name) = certificate.rsplit_once('/').unwrap();
+    assert_eq!(name, "certificate");
+    assert!(scope.starts_with("recovery/cell/source/"));
+    assert!(layout.base().starts_with(scope) && layout.suffix(5).starts_with(scope));
+    let other = ImageLayout::new("recovery/cell/source", DATABASE, 6, Uuid::from_u128(8)).unwrap();
+    assert_ne!(other.certificate(), certificate);
+    assert!(ImageLayout::new("recovery/cell/source/", DATABASE, 6, attempt).is_err());
+    assert!(ImageLayout::new("recovery/cell/source", DATABASE, 6, Uuid::nil()).is_err());
+}

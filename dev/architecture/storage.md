@@ -190,6 +190,8 @@ Deploy selects the explicit disabled state pending the qualified witness, concre
 The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
+The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut, issuer marks and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
+`prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.
 Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.

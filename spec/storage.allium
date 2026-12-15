@@ -199,6 +199,12 @@ entity PublicationReceipt {
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
+-- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
+-- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects.
+-- Each suffix object holds the committed batches of a contiguous keeper position range above the base, each with its logical version and system time.
+-- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
+-- The image's keeper position and logical cut after the suffix must equal the certified database cut.
+-- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
 -- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and every exact sealed database certificate digest.
 -- The coverage journal commits the manifest link only after both regions return every sealed certificate and covered object byte-for-byte.

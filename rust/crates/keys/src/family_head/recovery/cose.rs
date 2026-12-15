@@ -152,7 +152,7 @@ fn decode_object(input: &mut Decoder<'_>) -> Option<Object> {
     })
 }
 
-fn decode_mark(input: &mut Decoder<'_>) -> Option<IssuerMark> {
+pub(super) fn decode_mark(input: &mut Decoder<'_>) -> Option<IssuerMark> {
     array(input, 3)?;
     Some(IssuerMark {
         issuer: uuid(input)?,
@@ -219,11 +219,11 @@ impl Signable for BirthBinding {
     }
 }
 
-fn array(input: &mut Decoder<'_>, fields: u64) -> Option<()> {
+pub(super) fn array(input: &mut Decoder<'_>, fields: u64) -> Option<()> {
     (input.array().ok()? == Some(fields)).then_some(())
 }
 
-fn list<T>(input: &mut Decoder<'_>, read: fn(&mut Decoder<'_>) -> Option<T>) -> Option<Vec<T>> {
+pub(super) fn list<T>(input: &mut Decoder<'_>, read: fn(&mut Decoder<'_>) -> Option<T>) -> Option<Vec<T>> {
     let count = input.array().ok()??;
     let mut list = Vec::new();
     for _ in 0..count {
@@ -232,14 +232,14 @@ fn list<T>(input: &mut Decoder<'_>, read: fn(&mut Decoder<'_>) -> Option<T>) -> 
     Some(list)
 }
 
-fn uuid(input: &mut Decoder<'_>) -> Option<Uuid> {
+pub(super) fn uuid(input: &mut Decoder<'_>) -> Option<Uuid> {
     Some(Uuid::from_bytes(fixed(input)?))
 }
 
-fn nonzero(input: &mut Decoder<'_>) -> Option<NonZeroU64> {
+pub(super) fn nonzero(input: &mut Decoder<'_>) -> Option<NonZeroU64> {
     NonZeroU64::new(input.u64().ok()?)
 }
 
-fn fixed<const N: usize>(input: &mut Decoder<'_>) -> Option<[u8; N]> {
+pub(super) fn fixed<const N: usize>(input: &mut Decoder<'_>) -> Option<[u8; N]> {
     input.bytes().ok()?.try_into().ok()
 }

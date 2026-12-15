@@ -18,6 +18,7 @@ use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyW
 
 pub mod membership;
 pub mod cell;
+pub mod image;
 mod cose;
 
 const BUCKET: &str = "rtdb.recovery-bucket/v2";

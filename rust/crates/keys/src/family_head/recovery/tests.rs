@@ -684,3 +684,43 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
     assert_eq!(manifest.databases, [a, b]);
     assert_eq!(journal.published.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_stale_cell_certificate_is_refused_for_recovery() {
+    use cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, verify_cell_cut, verify_latest_cell_cut};
+
+    let bucket = bucket();
+    let manifest = CellManifest {
+        cell: "source".into(),
+        source_region: "east".into(),
+        partner_region: "west".into(),
+        prefix: "recovery/east/7".into(),
+        barrier: NonZeroU64::new(7).unwrap(),
+        databases: vec![DatabaseCut {
+            bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_time: Timestamp(19),
+            certificate_locator: "recovery/east/7/1/certificate".into(), certificate_digest: [7; 32],
+        }],
+    };
+    let digest = manifest.digest().unwrap();
+    let before = IssuerMark { issuer: Uuid::from_u128(41), position: 1, chain: [1; 32] };
+    let head = ClosureLink { before, position: 2, effect: digest }.after().unwrap();
+    let certificate = CellCertificate { manifest, before, successors: Vec::new() };
+    let view = |now: i64, floor: u64, latest: [u8; 32]| CellRecoveryView {
+        cell: "source".into(),
+        head,
+        now: Timestamp(now),
+        latest: Some(latest),
+        live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: floor }],
+        fence: None,
+    };
+
+    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, digest)).is_ok());
+    let expired = verify_cell_cut(&certificate, "source", &view(40, 7, digest)).err().unwrap();
+    assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)), "the certified bucket expired");
+    let retired = verify_cell_cut(&certificate, "source", &view(25, 8, digest)).err().unwrap();
+    assert!(retired.is(&Kind::NotFound(NotFoundKind::CutRetired)), "the cut fell below the signed floor");
+    assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, [9; 32])).is_err(), "a later publication superseded it");
+    let advanced = IssuerMark { position: 3, ..head };
+    assert!(verify_cell_cut(&certificate, "source", &CellRecoveryView { head: advanced, ..view(25, 7, digest) }).is_err(),
+        "the witness moved past the certificate without its successor links");
+}
