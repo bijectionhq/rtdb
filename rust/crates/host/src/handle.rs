@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use rtdb_cell::agent::Agent;
 use rtdb_cell::agent::residency::{InUse, WakeKind};
-use rtdb_cell::peer::{Verdict, catalog_name};
+use rtdb_cell::databases::catalog_name;
+use rtdb_cell::peer::Verdict;
 use rtdb_cell_records::records::{NameRecord, ServingScope};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};

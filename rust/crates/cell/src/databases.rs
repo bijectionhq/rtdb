@@ -20,6 +20,9 @@ use rtdb_domain::{names::NodeId};
 
 use rtdb_value::coord::DatabaseId;
 
+/// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
+pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
+
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait WriterDatabases: Send + Sync {

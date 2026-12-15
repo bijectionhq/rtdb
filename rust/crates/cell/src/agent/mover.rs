@@ -6,8 +6,9 @@ use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::Wa
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
+use crate::databases::catalog_name;
 use crate::lifecycle::dispatch_unavailable;
-use crate::peer::{self, Answer, Dialer, NodeRef, Request, Verdict};
+use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 
 use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
@@ -60,7 +61,7 @@ impl Mover {
             None => rtdb_writer::adapter_submit::not_seat(),
         };
         let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake.unwrap_or(WakeKind::Demand))?.map(|hold| AdapterWriter::Local {
-            catalog: peer::catalog_name(db_id),
+            catalog: catalog_name(db_id),
             hold,
         }));
         if let Some(target) = local()? { return Ok(target); }
@@ -75,7 +76,7 @@ impl Mover {
         let (verdict, hold) = self.residency.wake_until(db_id, wake, budget).await?;
         match verdict {
             Verdict::Accept { .. } => Ok(AdapterWriter::Local {
-                catalog: peer::catalog_name(db_id),
+                catalog: catalog_name(db_id),
                 hold: hold.ok_or_else(unavailable)?,
             }),
             Verdict::Redirect { to: Some(NodeRef { node, .. }) } => {

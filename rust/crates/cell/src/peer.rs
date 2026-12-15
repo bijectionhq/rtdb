@@ -51,9 +51,6 @@ struct AdapterOpen {
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::DatabaseId;
 
-/// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
-pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
-
 /// Parses a catalog name back into a database id.
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
     uuid::Uuid::try_parse(text).map(DatabaseId::from)
