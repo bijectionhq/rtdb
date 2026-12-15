@@ -57,6 +57,7 @@ use crate::protocol::{
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
+use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use rtdb_effects::{Monotonic, WallClock};
@@ -189,7 +190,7 @@ enum Placed<C = WriteCall> {
     /// On this node's catalog attachment, bound to the call.
     Here(C, Held),
     /// On the writer's node, over the peer relay.
-    Peer(rtdb_net::NetStream),
+    Peer(CellChannel),
 }
 
 fn pre(error: Anomaly) -> Status {
@@ -218,27 +219,53 @@ async fn next<T>(
 /// batch only while the batch's release lasts, checked as the response body pulls it into the stream. A control frame
 /// that carries an answer is refused, since only a release lets one in.
 fn released_feed(
-    mut feed: BoxStream<'static, Result<FeedFrame, Status>>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    mut feed: Replies<FeedFrame>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, routed: bool,
 ) -> BoxStream<'static, Result<proto::ChangesReply, Status>> {
     Box::pin(async_stream::try_stream! {
         while let Some(frame) = feed.next().await {
             match frame? {
-                FeedFrame::Control(reply) => {
+                FeedFrame::Control(mut reply) => {
                     if crate::protocol::change_feed::answers(&reply) {
                         Err(internal_status("A change feed answer reached its stream without a release", RefusalEffect::NotApplied))?;
+                    }
+                    if routed {
+                        let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
+                        reply.answer_deadline_nanos = Some(window.wire_nanos().ok_or_else(relay_read_deadline)?);
                     }
                     yield reply;
                 }
                 FeedFrame::Released(replies, release) => {
                     let mut frames = ReleasedFrames::release(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
                         .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                    let deadline = if routed { Some(frames.wire_nanos().ok_or_else(relay_read_deadline)?) } else { None };
                     while let Some(reply) = frames.next_frame() {
-                        yield reply.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                        let mut reply = reply.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                        reply.answer_deadline_nanos = deadline;
+                        yield reply;
                     }
                 }
             }
         }
     })
+}
+
+/// Each hop spends a fresh proof from the same authenticated channel for each received frame.
+/// A feed may outlive any one batch, so its deadline travels on the frame itself.
+pub(crate) fn relayed_feed(
+    mut replies: Replies<proto::ChangesReply>, session: RelaySession,
+    monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, routed: bool,
+) -> Replies<proto::ChangesReply> {
+    let (ticks, clock) = (Arc::clone(&monotonic), Arc::clone(&wall));
+    let feed = async_stream::try_stream! {
+        while let Some(reply) = replies.next().await {
+            let mut reply = reply?;
+            let until = reply.answer_deadline_nanos.take().ok_or_else(relay_read_deadline)?;
+            let release = AnswerRelease::relayed(session.answer(), until, ticks.now(), clock.now())
+                .ok_or_else(relay_read_deadline)?;
+            yield FeedFrame::Released(vec![reply], release);
+        }
+    };
+    released_feed(Box::pin(feed), monotonic, wall, routed)
 }
 
 /// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
@@ -337,11 +364,11 @@ fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: 
 }
 
 /// Opens a data client over the peer relay to the writer's node.
-async fn relay_to_peer(peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
+async fn relay_to_peer(peer: CellChannel) -> Result<DataClient<Channel>, Status> {
     use hyper_util::rt::TokioIo;
     use tonic::transport::Endpoint;
 
-    let connector = std::sync::Mutex::new(Some(peer));
+    let connector = std::sync::Mutex::new(Some(peer.into_stream()));
     let channel = Endpoint::from_static("http://data-relay")
         .connect_with_connector(tower::service_fn(move |_| {
             let peer = connector.lock().expect("relay connector lock").take();
@@ -414,6 +441,33 @@ fn relayed_reply<T>(
     effect: RefusalEffect,
 ) -> Result<Response<T>, Status> {
     reply?.map_err(|error| status_from_external(error, effect))
+}
+
+pub(crate) fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
+    let values = metadata.get_all(GATEWAY_ANSWER_DEADLINE_HEADER);
+    let mut values = values.iter();
+    let value = values.next()?.to_str().ok()?.parse().ok()?;
+    values.next().is_none().then_some(value)
+}
+
+/// One authenticated answer and the most it may announce to the next hop.
+pub(crate) struct RelayAnswer {
+    release: AnswerRelease,
+    cutoff: DeliveryCutoff,
+}
+
+impl RelayAnswer {
+    pub(crate) fn new(
+        peer: &RelaySession, until: u64, monotonic: &Arc<dyn Monotonic>, wall: &Arc<dyn WallClock>,
+    ) -> Option<Self> {
+        let release = AnswerRelease::relayed(peer.answer(), until, monotonic.now(), wall.now())?;
+        let cutoff = DeliveryCutoff::answer_window(Arc::clone(monotonic), Arc::clone(wall)).bounded_by(&release)?;
+        Some(Self { release, cutoff })
+    }
+
+    pub(crate) fn admit(self, egress: &StreamEgress) -> Option<u64> {
+        egress.admit_relay(self.release, self.cutoff).ok()?.wire_nanos()
+    }
 }
 
 fn relay_read_deadline() -> Status {
@@ -591,17 +645,20 @@ impl DataService {
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
+                let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
                 let mut reply = relay_unary(Verb::PlaceCensus, &admitted, peer, &metadata, body, |mut client, mut request| async move {
                     request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     client.place_census(request).await
                 }).await?;
                 observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
-                let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
-                let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
-                    .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
-                    .ok_or_else(relay_read_deadline)?;
-                egress.restrict(serving_deadline).map_err(|_| relay_read_deadline())?;
-                if !admitted.routed_delivery() { reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER); }
+                let until = answer_deadline(reply.metadata()).ok_or_else(relay_read_deadline)?;
+                let until = RelayAnswer::new(&session, until, &self.0.monotonic, &self.0.wall)
+                    .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
+                reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+                if admitted.routed_delivery() {
+                    let wire = until.to_string().parse().map_err(|_| relay_read_deadline())?;
+                    reply.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
+                }
                 return Ok(reply);
             }
         };
@@ -636,7 +693,8 @@ impl DataService {
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
-                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)).ok_or_else(relay_read_deadline)?;
+                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+                .and_then(|cutoff| cutoff.bounded_by(&authority)).ok_or_else(relay_read_deadline)?;
             let wire = cutoff.wire_nanos().ok_or_else(relay_read_deadline)?.to_string().parse().map_err(|_| relay_read_deadline())?;
             reply.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
             Some(cutoff)
@@ -1029,7 +1087,7 @@ impl DataService {
             let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
             let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
             let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
-                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
+                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), admitted.routed_delivery());
             let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
                 while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                     let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
@@ -1059,7 +1117,7 @@ impl DataService {
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
         let mut replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
+            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), admitted.routed_delivery());
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
@@ -1074,9 +1132,10 @@ impl DataService {
 
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
     async fn relay_changes(
-        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: proto::ChangesCommand,
+        &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: proto::ChangesCommand,
         mut commands: Streaming<proto::ChangesCommand>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
+        let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
         let effect = relay_effect(Verb::Changes);
         let rest = async_stream::stream! {
@@ -1085,19 +1144,25 @@ impl DataService {
             }
         };
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
-        let replies = relayed_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), effect).await, effect)?;
-        let replies: Replies<proto::ChangesReply> = Box::pin(replies.into_inner().map(move |reply| {
-            let _admitted = &admitted;
-            reply.map_err(|error| status_from_external(error, effect))
-        }));
-        Ok(Response::new(replies))
+        let mut request = relayed(&metadata, forwarded);
+        request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+        let mut replies = relayed_reply(run(&admitted, client.changes(request), effect).await, effect)?.into_inner();
+        let routed = admitted.routed_delivery();
+        let replies = async_stream::try_stream! {
+            while let Some(reply) = next(&admitted, &mut replies, effect).await? {
+                yield reply;
+            }
+        };
+        Ok(Response::new(relayed_feed(Box::pin(replies), session,
+            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed)))
     }
 
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
     async fn relay_read(
-        &self, admitted: Admitted, egress: &StreamEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
+        &self, admitted: Admitted, egress: &StreamEgress, peer: CellChannel, metadata: MetadataMap,
         body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        let session = peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
         let mut request = relayed(&metadata, body);
         if let Some(CertifiedCut { basis, covering_seal }) = index {
@@ -1109,13 +1174,13 @@ impl DataService {
         request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let replies = run(&admitted, client.read(request), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
-        let wire_deadline = replies.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).cloned();
-        if let Some(value) = &wire_deadline {
-            let cutoff = value.to_str().ok().and_then(|value| value.parse().ok())
-                .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
-                .ok_or_else(relay_read_deadline)?;
-            egress.restrict(cutoff).map_err(|_| relay_read_deadline())?;
-        }
+        let wire_deadline = if replies.metadata().contains_key(GATEWAY_ANSWER_DEADLINE_HEADER) {
+            let until = answer_deadline(replies.metadata()).ok_or_else(relay_read_deadline)?;
+            let answer = RelayAnswer::new(&session, until, &self.0.monotonic, &self.0.wall).ok_or_else(relay_read_deadline)?;
+            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)
+        } else {
+            None
+        };
         let mut replies = replies.into_inner();
         let fenced = wire_deadline.is_some();
         let routed = admitted.routed_delivery();
@@ -1143,7 +1208,7 @@ impl DataService {
         });
         let mut response = Response::new(replies);
         if routed && let Some(value) = wire_deadline {
-            response.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, value);
+            response.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, value.to_string().parse().map_err(|_| relay_read_deadline())?);
         }
         Ok(response)
     }
@@ -1369,7 +1434,7 @@ impl DataService {
 
     /// Relays a submit session to the writer's node: the submit read ahead first, then the rest as they arrive.
     async fn relay_submit(
-        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: SubmitRequest,
+        &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         let mut client = relay_to_peer(peer).await.map_err(unsettled_write_status)?;
@@ -1638,16 +1703,94 @@ mod tests {
             }),
         ] {
             let frame = FeedFrame::Control(proto::ChangesReply {
-                database_id: to_wire(DatabaseId([4; 16])), outcome: Some(outcome),
+                database_id: to_wire(DatabaseId([4; 16])), outcome: Some(outcome), answer_deadline_nanos: None,
             });
             let feed = futures::stream::iter([Ok(frame)]).boxed();
-            let mut replies = released_feed(feed, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
+            let mut replies = released_feed(feed, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), false);
             let error = replies.next().await.unwrap().unwrap_err();
             assert_eq!(error.code(), tonic::Code::Internal);
             let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
             assert!(replies.next().await.is_none());
         }
+    }
+
+    async fn relay_session() -> RelaySession {
+        use std::time::Duration;
+        use rtdb_domain::names::NodeId;
+        use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, Usage,
+            local::LocalAuthority, network_caps::CellAdmission};
+        use rtdb_net::{Acceptance, NetAddress, NetStream};
+
+        let wall = rtdb_effects::system::wall();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(120), UrnSubjectCodec::rtdb()).unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let pool = PoolAddress::new("cell", "pool").unwrap();
+        let node = |n| authority.caller(NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(n)).unwrap(), pool.clone()));
+        let local = NodeIdentity::obtain(&node(1), authority.trust(), now).await.unwrap();
+        let remote = NodeIdentity::obtain(&node(2), authority.trust(), now).await.unwrap();
+        let client = local.client_config(PeerPolicy::Cell(pool.cell.clone())).unwrap();
+        let server = Acceptance::Tls(remote.server_config(PeerPolicy::Cell(pool.cell.clone())).unwrap());
+        let endpoint = |io| NetStream::plain(io, NetAddress::memory("peer"), rtdb_effects::system::monotonic());
+        let (near, far) = tokio::io::duplex(16 << 10);
+        let within = Duration::from_secs(5);
+        let (near, _far) = tokio::try_join!(
+            endpoint(near).secure_client("rtdb-peer".try_into().unwrap(), client, within),
+            endpoint(far).secure_server(&server, within),
+        ).unwrap();
+        let channel = CellAdmission::new(local, wall).admit(near, Usage::Server).unwrap();
+        assert!(channel.relay_member("elsewhere").is_err());
+        channel.relay_member("pool").unwrap()
+    }
+
+    #[tokio::test]
+    async fn relay_requires_a_live_wire_deadline_and_both_certificate_clocks() {
+        use std::time::Duration;
+        use rtdb_effects::WallTime;
+
+        let peer = relay_session().await;
+        let sampled = rtdb_effects::system::monotonic().now();
+        let wall = rtdb_effects::system::wall().now();
+        let nanos = u64::try_from(wall.as_micros()).unwrap() * 1000;
+        let mint = |until| AnswerRelease::relayed(peer.answer(), until, sampled, wall);
+        assert!(mint(nanos).is_none());
+        assert!(mint(nanos - 1).is_none());
+        assert_eq!(mint(nanos + 5_000_000).unwrap().windows()[0].allowance, Duration::from_millis(5));
+        assert_eq!(mint(u64::MAX).unwrap().windows()[0].allowance, Duration::from_secs(30));
+        let (deadline, not_after) = peer.answer().into_bounds();
+        assert!(AnswerRelease::relayed(peer.answer(), u64::MAX, deadline, wall).is_none());
+        assert!(AnswerRelease::relayed(peer.answer(), u64::MAX, sampled, WallTime::from_system_time(not_after)).is_none());
+    }
+
+    #[tokio::test]
+    async fn relayed_frames_require_their_own_deadlines_and_strip_them_at_the_client() {
+        let session = relay_session().await;
+        let frame = |deadline| Ok::<_, Status>(proto::ChangesReply {
+            answer_deadline_nanos: deadline,
+            outcome: Some(proto::changes_reply::Outcome::Page(Default::default())),
+            ..Default::default()
+        });
+        let feed = |frames, routed| relayed_feed(futures::stream::iter(frames).boxed(), session.clone(),
+            rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), routed);
+        for bad in [None, Some(0)] {
+            let mut replies = feed(vec![frame(Some(u64::MAX)), frame(bad), frame(Some(u64::MAX))], false);
+            assert_eq!(replies.next().await.unwrap().unwrap().answer_deadline_nanos, None);
+            assert!(replies.next().await.unwrap().is_err());
+            assert!(replies.next().await.is_none());
+        }
+        let mut routed = feed(vec![frame(Some(u64::MAX))], true);
+        let deadline = routed.next().await.unwrap().unwrap().answer_deadline_nanos.unwrap();
+        assert!(deadline < u64::MAX);
+    }
+
+    #[test]
+    fn ambiguous_peer_deadlines_are_refused() {
+        let mut headers = MetadataMap::new();
+        assert!(answer_deadline(&headers).is_none());
+        headers.append(GATEWAY_ANSWER_DEADLINE_HEADER, "123".parse().unwrap());
+        assert_eq!(answer_deadline(&headers), Some(123));
+        headers.append(GATEWAY_ANSWER_DEADLINE_HEADER, "456".parse().unwrap());
+        assert!(answer_deadline(&headers).is_none());
     }
 
     #[test]

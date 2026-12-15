@@ -25,7 +25,7 @@ pub enum AdapterOrigin {
 
 pub enum AdapterWriter {
     Local { catalog: String, hold: InUse },
-    Peer(rtdb_net::NetStream),
+    Peer(rtdb_identity::network_caps::CellChannel),
 }
 
 pub struct Mover {
@@ -104,7 +104,7 @@ impl Mover {
     /// then serves the read from its own followed handle.
     pub async fn read_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
-    ) -> Option<rtdb_net::NetStream> {
+    ) -> Option<rtdb_identity::network_caps::CellChannel> {
         self.dial_read_follower(db_id, proof, remote, FOLLOWER_TRIES, 0).await
     }
 
@@ -119,7 +119,7 @@ impl Mover {
     pub async fn certified_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
         width: std::num::NonZeroU32, ticket: u64,
-    ) -> Result<rtdb_net::NetStream> {
+    ) -> Result<rtdb_identity::network_caps::CellChannel> {
         self.dial_read_follower(db_id, proof, remote, width.get() as usize, ticket).await
             .ok_or_else(|| Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "No placed follower accepted the certified read"))
     }
@@ -127,7 +127,7 @@ impl Mover {
     async fn dial_read_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
         width: usize, ticket: u64,
-    ) -> Option<rtdb_net::NetStream> {
+    ) -> Option<rtdb_identity::network_caps::CellChannel> {
         let scope = self.followers.identity().scope();
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());

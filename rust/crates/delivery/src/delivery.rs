@@ -92,6 +92,13 @@ impl DeliveryDeadline {
         })
     }
 
+    /// Tightens this deadline on its original clocks.
+    pub fn limited_to(&self, sampled: Tick, wall: WallTime, allowance: Duration) -> Option<Self> {
+        let (_, clock) = self.wall.as_ref()?;
+        let limit = Self::from_clock_sample(sampled, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(clock))?;
+        Some(self.earlier(&limit))
+    }
+
     pub fn answer_window(monotonic: Arc<dyn Monotonic>, wall_clock: Arc<dyn WallClock>) -> Self {
         let now = monotonic.now();
         let wall = wall_clock.now();

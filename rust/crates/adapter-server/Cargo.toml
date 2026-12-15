@@ -40,7 +40,7 @@ rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-pool-feed.workspace = true
-rtdb-trust.workspace = true
+rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx.workspace = true
 rtdb-typed.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

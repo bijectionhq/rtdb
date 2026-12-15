@@ -101,12 +101,13 @@ impl FamilySubjects {
         }
         let (database, attached, source, _hold) = match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
+                let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);
                 let response = peer.descendant_binding_probe(request).await?;
-                let cutoff = self.member_response_cutoff(response.metadata())?;
-                return Ok(MemberPage { reply: response.into_inner(), delivery: Delivery::Relayed(cutoff) });
+                let delivery = self.member_delivery(&session, response.metadata())?;
+                return Ok(MemberPage { reply: response.into_inner(), delivery });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.catalog.serving(&catalog).map_err(|_| incomplete())?;

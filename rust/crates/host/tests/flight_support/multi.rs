@@ -368,24 +368,29 @@ impl FlightServer {
     pub fn shutdown(&self) { self.grpc.shutdown(); self.flight.shutdown(); }
     /// Opens a fixture peer stream with the transport the receiving listener requires.
     #[allow(dead_code)]
-    pub async fn relay(&self, origin: rtdb_grpc::origin::RequestOrigin) -> Result<rtdb_net::NetStream> {
+    pub async fn relay(&self, origin: rtdb_grpc::origin::RequestOrigin) -> Result<rtdb_identity::network_caps::CellChannel> {
         use rtdb_net::{Acceptance, NetAddress, NetStream};
 
         let (near, far) = tokio::io::duplex(16 << 10);
         let endpoint = |stream| NetStream::plain(stream, NetAddress::memory("pool-relay"), rtdb_effects::system::monotonic());
         let (near, far) = (endpoint(near), endpoint(far));
-        let (near, far) = match &self.fixture_tls {
-            Some(tls) => {
-                let within = Duration::from_secs(5);
-                let name = FLIGHT_TLS_NAME.try_into().expect("the fixture DNS name");
-                let acceptance = Acceptance::Tls(tls.server.clone());
-                tokio::try_join!(
-                    near.secure_client(name, tls.client.clone(), within),
-                    far.secure_server(&acceptance, within),
-                )?
-            }
-            None => (near, far),
-        };
+        use rtdb_domain::names::NodeId;
+        use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, Usage, local::LocalAuthority, network_caps::CellAdmission};
+        let wall = rtdb_effects::system::wall();
+        let ca = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(300), UrnSubjectCodec::rtdb())?;
+        let pool = PoolAddress::new("cell", "pool")?;
+        let now = wall.now().to_system_time().unwrap();
+        let node = |n| ca.caller(NodeSubject::member(NodeId::new(Uuid::from_u128(n)).unwrap(), pool.clone()));
+        let caller = NodeIdentity::obtain(&node(1), ca.trust(), now).await?;
+        let server = NodeIdentity::obtain(&node(2), ca.trust(), now).await?;
+        let client = caller.client_config(PeerPolicy::Cell(pool.cell.clone()))?;
+        let acceptance = Acceptance::Tls(server.server_config(PeerPolicy::Cell(pool.cell.clone()))?);
+        let within = Duration::from_secs(5);
+        let (near, far) = tokio::try_join!(
+            near.secure_client("rtdb-peer".try_into().unwrap(), client, within),
+            far.secure_server(&acceptance, within),
+        )?;
+        let near = CellAdmission::new(caller, wall).admit(near, Usage::Server)?;
         self.grpc.accept_pool_relay(far, origin.proof, origin.remote)?;
         Ok(near)
     }

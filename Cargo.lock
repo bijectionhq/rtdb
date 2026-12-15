@@ -5327,6 +5327,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-identity",
  "rtdb-value",
  "serde",
  "serde_json",

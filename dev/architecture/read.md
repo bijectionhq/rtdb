@@ -485,7 +485,7 @@ The resulting `ReadIndex` names the position that the probe observed even if the
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
-The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
+The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay bounds by its authenticated peer's lifetime and spends on the downstream stream before forwarding any page.
 
 A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
 The peer ReadIndex call checks the admitted database before certification and checks the returned cut before choosing a follower.
@@ -626,9 +626,14 @@ This section records how release is gated, the endgame in which every release sp
   4. `rtdb_auth::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
   5. `rtdb_auth::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
+  6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection and a wire deadline.
+     It takes the earliest of that deadline, both certificate cutoffs and 30 seconds from the local clock sample.
+     The adapter enables Trust's `relay` feature to use the private proof owned by `rtdb-identity`.
 - The complete list of consumers, the only functions that accept an answer page for a client transport:
   - pgwire: `DeliveryGrant::deliver(release, handoff, work)`, which bounds the entered handoff by the earlier of the grant's own deadline and every window of the release.
   - HTTP/2, a bounded answer: `StreamEgress::admit(grant, release, relay)`, which admits the grant to its own call's stream under the earliest of the relayed cutoff and every window of the release.
+  - `StreamEgress::admit_relay(release, cutoff)` spends a bounded release when custody remains upstream.
+    The announced cutoff can only shorten the release's windows.
   - HTTP/2, a long-lived stream: `ReleasedFrames::release(frames, release, monotonic, wall)`, which lets one batch of the stream's frames into it until the earliest window of the release, or one answer window, lapses (see Per-stream release).
     A unary answer is one such batch: `UnaryAnswer` carries a reply with the release its read minted, and the data service's `released_reply` spends it before the reply enters its stream.
 - Every page consumes a release minted for it after its authority advanced:
@@ -637,6 +642,7 @@ This section records how release is gated, the endgame in which every release sp
   - Flight SQL query pages, from the joint release of every database the retained statement reads (`Node::admit_retained_statement`);
   - pgwire result, `RETURNING` and `COPY TO` pages, from the session's current Read admission of its own placement (`Session::answer_release`);
   - family member pages and descendant binding probes read here, from the member page permit;
+  - relayed reads, place censuses, member pages and probes, and each routed Changes frame, from the server certificate proved on the exact connection to the target data pool;
   - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before;
   - adapter `SealedRead` and `SealedChanges` pages, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
     The permit only releases: the page's scope stays the one the pool watch's interval check admitted, which it re-confirms with the hold.
@@ -666,8 +672,6 @@ Neither consumer mints an answer release.
 - The local pool desk reaches the shared seal implementation on its own admission, outside both peer consumers.
   Its client paths still require independent authorization evidence in the release graph.
 - The heads route's other unary answers (row deadlines, owner counters, pool-head watches) take no release yet.
-- A relayed `Data.Changes` stream passes its upstream peer's frames without a local release.
-- Relays, the cell ingress and relayed family member pages `restrict` their stream's egress with the upstream peer's `x-rtdb-answer-deadline`, which no local authority backs.
 - A call's body passes every frame when the call admitted nothing, and `DeliveryIo` passes a write with no entered handoff: a body cannot tell an answer frame from a refusal, so the release-path checker, not the body, mediates that every answer is admitted.
 - `ReleaseHold` is a consistency hold (the attachment's writer work gate), not authority: it can only bring a delivery's deadline earlier and keep its guard alive, so its public constructor grants nothing.
   `rtdb-query`'s guard trait returns it, so it lives in `rtdb-delivery` with the delivery it limits.
@@ -678,7 +682,7 @@ Neither consumer mints an answer release.
 - Every answer-bearing HTTP/2 response is built only from released frames, per stream, because HTTP/2 multiplexes control and answer frames on one byte stream; an answer frame with no release is unrepresentable rather than checked.
 - A floor observation enters the stream only with the joint footprint release for the interests named in that observation.
   The seal authenticates the evidence and the release bounds its delivery.
-- `AnswerRelease::relayed` mints from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window, and the unauthenticated `restrict` goes away.
+- The remaining local heads-route answers must carry their own release before any relay can forward them under its peer authority.
 - `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
 
 ### Per-stream release
@@ -686,7 +690,15 @@ Neither consumer mints an answer release.
 Peer lifecycle authority ends with the operation and cannot enter a call's stream as a release.
 HTTP/2 multiplexes every call on a connection over one byte stream, so the answer egress is per stream, not per connection.
 The gRPC router (`rtdb_grpc::router`) and the cell ingress give each call its own `StreamEgress` and fence the call's response body with it (`rtdb_grpc::egress::fenced`).
-The handler admits each bounded answer's grant and release there, and a relay restricts it with the upstream cutoff.
+The handler admits each bounded answer's grant and release there.
+For relays, the dialer keeps the admitted `CellChannel` through placement and the protocol opening.
+`CellChannel::relay_member` requires a certified member of the requested data pool in this cell.
+Only `Data.Read` may use `read_relay` for a placed read follower of the same pool.
+Ingress caches a `PoolChannel` with its `RelaySession` and uses a single-use connector so a replacement connection must authenticate again.
+A relay spends the proof for the answer before returning it and forwards only the bounded deadline when requested.
+For a cross-pool family scan, ingress admits the target member's release on the client stream before sending the step to the root.
+The root releases its scan under its own current member page permit shortened by the returned cutoff.
+Ingress then admits the root's reply on the same stream.
 The body checks the egress's `EgressGate` before it polls for a frame and again before it hands one on, and ends its stream with an `ANSWER_EGRESS` error once the stream's earliest admitted cutoff, or any admitted grant, has lapsed.
 The body holds the grants its call admitted until it is dropped.
 One stream's lapsed answer ends only that stream; the others on its connection keep their own windows.
@@ -698,6 +710,10 @@ A stream's admitted cutoff only moves earlier, so a long-lived stream releases e
   A retained-floor catch-up names only the newly registered interest and consumes only its authority's footprint release.
   If no eligible authority admits the observation or sealing fails, the feed sends no advance.
 - The data service's `released_feed` turns each batch into `ReleasedFrames`, bounded by the release's earliest window and one answer window from the release, so a configured reader's batch is bounded too.
+- A routed feed carries `ChangesReply.answer_deadline_nanos` on every frame because a single response header cannot express successive batch deadlines.
+  The source reports the batch's deadline or one answer window for a control.
+  Both the writer relay and cell ingress use `relayed_feed` to spend a new proof through `ReleasedFrames` for each incoming frame.
+  A missing or expired deadline ends the stream, and only a forwarding hop receives the bounded deadline.
 - A frame enters its HTTP/2 stream when the response body pulls it, and `ReleasedFrames::next_frame` refuses it, and every frame left in its batch, once that bound has lapsed; the refusal ends the stream with a status.
 - A control frame whose reply carries rows, a cut, floor evidence or witness state (`change_feed::answers`) is refused: only a release lets an answer into the stream.
 
@@ -708,7 +724,8 @@ A socket-level fence wrote nothing after the earliest cutoff of any stream, but 
 ### Authorization checker
 
 The release-path checker (`verification/authz`) knows `AnswerRelease` as an authority type that carries the `release` effect.
-`DeliveryGrant::deliver`, `StreamEgress::admit` and `ReleasedFrames::release` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
+The checker admits `RelaySession::answer` as the sole constructor of `RelayPeer` and `AnswerRelease::relayed` as its by-value consumer.
+`DeliveryGrant::deliver`, `StreamEgress::admit`, `StreamEgress::admit_relay` and `ReleasedFrames::release` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
 The type is constructed only by its reviewed constructors, and only where `release` is already admitted, which is inside the reviewed consumers above.
 For footprints the checker admits `authorize_footprint` and `Principal::configured_footprint` as permit constructors and reviews the two by-value `into_answer_release` consumers for the release effect alone.
 The same `ReleasedFrames::release` boundary spends both unary footprint and change feed floor releases.
@@ -729,7 +746,7 @@ The release export must confirm both paths and the absence of client, relayed an
 | 2b | `SealedRead` and `SealedChanges` released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
 | 2c | A `StreamEgress` per call, polled by its fenced response body; the connection egress and its socket fence removed | landed |
 | 2d | Host-only read authority for peer terminal seals and fence recovery | implemented, release export pending |
-| 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | planned |
+| 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | landed |
 | 4a | Footprint permits release unary footprint answers and feed floor advances | landed |
 | 4b | Release the heads route's remaining unary answers | planned |
 

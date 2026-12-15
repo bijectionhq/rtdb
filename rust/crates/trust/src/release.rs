@@ -3,7 +3,7 @@
 //! Every handoff of answer bytes to a client transport consumes an [`AnswerRelease`] by value: the pgwire grant
 //! handoff and the HTTP/2 connection egress admission. Its fields are private and Trust mints it only from an
 //! authority the release-path checker (`verification/authz/policy.json`) reviews: an exact capability Permit consumed
-//! after it advances, or a configured account's read decision. The architecture record is
+//! after it advances, a configured account's read decision or an authenticated relay peer. The architecture record is
 //! `dev/architecture/read.md`, "Answer release authority".
 
 use std::time::Duration;
@@ -34,6 +34,23 @@ impl AnswerRelease {
     /// The release-path checker treats this mint as a release effect, admitted only inside those reviewed consumers.
     pub fn for_configured_read() -> Self {
         Self { bounds: Vec::new() }
+    }
+
+    /// Consumes the serving connection's proof for this answer. Neither the wire deadline nor
+    /// either certificate clock can extend the local thirty-second answer window.
+    #[cfg(feature = "relay")]
+    pub fn relayed(
+        peer: rtdb_identity::network_caps::RelayPeer, until_nanos: u64, sampled: Tick, wall: WallTime,
+    ) -> Option<Self> {
+        let (deadline, not_after) = peer.into_bounds();
+        let until = std::time::UNIX_EPOCH.checked_add(Duration::from_nanos(until_nanos))?;
+        let allowance = WallTime::from_system_time(until.min(not_after)).duration_since(wall)?
+            .min(deadline.checked_duration_since(sampled)?)
+            .min(Duration::from_secs(30));
+        if allowance.is_zero() || wall == WallTime::MIN || wall == WallTime::MAX {
+            return None;
+        }
+        Some(Self::bounded(ReleaseWindow { sampled, wall, allowance }))
     }
 
     /// The release of one page that reads under both `self` and `other`, bounded by every window of each.

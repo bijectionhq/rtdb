@@ -37,15 +37,6 @@ fn negotiated(status: Status) -> Status {
     status
 }
 
-fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
-    metadata
-        .get(GATEWAY_ANSWER_DEADLINE_HEADER)?
-        .to_str()
-        .ok()?
-        .parse()
-        .ok()
-}
-
 impl RoutedIngress {
     fn data_client(&self, channel: Channel) -> DataClient<Channel> {
         DataClient::new(channel)
@@ -67,7 +58,7 @@ impl RoutedIngress {
         Box::pin(serve_forwarded_read(request, move |request: Request<proto::ReadRequest>| -> BoxFuture<'static, Result<Response<Replies>, Status>> {
             Box::pin(async move {
                 let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
-                let mut root = self.data_client(channel);
+                let mut root = self.data_client(channel.channel);
                 if !request
                     .get_ref()
                     .queries
@@ -79,10 +70,8 @@ impl RoutedIngress {
                         .await?
                         .map(|stream| Box::pin(stream) as Replies);
                     let deadline = answer_deadline(reply.metadata()).ok_or_else(unavailable)?;
-                    self.fence_family_answer(&fence, deadline)?;
-                    if !report_deadline {
-                        reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
-                    }
+                    let deadline = self.fence_family_answer(&channel.peer, &fence, deadline)?;
+                    set_deadline(reply.metadata_mut(), deadline, report_deadline)?;
                     return Ok(reply);
                 }
 
@@ -113,7 +102,7 @@ impl RoutedIngress {
                         Some(Step::Member(member)) => {
                             let result = self
                                 .clone().forward_family_member(
-                                    &client, Arc::clone(&hint), remote, &home, &metadata, &body, member,
+                                    &client, Arc::clone(&hint), remote, &home, &metadata, &body, member, &fence,
                                 )
                                 .await?;
                             commands
@@ -128,7 +117,7 @@ impl RoutedIngress {
                             let mut response =
                                 Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
                             if let Some(deadline) = finished.answer_deadline_nanos {
-                                self.fence_family_answer(&fence, deadline)?;
+                                let deadline = self.fence_family_answer(&channel.peer, &fence, deadline)?;
                                 if report_deadline {
                                     let header =
                                         deadline.to_string().parse().map_err(|_| unavailable())?;
@@ -168,10 +157,10 @@ impl RoutedIngress {
                                     call.get_ref().routed.as_ref(),
                                 )?;
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = self.data_client(channel);
+                                let mut peer = self.data_client(channel.channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
                                 let reply = peer.family_member_page(call).await.map_err(negotiated)?;
-                                self.forward_member_answer(reply, &fence, report_deadline)
+                                self.forward_member_answer(reply, &channel.peer, &fence, report_deadline)
                             })
                         },
                     )
@@ -187,13 +176,13 @@ impl RoutedIngress {
                                     call.get_ref().routed.as_ref(),
                                 )?;
                                 let channel = Arc::clone(&self).channel(target, hint, false).await?;
-                                let mut peer = self.data_client(channel);
+                                let mut peer = self.data_client(channel.channel);
                                 require_family_relay(&mut peer, call.metadata()).await?;
                                 let reply = peer
                                     .descendant_binding_probe(call)
                                     .await
                                     .map_err(negotiated)?;
-                                self.forward_member_answer(reply, &fence, report_deadline)
+                                self.forward_member_answer(reply, &channel.peer, &fence, report_deadline)
                             })
                         },
                     )
@@ -207,16 +196,15 @@ impl RoutedIngress {
     fn forward_member_answer<T>(
         &self,
         mut reply: Response<T>,
+        peer: &RelaySession,
         fence: &StreamEgress,
         report_deadline: bool,
     ) -> Result<Response<T>, Status> {
-        self.fence_family_answer(
-            fence,
+        let deadline = self.fence_family_answer(
+            peer, fence,
             answer_deadline(reply.metadata()).ok_or_else(unavailable)?,
         )?;
-        if !report_deadline {
-            reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
-        }
+        set_deadline(reply.metadata_mut(), deadline, report_deadline)?;
         Ok(reply)
     }
 
@@ -229,6 +217,7 @@ impl RoutedIngress {
         metadata: &MetadataMap,
         opening: &proto::ReadRequest,
         member: proto::FamilyScanMember,
+        fence: &StreamEgress,
     ) -> Result<proto::FamilyScanResult, Status> {
         let target = PoolName::try_from(member.pool).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let mut body = member.request.ok_or_else(unavailable)?;
@@ -266,25 +255,29 @@ impl RoutedIngress {
             body,
         );
         let channel = Arc::clone(&self).channel(target, hint, false).await?;
-        let mut peer = self.data_client(channel);
+        let mut peer = self.data_client(channel.channel);
         require_family_relay(&mut peer, call.metadata()).await?;
         let response = peer.family_member_page(call).await.map_err(negotiated)?;
         let deadline = answer_deadline(response.metadata()).ok_or_else(unavailable)?;
+        let deadline = self.fence_family_answer(&channel.peer, fence, deadline)?;
         Ok(proto::FamilyScanResult {
             page: Some(response.into_inner()),
             answer_deadline_nanos: deadline,
         })
     }
 
-    fn fence_family_answer(&self, fence: &StreamEgress, deadline: u64) -> Result<(), Status> {
-        let cutoff = DeliveryCutoff::from_wire_nanos(
-            deadline,
-            self.effects.monotonic().clone(),
-            self.effects.wall().clone(),
-        )
-        .ok_or_else(unavailable)?;
-        fence.restrict(cutoff).map_err(|_| unavailable())
+    fn fence_family_answer(&self, peer: &RelaySession, fence: &StreamEgress, deadline: u64) -> Result<u64, Status> {
+        RelayAnswer::new(peer, deadline, self.effects.monotonic(), self.effects.wall())
+            .and_then(|answer| answer.admit(fence)).ok_or_else(unavailable)
     }
+}
+
+fn set_deadline(metadata: &mut MetadataMap, deadline: u64, report: bool) -> Result<(), Status> {
+    metadata.remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+    if report {
+        metadata.insert(GATEWAY_ANSWER_DEADLINE_HEADER, deadline.to_string().parse().map_err(|_| unavailable())?);
+    }
+    Ok(())
 }
 
 async fn require_family_relay(

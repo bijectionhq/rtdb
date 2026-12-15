@@ -6,7 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+relay = ["dep:rtdb-identity"]
+
 [dependencies]
+rtdb-identity = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 aws-lc-rs = "=1.19.0"
 base64.workspace = true

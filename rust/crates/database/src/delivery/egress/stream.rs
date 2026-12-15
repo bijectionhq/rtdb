@@ -43,6 +43,11 @@ impl<T> ReleasedFrames<T> {
         Self { frames: frames.into(), cutoff }
     }
 
+    /// The exclusive deadline to forward with each frame of this batch.
+    pub fn wire_nanos(&self) -> Option<u64> {
+        self.cutoff.wire_nanos()
+    }
+
     /// The next frame to enter the stream; once the release's window has lapsed, a refusal in place of every frame
     /// left.
     pub fn next_frame(&mut self) -> Option<Result<T>> {

@@ -386,14 +386,14 @@ impl Dialer {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
         budget: rtdb_cell_membership::dispatch::DispatchBudget,
-    ) -> Result<NetStream> {
+    ) -> Result<CellChannel> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
         if !channel.peer().scope.same_pool(&self.identity().scope()) || !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
         budget.run(self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
-            .await.ok_or_else(|| unreachable(addr))?.map(CellChannel::into_stream)
+            .await.ok_or_else(|| unreachable(addr))?
     }
 
     pub(crate) async fn open_follower_adapter(
@@ -401,7 +401,7 @@ impl Dialer {
         follower: &rtdb_cell_membership::membership::FollowerPeer,
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
-    ) -> Result<NetStream> {
+    ) -> Result<CellChannel> {
         if !follower.live_at(rtdb_cell_records::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
@@ -410,11 +410,11 @@ impl Dialer {
         if !follower.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
-        self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await.map(CellChannel::into_stream)
+        self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
     }
 
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
-    pub async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_membership::rank::Candidate) -> Result<NetStream> {
+    pub async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_membership::rank::Candidate) -> Result<CellChannel> {
         if !self.identity().scope().is_ingress() {
             return Err(unauthenticated());
         }
@@ -425,7 +425,7 @@ impl Dialer {
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }
-        Ok(channel.into_stream())
+        Ok(channel)
     }
 
     async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<CellChannel> {

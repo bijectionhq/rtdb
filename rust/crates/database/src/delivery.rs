@@ -55,6 +55,13 @@ impl DeliveryCutoff {
         Self(DeliveryDeadline::answer_window(monotonic, wall))
     }
 
+    /// The cutoff a relay may report downstream, including every authority window.
+    pub fn bounded_by(&self, release: &AnswerRelease) -> Option<Self> {
+        release.windows().iter().try_fold(self.clone(), |cutoff, window| {
+            cutoff.0.limited_to(window.sampled, window.wall, window.allowance).map(Self)
+        })
+    }
+
     pub fn earlier(&self, other: &Self) -> Self {
         Self(self.0.earlier(&other.0))
     }

@@ -983,7 +983,10 @@ entity ReadIndexBatch {
 
 entity RelayedRead {
     -- Authenticated pool relays admit data reads under the original caller's credentials.
-    -- Each relay retains the serving process's answer deadline on its downstream socket before forwarding a page.
+    -- Before forwarding a bounded page, each relay spends a release from the server certificate on the connection that answered for the requested pool.
+    -- The exclusive deadline is the earliest of the serving deadline, the certificate's wall and monotonic bounds and thirty seconds from the local sample.
+    -- A missing, ambiguous, malformed or lapsed deadline cannot release a page.
+    -- On a cross-pool family scan, ingress spends the target member release and the home pool release on the same client stream.
     forwarded_page: Boolean
     has_live_serving_deadline: Boolean
     downstream_deadline_installed: Boolean
@@ -1100,6 +1103,8 @@ entity FollowedRead {
     -- A peer terminal seal or fence recovery consumes a host read authority bound to that operation before reading storage.
     -- Its read authority admits no staging, ordering or answer release and cannot pass to a sibling call or a delayed continuation.
     -- Every answer page handed to a client transport, on any protocol, consumes one release minted for it from the caller's authority re-admitted for that page.
+    -- A relay proves the serving member on the authenticated channel, including a placed same-pool read follower for a Read.
+    -- A fresh connection must prove its own server before its replies can enter the client stream.
     -- A page that reads several databases is released under each of their authorities, and its transport ends at the earliest of their windows.
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
@@ -1110,6 +1115,9 @@ entity FollowedRead {
     -- A refusal-only batch carries no answer and spends no release.
     -- Each call's answers are fenced on its own stream: a lapsed answer ends only the stream that carried it, never the other calls of its connection.
     -- A long-lived answer stream is released per stream: each page's frames enter their stream only until the earliest window of the page's release, and at most one answer window from it, lapses.
+    -- Each routed Changes frame carries its own exclusive deadline, inherited from its batch or one window for a control.
+    -- Each hop consumes a new relayed release for that frame and refuses a frame with no live deadline.
+    -- The final hop removes the deadline and a later batch may outlive an earlier batch's window.
     -- A frame that entered its stream before its window lapsed may still reach the socket after it, bounded by the stream's send buffer and one encoded chunk.
     -- A node relays the original request with one read index from the writer, bound to the exact database and cut.
     -- Only a same-pool member can relay a read index.

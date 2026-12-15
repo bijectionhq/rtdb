@@ -100,9 +100,12 @@ Its entrypoints are the listener installations and request callbacks of that bin
 * `public`: the health listener's probe handler;
 * `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the health listener's loopback operator application, the worker job connection and the zone's peer cache connection.
 
-Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, an answer release, a write admission and a copy-export actor, of `Authorized<MemberPageTarget>` into a family member page's answer release, of `Authorized<FootprintTarget>` into a footprint release, of `ConfiguredRead` and `ConfiguredFootprint` into configured answer releases, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
-Its constructor inventory admits only `authorize`, `authorize_member_page`, `authorize_footprint` and `bind_copy_actor` for `Authorized`, `Principal::configured_read` for `ConfiguredRead` and `Principal::configured_footprint` for `ConfiguredFootprint`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
-Its carried authority type is `AnswerRelease`, minted by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers and spent by the three release effects, `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for a bounded HTTP/2 answer on its own call's stream and `ReleasedFrames::release` for a unary answer or each batch of a long-lived HTTP/2 stream.
+Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, an answer release, a write admission and a copy-export actor, of `Authorized<MemberPageTarget>` into a family member page's answer release, of `Authorized<FootprintTarget>` into a footprint release, of `ConfiguredRead` and `ConfiguredFootprint` into configured answer releases, of `RelayPeer` into a relayed release, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
+Its constructor inventory admits only `authorize`, `authorize_member_page`, `authorize_footprint` and `bind_copy_actor` for `Authorized`, `Principal::configured_read` for `ConfiguredRead`, `Principal::configured_footprint` for `ConfiguredFootprint` and `RelaySession::answer` for `RelayPeer`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
+Its one authority type is `AnswerRelease`, constructed by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers.
+The adapter enables Trust's `relay` feature so `AnswerRelease::relayed` can consume a move-only proof from the serving connection in the requested data pool.
+The release cannot outlive the peer deadline, either handshake clock or one local answer window.
+The four spend boundaries are `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for local grants, `StreamEgress::admit_relay` for a bounded remote answer and `ReleasedFrames::release` for unary replies and stream batches including each relayed Changes frame.
 Footprint permits require whole-database ReadFootprint on the exact birth at the current roots or the configured grant on the bound name.
 Each unary batch joins the releases of its answered entries and each change feed floor advance joins those of its admitting interest authorities.
 Its other terminal effects are the S3 and filesystem blob reads.
@@ -117,7 +120,7 @@ The local pool desk shares the seal implementation and never enters the peer min
 Regenerate the release export to confirm the constructor and owned arguments in optimized MIR and check all four store paths.
 
 The policy does not yet qualify the release.
-The [read architecture record](../../dev/architecture/read.md#remaining-release-gates) tracks the remaining HTTP/2 release gates, including the upstream deadlines that relays accept without a local authority.
+The [read architecture record](../../dev/architecture/read.md#remaining-release-gates) tracks the remaining HTTP/2 release gates.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
 Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and so is every destructor defined outside the workspace.
 

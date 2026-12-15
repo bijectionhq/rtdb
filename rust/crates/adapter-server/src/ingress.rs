@@ -9,7 +9,9 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
 use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
-use rtdb_database::delivery::{DeliveryCutoff, egress::StreamEgress};
+use rtdb_database::delivery::egress::StreamEgress;
+use rtdb_identity::network_caps::RelaySession;
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, answer_deadline, relayed_feed};
 use rtdb_effects::{Effects, Tick};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
@@ -54,8 +56,16 @@ struct Upstream {
     watch: bool,
 }
 
+/// One physical connection and the proof from its handshake. Reconnection requires a new pair.
+#[derive(Clone)]
+struct PoolChannel {
+    channel: Channel,
+    peer: RelaySession,
+    closed: tokio_util::sync::CancellationToken,
+}
+
 struct CachedChannel {
-    channel: Arc<OnceCell<Channel>>,
+    channel: Arc<OnceCell<PoolChannel>>,
     touched: Tick,
 }
 
@@ -115,6 +125,7 @@ impl RoutedIngress {
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let read = request.uri().path() == DATA_READ;
+            let bounded = read || request.uri().path() == rtdb_adapter_api::data_paths::PLACE_CENSUS;
             let family = read && family::requires_family_hits(request.headers());
             let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
             request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -128,9 +139,12 @@ impl RoutedIngress {
                 return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
             }
             let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+            if request.uri().path() == rtdb_adapter_api::data_paths::CHANGES {
+                return Ok(self.forward_changes(request.map(Body::new), channel, report_deadline).await);
+            }
             let after_handoff = forwarded_effect(request.uri().path());
-            let mut response = Self::send(&mut channel, request.map(Body::new), after_handoff).await?;
-            self.admit_answer(&response, read, &fence, after_handoff)?;
+            let mut response = Self::send(&mut channel.channel, request.map(Body::new), after_handoff).await?;
+            self.admit_answer(&mut response, bounded, &channel.peer, &fence, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
             }
@@ -149,23 +163,74 @@ impl RoutedIngress {
         })
     }
 
+    async fn forward_changes(
+        &self, request: http::Request<Body>, upstream: PoolChannel, report_deadline: bool,
+    ) -> http::Response<Body> {
+        use crate::protocol::{decode::data::CheckedRequestCodec, proto};
+        let monotonic = Arc::clone(self.effects.monotonic());
+        let wall = Arc::clone(self.effects.wall());
+        let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
+            let (metadata, _, mut commands) = request.into_parts();
+            let (failure, mut failed) = tokio::sync::oneshot::channel();
+            let forwarded = async_stream::stream! {
+                loop {
+                    match commands.message().await {
+                        Ok(Some(command)) => yield command,
+                        Ok(None) => break,
+                        Err(error) => {
+                            let _ = failure.send(error);
+                            break;
+                        }
+                    }
+                }
+            };
+            let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
+                .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
+            let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
+            let response = client.changes(request).await?;
+            let (mut metadata, mut replies, extensions) = response.into_parts();
+            metadata.remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+            let stream = async_stream::try_stream! {
+                while let Some(reply) = replies.message().await? {
+                    yield reply;
+                }
+                if let Ok(error) = failed.try_recv() {
+                    Err(error)?;
+                }
+            };
+            let released = relayed_feed(Box::pin(stream), upstream.peer, monotonic, wall, report_deadline);
+            Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
+        };
+        crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+            .streaming(crate::dispatch::Handler::new(call), request).await
+    }
+
     fn admit_answer(
-        &self, response: &http::Response<Body>, read: bool, fence: &StreamEgress, after_handoff: RefusalEffect,
+        &self, response: &mut http::Response<Body>, bounded: bool, peer: &RelaySession, fence: &StreamEgress,
+        after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The pool did not supply a usable answer cutoff", after_handoff);
-        let Some(value) = response.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER) else {
-            if read && !has_terminal_status(response.headers()) {
+        let mut values = response.headers().get_all(GATEWAY_ANSWER_DEADLINE_HEADER).iter();
+        let Some(value) = values.next() else {
+            if bounded && !has_terminal_status(response.headers()) {
                 return Err(refused());
+            }
+            if bounded {
+                *response.body_mut() = Body::empty();
             }
             return Ok(());
         };
+        if values.next().is_some() {
+            return Err(refused());
+        }
         let until = value.to_str().ok().and_then(|value| value.parse().ok()).ok_or_else(refused)?;
-        let cutoff = DeliveryCutoff::from_wire_nanos(until, self.effects.monotonic().clone(), self.effects.wall().clone())
-            .ok_or_else(refused)?;
-        fence.restrict(cutoff).map_err(|_| refused())
+        let until = RelayAnswer::new(peer, until, self.effects.monotonic(), self.effects.wall())
+            .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;
+        response.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, until.to_string().parse().map_err(|_| refused())?);
+        Ok(())
     }
 
-    fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<Channel, Status>> {
+    fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<PoolChannel, Status>> {
         Box::pin(async move {
             let candidates = self.router.ranked_members(pool.as_str(), &hint).take(self.candidates).collect::<Vec<_>>();
             for member in candidates {
@@ -189,10 +254,12 @@ impl RoutedIngress {
         })
     }
 
-    fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<Channel>> {
+    fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<PoolChannel>> {
         let mut channels = self.channels.lock();
         let touched = self.effects.monotonic().now();
-        if let Some(entry) = channels.get_mut(upstream) {
+        if let Some(entry) = channels.get_mut(upstream)
+            && entry.channel.get().is_none_or(|connection| !connection.closed.is_cancelled())
+        {
             entry.touched = touched;
             return entry.channel.clone();
         }
@@ -206,13 +273,19 @@ impl RoutedIngress {
         channel
     }
 
-    async fn connect(dialer: Dialer, pool: PoolName, member: Candidate) -> std::result::Result<Channel, tonic::transport::Error> {
-        Endpoint::from_static("http://rtdb-pool")
+    async fn connect(dialer: Dialer, pool: PoolName, member: Candidate) -> Result<PoolChannel> {
+        let connection = dialer.open_ingress_http2(&pool, &member).await?;
+        let peer = connection.relay_member(pool.as_str())?;
+        let closed = tokio_util::sync::CancellationToken::new();
+        let stream = connection.into_stream().with_guard(closed.clone().drop_guard());
+        let connector = Mutex::new(Some(stream));
+        let channel = Endpoint::from_static("http://rtdb-pool")
             .connect_with_connector(tower::service_fn(move |_: http::Uri| {
-                let (dialer, pool, member) = (dialer.clone(), pool.clone(), member.clone());
-                async move { dialer.open_ingress_http2(&pool, &member).await.map(TokioIo::new) }
+                let stream = connector.lock().take().ok_or_else(|| std::io::Error::other("The pool connection closed"));
+                std::future::ready(stream.map(TokioIo::new))
             }))
-            .await
+            .await.map_err(|error| Anomaly::from_code(rtdb_cell::edge::errors::INGRESS_IO, error.to_string()))?;
+        Ok(PoolChannel { channel, peer, closed })
     }
 }
 

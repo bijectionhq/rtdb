@@ -1032,7 +1032,7 @@ impl ReadIndexRouting for CertifiedRoute {
 
     async fn certified_follower(
         &self, _: DatabaseId, fanout: FollowerFanout, origin: RequestOrigin,
-    ) -> rtdb_value::error::Result<rtdb_net::NetStream> {
+    ) -> rtdb_value::error::Result<rtdb_identity::network_caps::CellChannel> {
         assert_eq!(fanout.width.get(), 1);
         self.advance.as_ref().unwrap().maintenance().set_history_window(std::time::Duration::from_secs(120)).await?;
         self.follower.as_ref().unwrap().relay(origin).await

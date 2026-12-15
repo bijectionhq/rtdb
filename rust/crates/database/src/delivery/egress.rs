@@ -83,11 +83,16 @@ impl StreamEgress {
         Ok(())
     }
 
-    /// Retains the issuer's exclusive cutoff for downstream socket writes.
-    pub fn restrict(&self, cutoff: DeliveryCutoff) -> io::Result<()> {
-        self.state.lock().expect("answer egress state").install(cutoff)?;
+    /// Consumes a bounded release when custody stays with the serving process.
+    /// The announced cutoff can only shorten the authority's own windows.
+    pub fn admit_relay(&self, release: AnswerRelease, cutoff: DeliveryCutoff) -> Result<DeliveryCutoff> {
+        if release.windows().is_empty() {
+            return Err(transport(expired()));
+        }
+        let cutoff = cutoff.bounded_by(&release).ok_or_else(|| transport(expired()))?;
+        let admitted = self.state.lock().expect("answer egress state").install(cutoff).map_err(transport)?;
         self.body.wake();
-        Ok(())
+        Ok(admitted)
     }
 
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
@@ -111,13 +116,14 @@ impl StreamEgress {
 }
 
 impl EgressState {
-    fn install(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
+    fn install(&mut self, cutoff: DeliveryCutoff) -> io::Result<DeliveryCutoff> {
         let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
         if !gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
-        self.cutoff = Some(self.cutoff.take().map_or(cutoff.clone(), |prior| prior.earlier(&cutoff)));
-        Ok(())
+        let earliest = self.cutoff.take().map_or_else(|| cutoff.clone(), |prior| prior.earlier(&cutoff));
+        self.cutoff = Some(earliest.clone());
+        Ok(earliest)
     }
 }
 
@@ -179,6 +185,12 @@ mod tests {
 
     fn checked(gate: &mut EgressGate) -> io::Result<()> {
         gate.check(&mut Context::from_waker(futures::task::noop_waker_ref()))
+    }
+
+    #[test]
+    fn a_relay_cannot_replace_its_authority_with_an_unbounded_release() {
+        let cutoff = DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
+        assert!(StreamEgress::default().admit_relay(AnswerRelease::for_configured_read(), cutoff).is_err());
     }
 
     #[tokio::test]
@@ -257,7 +269,10 @@ mod tests {
         assert!(lifetime.upgrade().is_some(), "the stream's egress keeps the view after the answer is admitted");
         drop(gate);
         assert!(lifetime.upgrade().is_none(), "the view is released with the stream's body");
-        assert!(egress.restrict(DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall())).is_err(),
+        let next = PlaintextView::new(MemoryBudget::new(64 << 10), monotonic, Some(rtdb_effects::system::wall()));
+        let next = next.grant().await.unwrap();
+        let cutoff = DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
+        assert!(egress.admit(next.into(), AnswerRelease::for_configured_read(), Some(cutoff)).is_err(),
             "a closed stream admits nothing more");
     }
 }

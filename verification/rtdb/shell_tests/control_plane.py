@@ -4046,6 +4046,8 @@ class ControlPlaneShellTests(ShellCase):
             ('FS1 serves hits only to clients that require the hit reply',
              'require_hit_support(&metadata)?;', ('',)),
             ('MR checks the returned hits and echoed member before selecting a peer page',
+             'let delivery = self.member_delivery(&session, response.metadata())?;', ('let delivery = unchecked();',)),
+            ('MR checks the returned hits and echoed member before selecting a peer page',
              'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;',
              ('let reply = response.into_inner();',)),
             ('MR rejects a label or place outside the delegated selection',

@@ -87,10 +87,7 @@ impl DataService {
                 )
                 .await
                 .map_err(|error| read_status(error, &report))?;
-            let answer_deadline_nanos = response
-                .metadata()
-                .get(GATEWAY_ANSWER_DEADLINE_HEADER)
-                .and_then(|value| value.to_str().ok()?.parse().ok());
+            let answer_deadline_nanos = answer_deadline(response.metadata());
             let mut replies = response.into_inner();
             let reply = replies
                 .next()

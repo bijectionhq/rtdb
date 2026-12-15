@@ -381,6 +381,8 @@ message ChangeRangeCompleteness {
 }
 
 message ChangesReply {
+  // Exclusive release deadline for this frame on a routed hop only.
+  optional fixed64 answer_deadline_nanos = 101;
   reserved 7;
   reserved "renewed";
   bytes database_id = 100;

@@ -6,7 +6,8 @@
       ],
       "require": {
         "an answer release keeps its windows private and Trust alone bounds one": "pub struct AnswerRelease \\{\\s*bounds: Vec<ReleaseWindow>,\\s*\\}[\\s\\S]+?pub\\(crate\\) fn bounded\\(window: ReleaseWindow\\) -> Self \\{",
-        "a joint release keeps every window of both authorities": "pub fn and\\(mut self, other: Self\\) -> Self \\{\\s*self\\.bounds\\.extend\\(other\\.bounds\\);\\s*self\\s*\\}"
+        "a joint release keeps every window of both authorities": "pub fn and\\(mut self, other: Self\\) -> Self \\{\\s*self\\.bounds\\.extend\\(other\\.bounds\\);\\s*self\\s*\\}",
+        "a relayed mint consumes the peer and ends at the wire, certificate or thirty seconds": "pub fn relayed\\([\\s\\S]*?peer: rtdb_identity::network_caps::RelayPeer, until_nanos: u64, sampled: Tick, wall: WallTime,[\\s\\S]*?let \\(deadline, not_after\\) = peer\\.into_bounds\\(\\);[\\s\\S]*?let until = std::time::UNIX_EPOCH\\.checked_add\\(Duration::from_nanos\\(until_nanos\\)\\)\\?;[\\s\\S]*?let allowance = WallTime::from_system_time\\(until\\.min\\(not_after\\)\\)\\.duration_since\\(wall\\)\\?[\\s\\S]*? \\.min\\(deadline\\.checked_duration_since\\(sampled\\)\\?\\)[\\s\\S]*? \\.min\\(Duration::from_secs\\(30\\)\\);[\\s\\S]*?if allowance\\.is_zero\\(\\) \\|\\| wall == WallTime::MIN \\|\\| wall == WallTime::MAX \\{[\\s\\S]*?return None;[\\s\\S]*?Some\\(Self::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)"
       }
     },
     {
@@ -43,7 +44,8 @@
         "rust/crates/delivery/src/delivery.rs"
       ],
       "require": {
-        "the release deadline and the grant's own deadline both bound the handoff": "if release\\.as_ref\\(\\)\\.is_some_and\\(\\|release\\| !release\\.is_live\\(\\)\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*let deadline = match \\(self\\.deadline\\.clone\\(\\), release\\) \\{\\s*\\(Some\\(own\\), Some\\(release\\)\\) => Some\\(own\\.earlier\\(&release\\)\\),"
+        "the release deadline and the grant's own deadline both bound the handoff": "if release\\.as_ref\\(\\)\\.is_some_and\\(\\|release\\| !release\\.is_live\\(\\)\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*let deadline = match \\(self\\.deadline\\.clone\\(\\), release\\) \\{\\s*\\(Some\\(own\\), Some\\(release\\)\\) => Some\\(own\\.earlier\\(&release\\)\\),",
+        "a reported authority limit uses the original clocks and can only shorten custody": "pub fn limited_to\\(&self, sampled: Tick, wall: WallTime, allowance: Duration\\)[\\s\\S]*?let \\(_, clock\\) = self\\.wall\\.as_ref\\(\\)\\?;[\\s\\S]*?let limit = Self::from_clock_sample\\(sampled, wall, allowance, Arc::clone\\(&self\\.monotonic\\), Arc::clone\\(clock\\)\\)\\?;[\\s\\S]*?Some\\(self\\.earlier\\(&limit\\)\\)"
       }
     },
     {
@@ -55,7 +57,12 @@
         "the first routed header is bounded by the current exact authority": "let cutoff = read_authority_cutoff\\(&admitted, &release, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)",
         "every Read page hands off under a release minted for it": "if let Some\\(grant\\) = first_grant \\{\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]+?let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;",
         "RetainedFloor uses the released directory": "self\\.released_directory\\(Verb::RetainedFloor, request, \\|heads, body\\| async move \\{\\s*verbs::retained_floor\\(&heads, body\\)\\.await",
-        "RetainedFootprint uses the released directory": "self\\.released_directory\\(Verb::RetainedFootprint, request, \\|heads, body\\| async move \\{\\s*verbs::retained_footprint\\(&heads, body\\)\\.await"
+        "RetainedFootprint uses the released directory": "self\\.released_directory\\(Verb::RetainedFootprint, request, \\|heads, body\\| async move \\{\\s*verbs::retained_footprint\\(&heads, body\\)\\.await",
+        "only a single wire deadline can be spent and forwarded under its peer release": "fn answer_deadline\\(metadata: &MetadataMap\\)[\\s\\S]*?values\\.next\\(\\)\\.is_none\\(\\)\\.then_some\\(value\\)[\\s\\S]*?let release = AnswerRelease::relayed\\(peer\\.answer\\(\\), until, monotonic\\.now\\(\\), wall\\.now\\(\\)\\)\\?;[\\s\\S]*?let cutoff = DeliveryCutoff::answer_window\\(Arc::clone\\(monotonic\\), Arc::clone\\(wall\\)\\)\\.bounded_by\\(&release\\)\\?;[\\s\\S]*?Some\\(Self \\{ release, cutoff \\}\\)[\\s\\S]*?egress\\.admit_relay\\(self\\.release, self\\.cutoff\\)\\.ok\\(\\)\\?\\.wire_nanos\\(\\)",
+        "the place census and placed read use their own authenticated connection": "let session = peer\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;\\s*                let mut reply = relay_unary\\(Verb::PlaceCensus, &admitted, peer,[\\s\\S]*?let until = answer_deadline\\(reply\\.metadata\\(\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?RelayAnswer::new\\(&session, until, &self\\.0\\.monotonic, &self\\.0\\.wall\\)[\\s\\S]*?answer\\.admit\\(&egress\\)[\\s\\S]*?\\.and_then\\(\\|cutoff\\| cutoff\\.bounded_by\\(&authority\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?async fn relay_read\\([\\s\\S]*?let session = peer\\.read_relay\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?let mut client = relay_to_peer\\(peer\\)\\.await\\?;[\\s\\S]*?Some\\(answer\\.admit\\(egress\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\)",
+        "a routed Changes batch reports its own exclusive deadline on every frame": "let deadline = if routed \\{ Some\\(frames\\.wire_nanos\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\) \\} else \\{ None \\};[\\s\\S]*?while let Some\\(reply\\) = frames\\.next_frame\\(\\) \\{[\\s\\S]*?reply\\.answer_deadline_nanos = deadline;\\s*                        yield reply;",
+        "every upstream Changes frame is released again under its own deadline": "fn relayed_feed\\([\\s\\S]*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await \\{[\\s\\S]*?let until = reply\\.answer_deadline_nanos\\.take\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;[\\s\\S]*?let release = AnswerRelease::relayed\\(session\\.answer\\(\\), until, ticks\\.now\\(\\), clock\\.now\\(\\)\\)[\\s\\S]*?yield FeedFrame::Released\\(vec!\\[reply\\], release\\);[\\s\\S]*?released_feed\\(Box::pin\\(feed\\), monotonic, wall, routed\\)",
+        "the writer feed relay requests and spends per-frame deadlines": "async fn relay_changes\\([\\s\\S]*?let session = peer\\.relay_member\\(self\\.ingress\\(\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\.pool\\(\\)\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?let mut client = relay_to_peer\\(peer\\)\\.await\\?;[\\s\\S]*?let mut request = relayed\\(&metadata, forwarded\\);[\\s\\S]*?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);[\\s\\S]*?client\\.changes\\(request\\)[\\s\\S]*?Ok\\(Response::new\\(relayed_feed\\(Box::pin\\(replies\\), session,"
       }
     },
     {
@@ -80,7 +87,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a change feed's answers enter its stream only under their release": "FeedFrame::Control\\(reply\\) => \\{\\s*if crate::protocol::change_feed::answers\\(&reply\\) \\{\\s*Err\\(internal_status\\([^;]*\\)\\)\\?;\\s*\\}\\s*yield reply;\\s*\\}\\s*FeedFrame::Released\\(replies, release\\) => \\{\\s*let mut frames = ReleasedFrames::release\\(replies, release, Arc::clone\\(&monotonic\\), Arc::clone\\(&wall\\)\\)[\\s\\S]*?while let Some\\(reply\\) = frames\\.next_frame\\(\\) \\{\\s*yield reply\\.map_err",
+        "a change feed's answers enter its stream only under their release": "FeedFrame::Control\\(mut reply\\) => \\{\\s*if crate::protocol::change_feed::answers\\(&reply\\) \\{\\s*Err\\(internal_status\\([^;]*\\)\\)\\?;\\s*\\}\\s*if routed \\{[^}]+\\}\\s*yield reply;\\s*\\}\\s*FeedFrame::Released\\(replies, release\\) => \\{\\s*let mut frames = ReleasedFrames::release\\(replies, release, Arc::clone\\(&monotonic\\), Arc::clone\\(&wall\\)\\)[\\s\\S]*?while let Some\\(reply\\) = frames\\.next_frame\\(\\) \\{\\s*let mut reply = reply\\.map_err[^;]+;\\s*reply\\.answer_deadline_nanos = deadline;\\s*yield reply;",
         "both change feed paths are served through the per-stream release": "let mut replies = released_feed\\(verbs::change_feed\\(open\\.database, open, Arc::new\\(port\\), commands, memory\\),[\\s\\S]*?let mut replies = released_feed\\(verbs::change_feed\\(bound, open, Arc::new\\(port\\), commands, memory\\),"
       }
     },
@@ -152,7 +159,11 @@
         "rust/crates/database/src/delivery/egress.rs"
       ],
       "require": {
-        "a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped": "pub fn check\\(&mut self, cx: &mut Context<'_>\\) -> io::Result<\\(\\)> \\{\\s*if let Some\\(cutoff\\) = self\\.egress\\.cutoff\\(cx\\)\\? \\{[\\s\\S]*?if timer\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_ready\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*impl Drop for EgressGate \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.egress\\.close\\(\\);"
+        "a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped": "pub fn check\\(&mut self, cx: &mut Context<'_>\\) -> io::Result<\\(\\)> \\{\\s*if let Some\\(cutoff\\) = self\\.egress\\.cutoff\\(cx\\)\\? \\{[\\s\\S]*?if timer\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_ready\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*impl Drop for EgressGate \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.egress\\.close\\(\\);",
+        "the stream spends a bounded release before admitting a remote cutoff": "pub fn admit_relay\\(&self, release: AnswerRelease, cutoff: DeliveryCutoff\\) \\-> Result<DeliveryCutoff> \\{[\\s\\S]*?if release\\.windows\\(\\)\\.is_empty\\(\\) \\{[\\s\\S]*?return Err\\(transport\\(expired\\(\\)\\)\\);[\\s\\S]*?let cutoff = cutoff\\.bounded_by\\(&release\\)\\.ok_or_else\\(\\|\\| transport\\(expired\\(\\)\\)\\)\\?;[\\s\\S]*?self\\.state\\.lock\\(\\)\\.expect\\(\"answer egress state\"\\)\\.install\\(cutoff\\)\\.map_err\\(transport\\)\\?;[\\s\\S]*?self\\.body\\.wake\\(\\);[\\s\\S]*?fn install\\(&mut self, cutoff: DeliveryCutoff\\)[\\s\\S]*?if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{[\\s\\S]*?let earliest = self\\.cutoff\\.take\\(\\)\\.map_or_else\\(\\|\\| cutoff\\.clone\\(\\), \\|prior\\| prior\\.earlier\\(&cutoff\\)\\);\\s*self\\.cutoff = Some\\(earliest\\.clone\\(\\)\\);\\s*Ok\\(earliest\\)"
+      },
+      "forbid": {
+        "a raw cutoff cannot enter stream egress": "\\bfn\\s+restrict\\s*\\("
       }
     },
     {
@@ -288,6 +299,57 @@
         "only admitting interest authorities contribute ids and every footprint window": "for \\(_, call, members\\) in interests\\.active_authorities\\(\\) \\{\\s*if registered\\.is_some_and\\(\\|id\\| !members\\.contains\\(&id\\)\\) \\{\\s*continue;\\s*\\}\\s*let Ok\\(\\(admission, release\\)\\) = heads\\.bind\\(Arc::clone\\(&call\\.principal\\), None\\)\\.floors_sealer\\(database_id\\)\\.await else \\{\\s*continue;\\s*\\};\\s*match registered \\{\\s*Some\\(id\\) => admitted\\.push\\(id\\),\\s*None => admitted\\.extend\\(members\\.iter\\(\\)\\.copied\\(\\)\\),\\s*\\}\\s*delivery = Some\\(match delivery \\{\\s*None => \\(admission, release\\),\\s*Some\\(\\(sealer, joint\\)\\) => \\{\\s*let signer = if !sealer\\.signs\\(\\) && admission\\.signs\\(\\) \\{ admission \\} else \\{ sealer \\};\\s*\\(signer, joint\\.and\\(release\\)\\)\\s*\\}\\s*\\}\\);\\s*\\}\\s*let \\(sealer, release\\) = delivery\\?;\\s*admitted\\.sort_unstable\\(\\);\\s*Some\\(\\(admitted, sealer, release\\)\\)",
         "restorable floor delivery requires successful sealing and its joint release": "let \\(admitted, sealer, release\\) = self\\.floor_delivery\\(interests, None\\)\\.await\\?;\\s*sealer\\.seal\\(floors\\)\\.ok\\(\\)\\?;\\s*Some\\(\\(admitted, release\\)\\)",
         "retained floor delivery requires successful sealing and its joint release": "let \\(admitted, sealer, release\\) = self\\.floor_delivery\\(interests, registered\\)\\.await\\?;\\s*sealer\\.seal_retained\\(retained\\)\\.ok\\(\\)\\?;\\s*Some\\(\\(admitted, release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/network_caps/cell.rs"
+      ],
+      "require": {
+        "only the authenticated server of the routed data pool proves a relay": "Ok\\(CellChannel \\{ stream, peer, own, usage \\}\\)[\\s\\S]*?pub fn relay_member\\(&self, pool: &str\\) \\-> Result<RelaySession> \\{[\\s\\S]*?if self\\.peer\\.role != PoolRole::Member \\{[\\s\\S]*?return Err\\(invalid\\(\"The relay requires a serving member\"\\)\\);[\\s\\S]*?self\\.read_relay\\(pool\\)[\\s\\S]*?let peer = &self\\.peer;\\s*        let route = self\\.own\\.same_pool\\(&peer\\.scope\\)[\\s\\S]*?\\|\\| \\(self\\.own\\.is_ingress\\(\\) && peer\\.role == PoolRole::Member\\);[\\s\\S]*?if self\\.usage != Usage::Server \\|\\| !route \\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.scope\\.pool\\(\\) != pool \\{[\\s\\S]*?return Err\\(invalid\\(\"The relay did not authenticate a server of the requested data pool\"\\)\\);[\\s\\S]*?Ok\\(RelaySession \\{ deadline: self\\.deadline\\(\\), not_after: peer\\.not_after \\}\\)",
+        "one sealed relay proof inherits the original handshake clocks": "pub struct RelaySession \\{\\s*    deadline: Tick,\\s*    not_after: SystemTime,\\s*\\}[\\s\\S]*?pub fn answer\\(&self\\) \\-> RelayPeer \\{\\s*        RelayPeer \\{ deadline: self\\.deadline, not_after: self\\.not_after \\}\\s*    \\}[\\s\\S]*?pub struct RelayPeer \\{\\s*    deadline: Tick,\\s*    not_after: SystemTime,\\s*\\}[\\s\\S]*?pub fn into_bounds\\(self\\) \\-> \\(Tick, SystemTime\\) \\{\\s*        \\(self\\.deadline, self\\.not_after\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery.rs"
+      ],
+      "require": {
+        "remote cutoffs keep every authority window": "pub fn bounded_by\\(&self, release: &AnswerRelease\\) \\-> Option<Self> \\{[\\s\\S]*?release\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(self\\.clone\\(\\), \\|cutoff, window\\| \\{[\\s\\S]*?cutoff\\.0\\.limited_to\\(window\\.sampled, window\\.wall, window\\.allowance\\)\\.map\\(Self\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/ingress.rs"
+      ],
+      "require": {
+        "the cached pool channel cannot reconnect under an earlier handshake proof": "!connection\\.closed\\.is_cancelled\\(\\)[\\s\\S]*?let connection = dialer\\.open_ingress_http2\\(&pool, &member\\)\\.await\\?;[\\s\\S]*?let peer = connection\\.relay_member\\(pool\\.as_str\\(\\)\\)\\?;[\\s\\S]*?let stream = connection\\.into_stream\\(\\)\\.with_guard\\(closed\\.clone\\(\\)\\.drop_guard\\(\\)\\);[\\s\\S]*?let connector = Mutex::new\\(Some\\(stream\\)\\);[\\s\\S]*?let stream = connector\\.lock\\(\\)\\.take\\(\\)\\.ok_or_else\\([\\s\\S]*?Ok\\(PoolChannel \\{ channel, peer, closed \\}\\)",
+        "ingress spends each Changes frame through the pool channel that answered": "if request\\.uri\\(\\)\\.path\\(\\) == rtdb_adapter_api::data_paths::CHANGES \\{[\\s\\S]*?return Ok\\(self\\.forward_changes\\(request\\.map\\(Body::new\\), channel, report_deadline\\)\\.await\\);[\\s\\S]*?DataClient::new\\(upstream\\.channel\\)[\\s\\S]*?let response = client\\.changes\\(request\\)\\.await\\?;[\\s\\S]*?let released = relayed_feed\\(Box::pin\\(stream\\), upstream\\.peer, monotonic, wall, report_deadline\\);[\\s\\S]*?tonic::Response::from_parts\\(metadata, released, extensions\\)",
+        "ingress requires one deadline on bounded adapter answers": "let bounded = read \\|\\| request\\.uri\\(\\)\\.path\\(\\) == rtdb_adapter_api::data_paths::PLACE_CENSUS;[\\s\\S]*?if bounded && !has_terminal_status\\(response\\.headers\\(\\)\\) \\{[\\s\\S]*?return Err\\(refused\\(\\)\\);[\\s\\S]*?\\*response\\.body_mut\\(\\) = Body::empty\\(\\);[\\s\\S]*?if values\\.next\\(\\)\\.is_some\\(\\) \\{[\\s\\S]*?return Err\\(refused\\(\\)\\);[\\s\\S]*?RelayAnswer::new\\(peer, until, self\\.effects\\.monotonic\\(\\), self\\.effects\\.wall\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/ingress/family.rs"
+      ],
+      "require": {
+        "family steps and member exchanges spend the answering pool proof before forwarding": "let deadline = self\\.fence_family_answer\\(&channel\\.peer, &fence, deadline\\)\\?;[\\s\\S]*?if let Some\\(deadline\\) = finished\\.answer_deadline_nanos \\{[\\s\\S]*?let deadline = self\\.fence_family_answer\\(&channel\\.peer, &fence, deadline\\)\\?;[\\s\\S]*?self\\.forward_member_answer\\(reply, &channel\\.peer, &fence, report_deadline\\)[\\s\\S]*?self\\.forward_member_answer\\(reply, &channel\\.peer, &fence, report_deadline\\)[\\s\\S]*?let deadline = self\\.fence_family_answer\\(\\s*            peer, fence,[\\s\\S]*?let deadline = self\\.fence_family_answer\\(&channel\\.peer, fence, deadline\\)\\?;[\\s\\S]*?answer_deadline_nanos: deadline,[\\s\\S]*?RelayAnswer::new\\(peer, deadline, self\\.effects\\.monotonic\\(\\), self\\.effects\\.wall\\(\\)\\)[\\s\\S]*?answer\\.admit\\(fence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects.rs"
+      ],
+      "require": {
+        "a remote member page carries a release to the stream with its earlier cutoff": "Self::Remote \\{ cutoff: relay, release \\} => \\{[\\s\\S]*?cutoff\\.earlier\\(&relay\\)[\\s\\S]*?egress\\.admit_relay\\(release, cutoff\\)[\\s\\S]*?let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\)\\)\\?;[\\s\\S]*?let RelayAnswer \\{ cutoff, release \\} = RelayAnswer::new\\(session, until, &self\\.monotonic, &self\\.wall\\)[\\s\\S]*?Ok\\(Delivery::Remote \\{ cutoff, release \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+      ],
+      "require": {
+        "a remote descendant probe uses its own serving member": "let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let mut peer = relay_to_peer\\(peer\\)\\.await[\\s\\S]*?let response = peer\\.descendant_binding_probe\\(request\\)\\.await\\?;[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\)\\)\\?;[\\s\\S]*?return Ok\\(MemberPage \\{ reply: response\\.into_inner\\(\\), delivery \\}\\);"
       }
     }
   ]

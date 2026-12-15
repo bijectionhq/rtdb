@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "each relay fences pages at the serving deadline": "(?s)async fn relay_read\\(.*?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);.*?let wire_deadline = replies\\.metadata\\(\\)\\.get\\(GATEWAY_ANSWER_DEADLINE_HEADER\\)\\.cloned\\(\\);.*?egress\\.restrict\\(cutoff\\)\\.map_err\\(\\|_\\| relay_read_deadline\\(\\)\\)\\?;.*?let fenced = wire_deadline\\.is_some\\(\\);.*?if matches!\\(&reply\\.outcome, Some\\(proto::read_reply::Outcome::Page\\(_\\)\\)\\) && !fenced \\{\\s*Err\\(relay_read_deadline\\(\\)\\)\\?;"
+        "each relay fences pages at the serving deadline": "(?s)async fn relay_read\\(.*?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);.*?let wire_deadline = if replies\\.metadata\\(\\)\\.contains_key\\(GATEWAY_ANSWER_DEADLINE_HEADER\\) \\{\\s*let until = answer_deadline\\(replies\\.metadata\\(\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let answer = RelayAnswer::new\\(&session, until, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(answer\\.admit\\(egress\\)\\.ok_or_else\\(relay_read_deadline\\)\\?\\).*?let fenced = wire_deadline\\.is_some\\(\\);.*?if matches!\\(&reply\\.outcome, Some\\(proto::read_reply::Outcome::Page\\(_\\)\\)\\) && !fenced \\{\\s*Err\\(relay_read_deadline\\(\\)\\)\\?;"
       }
     },
     {

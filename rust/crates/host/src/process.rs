@@ -509,7 +509,7 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
     async fn certified_follower(
         &self, database: rtdb_value::coord::DatabaseId, fanout: rtdb_adapter_server::data::adapter::FollowerFanout,
         origin: rtdb_grpc::origin::RequestOrigin,
-    ) -> Result<rtdb_net::NetStream> {
+    ) -> Result<rtdb_identity::network_caps::CellChannel> {
         self.agent()?.mover().certified_follower(database, origin.proof, origin.remote, fanout.width, fanout.ticket).await
     }
 }

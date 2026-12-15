@@ -36,7 +36,7 @@ pub(super) fn refusal(verb: Verb, why: Reason, explanation: &str) -> Status {
 }
 
 pub(super) async fn relay_unary<R, T, P>(
-    verb: Verb, admitted: &Admitted, peer: rtdb_net::NetStream, metadata: &MetadataMap, body: R,
+    verb: Verb, admitted: &Admitted, peer: rtdb_identity::network_caps::CellChannel, metadata: &MetadataMap, body: R,
     forward: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
 ) -> Result<Response<T>, Status>
 where

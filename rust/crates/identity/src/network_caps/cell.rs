@@ -48,7 +48,7 @@ impl CellAdmission {
             let not_after = peer.not_after;
             Ok((peer, not_after))
         })?;
-        Ok(CellChannel { stream, peer, own })
+        Ok(CellChannel { stream, peer, own, usage })
     }
 }
 
@@ -57,6 +57,7 @@ pub struct CellChannel {
     stream: NetStream,
     peer: Certified,
     own: PoolAddress,
+    usage: Usage,
 }
 
 impl CellChannel {
@@ -90,9 +91,54 @@ impl CellChannel {
         Ok(ControlOperator { cell: peer.scope.cell.clone(), node: peer.node, key: peer.key, not_after: peer.not_after })
     }
 
+    /// Only a serving member may answer a routed RPC for this pool.
+    pub fn relay_member(&self, pool: &str) -> Result<RelaySession> {
+        if self.peer.role != PoolRole::Member {
+            return Err(invalid("The relay requires a serving member"));
+        }
+        self.read_relay(pool)
+    }
+
+    /// A placed read may also go to a certified read follower of the caller's own pool.
+    pub fn read_relay(&self, pool: &str) -> Result<RelaySession> {
+        let peer = &self.peer;
+        let route = self.own.same_pool(&peer.scope)
+            || (self.own.is_ingress() && peer.role == PoolRole::Member);
+        if self.usage != Usage::Server || !route || !peer.scope.is_data() || peer.scope.pool() != pool {
+            return Err(invalid("The relay did not authenticate a server of the requested data pool"));
+        }
+        Ok(RelaySession { deadline: self.deadline(), not_after: peer.not_after })
+    }
+
     /// Hands the admitted stream to a protocol driver that keeps its own per-connection proof.
     pub fn into_stream(self) -> NetStream {
         self.stream
+    }
+}
+
+/// The server certificate lifetime on one authenticated pool connection.
+#[derive(Clone)]
+pub struct RelaySession {
+    deadline: Tick,
+    not_after: SystemTime,
+}
+
+impl RelaySession {
+    /// One answer on this connection, inheriting both exclusive handshake bounds.
+    pub fn answer(&self) -> RelayPeer {
+        RelayPeer { deadline: self.deadline, not_after: self.not_after }
+    }
+}
+
+/// Move-only evidence for a single relayed release.
+pub struct RelayPeer {
+    deadline: Tick,
+    not_after: SystemTime,
+}
+
+impl RelayPeer {
+    pub fn into_bounds(self) -> (Tick, SystemTime) {
+        (self.deadline, self.not_after)
     }
 }
 
@@ -195,7 +241,10 @@ mod tests {
             if let Ok(proved) = proved {
                 assert_eq!((proved.node(), proved.key()), (id(2), caller.key_digest()));
             }
-            drop(dialing.await.unwrap());
+            assert!(channel.relay_member("pool").is_err());
+            let outgoing = CellAdmission::new(caller, Arc::clone(&wall)).admit(dialing.await.unwrap().unwrap(), Usage::Server).unwrap();
+            assert_eq!(outgoing.relay_member("pool").is_ok(), !operator);
+            assert!(outgoing.read_relay("other").is_err());
         }
     }
 }

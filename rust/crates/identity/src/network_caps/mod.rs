@@ -9,7 +9,7 @@ mod cell;
 mod gossip;
 mod members;
 
-pub use cell::{CellAdmission, CellChannel, ControlOperator};
+pub use cell::{CellAdmission, CellChannel, ControlOperator, RelayPeer, RelaySession};
 
 pub use gossip::{GOSSIP_ALPN, GossipChannel, GossipDial, GossipDialer, GossipListener, GossipServing, GossipTarget};
 pub use members::{

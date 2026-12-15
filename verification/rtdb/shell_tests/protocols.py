@@ -1805,7 +1805,7 @@ class ProtocolsShellTests(ShellCase):
     def test_a_relay_refuses_a_page_without_installing_its_deadline(self):
         law = "each relay fences pages at the serving deadline"
         for original in (
-            "            egress.restrict(cutoff).map_err(|_| relay_read_deadline())?;",
+            "            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)",
             "                    Err(relay_read_deadline())?;",
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
@@ -1936,13 +1936,13 @@ class ProtocolsShellTests(ShellCase):
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "!lineage::has_child(store, parent, current).await?", "false"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
-             "let cutoff = self.member_cutoff(result.answer_deadline_nanos)?;", "let cutoff = default_cutoff;"),
+             "DeliveryCutoff::from_wire_nanos(result.answer_deadline_nanos,", "DeliveryCutoff::from_wire_nanos(u64::MAX,"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
-             "selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;\n                let cutoff = self.member_cutoff",
-             "selection.check_member_reply(&reply, member, None, rows_scanned, None)?;\n                let cutoff = self.member_cutoff"),
+             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
+             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, None, rows_scanned, None)?;"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
-             "selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;\n                let cutoff = self.member_cutoff",
-             "selection.check_member_reply(&reply, member, ceiling, u32::MAX, position.as_ref())?;\n                let cutoff = self.member_cutoff"),
+             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;",
+             "let reply = result.page.ok_or_else(incomplete)?;\n                selection.check_member_reply(&reply, member, ceiling, u32::MAX, position.as_ref())?;"),
             ("FX5 the addressed target must advertise family relay support before processing the remote page",
              ".any(|name| name == FAMILY_RELAY_FEATURE)", ".any(|_| true)"),
             ("FX6 the path table permits exactly the family member exchanges and private capability probe",
@@ -2081,7 +2081,7 @@ class ProtocolsShellTests(ShellCase):
              "set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);",
              "set_routed_client(request.headers_mut(), &target.pool, &target.pool, key, remote);"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
-             "self.admit_answer(&response, read, &fence, after_handoff)?;", "let _ = fence;"),
+             "self.admit_answer(&mut response, bounded, &channel.peer, &fence, after_handoff)?;", "let _ = fence;"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "Ok(rtdb_grpc::egress::fenced(response, fence))", "Ok(rtdb_grpc::egress::fenced(response, Arc::default()))"),
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",

@@ -163,6 +163,7 @@ It also owns the process's AWS composition (`network::Aws`): one environment sna
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-net` for verified rustls certificate path validation and outbound dialing.
+- `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind OTLP to the injected transport and configured endpoint.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.

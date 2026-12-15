@@ -58,6 +58,7 @@ USES = {
     'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
+    'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
     'identity-aws': 'blob identity net outbound',
     'log': 'blob store',
     'outbound': 'net',

@@ -6,7 +6,7 @@
       ],
       "require": {
         "FS1 serves hits only to clients that require the hit reply": "require_hit_support\\(&metadata\\)\\?;[\\s\\S]*?FamilySubjectPage \\{ hits, next \\}",
-        "MR checks the returned hits and echoed member before selecting a peer page": "let cutoff = self\\.member_response_cutoff\\(response\\.metadata\\(\\)\\)\\?;\\s*let reply = response\\.into_inner\\(\\);\\s*selection\\.check_member_reply\\(&reply, member, ceiling, rows_scanned, position\\.as_ref\\(\\)\\)\\?;",
+        "MR checks the returned hits and echoed member before selecting a peer page": "let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\)\\)\\?;\\s*let reply = response\\.into_inner\\(\\);\\s*selection\\.check_member_reply\\(&reply, member, ceiling, rows_scanned, position\\.as_ref\\(\\)\\)\\?;",
         "MR rejects a label or place outside the delegated selection": "hit\\.label != hit\\.place\\s*\\|\\| !self\\.routes\\.admits_place\\(&hit\\.place\\)",
         "FS1 captures every fixed member and propagates its refusal": "while visits > 0 && let Some\\(\\(member, ceiling\\)\\) = cursor\\.members\\.get_mut\\(cursor\\.intaken\\) \\{\\s*visits -= 1;\\s*let page = run_member\\(\\*member, None, 0, None\\)\\.await\\?;",
         "FS1 resumption reads the cursor member at its original ceiling": "while visits > 0 && rows > 0 && let Some\\(&\\(member, ceiling\\)\\) = cursor\\.members\\.get\\(cursor\\.current\\) \\{\\s*visits -= 1;\\s*let position = cursor\\.position\\.take\\(\\);\\s*let page = run_member\\(member, Some\\(ceiling\\), rows, position\\.clone\\(\\)\\)\\.await\\?;",

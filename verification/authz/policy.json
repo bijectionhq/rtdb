@@ -80,7 +80,9 @@
         "rtdb_store_fs": [],
         "rtdb_text": [],
         "rtdb_text_epochs": [],
-        "rtdb_trust": [],
+        "rtdb_trust": [
+          "relay"
+        ],
         "rtdb_tx": [],
         "rtdb_typed": [],
         "rtdb_unit_store": [],
@@ -179,6 +181,10 @@
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
         },
+        "rtdb_database::delivery::egress::StreamEgress::admit_relay": {
+          "effect": "release",
+          "spends": "rtdb_trust::release::AnswerRelease"
+        },
         "rtdb_database::delivery::egress::stream::ReleasedFrames::<T>::release": {
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
@@ -231,6 +237,13 @@
           "allows": [
             "release"
           ]
+        },
+        "rtdb_trust::release::AnswerRelease::relayed": {
+          "authority": "permit",
+          "consumes": "rtdb_identity::network_caps::cell::RelayPeer",
+          "allows": [
+            "release"
+          ]
         }
       },
       "constructors": {
@@ -249,6 +262,12 @@
         "rtdb_cell::peer::node::HostLifecycleRead": {
           "rtdb_cell::peer::node::HostLifecycleRead::<T>::admitted": [
             "host"
+          ]
+        },
+        "rtdb_identity::network_caps::cell::RelayPeer": {
+          "rtdb_identity::network_caps::cell::RelaySession::answer": [
+            "client",
+            "relayed"
           ]
         },
         "rtdb_trust::authorization::Authorized": {
@@ -301,7 +320,7 @@
           "allows": [
             "release"
           ],
-          "review": "The authority to put one answer page on a client transport: private fields, minted only by the reviewed consumers of a Read permit or a configured read, and spent by value by the pgwire grant handoff, the HTTP/2 connection egress and a long-lived stream's per-stream release (dev/architecture/read.md, Answer release authority)."
+          "review": "Private windows bound one page. Only reviewed Read, footprint, member page, configured and authenticated relay consumers mint it. A grant, a stream egress or a batch of frames spends it by value (dev/architecture/read.md, Answer release authority)."
         }
       }
     }

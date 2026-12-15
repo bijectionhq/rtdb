@@ -140,7 +140,7 @@ pub trait ReadIndexRouting: Send + Sync {
 
     async fn certified_follower(
         &self, database: DatabaseId, fanout: FollowerFanout, origin: RequestOrigin,
-    ) -> rtdb_value::error::Result<rtdb_net::NetStream>;
+    ) -> rtdb_value::error::Result<rtdb_identity::network_caps::CellChannel>;
 }
 
 #[derive(Clone, Copy)]
@@ -154,12 +154,12 @@ pub enum ReaderTarget {
     /// On this member, from the followed replica of the database.
     Replica(Arc<HostedDatabase>),
     /// On the follower the pool placed the database's reads on, over the peer relay.
-    Peer(rtdb_net::NetStream),
+    Peer(rtdb_identity::network_caps::CellChannel),
 }
 
 pub enum WriterTarget {
     Local { catalog: String, hold: Box<dyn Send + Sync> },
-    Peer(rtdb_net::NetStream),
+    Peer(rtdb_identity::network_caps::CellChannel),
 }
 
 /// The database a read call is bound to.

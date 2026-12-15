@@ -83,7 +83,11 @@ mod tests {
         let effects = det.effects();
         det.block_on(async {
             let answered = Arc::new(StreamEgress::default());
-            answered.restrict(DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()))).unwrap();
+            let view = rtdb_database::delivery::AnswerRead::new(
+                rtdb_budget::memory::MemoryBudget::new(64 << 10), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
+            );
+            let cutoff = DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
+            answered.admit(view.grant().await.unwrap(), rtdb_auth::AnswerRelease::for_configured_read(), Some(cutoff)).unwrap();
             let fenced_body = |egress| fenced(http::Response::new(Body::new(String::from("page"))), egress).into_body();
             let (mut lapsing, mut other) = (fenced_body(answered), fenced_body(Arc::new(StreamEgress::default())));
 
