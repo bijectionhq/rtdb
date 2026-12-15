@@ -64,6 +64,9 @@ A capability that carries an OIDC account revalidates the account proof as well 
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
+The shared decoder reads optional `erase` and `export` booleans beside `access` and `labels` on each `!UserList` database grant.
+Each defaults to false and enters the policy digest through its own right bit.
+For example, `{access: READ_WRITE, labels: {all: true}, erase: true}` grants a proved Local account whole-database erasure without Export or a capability-key ceiling.
 On a cell node every configured decision holds only at the grant-root stream position that recorded the node's policy digest as the cell's latest revision (`PoolRoots::configured_position`).
 A node whose digest differs is refused `rtdb.authz/configuration-drift` (`ForbiddenKind::ConfigurationDrift`, `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT`, Data `Refusal.configuration_drift`), a definite refusal clients alert on and do not retry; a stream with no recorded revision is `rtdb.multi/grant-roots`, unavailable.
 The deployment makes drift impossible by construction: `rtdb-cell` renders its one `configured_access` input into Control's `configuredAccess` and into `pool_contract.configured_access`, which every `rtdb-pool` node, home or member, takes as its engine `authn` (the launcher appends it after any engine secret, so a secret cannot replace it).
@@ -184,7 +187,9 @@ Root rotation signs `[1, pool_ceiling, coverage, rights]` under `root-rotation/v
 The cell's `assignment` root's maximum scope is the cell (`Coverage::Cell`).
 Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as its tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop.
-The hosted cell checks the serving pool's admitted capability for freshness and cell coverage before dispatching database lifecycle requests.
+The hosted cell checks the serving pool's admitted capability for freshness and requires cell coverage for general lifecycle authority.
+Copy can instead use a leaf confined to the source birth with all labels, Read, ReadProtected and Export.
+The signed access must include Read, Shape, Recover and Export even when the leaf covers the entire cell for fresh Attach.
 Fork access includes attaching or discarding a prepared fork.
 Pool retirement and drainage require cell resource coverage and a ceiling that admits the target pool, with explicit `retire-pool` and Recover for an assigned leaf.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.

@@ -4,6 +4,11 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 
 ## Scope and invariants
 
+For a confined Copy, the hosting adapter checks the fork parent’s tenant audience, placement and exact birth before preparation, replay or discard.
+Control resolves the parent independently from the prepared child for fresh Attach.
+`LifecycleDesk::copy_export` verifies consent and uses `authorize_copy_export` against that parent’s current pool, database id, feed key and explicit ceilings.
+A database leaf can therefore publish only from its own source, while broader coverage still admits any source it contains with the required rights.
+
 `rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued lookups in a published `PoolView` (`PoolView::{by_writer_key, by_node}`: `Live | Absent | Unknown`, `Unknown` at or after the summary's refresh deadline).
 Home writer lookup gives the idle time client a Membership projection bound to the selected cell, pool, node and writer key.
 It can inspect exact advertisements in the local pool and uses a joined publication for a different pool.

@@ -407,7 +407,7 @@ rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork, Restore and Drop.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
-    -- Hosted database lifecycle verbs need a current assignment leaf covering the cell.
+    -- Hosted database lifecycle verbs need a current assignment leaf covering the cell except for source-authorized Copy preparation, discard and fresh Attach.
     -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
     -- Shape's terminal authority applies to a range split.
     when: AssignedCallRequested(leaf, verb)
@@ -751,6 +751,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Framed Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
 
 -- A fresh-audience Copy needs an explicit Export right over the exact source birth and logical pool.
+-- Coverage must contain that source database id and birth key with all labels.
+-- A leaf narrowed to just that database suffices and cannot export a different database even with the same birth key and exporter.
 -- The same assignment carries Read, ReadProtected and unrestricted raw label scope over that source.
 -- Signed assignment access contains Read, Shape, Recover and Export together.
 -- Aggregate grants and the bootstrap assignment ceiling exclude Export.
@@ -761,6 +763,10 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A birth-gated right applies only at an exact birth that names the chain's stable assigned key for it, and every signed link must carry the right with its Access bit.
 -- Every other use of the chain's rights, and every target named without the birth, sees no birth-gated right; an actor pre-check never grants one.
 -- Local and OIDC accounts take Erase and Export from their configured grants; no aggregate, all or bootstrap grant yields either right.
+-- Each Local UserList database grant accepts independent erase and export booleans, both false by default.
+-- Neither READ_WRITE nor all labels nor Control implies either right.
+-- Node and Control include both rights in the same configured policy revision.
+-- A proved Local account with explicit Erase and all labels needs no capability ceiling for erasure.
 -- The admitting authority is live against the same observed roots as the exact birth decision.
 -- Source export seals the authenticated actor in the Permit before recording provenance.
 -- A key-only actor matches the verified stable assignment key in the exact cell.

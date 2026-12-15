@@ -183,6 +183,22 @@ impl LifecycleApi {
         }
     }
 
+    pub(super) async fn authorize_copy_parent(
+        &self, capability: &rtdb_trust::trust_roots::AdmittedCapability, actor: &rtdb_domain::tenant::TenantSelector, parent: Db,
+    ) -> Reply<()> {
+        let denied = || Reason::Forbidden(Empty {});
+        let cell = self.desk.cell();
+        let records = self.desk.records();
+        let member = actor.member_in(capability.cell()).ok_or_else(denied)?;
+        let binding = records.binding(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
+        if !binding.access.admits(Some(member)) { return Err(denied()); }
+        let route = records.read_route(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
+        if route.value.pool != self.pool { return Err(denied()); }
+        capability.authorize_copy_export(self.pool.as_str(), parent.0.into_bytes(), &binding.birth.feed_key,
+            binding.access.explicit_ceilings(), actor.clone(), self.wall.now()).map_err(|_| denied())?;
+        Ok(())
+    }
+
     pub(super) async fn dispatch(
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
@@ -217,6 +233,13 @@ impl LifecycleApi {
                 let parent_db = req.parent;
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
+                    if capability.is_some_and(|leaf| !matches!(leaf.coverage(), rtdb_auth::Coverage::Cell)) {
+                        let prepared = self.desk.records().named(self.desk.cell(), child).await
+                            .map_err(|_| Reason::Forbidden(Empty {}))?.and_then(|row| row.value.fork_source);
+                        if !prepared.is_some_and(|source| source.parent == parent_db && source.cut == req.cut) {
+                            return Err(Reason::Forbidden(Empty {}));
+                        }
+                    }
                     let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                     let log_cut = Some((parent_db, req.cut, req.evidence));
                     let read_req = LifecycleReadRequest {

@@ -25,6 +25,7 @@ pub enum Verb {
     Fork,
     DiscardFork,
     Attach,
+    CopyAttach,
     Restore,
     SealTerminal,
     Split,
@@ -76,6 +77,7 @@ impl Request {
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) => Verb::Fork,
             Self::DiscardFork(_) => Verb::DiscardFork,
+            Self::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }) => Verb::CopyAttach,
             Self::Attach(_) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
             Self::SealTerminal(request) if !request.evidence.split_children.is_empty() => Verb::Split,
@@ -109,7 +111,7 @@ impl BoundLifecycle {
     fn admit(&self, verb: Verb) -> Reply<()> {
         let needed = match verb {
             Verb::Create => AccessVerb::Create,
-            Verb::Fork | Verb::DiscardFork | Verb::Attach => AccessVerb::Fork,
+            Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach => AccessVerb::Fork,
             Verb::Restore => AccessVerb::Restore,
             Verb::Drop => AccessVerb::Drop,
             Verb::Split => AccessVerb::Split,
@@ -120,6 +122,16 @@ impl BoundLifecycle {
         let Some(capability) = &self.capability else {
             return Ok(());
         };
+        // The fork names its parent here. Only Control can resolve a fresh Attach's prepared parent.
+        if verb == Verb::CopyAttach || (matches!(verb, Verb::Fork | Verb::DiscardFork)
+            && !matches!(capability.coverage(), rtdb_auth::Coverage::Cell))
+        {
+            capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
+            if !capability.access().is_some_and(|access| access.admits(needed)) {
+                return Err(Reason::Forbidden(Empty {}));
+            }
+            return Ok(());
+        }
         match capability.admits_lifecycle(needed, self.wall.now()) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Reason::Forbidden(Empty {})),
@@ -130,6 +142,11 @@ impl BoundLifecycle {
     async fn run(&self, request: Request) -> Reply<Done> {
         self.admit(request.verb())?;
         if let Some(capability) = &self.capability {
+            if let Request::Fork(fork) | Request::DiscardFork(fork) = &request {
+                if !matches!(capability.coverage(), rtdb_auth::Coverage::Cell) {
+                    self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
+                }
+            }
             if matches!(&request, Request::Attach(_))
                 && (!capability.rights().contains(rtdb_auth::Right::Read)
                     || capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted)

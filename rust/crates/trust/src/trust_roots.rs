@@ -1059,6 +1059,20 @@ mod tests {
         let declare = |identity, erase, export| ExplicitCeilings::declared(
             vec![ExplicitCeiling { identity, rights: ExtendedRights { erase, export } }], &audience,
         ).unwrap();
+        let export_only = declare(key(member), false, true);
+        let copy = |id, ceilings| admitted.authorize_copy_export("pool", id, &[9], ceilings, key(member), now);
+        assert!(!admitted.admits_lifecycle(AccessVerb::Fork, now).unwrap());
+        assert!(copy(database, &export_only).unwrap().record_copy_export().is_ok());
+        assert_eq!(copy([6; 16], &export_only).err().unwrap().code, crate::errors::WORKLOAD_GRANT);
+        assert!(copy(database, &none).is_err());
+        use crate::capability::PoolCeiling;
+        for pool_ceiling in [PoolCeiling::CellWide, PoolCeiling::only(pool())] {
+            let broad = Leaf { pool_ceiling, coverage: Coverage::Cell, ..leaf.clone() };
+            let chain = Chain::single_leaf(cell(), broad.root.clone(), 1, Signed::sign(&broad, &signer).unwrap()).unwrap();
+            let admitted = fresh.admit(&chain, broad.subject_key, now).unwrap();
+            admitted.authorize_copy_export("pool", database, &[9], &export_only, key(member), now).unwrap()
+                .record_copy_export().unwrap();
+        }
         let erase_only = declare(key(member), true, false);
         let permit = admitted.authorize_database("pool", database, &[9], &erase_only, erase, now).unwrap();
         assert!(permit.advance(&admitted, "pool", database, &[9], now).is_ok());

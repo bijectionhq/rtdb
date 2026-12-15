@@ -268,3 +268,73 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     assert_eq!(split.children[0].filter_digest.as_ref(), &[1; 32]);
     assert_eq!(split.children[1].filter_digest.as_ref(), &[2; 32]);
 }
+
+#[tokio::test]
+async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_crypto::signed::Signed;
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::{names::{PoolName, RootId}, tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors}};
+    use rtdb_trust::{
+        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
+        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootRef, RootRule, RootSet, RootTransition},
+        rights::{Right, RightSet}, trust_roots::TrustRootFreshness,
+    };
+    use super::super::{BoundLifecycle, Verb};
+
+    let (api, _, records) = api_harness();
+    let realm = api.installation_realm().unwrap();
+    let pool = PoolName::try_from(api.pool.as_str().to_owned()).unwrap();
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+    let roots = RootSet::genesis().apply(RootTransition::Register {
+        id: root.clone(), ceiling: AssignmentRoot::ceiling(), rule: RootRule::Single { key: signer.slot().key().clone() },
+    }).unwrap();
+    let monotonic = rtdb_effects::system::monotonic();
+    let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    fresh.install(PoolRoots::new(realm.clone(), pool.clone(), roots, None), monotonic.now());
+    let source = Db(Uuid::from_u128(7));
+    let other = Db(Uuid::from_u128(8));
+    let now = api.wall.now();
+    let leaf = Leaf {
+        pool_ceiling: PoolCeiling::only(pool), cell: realm.clone(), root: RootRef::Operator(root), root_version: 1,
+        parent_digest: [0; 32], subject_key: [8; 32],
+        rights: RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export),
+        access: Some(Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT)),
+        coverage: Coverage::Database { id: source.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All },
+        expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 10_000_000),
+    };
+    let chain = Chain::single_leaf(realm.clone(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
+    let capability = fresh.admit(&chain, leaf.subject_key, now).unwrap();
+    let member = capability.tenant_member_key().unwrap();
+    let actor = TenantSelector::CapabilityKey { cell: realm, key_digest: member };
+    let audience = TenantSelectors::provision(actor.clone(), None).unwrap();
+    let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {
+        identity: actor.clone(), rights: ExtendedRights { erase: false, export: true },
+    }], &audience).unwrap();
+    for db in [source, other] {
+        let birth = NamedRecord {
+            feed_key: vec![9], birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
+            ..NamedRecord::new(db.to_string())
+        };
+        records.create_named(api.desk.cell(), db, &birth).await.unwrap();
+        records.publish_unnamed_route(api.desk.cell(), &api.pool, db).await.unwrap();
+    }
+    let bound = BoundLifecycle {
+        api: api.clone(), wall: api.wall.clone(), creator: actor.clone(), capability: Some(capability.clone()),
+        caller: CallerScope::Pool { principal: rtdb_trust::actor::lifecycle_principal(member, &actor), pool: api.pool.clone() },
+    };
+    assert!(bound.admit(Verb::Fork).is_ok());
+    assert!(bound.admit(Verb::CopyAttach).is_ok());
+    assert!(bound.admit(Verb::Attach).is_err());
+    assert!(bound.admit(Verb::Drop).is_err());
+    api.authorize_copy_parent(&capability, &actor, source).await.unwrap();
+    let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
+        custody_edep: None, child, parent, cut: TerminalCut { position: 7, time_micros: None },
+        filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
+        retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
+    };
+    assert!(matches!(bound.fork(replay(other, source)).await, Err(Reason::Forbidden(_))));
+    assert!(matches!(bound.fork(replay(source, other)).await, Err(Reason::Forbidden(_))));
+    assert!(matches!(api.authorize_copy_parent(&capability, &actor, other).await, Err(Reason::Forbidden(_))));
+}

@@ -3,7 +3,6 @@ use std::sync::Arc;
 use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
-    access::AccessVerb,
     actor::{self, Purpose},
     capability::{Chain, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
@@ -130,7 +129,6 @@ impl LifecycleDesk {
         let capability = current.admit(&chain, subject_key, now).map_err(|_| not_admitted())?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
         if reservation.principal != actor::lifecycle_principal(assigned, &proof.actor)
-            || !capability.admits_lifecycle(AccessVerb::Fork, now).map_err(|_| not_admitted())?
             || matches!(member, TenantMember::CapabilityKey { key_digest, .. } if assigned != key_digest)
         {
             return Err(not_admitted());

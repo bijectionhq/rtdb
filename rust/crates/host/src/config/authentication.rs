@@ -99,7 +99,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 max_proof_age,
                 accepted_client_credentials,
                 rules: rules(fields.sequence("rules")?)?,
-                grants: decode_grants(fields.take("grants"))?,
+                grants: decode_grants(fields.take("grants"), GrantIssuer::Oidc)?,
             };
             AuthConfig::OpenIdConnect(config)
         }
@@ -112,8 +112,8 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
 /// Compile the operator's complete membership script before publishing any account policy.
 fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, PasswordHash>) -> Result<Grants> {
     use rtdb_sql_syntax::{ParseBudget, ast::Statement, parse_script};
-    let mut grants = decode_grants(fields.take("grants"))?;
-    let roles = decode_grants(fields.take("roles"))?;
+    let mut grants = decode_grants(fields.take("grants"), GrantIssuer::Local)?;
+    let roles = decode_grants(fields.take("roles"), GrantIssuer::Local)?;
     let Some(script) = fields.string("memberships")? else { return Ok(grants); };
     let mut budget = ParseBudget::new(rtdb_budget::memory::MemoryBudget::new(8 << 20));
     let statements = parse_script(&script, &mut budget).map_err(|_| invalid("Invalid role membership SQL"))?;
@@ -144,19 +144,22 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, PasswordHa
     Ok(grants)
 }
 
-fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
+#[derive(Clone, Copy)]
+enum GrantIssuer { Local, Oidc }
+
+fn decode_grants(value: Option<Yaml>, issuer: GrantIssuer) -> Result<Grants> {
     let Some(value) = value else { return Ok(Grants::new()); };
     YamlFields::new(value, "grants")?.into_entries().into_iter().map(|(subject, databases)| {
         let databases = YamlFields::new(databases, "granted databases")?.into_entries().into_iter()
-            .map(|(database, grant)| Ok((database, decode_grant(grant)?)))
+            .map(|(database, grant)| Ok((database, decode_grant(grant, issuer)?)))
             .collect::<Result<_>>()?;
         Ok((subject, databases))
     }).collect()
 }
 
-fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
+fn decode_grant(value: Yaml, issuer: GrantIssuer) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
-    let rights = match grant.required_string("access")?.as_str() {
+    let mut rights = match grant.required_string("access")?.as_str() {
         "DENY" => RightSet::NONE,
         "READ" => RightSet::only(Right::Read),
         "READ_AND_HANDOFF_WRITER" => RightSet::only(Right::Read).with(Right::HandoffWriter),
@@ -166,6 +169,10 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
     let all_labels = labels.boolean("all")? == Some(true);
     let control = grant.boolean("control")? == Some(true);
+    if let GrantIssuer::Local = issuer {
+        if grant.boolean("erase")? == Some(true) { rights = rights.with(Right::Erase); }
+        if grant.boolean("export")? == Some(true) { rights = rights.with(Right::Export); }
+    }
     grant.finish()?;
     let read_protected = |requested: bool| {
         if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
@@ -285,5 +292,45 @@ mod installation_tests {
         assert!(authority.authorize(&local("one"), create).is_ok());
         assert!(authority.authorize(&local("one"), delete).is_err());
         assert!(authority.authorize(&local("two"), create).is_err());
+    }
+}
+
+#[cfg(test)]
+mod grant_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn local_erase_and_export_are_independent_explicit_revisioned_rights() {
+        let hash = PasswordHash::bcrypt("fixture").unwrap();
+        let policy = |extra: &str| -> Yaml {
+            serde_yaml::from_str(&format!(r#"!UserList
+users: {{kernel: !BCrypt '{}'}}
+rules: [{{method: PASSWORD}}]
+grants:
+  kernel:
+    source: {{access: READ_WRITE, labels: {{all: true}}{extra}}}
+    reader: {{access: READ, labels: {{all: true}}, export: true}}
+    ordinary: {{access: READ_WRITE, labels: {{all: true}}, control: true}}
+    limited: {{access: READ_WRITE, labels: {{}}, erase: true}}
+"#, hash.encoded())).unwrap()
+        };
+        let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
+        let revision = |extra| crate::config::configured_access(Some(policy(extra))).unwrap().policy_digest(&realm).unwrap();
+        let node = decode(policy(", erase: true"), &|_| None).unwrap();
+        assert_eq!(node.policy_digest(&realm).unwrap(), revision(", erase: true"));
+        assert_eq!(revision(""), revision(", erase: false, export: false"));
+        assert_ne!(revision(""), revision(", erase: true"));
+        assert_ne!(revision(""), revision(", export: true"));
+        assert_ne!(revision(", erase: true"), revision(", export: true"));
+        let auth = rtdb_auth::Authenticator::open(node, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+            rtdb_effects::system::monotonic(), None).await.unwrap();
+        let local = auth.verify_password("kernel", "fixture").await.unwrap();
+        assert!(local.require_erasure("source").is_ok());
+        assert!(!local.rights_on("source").contains(Right::Export));
+        assert!(local.rights_on("reader").contains(Right::Export));
+        assert!(local.require_erasure("reader").is_err());
+        assert!(local.require_erasure("limited").is_err());
+        assert!(local.require_erasure("ordinary").is_err());
+        assert!(!local.rights_on("ordinary").contains(Right::Export));
     }
 }

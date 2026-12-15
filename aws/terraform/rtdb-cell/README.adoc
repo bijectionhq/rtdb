@@ -39,6 +39,8 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
 The control process records its digest as the cell's configured policy revision, and `pool_contract.configured_access` carries the same text to every pool, whose nodes in every account take it as their engine `authn`.
 Control and nodes therefore cannot differ in a rendered deployment; a node that does differ refuses configured-grant reads and writes with the definite `rtdb.authz/configuration-drift` refusal.
+Each `!UserList` database grant can independently set `erase: true` or `export: true` alongside `access` and `labels`.
+Both default to false, including for `READ_WRITE` with all labels.
 Null is the empty `!UserList {users: {}, rules: [], grants: {}}`, which configures no account.
 | `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
 Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
