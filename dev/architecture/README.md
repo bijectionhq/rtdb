@@ -229,7 +229,7 @@ The writer takes a resolved transaction through the resolution port.
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
 `rtdb-lang::regex` compiles query patterns with Rust `regex` over UTF-8 and owns match replacement and its budget admission.
-`rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
+`rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, and funded `BoundParameters`.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
 `rtdb-query-scan` owns scan planning and row visibility resolution.

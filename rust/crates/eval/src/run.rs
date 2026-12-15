@@ -244,8 +244,7 @@ impl<'a> ProgramRun<'a> {
         Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(OverlayValue::Scalar).collect())
     }
 
-    /// Evaluates a column-free program on a single virtual row (used for constant folding and
-    /// pruning keys with the same lazy run-constant slots).
+    /// Evaluates a column-free program on a single virtual row, using the same lazy run-constant slots for pruning keys.
     pub fn eval_scalar(&mut self, ctx: &EvalContext<'_>) -> Result<Value> {
         self.eval_row(ExpressionRow::Values(&[]), ctx)
     }
