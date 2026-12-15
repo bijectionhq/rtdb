@@ -20,6 +20,7 @@ pub mod witness;
 pub mod buckets;
 pub mod cell;
 pub mod family_state;
+pub mod custody;
 pub mod image;
 mod cose;
 

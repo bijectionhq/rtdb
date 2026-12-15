@@ -15,12 +15,17 @@ use rtdb_cell_records::records::{ControlRecords, DatabaseClass};
 use rtdb_crypto::Signer;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::{
-    FamilyHead, HeadIdentity,
-    recovery::{
-        Bucket, IssuerMark,
-        cell::BarrierDatabase,
-        image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
+use rtdb_keys::{
+    StorageDomain,
+    family_head::{
+        FamilyAddress, FamilyHead, HeadIdentity,
+        recovery::{
+            Bucket, IssuerMark,
+            cell::{BarrierDatabase, LiveBucket},
+            family_state::FamilyHeads,
+            image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
+            witness::{RecoveryWitness, authority::WriterTenures},
+        },
     },
 };
 use rtdb_log::database_scope::PoolLog;
@@ -137,6 +142,102 @@ impl ImageSource for WriterImageSource {
     }
 }
 
+/// The production [`CaptureBinding`]: the family head of the database's founder (founded at its genesis state if the
+/// witness has none), the live bucket of this Cell's certified class whose width covers the cut's recorded time, the
+/// committed issuer marks and retirement effects at that revision, and the signer of the writer tenure holding the cut.
+/// The base reflects the committed family state because the family head commits a closure or retirement only after the
+/// source database applied it.
+pub struct WitnessCaptureBinding {
+    witness: Arc<RecoveryWitness>,
+    heads: Arc<FamilyHeads>,
+    tenures: Arc<dyn WriterTenures>,
+    databases: Arc<dyn WriterDatabases>,
+    domain: StorageDomain,
+    class: String,
+}
+
+impl WitnessCaptureBinding {
+    pub fn new(
+        witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn WriterTenures>,
+        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String,
+    ) -> Result<Self> {
+        if class.is_empty() {
+            return Err(fault("A capture binding needs its certified bucket class"));
+        }
+        Ok(Self { witness, heads, tenures, databases, domain, class })
+    }
+}
+
+#[async_trait]
+impl CaptureBinding for WitnessCaptureBinding {
+    async fn bind(&self, cell: &str, at: &BarrierDatabase, _base: u64) -> Result<CaptureAuthority> {
+        let founder = self.databases.opener().founder(at.database).await?;
+        let family = FamilyAddress { domain: self.domain.clone(), founder };
+        let (head, header) = self.heads.founded(&family).await?;
+        let state = self.heads.committed_state(&header).await?;
+        let view = self.witness.view(cell).await?;
+        let bucket = covering(&view.live_buckets, at, &self.class, founder)?.clone();
+        let writer = self.tenures.signer(at.database, at.writer_epoch).await?;
+        Ok(CaptureAuthority {
+            family: head,
+            writer,
+            bucket,
+            certified: header.identity(),
+            issuer_marks: state.issuer_marks,
+            retired_effects: state.retired_effects,
+        })
+    }
+}
+
+/// The live bucket of `class` for the cut's database and family whose width covers its recorded time.
+fn covering<'a>(live: &'a [LiveBucket], at: &BarrierDatabase, class: &str, founder: Uuid) -> Result<&'a Bucket> {
+    live.iter()
+        .map(|live| (&live.bucket, live.window.width_micros.get()))
+        .find(|(bucket, width)| {
+            let end = i64::try_from(*width).ok().and_then(|width| bucket.start.0.checked_add(width));
+            bucket.database == at.database && bucket.founder == founder && bucket.class == class
+                && bucket.start <= at.recorded_time && end.is_some_and(|end| at.recorded_time.0 < end)
+        })
+        .map(|(bucket, _)| bucket)
+        .ok_or_else(|| Anomaly::from_code(
+            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired).code(),
+            "No live recovery bucket covers the cut's recorded time",
+        ))
+}
+
 fn fault(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule};
+    use rtdb_value::timestamp::Timestamp;
+
+    use super::*;
+
+    #[test]
+    fn a_capture_binds_the_one_live_bucket_of_its_class_and_family_whose_width_covers_its_cut() {
+        let schedule = BucketSchedule::new(
+            StorageDomain::new("domain").unwrap(), "standard".into(),
+            Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() },
+            ["a".into(), "b".into()],
+        ).unwrap();
+        let (database, founder) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let live = |at: i64| LiveBucket {
+            bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: 0,
+        };
+        let buckets = [live(0), live(10), live(20)];
+        let cut = |time: i64| BarrierDatabase {
+            database, writer_epoch: NonZeroU64::MIN, position: 4, recorded_time: Timestamp(time),
+        };
+        assert_eq!(covering(&buckets, &cut(10), "standard", founder).unwrap().epoch.get(), 2);
+        assert_eq!(covering(&buckets, &cut(19), "standard", founder).unwrap().epoch.get(), 2);
+        assert_eq!(covering(&buckets, &cut(20), "standard", founder).unwrap().epoch.get(), 3);
+        assert!(covering(&buckets, &cut(30), "standard", founder).is_err(), "no live bucket covers the cut yet");
+        assert!(covering(&buckets, &cut(10), "other", founder).is_err());
+        assert!(covering(&buckets, &cut(10), "standard", Uuid::from_u128(3)).is_err());
+    }
 }

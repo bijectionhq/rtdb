@@ -1,0 +1,123 @@
+//! The production [`RecoveryCustody`]: one create-only medium in each region of the Cell's pair.
+//!
+//! A shipment is registered in both regions before any object is copied, as one create-only record per certificate
+//! locator holding the exact certificate body, so an exact retry reopens the same registration and any other body for
+//! that locator refuses. Objects are created once under their locator; the shipping protocol settles every create by
+//! reading the stored seal back in that region and opening it under that region's generation.
+
+use async_trait::async_trait;
+use rtdb_value::error::Result;
+use sha2::{Digest, Sha256};
+
+use super::{
+    Bucket, CertificateBody, RecoveryCustody, canonical, fault,
+    family_state::RegionalMedium,
+};
+
+const REGISTRATION: &[u8] = b"rtdb.recovery-shipment-registration/v1\0";
+
+pub struct RegionalCustody {
+    /// Strictly ordered by region.
+    media: [RegionalMedium; 2],
+}
+
+impl RegionalCustody {
+    pub fn new(first: RegionalMedium, second: RegionalMedium) -> Result<Self> {
+        let mut media = [first, second];
+        media.sort_by(|left, right| left.region().cmp(right.region()));
+        if media[0].region() == media[1].region() {
+            return Err(fault("Recovery custody needs one medium in each of two regions"));
+        }
+        Ok(Self { media })
+    }
+
+    fn medium(&self, bucket: &Bucket, region: &str) -> Result<&RegionalMedium> {
+        if !bucket.regional_keys.iter().any(|key| key.region == region) {
+            return Err(fault("Recovery custody names a region outside the bucket's pair"));
+        }
+        self.media.iter().find(|medium| medium.region() == region)
+            .ok_or_else(|| fault("Recovery custody holds no medium in the bucket's region"))
+    }
+
+    fn registration_key(locator: &str) -> String {
+        let digest: [u8; 32] = Sha256::digest(locator.as_bytes()).into();
+        format!("custody/v1/{}", digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+    }
+}
+
+#[async_trait]
+impl RecoveryCustody for RegionalCustody {
+    async fn register_shipment(&self, body: &CertificateBody, certificate_locator: &str) -> Result<()> {
+        let record = canonical(REGISTRATION, &(body, certificate_locator))?;
+        let key = Self::registration_key(certificate_locator);
+        for regional in &body.bucket.regional_keys {
+            self.medium(&body.bucket, &regional.region)?.create_exact(&key, &record).await?;
+        }
+        Ok(())
+    }
+
+    async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()> {
+        self.medium(bucket, region)?.create(locator, sealed).await
+    }
+
+    async fn read_sealed(&self, bucket: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>> {
+        self.medium(bucket, region)?.require(locator).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{num::NonZeroU64, sync::Arc};
+
+    use keyhome::MemoryKeyBucket;
+    use rtdb_value::timestamp::Timestamp;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::family_head::{HeadIdentity, recovery::{Generation, Object, RegionalKey}};
+
+    fn custody() -> RegionalCustody {
+        let medium = |region: &str| RegionalMedium::new(region.into(), Arc::new(MemoryKeyBucket::new(region))).unwrap();
+        RegionalCustody::new(medium("west"), medium("east")).unwrap()
+    }
+
+    fn body(through: u64) -> CertificateBody {
+        let database = Uuid::from_u128(1);
+        CertificateBody {
+            bucket: Bucket {
+                domain: "domain".into(), database, founder: Uuid::from_u128(2), class: "standard".into(),
+                epoch: NonZeroU64::MIN, start: Timestamp(0), expires_at: Timestamp(40),
+                regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey {
+                    region: region.into(), generation: Generation { database, number },
+                }),
+                escrow: Generation { database, number: 3 },
+            },
+            writer_epoch: NonZeroU64::MIN,
+            through,
+            through_version: through,
+            through_time: Timestamp(5),
+            base: Object::describe("p/c/1/base".into(), through, through, b"base").unwrap(),
+            base_marks: vec![],
+            suffix: vec![],
+            certified: HeadIdentity { revision: 1, digest: [1; 32] },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_registration_is_exact_in_both_regions_and_objects_are_create_only_per_region() {
+        let custody = custody();
+        custody.register_shipment(&body(7), "p/c/1/certificate").await.unwrap();
+        custody.register_shipment(&body(7), "p/c/1/certificate").await.unwrap();
+        assert!(custody.register_shipment(&body(8), "p/c/1/certificate").await.is_err(),
+            "another body for a registered locator is refused");
+
+        let bucket = body(7).bucket;
+        custody.create(&bucket, "east", "p/c/1/base", b"east seal").await.unwrap();
+        assert!(custody.create(&bucket, "east", "p/c/1/base", b"other seal").await.is_err());
+        custody.create(&bucket, "west", "p/c/1/base", b"west seal").await.unwrap();
+        assert_eq!(custody.read_sealed(&bucket, "east", "p/c/1/base").await.unwrap(), b"east seal");
+        assert_eq!(custody.read_sealed(&bucket, "west", "p/c/1/base").await.unwrap(), b"west seal");
+        assert!(custody.read_sealed(&bucket, "east", "p/c/1/absent").await.is_err());
+        assert!(custody.create(&bucket, "north", "p/c/1/base", b"seal").await.is_err());
+    }
+}

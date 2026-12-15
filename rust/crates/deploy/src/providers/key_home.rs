@@ -95,7 +95,7 @@ async fn bucket(aws: &Aws, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn Bucket
 }
 
 /// An S3 client for one key-home bucket, in the region its KMS key's ARN names, admitting only that bucket's origins.
-fn s3_client(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<aws_sdk_s3::Client> {
+pub(super) fn s3_client(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<aws_sdk_s3::Client> {
     Ok(aws_sdk_s3::Client::new(&aws.sdk_config(AwsService::S3 { bucket }, key.region())?))
 }
 

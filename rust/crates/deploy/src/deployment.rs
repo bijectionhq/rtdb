@@ -36,6 +36,9 @@ pub struct Cloud {
     pub keys: KmsKeyHome,
     pub recovery_history_bucket: String,
     pub recovery_witness: RecoveryWitnessTable,
+    /// Present on exactly the processes that ship this Cell's recovery images and own its recovery buckets.
+    #[serde(default)]
+    pub recovery_shipping: Option<RecoveryShipping>,
     pub metrics: CloudMetrics,
     /// The process's AWS settings, read from the root's environment snapshot when the document is decoded.
     #[serde(skip)]
@@ -50,6 +53,39 @@ pub struct RecoveryWitnessTable {
     pub table: String,
     /// The bound on the host clock's error that witness time adds to every local reading.
     pub clock_error_bound_ms: u64,
+}
+
+/// A source Cell's recovery shipping: its certified bucket class, its cadence and its serving-region recovery bucket.
+/// The recovery region's copies go to `recoveryHistoryBucket`; the serving region's to `servingBucket`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecoveryShipping {
+    pub class: String,
+    pub width_seconds: u64,
+    pub window_seconds: u64,
+    pub shipper_period_seconds: u64,
+    pub bucket_period_seconds: u64,
+    pub serving_bucket: String,
+    /// The literal history root every barrier prefix `<root>/<cell>/<barrier>` lies under.
+    pub history_root: String,
+}
+
+impl RecoveryShipping {
+    fn validate(&self, cloud: &Cloud, objects: &str) -> Result<()> {
+        let bucket = &self.serving_bucket;
+        if self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
+            || [self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds].contains(&0)
+            || self.window_seconds < self.width_seconds
+        {
+            return Err(invalid("recoveryShipping needs a class, a history root, positive periods and a window at least its width"));
+        }
+        if bucket.is_empty() || bucket == &cloud.recovery_history_bucket || bucket == &cloud.registers.bucket
+            || bucket == &cloud.keys.primary_bucket || bucket == &cloud.keys.replica_bucket || bucket == objects
+        {
+            return Err(invalid("recoveryShipping.servingBucket must be its own bucket"));
+        }
+        Ok(())
+    }
 }
 
 /// The CloudWatch destination every cloud node uses for its metrics, including its pool's read demand.
@@ -220,6 +256,9 @@ impl Deployment {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
                 cloud.recovery_witness.validate()?;
+                if let Some(shipping) = &cloud.recovery_shipping {
+                    shipping.validate(cloud, &objects.bucket)?;
+                }
             }
             Self::Local(local) => {
                 for (field, path) in [

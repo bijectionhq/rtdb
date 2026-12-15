@@ -10,7 +10,11 @@ use aws_sdk_sts::primitives::{DateTime, DateTimeFormat};
 use logkeeper_contract::CellId;
 use rtdb_cell::lifecycle::region_recovery::{
     CellWriterEnrollment, NodeRecoveryPorts, RegionalOpening, RegionalSource, RegionalSourceCut,
+    assembly::SourceRecoveryPorts, barrier::BarrierPlacement, history::ReplacementRoot,
 };
+use rtdb_host::KeyHomeMedia;
+use rtdb_identity::PoolAddress;
+use logkeeper_net::S3Objects;
 use rtdb_domain::names::CellName;
 use rtdb_effects::WallClock;
 use rtdb_identity_aws::network::{Aws, AwsService, sdk_config};
@@ -19,9 +23,15 @@ use rtdb_keys::{
     family_head::{
         FamilyAddress, FamilyMaterialRead,
         recovery::{
-            RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead,
+            RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead, Window,
+            buckets::{BucketGenerations, BucketSchedule},
             cell::{WriterGeneration, WriterJournal},
-            witness::{RecoveryWitness, WitnessTime},
+            custody::RegionalCustody,
+            family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium},
+            witness::{
+                RecoveryWitness, WitnessTime,
+                authority::{KeyHomeRecoveryKeys, MaterialEvidence, RecoveryKeys, WitnessRecoveryAuthority, WriterTenures},
+            },
         },
     },
 };
@@ -30,7 +40,7 @@ use rtdb_s3::witness_registers::DynamoWitnessRegisters;
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result};
 
 use super::Bound;
-use crate::deployment::{Deployment, RecoveryWitnessTable};
+use crate::deployment::{Deployment, KmsKeyArn, RecoveryShipping, RecoveryWitnessTable};
 
 /// STS session bounds for `AssumeRole`.
 const MIN_SESSION_SECONDS: i64 = 900;
@@ -44,8 +54,32 @@ pub(super) fn witness(aws: &Aws, wall: Arc<dyn WallClock>, table: &RecoveryWitne
     Ok(Arc::new(RecoveryWitness::new(registers, time)))
 }
 
-/// A cloud node's writer enrollment and coverage read, mounted only once the recovery activation opens.
-pub(super) async fn node_ports(bound: &Bound<'_>, cell: &CellName) -> Result<Option<NodeRecoveryPorts>> {
+/// What whole-Cell recovery still waits on from concurrent lanes. Nothing stands in for any of them: construction
+/// refuses, naming them, so opening `RecoveryActivation` cannot mount a recovery assembled over a missing foundation.
+pub struct RecoveryFoundations {
+    /// The keeper-authenticated writer tenure contract and this process's own tenure signer (Logkeeper segment signer).
+    pub tenures: Arc<dyn WriterTenures>,
+    /// The lost source domain's recovery keys opened from the recovery-region key home alone (a recovery-region-only
+    /// Logkeeper `keyhome` reader with cross-Cell grants on the source replica key bucket and domain-key replica).
+    pub source_keys: Arc<dyn RecoveryKeys>,
+    /// The replacement storage plane that bears a replacement from a checked image.
+    pub replacement_root: Arc<dyn ReplacementRoot>,
+}
+
+impl RecoveryFoundations {
+    pub fn require() -> Result<Self> {
+        Err(Anomaly::from_code(
+            rtdb_keys::errors::KEY_HOME,
+            "Whole-Cell recovery waits on the keeper-authenticated writer tenure, the recovery-region key-home reader and the replacement storage plane",
+        ))
+    }
+}
+
+/// A cloud node's writer enrollment and coverage read, mounted only once the recovery activation opens, and the source
+/// Cell's shipping assembly on a node configured with `recoveryShipping`.
+pub(super) async fn node_ports(
+    bound: &Bound<'_>, cell: &CellName, key_home: &KeyHomeMedia, scope: &PoolAddress,
+) -> Result<Option<NodeRecoveryPorts>> {
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
     let Ok(active) = RecoveryActivation::require() else { return Ok(None) };
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &cloud.recovery_witness)?;
@@ -57,10 +91,71 @@ pub(super) async fn node_ports(bound: &Bound<'_>, cell: &CellName) -> Result<Opt
     };
     let cell = CellId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
+    let active = Arc::new(active);
+    let source = match &cloud.recovery_shipping {
+        Some(shipping) => Some(source_ports(bound, shipping, key_home, scope, active.clone(), witness.clone()).await?),
+        None => None,
+    };
     Ok(Some(NodeRecoveryPorts {
-        writer: Arc::new(CellWriterEnrollment::new(Arc::new(active), witness.clone(), cell, generation)),
+        writer: Arc::new(CellWriterEnrollment::new(active, witness.clone(), cell, generation)),
         coverage: witness,
+        source,
     }))
+}
+
+/// The source Cell's shipping and bucket ports: the serving region's copies in `servingBucket` under the domain key, the
+/// recovery region's in the history bucket under the domain key's replica, family material in both, the bucket keys
+/// from this region's key home and the bucket generations through the domain's key retirement.
+async fn source_ports(
+    bound: &Bound<'_>, shipping: &RecoveryShipping, key_home: &KeyHomeMedia, scope: &PoolAddress,
+    active: Arc<RecoveryActivation>, witness: Arc<RecoveryWitness>,
+) -> Result<SourceRecoveryPorts> {
+    let Deployment::Cloud(cloud) = bound.deployment() else {
+        return Err(out_of_scope("Recovery shipping needs a cloud deployment"));
+    };
+    let foundations = RecoveryFoundations::require()?;
+    let aws = bound.aws()?;
+    let serving_region = cloud.keys.kms_key_arn.region().to_owned();
+    let partner_region = cloud.keys.replica_kms_key_arn.region().to_owned();
+    let medium = |region: &str, bucket: &str, key: &KmsKeyArn| -> Result<RegionalMedium> {
+        RegionalMedium::new(region.to_owned(), Arc::new(S3Objects::new(super::key_home::s3_client(aws, bucket, key)?, bucket)))
+    };
+    let serving = medium(&serving_region, &shipping.serving_bucket, &cloud.keys.kms_key_arn)?;
+    let recovery = medium(&partner_region, &cloud.recovery_history_bucket, &cloud.keys.replica_kms_key_arn)?;
+    let custody = Arc::new(RegionalCustody::new(serving.clone(), recovery.clone())?);
+    let serving_material = Arc::new(RegionalFamilyMaterial::new(serving));
+    let heads = Arc::new(FamilyHeads::new(
+        witness.clone(), serving_material.clone(), Arc::new(RegionalFamilyMaterial::new(recovery)),
+    )?);
+    let domain = key_home.domain().clone();
+    let (generations, retirement) = super::key_home::key_service(bound).await?.with_retirement();
+    let lineages = Arc::clone(key_home.keyrings(scope).await?.lineages());
+    let keys = Arc::new(KeyHomeRecoveryKeys::new(serving_region.clone(), generations, lineages)?);
+    let evidence = Arc::new(MaterialEvidence::new(foundations.tenures.clone(), serving_material));
+    let authority = Arc::new(WitnessRecoveryAuthority::new(
+        witness.clone(), scope.cell.to_string(), serving_region.clone(), keys, evidence,
+    ));
+    let micros = |seconds: u64| {
+        seconds.checked_mul(1_000_000).and_then(std::num::NonZeroU64::new)
+            .ok_or_else(|| out_of_scope("recoveryShipping periods must be positive and bounded"))
+    };
+    let window = Window { width_micros: micros(shipping.width_seconds)?, window_micros: micros(shipping.window_seconds)? };
+    let schedule = BucketSchedule::new(domain.clone(), shipping.class.clone(), window, [serving_region.clone(), partner_region.clone()])?;
+    Ok(SourceRecoveryPorts {
+        active,
+        witness,
+        authority,
+        custody,
+        heads,
+        generations: Arc::new(BucketGenerations::new(domain.clone(), Arc::new(retirement))),
+        tenures: foundations.tenures,
+        domain,
+        schedule,
+        class: shipping.class.clone(),
+        placement: BarrierPlacement { source_region: serving_region, partner_region, root: shipping.history_root.clone() },
+        shipper_period: Duration::from_secs(shipping.shipper_period_seconds),
+        bucket_period: Duration::from_secs(shipping.bucket_period_seconds),
+    })
 }
 
 /// The admitted loss's dedicated reader role and the lost Cell's history bucket in the partner region.

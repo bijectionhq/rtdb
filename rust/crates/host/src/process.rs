@@ -293,6 +293,8 @@ struct NodeSettings {
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
+    /// The source Cell's recovery shipping and bucket lifecycle, on the node configured to ship.
+    recovery_source: Option<rtdb_cell::lifecycle::region_recovery::assembly::SourceRecoveryPorts>,
     runtime: Installation,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
@@ -591,7 +593,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
         effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
-        recovery_coverage: region_recovery.map(|recovery| recovery.coverage),
+        recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
+        recovery_source: region_recovery.and_then(|recovery| recovery.source),
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
@@ -644,6 +647,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
+    let recovery_source = settings.recovery_source.take();
     if let Some(class) = &settings.pool_class {
         settings.registers.control_records().bind_pool_class(&pool, class).await?;
     }
@@ -782,6 +786,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
+    }
+    if let Some(source) = recovery_source {
+        let recovery = rtdb_cell::lifecycle::region_recovery::assembly::SourceRecovery::assemble(
+            source, rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()), settings.own_log.clone(),
+            Arc::clone(&databases), registers.control_records(),
+        )?;
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { recovery.run(cancellation).await; Ok(()) });
     }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;

@@ -139,7 +139,7 @@ async fn node_providers(
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
-    let region_recovery = recovery::node_ports(bound, &identity.scope().cell).await?;
+    let region_recovery = recovery::node_ports(bound, &identity.scope().cell, &key_home, &identity.scope()).await?;
     Ok(NodeProviders {
         effects,
         cloudwatch,

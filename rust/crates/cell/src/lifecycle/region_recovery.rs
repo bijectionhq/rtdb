@@ -26,6 +26,7 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
+pub mod assembly;
 pub mod barrier;
 pub mod buckets;
 pub mod history;
@@ -142,6 +143,8 @@ pub struct CommissionedPorts {
 pub struct NodeRecoveryPorts {
     pub writer: Arc<CellWriterEnrollment>,
     pub coverage: Arc<dyn CellCoverageRead>,
+    /// The source Cell's shipping assembly, on the one node configured to ship.
+    pub source: Option<assembly::SourceRecoveryPorts>,
 }
 
 /// The installer owns durable replacement birth and exact retry. Each intent permanently binds the

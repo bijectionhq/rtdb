@@ -221,6 +221,7 @@ impl FamilyState {
 
 /// One region's recovery medium: create-only objects, read back exactly.
 /// An empty object is a tombstone and is never served.
+#[derive(Clone)]
 pub struct RegionalMedium {
     region: String,
     bucket: Arc<dyn Bucket>,
