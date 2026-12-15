@@ -49,9 +49,12 @@ impl TableBody {
         let old = previous.map_or(&empty, |body| &body.cat).leaves.by_prefix();
         let new = cat.leaves.by_prefix();
         let absent = OrdMap::new();
-        for prefix in old.keys().chain(new.keys().filter(|prefix| !old.contains_key(*prefix))) {
-            let from = old.get(prefix).map_or(&absent, |leaf| &leaf.live);
-            let to = new.get(prefix).map_or(&absent, |leaf| &leaf.live);
+        for leaf in old.diff(new) {
+            let (from, to) = match leaf {
+                DiffItem::Add(_, leaf) => (&absent, &leaf.live),
+                DiffItem::Remove(_, leaf) => (&leaf.live, &absent),
+                DiffItem::Update { old: (_, before), new: (_, after) } => (&before.live, &after.live),
+            };
             for change in from.diff(to) {
                 let (removed, added) = match change {
                     DiffItem::Add(_, file) => (None, Some(file)),
@@ -82,6 +85,14 @@ pub(super) struct TableSlot {
     pub(super) body: Option<Arc<TableBody>>,
 }
 
+// Residency is transient. A table's identity in a checkpoint consists of the
+// stored page, masks and top-level scalars, even when its body has been evicted.
+impl PartialEq for TableSlot {
+    fn eq(&self, other: &Self) -> bool {
+        self.scalars == other.scalars && self.page == other.page && self.masks == other.masks
+    }
+}
+
 enum ResidentTable {
     Absent,
     Hit(Arc<TableBody>),
@@ -96,6 +107,17 @@ pub(super) struct TopTables {
 }
 
 impl TopTables {
+    /// Only changes to the table and mask pages affect reachability. Scalar
+    /// edits such as a new last-write position are encoded on the top page.
+    pub(super) fn changed_pages<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = &'a TableRef> {
+        use imbl::ordmap::DiffItem;
+        self.slots.diff(&next.slots).filter_map(|change| match change {
+            DiffItem::Add(table, _) | DiffItem::Remove(table, _) => Some(table),
+            DiffItem::Update { old: (_, old), new: (table, new) } =>
+                (old.page != new.page || old.masks != new.masks).then_some(table),
+        })
+    }
+
     pub(super) fn keys(&self) -> impl Iterator<Item = &TableRef> { self.slots.keys() }
 
     pub(super) fn get(&self, table: &TableRef) -> Option<&TableSlot> { self.slots.get(table) }
@@ -176,8 +198,9 @@ impl TopTables {
         }
     }
 
-    pub(super) fn write_pages(&self, fresh: impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
-        for slot in self.slots.values() {
+    pub(super) fn write_pages(&self, since: &Self, fresh: impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
+        for table in since.changed_pages(self) {
+            let Some(slot) = self.slots.get(table) else { continue };
             if !fresh(&slot.page) { continue; }
             let body = slot.body.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident"))?;
             for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {

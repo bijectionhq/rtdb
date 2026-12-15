@@ -15,6 +15,8 @@
 -- The reservation register and shared operation family follow their own schema admission.
 -- Staging reach follows the staging directory of each authenticated root it visits.
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
+-- A table whose stored page and mask references are unchanged contributes no table pages to a checkpoint delta.
+-- A residency change has no persisted effect and a scalar change alone remains on the top page.
 -- Retirement compares the current top page and its reachable pages, files and staging objects with the previous image.
 -- Unchanged staging roots contribute no difference and require no traversal of their directory.
 -- Within a table an object enters the retirement delta when its last live descriptor reference leaves and enters the addition delta on its first reference.

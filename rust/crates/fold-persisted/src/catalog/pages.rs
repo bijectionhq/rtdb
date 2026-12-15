@@ -473,10 +473,8 @@ impl BoundedCatalog {
         for page in added {
             changes.added_pages.insert(next.store.key(page)?);
         }
-        let tables: BTreeSet<&TableRef> = self.tables.keys().chain(next.tables.keys()).collect();
-        for table in tables {
+        for table in self.tables.changed_pages(&next.tables) {
             let (was, is) = (self.tables.get(table), next.tables.get(table));
-            if was.map(|slot| (slot.page, &slot.masks)) == is.map(|slot| (slot.page, &slot.masks)) { continue; }
             let was_body = if was.is_some() { self.load_resident(table).await? } else { None };
             let is_body = if is.is_some() { next.load_resident(table).await? } else { None };
             let (was_pages, is_pages) = (table_pages(was, was_body.as_deref()), table_pages(is, is_body.as_deref()));

@@ -603,7 +603,7 @@ impl BoundedCatalog {
         }
         let fresh = |page: &PageRef| page.name.space == ObjectSpace::from(self.root.database_id) && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();
-        self.tables.write_pages(&fresh, &mut pages)?;
+        self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
         for (chunk, page) in self.root.head.bytes.chunks(META_PAGE_BYTES).zip(self.root.head.pages.iter()).filter(|(_, page)| fresh(page)) {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));

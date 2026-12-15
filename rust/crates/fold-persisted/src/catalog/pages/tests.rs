@@ -540,6 +540,26 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
     assert_eq!(resident.names_any_life(&[visible]), Ok(true));
 }
 
+#[test]
+fn checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_scalar_edits() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)));
+    let other = TableRef::new("public", "other");
+    let touched = |at| CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Version(at) };
+    let first = empty.step(Version(1), &touched(1)).unwrap();
+    let changed = |old: &BoundedCatalog, new: &BoundedCatalog| old.tables.changed_pages(&new.tables).cloned().collect::<Vec<_>>();
+    assert_eq!(changed(&empty, &first), [table(), other.clone()]);
+    let published = first.step(Version(2), &flush(0, 1, 100)).unwrap();
+    assert_eq!(changed(&first, &published), [table()]);
+    let mut next = published.step(Version(3), &touched(3)).unwrap();
+    next.release_stored_bodies();
+    assert!(changed(&published, &next).is_empty());
+    assert_eq!(next.write_delta(&published, Lsn(3)).unwrap().pages.len(), 1);
+    next.tables.remove(&other);
+    assert_eq!(changed(&published, &next), [other]);
+}
+
 #[tokio::test]
 async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_changed_pages() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
