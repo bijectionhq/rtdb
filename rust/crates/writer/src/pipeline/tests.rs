@@ -2712,13 +2712,21 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
 
     let authority = writer.authority().unwrap();
     writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
-    let root = writer.flush_read().job_root().unwrap();
-    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap().complete().unwrap();
-    let [backfill] = requests.as_slice() else { panic!("expected one table's section backfill") };
+    // The two ordered indexes and the staged side index each maintain a section the flushed file was written without.
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
-    let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
-    assert_eq!(applied, Some(rtdb_catalog::Decision::Applied));
+    let mut backfilled = std::collections::BTreeSet::new();
+    loop {
+        let root = writer.flush_read().job_root().unwrap();
+        let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap().complete().unwrap();
+        let Some(backfill) = requests.first() else { break };
+        let rtdb_maintenance::jobs::JobKind::Sections { key, .. } = &backfill.job else { panic!("a section backfill: {backfill:?}") };
+        assert_eq!(key.table, table());
+        assert!(backfilled.insert(key.identity), "each section is backfilled once: {requests:?}");
+        let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
+        let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
+        assert_eq!(applied, Some(rtdb_catalog::Decision::Applied));
+    }
+    assert_eq!(backfilled.len(), 3, "by_tag, by_tag_extra and body_search");
 
     let activated = writer.apply_transaction(&create).await.unwrap();
     assert_eq!(activated.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
