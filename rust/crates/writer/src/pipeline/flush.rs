@@ -236,7 +236,9 @@ impl WriterCore {
     /// Pages a boundary root that did not publish for `error`: the sealed segments below it, and their keys, stay until a
     /// later flush publishes it (retire-root Q5). The cut stays pending; nothing else changes.
     pub(super) fn boundary_root_pending(&self, error: &Anomaly) {
-        if !self.state().cut.as_ref().is_some_and(|cut| matches!(cut.tip, rtdb_tx::replay::CutTip::Boundary { .. })) {
+        // A failed apply withdraws the prefix before the flush reports its failure.
+        let Some(cut) = self.seat.phase.prefix().and_then(|state| state.cut.as_ref()) else { return };
+        if !matches!(cut.tip, rtdb_tx::replay::CutTip::Boundary { .. }) {
             return;
         }
         self.options.incidents.record(rtdb_observe::Incident::new(

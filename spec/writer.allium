@@ -424,6 +424,8 @@ rule GroupCommitQueuedWrites {
     -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
     -- Each exact keeper append folds deadline changes in position order, including removals and any earlier staged arms or cancellations in the group.
     -- It waits for older appends before reserving at the head and settles the authoritative roots before any later group sends; a group whose remainder needs a roll also holds subsequent sends.
+    -- A failed flush reports a pending boundary root only when the retained prefix still names the boundary cut.
+    -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
     -- If every failed batch failed definitely (nothing of it was sent), they are sent again as prepared, once per burst, from the first one's position, where the log rewound its claims.
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.

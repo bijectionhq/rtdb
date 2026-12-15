@@ -2322,6 +2322,9 @@ async fn a_write_after_a_failed_apply_refuses_for_want_of_a_writer() {
     assert_eq!(interrupted.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
     assert_eq!(interrupted.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
     assert_eq!(interrupted.context["cause"], "test/apply");
+    assert!(first.seat.phase.prefix().is_none());
+    first.boundary_root_pending(&interrupted);
+    assert_eq!(cell.incidents.count(crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL), 0);
     assert_eq!(first.apply_transaction(&put(2, 2, "after")).await.unwrap_err().code.name, "rtdb/no-writer");
 }
 
