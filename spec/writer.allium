@@ -724,6 +724,7 @@ entity CensusFencedAppend {
 }
 
 -- Suspension parks after the writer settles admitted work and fences its segment.
+-- A suspension scan classifies the exact entries already applied through its bound and reads the retained log when those entries are outside the replay prefix.
 -- The Park seal publishes the checked root and the prepared standing together.
 -- The suspension fence's physical position, optional time and frame digest come from the parked cut.
 

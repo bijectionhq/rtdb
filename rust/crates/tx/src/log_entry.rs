@@ -722,23 +722,23 @@ pub fn committed_transactions(
     }).collect()
 }
 
-/// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
-pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
-    let projection = record_projection(&entry.record, facts)?;
-    if entry.sections.sections().iter().any(|section| matches!(section.family(),
+/// Whether the entry commits more than an erase: a transaction with any other effect, a history window or a restore.
+pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
+    let projection = record_projection(record, facts)?;
+    if sections.sections().iter().any(|section| matches!(section.family(),
         <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
         | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
         | <rtdb_history::lineage::Restored as Schema>::NAME))
     {
         return Ok(true);
     }
-    match EntryBatch::read(&entry.sections, facts)? {
+    match EntryBatch::read(sections, facts)? {
         Some(EntryBatch::Application(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),
-        Some(EntryBatch::Trust(_)) | None if entry.sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
+        Some(EntryBatch::Trust(_)) | None if sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
             return Ok(true),
         _ => {}
     }
-    if matches!(entry.record, Record::Reservation(_)) || matches!(projection, RecordProjection::Structural { .. }) {
+    if matches!(record, Record::Reservation(_)) || matches!(projection, RecordProjection::Structural { .. }) {
         return Ok(true);
     }
     let mut beyond = false;
@@ -1039,7 +1039,7 @@ mod tests {
         }
         let window_entry = section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
         assert!(!sections_masking(&window_entry.sections, &AlignedRecordFacts).unwrap());
-        assert!(commits_beyond_erasure(&window_entry, &AlignedRecordFacts).unwrap());
+        assert!(commits_beyond_erasure(&window_entry.record, &window_entry.sections, &AlignedRecordFacts).unwrap());
         let punctured_entry = section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         });
@@ -1064,7 +1064,8 @@ mod tests {
             coordinates: FrameCoordinates::default(),
         };
         assert!(sections_masking(&lineage_mask.sections, &AlignedRecordFacts).unwrap(), "a lineage mask is masking");
-        assert!(!commits_beyond_erasure(&lineage_mask, &AlignedRecordFacts).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
+        assert!(!commits_beyond_erasure(&lineage_mask.record, &lineage_mask.sections, &AlignedRecordFacts).unwrap(),
+            "a lineage mask is admitted on a suspended child as an erase effect");
     }
 
     fn entry_of(record: Record) -> Entry<Record> {

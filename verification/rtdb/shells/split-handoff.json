@@ -13,7 +13,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "Adopted commits beyond an erasure because it is structural": "let projection = record_projection\\(&entry\\.record, facts\\)\\?;[\\s\\S]*?if matches!\\(entry\\.record, Record::Reservation\\(_\\)\\) \\|\\| matches!\\(projection, RecordProjection::Structural \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
+        "Adopted commits beyond an erasure because it is structural": "let projection = record_projection\\(record, facts\\)\\?;[\\s\\S]*?if matches!\\(record, Record::Reservation\\(_\\)\\) \\|\\| matches!\\(projection, RecordProjection::Structural \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
       }
     }
   ]

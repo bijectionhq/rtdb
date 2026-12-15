@@ -889,6 +889,15 @@ impl Committed {
         self.retained_bytes_complete.then_some(self.retained_bytes)
     }
 
+    /// The ordered record and sections of every entry in an inclusive applied range, if it is resident.
+    pub fn retained_entries(
+        &self, first: Lsn, last: Lsn,
+    ) -> Option<impl ExactSizeIterator<Item = (&Record, &rtdb_history::Entry)>> {
+        let offset = |at: Lsn| usize::try_from(at.0.checked_sub(self.floor.0)?).ok();
+        let range = offset(first)?..=offset(last)?;
+        Some(self.records.get(range.clone())?.iter().zip(self.entry_sections.get(range)?))
+    }
+
     /// Records the digest of the log bytes of the record just applied at the head.
     pub fn read_back(&mut self, stored: [u8; 32], exact: [u8; 32]) {
         self.tail = Some(stored);

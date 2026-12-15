@@ -102,8 +102,7 @@ impl WriteView<'_> {
         let log = &self.database.db_log;
         // A fenced writer can still answer from its committed replay prefix.
         // Entries below the opened root's replay boundary still need a log read.
-        let offset = at.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
-        if let Some((record, sections)) = offset.and_then(|offset| state.records.get(offset).zip(state.entry_sections.get(offset))) {
+        if let Some((record, sections)) = state.retained_entries(at, at).and_then(|mut entries| entries.next()) {
             return read(record, sections).map(Some);
         }
         let bytes = match log.records(at..=at).next().await {

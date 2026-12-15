@@ -189,9 +189,24 @@ impl WriteView<'_> {
         // Below the stream's first record, the read starts at its first log position.
         let from = next(state.stream.lsn(Version(after)).unwrap_or(Lsn(0)))?;
         if from < floor { return Ok(None); }
-        match self.database.db_log.find_tx(from..=head, |lsn, bytes|
-            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?, self.database.db_log.record_facts())
-        ).await {
+        let log = &self.database.db_log;
+        let facts = log.record_facts();
+        let found = if let Some(entries) = state.retained_entries(from, head) {
+            let mut first = None;
+            for (offset, (record, sections)) in entries.enumerate() {
+                if commits_beyond_erasure(record, sections, facts)? {
+                    first = Some(Lsn(from.0 + offset as u64));
+                    break;
+                }
+            }
+            Ok(first)
+        } else {
+            log.find_tx(from..=head, |lsn, bytes| {
+                let entry = log.decode(lsn, bytes)?;
+                commits_beyond_erasure(&entry.record, &entry.sections, facts)
+            }).await
+        };
+        match found {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
                 self.database.options.incidents.record(rtdb_observe::Incident::new(
@@ -226,7 +241,7 @@ impl WriteView<'_> {
         let admission = self.database.seat.admission.suspension;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry, self.database.db_log.record_facts())? => self.database.require_unsuspended(),
+            WriterAdmission::Suspended { .. } if commits_beyond_erasure(&entry.record, &entry.sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }
