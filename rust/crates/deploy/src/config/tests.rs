@@ -158,13 +158,9 @@ fn one_local_keeper_zone_selects_single_keeper_replication_and_hosted_cells_requ
 #[test]
 fn cloud_worker_and_follower_specs_take_the_deployment_metrics_namespace() {
     let (deployment, _) = CLOUD.split_once("process:\n").unwrap();
-    let cases = [
-        ("worker", "listen", 3002),
-        ("follower", "peer", 3006),
-    ];
-    for (role, listener, port) in cases {
+    for (role, port) in [("worker", 3002), ("follower", 3006)] {
         let config = Config::decode(&format!(
-            "{deployment}process:\n  {role}: {{{listener}: '[::]:{port}', cache: /var/lib/rtdb/cache}}\n",
+            "{deployment}process:\n  {role}: {{peer: '[::]:{port}', cache: /var/lib/rtdb/cache}}\n",
         )).unwrap();
         let configuration = match config.spec(UNIX_EPOCH).unwrap().role {
             Role::Worker(sections) => sections.configuration,
