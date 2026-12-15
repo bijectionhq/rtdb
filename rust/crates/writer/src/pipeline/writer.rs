@@ -1,3 +1,4 @@
+mod confirmed;
 mod decisions;
 mod maintenance_authority;
 mod ports;
@@ -347,6 +348,7 @@ struct Observations {
 }
 
 struct PublishedSnapshot {
+    committed: Option<confirmed::CommittedPrefix>,
     decision: DecisionSnapshot,
     seat: rtdb_log::segment_log::SeatedLog,
     admission: super::WriterAdmission,
@@ -369,6 +371,7 @@ impl Observations {
             if database.require_locally_clear().is_err() { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
+                committed: confirmed::CommittedPrefix::capture(database),
                 decision,
                 seat: database.db_log.seat()?.clone(),
                 admission: database.seat.admission.suspension,
@@ -806,10 +809,13 @@ impl WriterHandle {
         let started = self.monotonic.now();
         let cut = self.fresh_cut().await?;
         let confirmed = self.monotonic.now();
-        let (head, mark) = self
-            .request(|reply| Submission::Control(Box::new(ports::WriterControl::PlannedHead { cut, reply })))
-            .await?;
-        tracing::debug!(target: "rtdb::writer::commit",
+        let observed = self.confirmed_prefix(cut).await?;
+        let direct = observed.is_some();
+        let (head, mark) = match observed {
+            Some(pair) => pair,
+            None => self.request(|reply| Submission::Control(Box::new(ports::WriterControl::PlannedHead { cut, reply }))).await?,
+        };
+        tracing::debug!(target: "rtdb::writer::commit", direct,
             fresh_cut_us = confirmed.saturating_duration_since(started).as_micros() as u64,
             head_barrier_us = self.monotonic.now().saturating_duration_since(confirmed).as_micros() as u64);
         Ok((head, self.planned(mark)))

@@ -987,6 +987,31 @@ impl ErasureReader {
         LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect())
     }
 
+    /// Confirm the exact cached mask without advancing the writer's reader or borrowing it across I/O.
+    /// A changed chain, retirement frontier or issuer mark requires a full ordered refresh.
+    pub async fn confirmed_masks(&self, chain: &[Uuid]) -> Result<Option<(Arc<LineageErasures>, LedgerMark)>> {
+        let (masks, ledgers) = {
+            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(masks) = &cache.current else { return Ok(None) };
+            if chain.len() != cache.ledgers.len() || chain.iter().any(|db| !cache.ledgers.contains_key(db)) {
+                return Ok(None);
+            }
+            (Arc::clone(masks), cache.ledgers.clone())
+        };
+        let mark = LedgerMark(ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
+        if let Some(marks) = &self.marks {
+            if marks.marked_past(&mark).await? { return Ok(None); }
+        } else if overtaken(self.store.as_ref(), &self.domain, chain, &mark).await? {
+            return Ok(None);
+        }
+        for (db, ledger) in ledgers {
+            let retired = retirement::frontier(self.store.as_ref(), &self.domain, db).await?.map(|record| record.through);
+            if retired != ledger.retired { return Ok(None); }
+        }
+        if !Arc::ptr_eq(&masks, &self.current()) { return Ok(None); }
+        Ok(Some((masks, mark)))
+    }
+
     /// [`Self::mark`], once the ledgers have been read at all.
     pub fn read_mark(&self) -> Option<LedgerMark> {
         let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1635,6 +1660,10 @@ mod tests {
         let chain = [child, parent];
         let initial = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
         let initial_mark = reader.mark();
+        let (held, mark) = reader.confirmed_masks(&chain).await.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&initial, &held));
+        assert_eq!(initial_mark, mark);
+        assert!(reader.confirmed_masks(&[child]).await.unwrap().is_none());
         let first_key = Raw::at(&entry_key("test", parent, 1).unwrap());
         let first_page = Raw::at(&page_key("test", parent, 1, 0, 0).unwrap());
         let entry_reads = probe.reads_under(&first_key);
@@ -1646,6 +1675,8 @@ mod tests {
                 &[], &[], &[], &[database], None, EraseInflight::default()).await.unwrap();
             marks.advance(database, MaskingMark { erase: Some(position) }).await.unwrap();
         }
+        assert!(reader.confirmed_masks(&chain).await.unwrap().is_none());
+        assert_eq!(reader.mark(), initial_mark);
         let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
         let new_page = Raw::at(&page_key("test", parent, 4, 0, 0).unwrap());
         let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::REGISTER_SPACE_PREFIX, parent.simple())).unwrap();

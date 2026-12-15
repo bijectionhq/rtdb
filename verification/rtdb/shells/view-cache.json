@@ -81,7 +81,15 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let started = self\\.monotonic\\.now\\(\\);\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let confirmed = self\\.monotonic\\.now\\(\\);\\s*let \\(head, mark\\) = self\\s*\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\s*\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(\\(head, self\\.planned\\(mark\\)\\)\\)"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let started = self\\.monotonic\\.now\\(\\);\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let confirmed = self\\.monotonic\\.now\\(\\);\\s*let observed = self\\.confirmed_prefix\\(cut\\)\\.await\\?;\\s*let direct = observed\\.is_some\\(\\);\\s*let \\(head, mark\\) = match observed \\{\\s*Some\\(pair\\) => pair,\\s*None => self\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\.await\\?,\\s*\\};\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(\\(head, self\\.planned\\(mark\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/confirmed.rs"
+      ],
+      "require": {
+        "direct confirmation requires a durable cut and fresh family masks": "(?s)state\\.transactions\\.owed_notice\\(\\)\\.is_some\\(\\).*?state\\.capture_basis\\(database\\.durable_transactions\\(\\)\\.head\\(\\)\\.clone\\(\\)\\).*?self\\.through == target && last_masking <= target && self\\.stand\\.segment\\.id == segment.*?!self\\.stand\\.fence_seen\\(\\) && !self\\.stand\\.unknown_seen\\(\\) && snapshot\\.decision\\.is_live\\(\\).*?if !prefix\\.confirms\\(cut, &snapshot\\).*?snapshot\\.erasures\\.confirmed_masks\\(&chain\\)\\.await\\?.*?if !prefix\\.confirms\\(cut, &snapshot\\).*?Arc::ptr_eq\\(current, &snapshot\\).*?prefix\\.head\\.with_lineage_erasures\\(masks\\).*?Ok\\(Some\\(\\(head, mark\\)\\)\\)"
       }
     },
     {

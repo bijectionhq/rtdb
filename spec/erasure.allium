@@ -294,6 +294,9 @@ rule LedgerEntryCreateOnly {
 -- It verifies the advanced mark before acknowledgement.
 -- A restarting writer completes owed ledger and mark publication before reopening writes.
 -- The observed mark commits the ledger prefix for shared readers.
+-- Read-only confirmation requires the complete captured issuer chain, current frontiers and fresh evidence that no issuer has advanced.
+-- The returned family masks and ledger mark come from the same immutable ledger capture.
+-- A stale capture leaves the writer’s refresh state untouched.
 -- An entry beyond the mark is prepared, and a missing marked entry refuses admission.
 -- Authenticated ledger entries and masking registers with unknown fields are refused.
 -- Concurrent refreshes cannot shorten the cached committed prefix.

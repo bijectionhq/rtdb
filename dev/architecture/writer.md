@@ -46,6 +46,10 @@ It stores the end of an appending attempt in the same frame as the transaction a
 A deferred Submit waits for progress or lapse outside the writer task, then re-enters ordering.
 A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
 
+The published decision snapshot also holds a separate committed prefix, captured from the durable fold with its applied coordinates.
+A planning read first obtains its own fresh quorum result.
+It can use the committed prefix only at the identical segment and position under a live unfenced stand, after confirming all family masks and checking the snapshot stayed installed.
+An owed erase, a moving prefix or a change to any witness routes the same quorum result through ordered confirmation.
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
 The hosted Submit adapter retains the admitted first frame when it classifies a suspended open and orders that same typed transaction with its decoded reservation ticket and yield set.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.

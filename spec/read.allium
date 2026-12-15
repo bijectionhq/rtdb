@@ -969,6 +969,10 @@ entity IndexedSealedChangesWindow {
     }
 }
 
+-- A planning read can confirm a published durable head directly at its fresh Hot target.
+-- The serving generation, exact position and segment must still agree, with no owed erase notice, fence or uncertain append.
+-- A change to the published snapshot or its family marks sends the same cut to the ordered confirmation path.
+-- A speculative decision is never a committed read basis.
 entity ReadIndexBatch {
     -- Requests join an open batch before its one fresh Logkeeper probe is sent.
     -- A request arriving after the current probe was sent joins the next batch.
