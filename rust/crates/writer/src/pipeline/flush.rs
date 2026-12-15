@@ -10,7 +10,6 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::no_writer;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
@@ -172,7 +171,8 @@ impl PublicationStores for CutPublications {
 pub(crate) struct CutUpload {
     /// The cut's tip: the version its root covers, the root's `frontier`.
     frontier: u64,
-    frozen: FrozenLive,
+    /// The rows the cut froze; none for a boundary cut with no row to freeze.
+    frozen: Option<FrozenLive>,
     catalog: Arc<BoundedCatalog>,
     seed: StatsSeed,
     publications: Publications,
@@ -194,7 +194,7 @@ pub(crate) struct UploadedCut {
 
 impl CutUpload {
     pub(super) fn new(
-        frontier: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
+        frontier: u64, frozen: Option<FrozenLive>, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<UnitStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
@@ -213,15 +213,16 @@ impl CutUpload {
             gate.acquire().await.map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "The test's upload gate closed"))?.forget();
         }
         let stores = CutPublications { publications: self.publications, opened: std::sync::Mutex::default() };
-        let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
-            Vec::new()
-        } else {
-            let tx_through = Version(u64::try_from(self.frozen.hi().tx_id.0)
-                .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
-            let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
-            let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
-            records
+        let publications = match self.frozen.filter(|frozen| !frozen.is_empty() || !frozen.batches().is_empty()) {
+            None => Vec::new(),
+            Some(frozen) => {
+                let tx_through = Version(u64::try_from(frozen.hi().tx_id.0)
+                    .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
+                let records = flush_cut(&frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
+                let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
+                CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
+                records
+            }
         };
         Ok(UploadedCut { frontier: self.frontier, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
@@ -232,6 +233,20 @@ pub struct FlushWriter<'a> {
 }
 
 impl WriterCore {
+    /// Pages a boundary root that did not publish for `error`: the sealed segments below it, and their keys, stay until a
+    /// later flush publishes it (retire-root Q5). The cut stays pending; nothing else changes.
+    pub(super) fn boundary_root_pending(&self, error: &Anomaly) {
+        if !self.state().cut.as_ref().is_some_and(|cut| matches!(cut.tip, rtdb_tx::replay::CutTip::Boundary { .. })) {
+            return;
+        }
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING.name,
+            format!("A boundary root did not publish ({}); the flush loop retries it", error.code.name),
+        ).with_database(self.options.database.to_string()));
+        tracing::warn!(metric = crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL, code = %error.code.name,
+            database = %self.options.database, "A boundary root did not publish; the flush loop completes it");
+    }
+
     pub fn flush_writer(&mut self) -> FlushWriter<'_> {
         FlushWriter { database: self }
     }
@@ -295,23 +310,13 @@ impl FlushWriter<'_> {
         if raised { self.publish_raised_floor(writer_epoch).await.map(Some) } else { Ok(None) }
     }
 
-    /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
-    /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
-    /// past a roll. A parked database holds no segment open and needs none.
+    /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer drops the rolled segments whose boundary roots are
+    /// registered, and collects. The boundary cut of each segment's claim produces the root a drop needs; nothing here
+    /// cuts, publishes or rolls. A parked database holds no segment open and needs none.
     async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(stand) = self.database.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
         if stand.tail.is_empty() {
             return Ok(());
-        }
-        let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
-        let covered = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
-            .is_some_and(|checkpoint| checkpoint.through >= end);
-        if !covered || !self.database.flush_read().retirement_aligned().await? {
-            if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-                return Ok(());
-            }
-            while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-            self.publish_current_root(writer_epoch).await?;
         }
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.drop_covered_segments(writer_epoch).await?;
@@ -357,7 +362,7 @@ impl FlushWriter<'_> {
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
             let seal = self.seal_tip(writer_epoch).await?;
-            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(position), seal })?;
+            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(position), seal })?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         }
         self.cut_upload().await.map(Some)
@@ -373,9 +378,10 @@ impl FlushWriter<'_> {
         let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
         let erased = head.meta.source_erasures(&erased);
+        let frozen = cut.hi.map(|hi| head.live().freeze(hi)?.masking_erased(&erased, &self.database.flush_cut.memory)).transpose()?;
         let upload = CutUpload::new(
             cut.through(),
-            head.live().freeze(cut.hi)?.masking_erased(&erased, &self.database.flush_cut.memory)?,
+            frozen,
             Arc::new(head.with_staged_allocations()?),
             head.snapshot().stats_seed(),
             self.database.flush_read().publications()?,
@@ -427,12 +433,12 @@ impl FlushWriter<'_> {
         Ok(UploadedCut { publications, ..reuploaded })
     }
 
-    /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
-    /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
-    async fn seal_tip(&mut self, writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
+    /// This writer's committed seal over the committed tip, which a new cut covers. A writer cuts its own tip only above
+    /// its segment's first record, which a claim's boundary cut, a birth or a write takes before any row can be live.
+    async fn seal_tip(&mut self, _writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
         let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.database.state().head < base {
-            self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
+            return Err(Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"));
         }
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.writer.committed_seal(self.database.state().head).await
@@ -459,9 +465,8 @@ impl FlushWriter<'_> {
             self.database.writes().append_section_group(writer_epoch, entries).await?;
         }
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Version(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
-        self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        self.align_rolled_tail(writer_epoch).await?;
+        self.drop_covered_segments(writer_epoch).await?;
         Ok(Some(root_published))
     }
 
@@ -557,14 +562,13 @@ impl FlushWriter<'_> {
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
-        let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
+        let retires = self.database.flush_read().record_retirement(writer_epoch, &since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty() {
             return Ok(None);
         }
-        self.roll_at_root_cut(through_lsn).await?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
@@ -603,46 +607,75 @@ impl FlushWriter<'_> {
         self.publish_root(writer_epoch, RootCut::Head).await
     }
 
-    /// Rolls the seat in place at a root's cut `through`, before its `RootPublish` is appended, when the cut is the
-    /// last record and the seat's rolled tail ends at a boundary no root protects. The current segment then ends exactly
-    /// at the root, which is the published admission basis at the next retained floor's predecessor that retiring the
-    /// rolled segments requires (spec/history.allium). The root object already carries its checkpoint in the segment
-    /// it cuts, which the roll hands over.
-    /// A roll that leaves the writer on its segment leaves the root unaligned and still valid; a fenced or lost seat
-    /// appends nothing more.
-    async fn roll_at_root_cut(&mut self, through: Lsn) -> Result<()> {
-        if self.database.state().head != through || self.database.flush_read().retirement_aligned().await? {
-            return Ok(());
+    /// Appends a claim's boundary cut as the first record of its segment, which continues the sealed segment ending at
+    /// `end`: it supersedes any unpublished cut and freezes every row not yet in files, and its root, checkpointed by
+    /// the sealed segment's fence, is the replay basis at `end` that retiring the sealed segments below requires
+    /// (spec/history.allium). The writer is installed and has appended nothing on its segment.
+    pub(super) async fn cut_boundary(&mut self, writer_epoch: AppendAuthority, end: Lsn) -> Result<()> {
+        let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
+        let state = self.database.state();
+        if state.head != end || next(end)? != base {
+            return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary cut is the first record after the boundary it names"));
         }
-        match self.database.seat_lifecycle().roll_in_place().await {
-            Ok(super::seat::Roll::InPlace(_) | super::seat::Roll::NotDue) => Ok(()),
-            Ok(super::seat::Roll::Fenced | super::seat::Roll::Lost) => Err(no_writer()),
-            Err(error) if self.database.db_log.seat().is_some() => {
-                tracing::warn!(code = %error.code.name, database = %self.database.options.database,
-                    "A root could not roll at its cut; the rolled tail retires at a later root");
+        let live = state.transactions.head().live();
+        let through_tx = live.latest_completed_tx()
+            .filter(|latest| live.flushed().is_none_or(|flushed| flushed.tx_id < latest.tx_id))
+            .map(|hi| u64::try_from(hi.tx_id.0).map(Version))
+            .transpose().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
+        let cut = rtdb_fold_persisted::sections::FlushCut::Boundary { end: rtdb_value::coord::Lsn(end.0), through_tx };
+        self.database.writes().append_section_group(writer_epoch, vec![rtdb_history::Entry::single(&cut)?]).await?;
+        Ok(())
+    }
+
+    /// Appends the boundary cut the seat's segment owes, when it continues a sealed segment and holds nothing yet, and
+    /// publishes its root at once when it froze nothing: a roll in place, or an append's recovery that sealed the writer
+    /// onward, opens the fresh segment so. A cut that does not land withdraws the writer, since nothing else may open
+    /// the segment.
+    pub(super) async fn cut_owed_boundary(&mut self) -> Result<()> {
+        let Some(end) = self.database.owed_boundary() else { return Ok(()) };
+        let cut = match self.database.authority() {
+            Ok(writer_epoch) => self.cut_boundary(writer_epoch, end).await.map(|()| writer_epoch),
+            Err(error) => Err(error),
+        };
+        match cut {
+            Ok(writer_epoch) => {
+                self.complete_boundary(writer_epoch, true).await;
                 Ok(())
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                self.database.writes().withdraw_writer();
+                Err(error)
+            }
         }
     }
 
-    /// Publishes a root at the head where the seat's rolled tail ends at a boundary no root protects and every row is
-    /// in files, so that root's cut ends the current segment ([`Self::roll_at_root_cut`]) and the rolled segments retire
-    /// below it.
-    pub(super) async fn align_rolled_tail(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let idle = {
-            let state = self.database.state();
-            let head = state.transactions.head();
-            state.cut.is_none() && head.live().last_writes().is_empty() && head.live().batch_times().is_empty()
-        };
-        if !idle || !self.database.flush_read().settled_for_flush(writer_epoch)?
-            || self.database.flush_read().retirement_aligned().await?
-        {
-            return Ok(());
+    /// Publishes a pending boundary cut that froze no row, which needs no upload, and drops the segments its root
+    /// covers. A failure leaves the cut pending, and the flush loop completes it: the writer still serves.
+    pub(super) async fn complete_empty_boundary(&mut self, writer_epoch: AppendAuthority) {
+        self.complete_boundary(writer_epoch, false).await;
+    }
+
+    /// Publishes a pending boundary cut, uploading what it froze when `uploading`, else only one that froze nothing. A
+    /// roll uploads at once: an idle writer has no write burst to start the cut, and the next forced roll would
+    /// supersede it before its root retires the segments below. A failure leaves the cut pending for the flush loop.
+    async fn complete_boundary(&mut self, writer_epoch: AppendAuthority, uploading: bool) {
+        let owed = self.database.state().cut.as_ref()
+            .is_some_and(|cut| (uploading || cut.hi.is_none()) && matches!(cut.tip, rtdb_tx::replay::CutTip::Boundary { .. }));
+        if !owed {
+            return;
         }
-        self.publish_current_root(writer_epoch).await?;
-        self.drop_covered_segments(writer_epoch).await?;
-        self.database.flush_read().register_roots(writer_epoch, None).await
+        let completed = async {
+            // A floor raise the boundary root would otherwise absorb unseen finishes first, its flush loop publishing the
+            // boundary root, so its collection still runs.
+            if self.finish_raised_floor(writer_epoch).await?.is_some() {
+                return Ok(None);
+            }
+            let uploaded = self.cut_upload().await?.upload().await?;
+            self.finish_cut(writer_epoch, uploaded).await
+        }.await;
+        if let Err(error) = completed {
+            self.database.boundary_root_pending(&error);
+        }
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
@@ -886,10 +919,33 @@ impl FlushWriter<'_> {
                 writer_epoch, meta.head().system_time, meta.readable_window(),
             ).await?;
         }
-        self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
+        self.database.flush_read().record_retirement(writer_epoch, &since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
+}
+
+/// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
+/// header from the seat's tail and certified by the quorum fence the continuing segment's genesis carries, over
+/// Logkeeper's chain at `end` (Logkeeper `Checkpoint::sealed`). It never rests on the predecessor writer's seal, whose
+/// commit can lie below `end`. `None` when the sealed segment is not in the seat's tail.
+fn boundary_checkpoint(seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> Result<Option<logkeeper_contract::Checkpoint>> {
+    let stand = seat.stand();
+    let Some((id, chain, fence)) = stand.newest_first()
+        .find_map(|segment| match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { id, end: sealed, chain, fence, .. } if *sealed == end => Some((*id, *chain, fence.clone())),
+            _ => None,
+        }) else {
+        return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there"));
+    };
+    let Some(sealed) = stand.tail.iter().find(|segment| segment.id == id) else { return Ok(None) };
+    if last_masking < sealed.genesis.masking_base {
+        return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's last masking position lies below its sealed segment's masking base"));
+    }
+    let checkpoint = logkeeper_contract::Checkpoint::sealed(sealed, end, chain, root, last_masking, fence);
+    checkpoint.verify_evidence(seat.log.verifier.as_ref())
+        .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A boundary root's fence certificate does not admit its boundary"))?;
+    Ok(Some(checkpoint))
 }
 
 /// The restorable floor in force on `log`'s head, which a root published now records as its `writer_history_floor`:
@@ -952,23 +1008,6 @@ impl FlushRead<'_> {
         }
     }
 
-    /// The cuts of the roots the root register protects: the admission bases a segment drop may retire below.
-    pub(super) async fn protected_bases(&self) -> Result<BTreeSet<Lsn>> {
-        Ok(CollectionRecords::new(self.database.store.as_ref()).read_root_register(self.database.options.database).await?
-            .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
-            .map(|(through, _)| Lsn(through)).collect())
-    }
-
-    /// Whether the seat has no rolled tail, or its current segment's predecessor end is a protected root's cut.
-    pub(super) async fn retirement_aligned(&self) -> Result<bool> {
-        let end = match self.database.db_log.seat() {
-            Some(seat) if !seat.stand().tail.is_empty() => seat.stand().segment.genesis.predecessor_end(),
-            Some(_) => return Ok(true),
-            None => return Err(no_writer()),
-        };
-        Ok(self.protected_bases().await?.contains(&end))
-    }
-
     pub(super) fn compaction_horizon(&self) -> Timestamp {
         let horizon = self.database.state().compaction_horizon();
         self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))
@@ -1021,13 +1060,14 @@ impl FlushRead<'_> {
     /// Records what the root `publish` names retires relative to `since`, the image of `previous`, the root it
     /// supersedes, and what it adds, before the `RootPublish` (IDEAL §5 GC step 1). Answers whether it retires anything.
     pub(super) async fn record_retirement(
-        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
+        &self, writer_epoch: AppendAuthority, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>,
+        root_publish: &RootPublish,
     ) -> Result<bool> {
         let root = rtdb_fold_persisted::catalog::roots::root(self.database.options.database, root_publish);
         let names = self.database.options.lineage_keys.object_names();
         let changes = rtdb_fold_persisted::catalog::retirement::root_changes(since, catalog, previous, &root, names, self.database.store.as_ref()).await?;
         let (retired, mut added) = (changes.retired, changes.added);
-        added.insert(rtdb_fold_persisted::durable_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
+        added.insert(rtdb_fold_persisted::durable_roots::root_key(self.database.options.database, Lsn(root_publish.through.0), writer_epoch.epoch.0)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;
         CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, &retirement).await?;
@@ -1049,24 +1089,33 @@ impl FlushRead<'_> {
         reporter.report(self.database.options.database, position, &set).await
     }
 
-    /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at its cut's tip, the record its `FlushCut` follows, with the
-    /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
-    /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
-    /// its basis: one checkpoint per root.
+    /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>`, exact at its cut's tip, the record its
+    /// `FlushCut` follows, with the newest masking position at or below it and the fork depth the fold carries, before
+    /// the `RootPublish` is appended. The root object carries the checkpoint at `through` as its basis: one checkpoint
+    /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other
+    /// root lies in this writer's own segment, and its writer seals it.
     pub(super) async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
         let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
         let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
-        let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == frontier.0).map(|cut| cut.seal);
-        let stand = seat.stand();
-        let predecessor = stand.tail.iter().rev().find(|segment| segment.genesis.base <= through);
-        let checkpoint = match (sealed, predecessor) {
-            (Some(seal), Some(predecessor)) if through < stand.segment.genesis.base => logkeeper_contract::Checkpoint::committed_from(
-                predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
-            _ => seat.writer.checkpoint(through, digest, last_masking).await
+        let boundary = self.database.state().cut.as_ref()
+            .filter(|cut| cut.through() == frontier.0)
+            .and_then(|cut| match cut.tip { rtdb_tx::replay::CutTip::Boundary { end } => Some(end), rtdb_tx::replay::CutTip::Own(_) => None });
+        let checkpoint = match boundary {
+            Some(end) if end == through => match boundary_checkpoint(seat, end, digest, last_masking)? {
+                Some(checkpoint) => checkpoint,
+                // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
+                // writer's capability reaches it through its genesis links, and certifies its end by the same fence.
+                None => match seat.writer.checkpoint(through, digest, last_masking).await
+                    .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))? {
+                    checkpoint @ logkeeper_contract::Checkpoint { evidence: logkeeper_contract::CheckpointEvidence::Sealed { .. }, .. } => checkpoint,
+                    _ => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's checkpoint is not its sealed segment's fence")),
+                },
+            },
+            Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
+            None => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
         };
         rtdb_fold_persisted::durable_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await

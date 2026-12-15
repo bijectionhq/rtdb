@@ -606,7 +606,7 @@ impl Forks<'_> {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
-            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
+            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.root)).await?;
             if root_digest(&image.root) != durable.root {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }

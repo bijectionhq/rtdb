@@ -1031,7 +1031,7 @@ mod tests {
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
 
         for entry in [
-            section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
             section_entry(&rtdb_fold_persisted::sections::Removed { names: Vec::new() }),
             section_entry(&root_publish()),
         ] {
@@ -1110,7 +1110,7 @@ mod tests {
             .unwrap_or(committed - 1);
         let floor_raises = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
-            section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
             section_entry(&root_publish()),
         ];
         let head = QuorumHead { head: Lsn(committed + 3), last_masking: Lsn(last_masking(&floor_raises)) };

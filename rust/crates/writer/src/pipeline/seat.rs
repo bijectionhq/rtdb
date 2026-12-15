@@ -37,6 +37,15 @@ pub enum Roll {
     Lost,
 }
 
+/// The first record a writer opening on its segment owes there.
+pub(super) enum FirstRecord {
+    /// A birth's genesis append, which no writer appended yet.
+    Genesis(rtdb_tx::log_entry::GenesisAppend),
+    /// A claim's boundary cut at `end`, the end of the sealed segment its segment continues, while the segment holds
+    /// nothing yet.
+    Boundary { end: Lsn },
+}
+
 pub(super) struct WriterState {
     /// Where this database's writer seat is in its lifecycle, with the prefix each phase holds.
     pub(super) phase: SeatPhase,
@@ -451,6 +460,18 @@ impl WriterCore {
     }
 }
 
+impl WriterCore {
+    /// The boundary the seat's segment owes its boundary cut at: the end of the sealed segment it continues, while
+    /// nothing is written on it yet. A segment that continues no sealed one, or that holds records already (a writer
+    /// reopened on its own segment), owes none.
+    pub(super) fn owed_boundary(&self) -> Option<Lsn> {
+        let segment = self.db_log.seat()?.segment();
+        let continues = matches!(segment.genesis.predecessor, Predecessor::Segment { .. });
+        let end = segment.genesis.predecessor_end();
+        (continues && self.seat.phase.prefix()?.head == end).then_some(end)
+    }
+}
+
 impl SeatStatus<'_> {
     pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
         if self.database.authority()?.epoch != epoch {
@@ -845,9 +866,18 @@ impl SeatLifecycle<'_> {
             rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
-        let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
+        // An unwritten birth appends its genesis first, whose birth root is the basis at the boundary its segment may
+        // continue; any other claim of a segment that continues a sealed one opens it with the boundary cut.
+        let first = match self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await? {
+            Some(genesis) => Some(FirstRecord::Genesis(genesis)),
+            None => self.database.owed_boundary().map(|end| FirstRecord::Boundary { end }),
+        };
+        let claimed = matches!(first, Some(FirstRecord::Boundary { .. }));
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
+        if claimed {
+            self.database.flush_writer().complete_empty_boundary(writer_epoch).await;
+        }
         self.database.start_fence_open();
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
@@ -867,7 +897,7 @@ impl SeatLifecycle<'_> {
                 }
                 let image = match fork.checkpoint_image(parent)? {
                     Some(image) => image,
-                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
+                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(parent.root)).await?,
                 };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
@@ -892,11 +922,25 @@ impl SeatLifecycle<'_> {
     /// certificate: that answers [`Roll::Fenced`] or [`Roll::Lost`], and is never retried in place.
     /// Any other refusal decided before any fence leaves the writer on its old segment and fails; after any other, the
     /// seat holds no capability and appends nothing more ([`Roll::Lost`]).
+    ///
+    /// A roll the segment's age alone calls for waits while any flush cut is unpublished, since the new segment's
+    /// boundary cut would supersede it and discard its upload; a forced roll never waits.
+    /// Once rolled, the writer's first record on the fresh segment is its boundary cut, which the roll reserves ahead of
+    /// any batch already queued.
     pub async fn roll(&mut self) -> Result<Roll> {
-        if !self.database.seat_status().needs_reseal() {
+        let status = self.database.seat_status();
+        if !status.needs_reseal() {
             return Ok(Roll::NotDue);
         }
-        self.roll_in_place().await
+        let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
+        if roll_waits(cut_pending, status.reseal_forced()) {
+            return Ok(Roll::NotDue);
+        }
+        let rolled = self.roll_in_place().await?;
+        if let Roll::InPlace(_) = rolled {
+            self.database.flush_writer().cut_owed_boundary().await?;
+        }
+        Ok(rolled)
     }
 
     /// Rolls the seat in place now, due or not, as [`Self::roll`] does once due: a root publication rolls at its own cut
@@ -967,6 +1011,12 @@ impl SeatStatus<'_> {
         self.database.seat.admission.quarantined || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
+    /// The writer must roll whatever it has in flight: quarantine, a lost or fencing member, or the segment's hard
+    /// lifetime or record count. A roll the segment's age alone calls for is not forced.
+    pub fn reseal_forced(&self) -> bool {
+        self.database.seat.admission.quarantined || self.database.db_log.seat().is_some_and(|seat| seat.writer.reseal_forced())
+    }
+
     /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.
     pub fn roll_due(&self) -> Option<tokio::time::Instant> {
         self.database.db_log.seat().map(|seat| seat.writer.roll_due())
@@ -982,6 +1032,12 @@ impl SeatStatus<'_> {
     pub fn handed_off(&self) -> bool {
         self.database.seat.phase.handed_off()
     }
+}
+
+/// Whether a due roll waits: only one the segment's age alone calls for, while a cut is unpublished, since the fresh
+/// segment's boundary cut would supersede that cut and discard its upload. A liveness rule; safety never rests on it.
+pub(super) fn roll_waits(cut_pending: bool, forced: bool) -> bool {
+    cut_pending && !forced
 }
 
 /// The head version a seal over `seat` expects: the head's, while it names the seat's segment, else `rtdb/no-writer`.

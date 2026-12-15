@@ -78,6 +78,9 @@ impl Seats {
                         return Err(error);
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;
+                    // The roll left the writer on a fresh segment, which is the one this park fences.
+                    let rolled = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                    let segment = decide::parked_segment(&rolled.head.value, self.me);
                     return self.seal_park(db, &serving, serving.park_cold().await?, segment, ParkPurpose::Idle).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
@@ -93,8 +96,6 @@ impl Seats {
         &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
         purpose: ParkPurpose,
     ) -> Result<Versioned<Head>> {
-        // The park can roll its seat at the root it cuts, so the segment it leaves is the one it fenced.
-        let segment = segment.map(|_| parked.segment().clone());
         // The cover can predate an admitted write. Report from the fenced root before making it Cold.
         let reported = async {
             if parked.owes_maintenance {

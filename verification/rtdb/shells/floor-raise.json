@@ -41,7 +41,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "a registered root opens its exact digest-bound catalog": "let image = object_at\\(store, self\\.database, self\\.through\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& \\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
+        "a registered root opens its exact digest-bound catalog": "let image = object_at\\(store, self\\.database, self\\.through, RootNamed::Catalog\\(self\\.digest\\)\\)\\.await\\?;\\s*let root = self\\.bind\\(&image\\)\\?;[\\s\\S]*?if let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\?\\s*&& \\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       }
     },
     {

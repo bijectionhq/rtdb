@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::catalog::{BoundedCatalog, root_ref};
 
-use super::{ColdImage, ColdRoot, ForkRoot, RootRef, birth_object, object_at};
+use super::{ColdImage, ColdRoot, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
 /// A root object's presence or checkpoint alone is insufficient.
@@ -66,7 +66,7 @@ impl RegisteredRetainedRoot {
     pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
 
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let image = object_at(store, self.database, self.through).await?;
+        let image = object_at(store, self.database, self.through, RootNamed::Catalog(self.digest)).await?;
         let root = self.bind(&image)?;
         Ok((image, root))
     }

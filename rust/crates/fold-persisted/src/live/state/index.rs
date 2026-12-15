@@ -58,6 +58,37 @@ impl LiveSegment {
         !self.meets_generation(key) || self.complete_section(key).is_some()
     }
 
+    /// This segment followed by `newer`, as one segment: the rows, sections and spans of both, in apply order. A merged
+    /// section is complete only where each segment covers its generation.
+    pub(super) fn merged(&self, newer: &LiveSegment) -> Result<LiveSegment> {
+        let mut merged = self.clone();
+        merged.span = match (self.span, newer.span) {
+            (Some((first, _)), Some((_, last))) => Some((first, last)),
+            (span, None) | (None, span) => span,
+        };
+        merged.rows = self.rows.checked_add(newer.rows).ok_or_else(|| invalid("Live row count overflow"))?;
+        for (table, rows) in &newer.tables {
+            let rows = match self.tables.get(table) {
+                Some(older) => Arc::new(older.merged_with(rows)?),
+                None => Arc::clone(rows),
+            };
+            merged.tables.insert(table.clone(), rows);
+        }
+        for (table, at) in &newer.last_rows_at {
+            merged.last_rows_at.insert(table.clone(), *at);
+        }
+        let keys: std::collections::BTreeSet<_> = self.sections.keys().chain(newer.sections.keys()).cloned().collect();
+        for key in keys {
+            let entries = match (self.sections.get(&key), newer.sections.get(&key)) {
+                (Some(older), Some(newer)) => older.entries.applied(&newer.entries.entries().cloned().collect::<Vec<_>>()),
+                (Some(only), None) | (None, Some(only)) => only.entries.clone(),
+                (None, None) => continue,
+            };
+            merged.sections.insert(key.clone(), LiveSection { entries, complete: self.covers(&key) && newer.covers(&key) });
+        }
+        Ok(merged)
+    }
+
     pub(super) fn retained_bytes(&self) -> u64 {
         self.tables.values().fold(0u64, |bytes, table| {
             bytes.saturating_add(table.relation.retained_bytes())
@@ -283,6 +314,18 @@ impl LiveIndex {
         let mut next = self.clone();
         next.sealed.push_back(std::mem::take(&mut next.active));
         next
+    }
+
+    /// Seals the active segment and merges every live segment into one, so that a boundary cut freezes every row not yet
+    /// in files at once, those of an unpublished cut it supersedes included.
+    pub fn seal_merged(&self) -> Result<Self> {
+        let mut segments = self.segments().filter(|segment| segment.span.is_some());
+        let Some(first) = segments.next() else { return Ok(self.clone()) };
+        let merged = segments.try_fold(first.clone(), |merged, newer| merged.merged(newer))?;
+        let mut next = self.clone();
+        next.sealed = imbl::vector![merged];
+        next.active = LiveSegment::default();
+        Ok(next)
     }
 
     /// The live index split at `hi`: rows at or below `hi` are frozen for a flush cut.

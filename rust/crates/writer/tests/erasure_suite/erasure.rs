@@ -75,7 +75,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
-    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
+    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1).unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -265,7 +265,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1), 1).unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
@@ -2353,7 +2353,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
     let private_top = rtdb_fold_persisted::catalog::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
-    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at)).await.is_ok());
+    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");

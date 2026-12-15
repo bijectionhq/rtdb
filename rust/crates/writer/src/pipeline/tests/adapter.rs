@@ -2447,7 +2447,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let status = pipeline.tx_status(&key).await.unwrap();
     assert_eq!(status.basis, receipt.basis);
     let cut = pipeline.inspect(|db| db.state().cut.clone()).await.expect("the writer ordered the due cut");
-    assert_eq!(u64::try_from(cut.hi.tx_id.0).unwrap(), receipt.basis.position());
+    assert_eq!(u64::try_from(cut.hi.unwrap().tx_id.0).unwrap(), receipt.basis.position());
 }
 
 #[tokio::test]

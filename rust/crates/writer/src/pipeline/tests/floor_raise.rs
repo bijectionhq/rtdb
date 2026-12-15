@@ -324,12 +324,15 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
+    let boundary = successor.db_log.seat().unwrap().segment().genesis.predecessor_end().0;
     successor.flush_writer().flush().await.unwrap();
     let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert_eq!(floor.position, position);
     assert!(refused_below_the_floor(&successor, &receipts[1]));
     assert!(successor.state().newest_root().unwrap().root_publish.writer_history_floor >= position);
-    assert!(root_objects(&cell, DATABASE).await.len() < before);
+    let all = root_objects(&cell, DATABASE).await;
+    let retained = all.into_iter().filter(|(_, through, _)| *through != boundary).count();
+    assert!(retained < before, "the resumed raise collects root objects below the floor, beside the claim's boundary root");
 }
 
 #[tokio::test]
@@ -370,8 +373,8 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     drop(writer);
     let mut successor = cell.writer(DATABASE, 2).await;
     cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
+    let active = successor.db_log.seat().unwrap().segment();
     let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-    let active = parked.segment().clone();
     let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
     successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
     drop(successor);

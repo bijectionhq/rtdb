@@ -528,6 +528,10 @@ rule FlushOnBytesOrAge {
         writer.staged_age_micros = 0
 }
 
+-- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then open fence enrollment and admit writes.
+-- A writer reopened on a segment that already holds records owes no boundary cut.
+-- A self-roll in place appends its boundary cut before any other record on the fresh segment; a boundary cut that does not land withdraws the writer.
+
 rule ReactionToSegmentFenced {
     -- On a segment Fenced refusal, the writer tears down completely and re-wakes rather than rolling in place.
     when: SegmentFencedObserved(writer)

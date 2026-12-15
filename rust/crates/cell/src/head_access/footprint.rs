@@ -89,20 +89,23 @@ impl FootprintInventory {
     }
 }
 
+/// The size of the root object at `position` that holds exactly `image`, whichever writer published it.
 async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &ColdImage) -> Result<Option<u64>> {
-    let key = durable_roots::root_key(database, position)?;
     let expected = image.object().encode()?;
-    let size = match store.head_fresh(&key).await {
-        Ok(object) => object.size,
-        Err(StoreError::MissingObject(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if size != expected.len() as u64 { return Ok(None); }
-    match store.read_object(&key, ObjectRead::FreshExact(expected.len())).await {
-        Ok(stored) => Ok((stored == expected).then_some(size)),
-        Err(StoreError::MissingObject(_)) => Ok(None),
-        Err(error) => Err(error.into()),
+    for key in durable_roots::object_keys_at(store, database, position).await? {
+        let size = match store.head_fresh(&key).await {
+            Ok(object) => object.size,
+            Err(StoreError::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if size != expected.len() as u64 { continue; }
+        match store.read_object(&key, ObjectRead::FreshExact(expected.len())).await {
+            Ok(stored) if stored == expected => return Ok(Some(size)),
+            Ok(_) | Err(StoreError::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
+    Ok(None)
 }
 
 impl HeadAccess {

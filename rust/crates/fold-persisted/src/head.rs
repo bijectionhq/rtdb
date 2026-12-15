@@ -200,6 +200,15 @@ impl HeadState {
         self.clone().with_snapshot(snapshot)
     }
 
+    /// This head with every live segment merged into one sealed segment ([`LiveIndex::seal_merged`]): what a boundary
+    /// cut freezes.
+    pub fn seal_live_merged(&self) -> Result<Self> {
+        let live = Arc::new(self.live().seal_merged()?);
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(self.snapshot().shared_table_catalog()), live, self.snapshot().lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+        Ok(self.clone().with_snapshot(snapshot))
+    }
+
     /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
     /// catalog ([`Snapshot::with_declared_placements`]); its cut is unchanged (SHARD-v1 V6, §7).
     pub fn with_declared_placements(

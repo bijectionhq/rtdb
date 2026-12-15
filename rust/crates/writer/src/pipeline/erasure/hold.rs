@@ -373,7 +373,7 @@ impl FamilyCapture {
                 return Err(hold_fence::fenced());
             }
             previous = Some(restore.at);
-            let image = object_at(self.store.as_ref(), member, Lsn(restore.through))
+            let image = object_at(self.store.as_ref(), member, Lsn(restore.through), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(restore.root))
                 .await
                 .map_err(|error| {
                     if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) {

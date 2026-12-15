@@ -81,7 +81,17 @@ impl Writes<'_> {
         }
     }
 
+    /// Recovers a writer that a failed write left recovering, then appends the boundary cut its seat's segment owes when
+    /// the recovery sealed the writer onward onto a fresh segment.
     pub(in crate::pipeline) async fn recover_writer(&mut self) -> Result<()> {
+        if !self.database.seat.phase.recovering() {
+            return Ok(());
+        }
+        self.recover_prefix().await?;
+        Box::pin(self.database.flush_writer().cut_owed_boundary()).await
+    }
+
+    async fn recover_prefix(&mut self) -> Result<()> {
         Box::pin(async move {
         if !self.database.seat.phase.recovering() {
             return Ok(());

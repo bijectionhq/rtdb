@@ -5,7 +5,7 @@ use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, SegmentRef, Versioned, WriteError};
+use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -29,8 +29,6 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
-    /// The segment the park fenced: a root cut during the park can roll the seat onto a fresh segment first.
-    pub(super) segment: SegmentRef,
 }
 
 /// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
@@ -55,7 +53,6 @@ pub enum ParkControl {
 
 impl ColdParked {
     pub fn recorded_cut(&self) -> RecordedCut { self.recorded }
-    pub fn segment(&self) -> &SegmentRef { &self.segment }
 }
 
 impl WriterCore {
@@ -101,8 +98,8 @@ impl SeatLifecycle<'_> {
                     "A write is still applying or awaiting settlement; park again once it settles"));
             }
             self.drop_rolled_for_park(writer_epoch).await?;
-            // An idle writer opened from the root at this position. Order a beacon so the
-            // next park keeps the original root object and its checkpoint immutable.
+            // An idle writer opened from the root at this position holds an empty segment, whose fence Logkeeper does not
+            // take as a parked basis: order a beacon, so the park's root lies in the segment it seals.
             if self.database.state().head == opened {
                 self.database.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await?;
             }
@@ -127,7 +124,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, segment: seat.segment() })
+            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -202,19 +199,15 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    /// Drops every rolled segment before the Cold seal, cutting a root first where no checkpoint covers them yet: the
-    /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
-    /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
+    /// Drops every rolled segment before the Cold seal, below the boundary roots the park's flush loop published: the
+    /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it. It
+    /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
+    /// `Needed` or `Pending` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let rolled_end = match self.database.db_log.seat() {
-            Some(seat) if !seat.stand().tail.is_empty() => Lsn(seat.segment().genesis.base.0.saturating_sub(1)),
+        match self.database.db_log.seat() {
+            Some(seat) if !seat.stand().tail.is_empty() => {}
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
-        };
-        let covered = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
-            .is_some_and(|coverage| coverage.through >= rolled_end);
-        if !covered || !self.database.flush_read().retirement_aligned().await? {
-            self.database.flush_writer().publish_current_root(writer_epoch).await?;
         }
         // Segment retirement requires its predecessor cut to be protected by the root register.
         self.database.flush_read().register_roots(writer_epoch, None).await?;

@@ -332,6 +332,19 @@ impl LiveTable {
         Ok(next)
     }
 
+    /// This table followed by every batch of `newer`, a later segment's rows of the same table, in apply order.
+    pub(super) fn merged_with(&self, newer: &LiveTable) -> Result<Self> {
+        let system_time = newer.last_system_time.or(self.last_system_time).unwrap_or(Timestamp::MIN);
+        let mut next = self.with_appended_schema(&newer.column_types, system_time)?;
+        if !newer.declared_columns.is_empty() {
+            rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);
+        }
+        for (_, batch) in newer.relation.iter() {
+            next.append_relation_batch(Arc::clone(batch), false)?;
+        }
+        Ok(next)
+    }
+
     pub(super) fn with_appended_schema(&self, column_types: &StructFields<LogicalType>, system_time: Timestamp) -> Result<Self> {
         if self.last_system_time.is_some_and(|previous| previous > system_time) {
             return Err(invalid("Live table system time moved backwards"));

@@ -2,12 +2,11 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, root_digest};
-use super::{ColdImage, ColdRoot, RootRef, malformed, root_key, root_object};
-use rtdb_store::ObjectRead;
+use super::{ColdImage, ColdRoot, RootNamed, RootRef, malformed, object_at, root_object};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-/// Writes `root` as `db`'s root object at its `through`, on `checkpoint`, the `Committed` checkpoint its writer took
+/// Writes `root` as `db`'s root object at its `through`, named for the writer epoch `epoch`, on `checkpoint`, the `Committed` checkpoint its writer took
 /// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
 /// object and its checkpoint. It is tagged for the writer epoch `epoch` first: once its root is registered as
 /// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch
@@ -34,15 +33,15 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
 /// landed and whose object did not.
 pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    match store.read_object(&root_key(db, image.through)?, ObjectRead::Whole).await {
+    match object_at(store, db, image.through, RootNamed::Object(root_digest(&image.root))).await {
         Ok(_) => Ok(()),
-        Err(rtdb_blob::error::Error::MissingObject(_)) => put_cold(store, db, epoch, image).await,
-        Err(error) => Err(error.into()),
+        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await,
+        Err(error) => Err(error),
     }
 }
 
 async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    let root = root_object(db, image.through)?;
+    let root = root_object(db, image.through, epoch)?;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
         .claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch(epoch), None, root.key().clone()).await?;
     root.write(store, image.object().encode()?).await?;

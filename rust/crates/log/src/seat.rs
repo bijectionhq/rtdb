@@ -530,6 +530,16 @@ impl Seat {
         })
     }
 
+    /// Whether the writer must roll whatever it has in flight: Logkeeper says so, or a call revealed a fence or an unknown
+    /// append outcome. Only the [`roll_lead`] before the segment's lifetime is not forced.
+    pub fn reseal_forced(&self) -> bool {
+        let Ok(held) = self.held.try_read() else { return false };
+        held.as_ref().is_some_and(|writer| {
+            let stand = self.stand();
+            stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal()
+        })
+    }
+
     /// When [`Self::needs_reseal`] turns true by the segment's age alone: one [`roll_lead`] before its lifetime.
     pub fn roll_due(&self) -> Instant {
         Instant::from_std(self.stand().installed + self.lifetime.saturating_sub(roll_lead(self.lifetime)))

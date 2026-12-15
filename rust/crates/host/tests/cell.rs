@@ -236,7 +236,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "acknowledged")]).await.unwrap();
-    let Head::Hot { writer: killed, .. } = head(&first, db).await else { panic!("the write woke it") };
+    let Head::Hot { writer: killed, segment: s1, .. } = head(&first, db).await else { panic!("the write woke it") };
     let predecessor = first.serving_scope(db).await.unwrap();
 
     first.kill().await;
@@ -251,9 +251,12 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     assert!(successor.r#ref.writer_epoch > predecessor.r#ref.writer_epoch);
     let Head::Hot { writer, .. } = head(&second, db).await else { panic!("the failover sealed a Hot head") };
     assert_ne!(writer, killed, "the head names the second node");
+    let claimed = second.log().database(db.0).observe_head().await.unwrap().last_seal;
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "acknowledged")]));
     second.put(db, &[(2, "after failover")]).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "acknowledged"), (2, "after failover")]));
+    assert!(retired(&cell, db, s1).await, "the killed writer's K_S is retired once the claim's boundary root registers");
+    assert_eq!(second.log().database(db.0).observe_head().await.unwrap().last_seal, claimed, "no roll follows the claim");
     second.kill().await;
 }
 
@@ -1118,6 +1121,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     phases.push(("session", started.elapsed()));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "handed off"), (2, "after the handoff")]));
     phases.push(("read", started.elapsed()));
+    assert!(retired(&cell, db, s1).await, "S1's K_S is retired once the claim's boundary root registers");
     let serving = second.log().database(db.0).observe_head().await.unwrap();
     assert_eq!(serving.last_seal, version, "writes preserve the serving seal");
     assert_eq!(serving.writer_epoch, 3);
@@ -1278,10 +1282,10 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     node.kill().await;
 }
 
-// The writer rolls onto fresh keys and keeps each predecessor until the
-// physical replay floor has an exact registered checkpoint.
+// The writer rolls onto fresh keys, and each roll's boundary cut produces the exact replay basis at the rolled
+// segment's end, below which the rolled segment and its K_S retire.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_writer_rolls_onto_fresh_keys_and_retains_segments_without_an_exact_replay_root() {
+async fn the_writer_rolls_onto_fresh_keys_and_retires_each_rolled_segment_below_its_boundary_root() {
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(D_SEG), ..NodeOptions::default() }).await.unwrap();
@@ -1302,8 +1306,7 @@ async fn the_writer_rolls_onto_fresh_keys_and_retains_segments_without_an_exact_
     assert!(cell.segment_keys().unwrap().contains(&(db, s2)), "S2 has its K_S");
     assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
-    assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)),
-        "S1's exact predecessor root is still missing after the roll");
+    assert!(retired(&cell, db, s1).await, "S1 retires below the roll's boundary root");
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment")]));
 
     rolled_past(&node, db, s2).await;
@@ -1313,8 +1316,7 @@ async fn the_writer_rolls_onto_fresh_keys_and_retains_segments_without_an_exact_
     assert!(cell.segment_keys().unwrap().contains(&(db, s3)), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert_ne!(created_key(&cell, s2), created_key(&cell, s3), "the second roll also takes a fresh K_S");
-    assert!(matches!(cell.segment_key(POOL, db, s2).await.unwrap(), SegmentKey::Present(_)),
-        "S2's key remains available for replay without its exact root");
+    assert!(retired(&cell, db, s2).await, "S2 retires below the second roll's boundary root");
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
     node.kill().await;
 }
@@ -1402,10 +1404,12 @@ async fn a_handoff_away_and_back_ends_a_sessions_placement() {
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    let Head::Hot { segment: s1, .. } = head(&first, db).await else { panic!("the write woke it") };
     assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { .. }));
     assert!(matches!(second.handoff(db, &first).await.unwrap(), Verdict::Accept { .. }));
     placement_ended(&session, "the handoff back is a new placement").await;
     assert_eq!(written(&first, db).await, docs(&[(1, "before")]));
+    assert!(retired(&cell, db, s1).await, "the handed-off segment's K_S is retired once a boundary root registers");
     first.kill().await;
     second.kill().await;
 }

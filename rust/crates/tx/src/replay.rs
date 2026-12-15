@@ -127,6 +127,33 @@ pub struct Committed {
 struct CheckedEntry {
     admission: Option<SchemaAdmitted>,
     batch: Option<EntryBatch>,
+    segment: FrameSegment,
+}
+
+/// What the reader knows of the segment a frame lies in: a seated reader knows its segments, another reader does not.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum FrameSegment {
+    #[default]
+    Unknown,
+    /// The frame is not its segment's first.
+    Interior,
+    /// The frame is its segment's first; `boundary` is the end of the sealed segment it continues, when it continues one.
+    First { boundary: Option<Lsn> },
+}
+
+impl FrameSegment {
+    /// Where `lsn` lies among the segments `log`'s seat reads.
+    fn of(log: &SegmentLog, lsn: Lsn) -> Self {
+        let Some(seat) = log.seat() else { return Self::Unknown };
+        let stand = seat.stand();
+        let Some(segment) = stand.newest_first().find(|segment| segment.genesis.base <= lsn) else { return Self::Unknown };
+        if segment.genesis.base != lsn {
+            return Self::Interior;
+        }
+        let boundary = matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })
+            .then(|| segment.genesis.predecessor_end());
+        Self::First { boundary }
+    }
 }
 
 impl CheckedEntry {
@@ -168,7 +195,7 @@ impl CheckedEntry {
                 return Err(invalid("A trust-only batch names another cell"));
             }
         }
-        Ok(Self { admission, batch })
+        Ok(Self { admission, batch, segment: FrameSegment::Unknown })
     }
 
     fn next_admissions(
@@ -284,14 +311,23 @@ impl Drop for ApplyCandidate<'_> {
 
 /// A flush cut between its `FlushCut` and its `RootPublish`: the live rows through `hi` are frozen in their own segment, and
 /// the root the cut publishes is the catalog with the cut's publications and `meta`, the fold metadata at the tip the
-/// `FlushCut` record at `at` follows.
+/// `FlushCut` record at `at` follows. A boundary cut with no row to freeze has no `hi`.
 #[derive(Clone)]
 pub struct PendingCut {
     pub at: u64,
-    pub hi: TransactionKey,
+    pub hi: Option<TransactionKey>,
     pub meta: Arc<DbHead>,
-    /// The cutting writer's committed seal over the tip: what any later writer builds the root's checkpoint from.
-    pub seal: logkeeper_contract::BatchSeal,
+    pub tip: CutTip,
+}
+
+/// What a pending cut's root covers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CutTip {
+    /// The cutting writer's own tip, with its committed seal over it: the replay check of an `Own` cut.
+    Own(logkeeper_contract::BatchSeal),
+    /// The boundary `end` a claim's first record follows: the root is the replay basis at the end of the sealed segment
+    /// its segment continues, checkpointed by that segment's fence.
+    Boundary { end: Lsn },
 }
 
 /// An applied `RootPublish` and its log position.
@@ -696,7 +732,8 @@ impl Committed {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None, None),
             (None, Some((parent, pin))) => {
-                let cold = rtdb_fold_persisted::durable_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
+                let cold = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), db_log.database).await
+                    .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
                 if !matches!(&cold, rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
                     if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.as_of() == pin.cap)
@@ -763,8 +800,9 @@ impl Committed {
             } else {
                 Some(state.transactions.head().meta.admitted_schemas())
             };
-            let checked = state.check_entry(at, &entry, previous, cell)
+            let mut checked = state.check_entry(at, &entry, previous, cell)
                 .map_err(|error| ReplayError::failed(error, None))?;
+            checked.segment = FrameSegment::of(db_log, at);
             if is_covered && let Some(admitted) = &mut covered {
                 admitted.advance(&checked, &entry.sections, &state.readable_schemas, exact)
                     .map_err(|error| ReplayError::failed(error, None))?;
@@ -1107,7 +1145,8 @@ impl Committed {
     ) -> Result<Option<Receipt>> {
         let scope = log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
-        let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
+        let mut checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
+        checked.segment = FrameSegment::of(log, lsn);
         self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await
     }
 
@@ -1150,7 +1189,7 @@ impl Committed {
     }
 
     async fn fold_entry(
-        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64, CheckedEntry { mut admission, mut batch }: CheckedEntry,
+        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64, CheckedEntry { mut admission, mut batch, segment }: CheckedEntry,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
@@ -1167,6 +1206,15 @@ impl Committed {
             self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
         }
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
+        // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
+        // first record, whose birth root is the basis at its predecessor's end.
+        if let FrameSegment::First { boundary: Some(end) } = segment
+            && lsn != Lsn(1) && entry.fork.is_none()
+            && !matches!(entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>()?,
+                Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: named, .. }) if named.0 == end.0)
+        {
+            return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
+        }
         if is_unwritten_birth && self.expected_composed_birth.is_some() && entry.fork.is_none() {
             return Err(invalid("The composed birth has no signed successor genesis"));
         }
@@ -1320,24 +1368,55 @@ impl Committed {
                     }
                 }
                 <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME => {
-                    let rtdb_fold_persisted::sections::FlushCut { through_tx, seal } = section.decode()?;
+                    let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
                     let position = frame_version.0;
-                    // The opened flush root's own cut, whose root covers the tip this record follows.
-                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
+                    // The opened flush root's own cut, whose root covers the tip this record follows. A boundary cut that
+                    // froze nothing after a root at its boundary is a claim's own, whatever root it follows: its root is
+                    // still owed, and it folds as a fresh cut with nothing to freeze. One that froze rows follows the
+                    // root object it was cut for, since any other root at the boundary holds every row through it.
+                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position)
+                        && !matches!(cut, rtdb_fold_persisted::sections::FlushCut::Boundary { through_tx: None, .. });
                     self.opened_before_publish &= own;
+                    match cut {
+                        rtdb_fold_persisted::sections::FlushCut::Own { .. } if matches!(segment, FrameSegment::First { .. }) => {
+                            return Err(invalid("A writer cuts its own tip only after its segment's first record"));
+                        }
+                        rtdb_fold_persisted::sections::FlushCut::Boundary { end, .. } => {
+                            if next(Lsn(end.0))? != lsn {
+                                return Err(invalid("A boundary cut is not the record after the boundary it names"));
+                            }
+                            if !matches!(segment, FrameSegment::Unknown | FrameSegment::First { boundary: Some(_) }) {
+                                return Err(invalid("A boundary cut is not the first record of a segment that continues a sealed one"));
+                            }
+                        }
+                        rtdb_fold_persisted::sections::FlushCut::Own { .. } => {}
+                    }
                     if !own && !self.rooted(frame_version) {
-                        let hi = self.transactions.head().live().latest_completed_tx()
-                            .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
-                            .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
-                        if self.cut.is_some() {
-                            return Err(invalid("A flush cut begins while another is unpublished"));
-                        }
-                        let seal = logkeeper_contract::BatchSeal::decode(&seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
-                        if next(seal.last)? != lsn {
-                            return Err(invalid("A flush cut's seal is not over the tip it follows"));
-                        }
-                        let head = self.transactions.head().seal_live();
-                        self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), seal });
+                        let latest = self.transactions.head().live().latest_completed_tx();
+                        let (head, tip, hi) = match cut {
+                            rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
+                                let hi = latest.filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
+                                    .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
+                                if self.cut.is_some() {
+                                    return Err(invalid("A flush cut begins while another is unpublished"));
+                                }
+                                let seal = logkeeper_contract::BatchSeal::decode(&seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
+                                if next(seal.last)? != lsn {
+                                    return Err(invalid("A flush cut's seal is not over the tip it follows"));
+                                }
+                                (self.transactions.head().seal_live(), CutTip::Own(seal), Some(hi))
+                            }
+                            // A boundary cut supersedes any unpublished cut and freezes every row not yet in files.
+                            rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx } => {
+                                let live = self.transactions.head().live();
+                                let unflushed = latest.filter(|latest| live.flushed().is_none_or(|flushed| flushed.tx_id < latest.tx_id));
+                                if unflushed.map(|hi| u64::try_from(hi.tx_id.0).ok()) != through_tx.map(|tx| Some(tx.0)) {
+                                    return Err(invalid("A boundary cut must freeze every row not yet in files"));
+                                }
+                                (self.transactions.head().seal_live_merged()?, CutTip::Boundary { end: Lsn(end.0) }, unflushed)
+                            }
+                        };
+                        self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip });
                         self.transactions.rebase(head)?;
                     }
                 }
@@ -1351,7 +1430,10 @@ impl Committed {
                         let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(&root_publish));
                         // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
                         // metadata frozen there. A catalog-only root is the state after the record before its publication.
-                        let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.frontier.0 == cut.through()).cloned();
+                        // A boundary root can name the very root a claim opened from, a predecessor's object at the
+                        // boundary whose publication never landed: it publishes again and completes the boundary cut.
+                        let cut = self.cut.as_ref().filter(|cut| root_publish.frontier.0 == cut.through()
+                            && (!republished || matches!(cut.tip, CutTip::Boundary { .. }))).cloned();
                         if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
                             return Err(invalid("The publication names a position other than the one its root covers"));
                         }

@@ -462,7 +462,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let birth = lineage::Birth::Fork { at: 1, as_of: None };
     lineage::record_child(store.as_ref(), DATABASE, CHILD, birth, None).await.unwrap();
     lineage::record_child(store.as_ref(), DATABASE, sibling, birth, None).await.unwrap();
-    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
+    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1), 1).unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
     let collection = CollectionRecords::new(store.as_ref());
@@ -627,7 +627,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     cell.create(DATABASE).await;
     cell.create(CHILD).await;
     let store_ref = store.as_ref();
-    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
+    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1), 1).unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));

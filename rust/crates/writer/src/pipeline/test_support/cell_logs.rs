@@ -167,7 +167,7 @@ impl CellLogs {
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
-        let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
+        let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(root)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell-logs/fork-at", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "A fork inherits a root its flush checkpointed"));
         };
@@ -202,7 +202,8 @@ impl CellLogs {
     pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
         use logkeeper_contract::LossEvidence;
 
-        let image = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), lost, Lsn(at)).await?;
+        let image = rtdb_fold_persisted::durable_roots::newest_object_through(self.store.as_ref(), lost, Some(Lsn(at))).await?
+            .filter(|image| image.through == Lsn(at)).expect("a durable loss point has a root object");
         let RootBasis::Checkpoint(checkpoint) = image.basis else {
             panic!("a durable loss point has a checkpoint");
         };

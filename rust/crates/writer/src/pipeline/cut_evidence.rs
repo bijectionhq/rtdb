@@ -335,7 +335,7 @@ impl WriteView<'_> {
         if segment.genesis.base > through { return Ok(()); }
         self.require_durable_fork_birth(log, segment).await?;
         let database = self.database.options.database;
-        let image = object_at(self.database.store.as_ref(), database, coverage.through).await?;
+        let image = object_at(self.database.store.as_ref(), database, coverage.through, rtdb_fold_persisted::durable_roots::RootNamed::Object(coverage.root)).await?;
         if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {
             return Err(invalid_evidence());
         }

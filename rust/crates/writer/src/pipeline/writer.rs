@@ -1319,6 +1319,7 @@ async fn finish_cut(
     };
     if let Err(error) = finished {
         tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
+        database.boundary_root_pending(&error);
     }
     let mut resealed = false;
     for (class, record, reply) in waiting.drain() {

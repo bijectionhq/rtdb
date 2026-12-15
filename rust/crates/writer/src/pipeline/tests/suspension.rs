@@ -170,10 +170,9 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     let (mut writer, fence) = suspended_writer(&cell).await;
     let drop_limit = writer.drop_limit();
     assert!(drop_limit.0 < fence);
-    assert_eq!(
-        writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(),
-        Some(SegmentReading::Erasure { from: fence, end: fence }),
-        "pre-fence puts do not enter the suspension scan",
+    assert!(
+        matches!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), Some(SegmentReading::Erasure { from, .. }) if from == fence),
+        "pre-fence puts do not enter the suspension scan, and the claim's boundary cut commits nothing",
     );
     assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
     let subject = || vec![EntityId::Binary(adapter_key(b"subject"))];

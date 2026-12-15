@@ -239,7 +239,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
     let upload = super::flush::CutUpload::new(
         2,
-        head.live().freeze(key).unwrap(),
+        Some(head.live().freeze(key).unwrap()),
         Arc::new(head.with_staged_allocations().unwrap()),
         head.snapshot().stats_seed(),
         writer.flush_read().publications().unwrap(),
@@ -1596,7 +1596,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let oldest = crate::pipeline::test_support::root_object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_state(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
@@ -1652,8 +1652,8 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
+    let sealed = child.db_log.seat().unwrap().segment();
     let parked = child.seat_lifecycle().park_cold().await.unwrap();
-    let sealed = parked.segment().clone();
     let cold = child.seat_lifecycle().seal_parked(parked).await.unwrap();
     child.write_view().drop_parked_history(&cell.logs.observer(CHILD), &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
@@ -3949,7 +3949,7 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     let current = current_files(&writer).await;
 
     let newest = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(DATABASE, newest.through).unwrap()).await;
+    cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, newest.through).await).await;
     let epoch = writer.authority().unwrap().epoch;
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
         .write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
@@ -4177,7 +4177,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0).unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0), None, unlanded.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
@@ -4188,7 +4188,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     collect_all(&cell).await;
     let tags = collection.claims(DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's claim");
-    assert!(!tags.contains_key(&rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+    assert!(!tags.contains_key(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, Lsn(landed)).await),
         "the landed root a later cut superseded is governed by reachability");
 }
 
@@ -4221,7 +4221,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.plant(&record, bytes::Bytes::from_static(b"not a record")).await;
-        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1), 1).unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 

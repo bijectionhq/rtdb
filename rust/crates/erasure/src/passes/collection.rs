@@ -757,7 +757,7 @@ impl Reclamation<'_> {
         let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
         let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
         if !checkpoint.db.same_database(&log.db) || !checkpoint.names(&image.root)
-            || durable_roots::root_key(db, checkpoint.through)? != key
+            || durable_roots::root_key_position(db, &key) != Some(checkpoint.through)
         {
             return Err(invalid());
         }

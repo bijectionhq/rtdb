@@ -11,10 +11,24 @@
 -- For an overlapping retained suffix the checkpoint map cannot substitute for the map before a retained frame.
 -- Startup uses the authenticated map at the physical floor predecessor and reconciles the ordered map and original chain at the nominated root's cut.
 -- An active segment drop keeps a published admission basis at the next retained floor's predecessor.
--- A root published while the seat's rolled tail lacks that basis, whose cut is the last appended record, rolls the seat in place at that cut before appending its RootPublish.
--- That root then is the admission basis at the new segment's predecessor, and the rolled segments retire below it.
+-- The basis at a segment boundary is a fact of the boundary, produced once by the claim whose seal installed the segment that continues it.
+-- A segment G that continues a sealed segment S (genesis predecessor Segment, ending at E = G.base - 1) opens with FlushCut{Boundary end = E} as its first record.
+-- A claim that owes a birth's still unwritten genesis append (opened from an Empty, Fork or Imported birth root) appends it first instead, and its birth root is the basis at E.
+-- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write; a self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
+-- Replay refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
+-- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
+-- Opened from a root object at E, a boundary cut that froze rows is that root's own cut; one that froze nothing folds as a fresh cut, whose root is still owed.
+-- The boundary root it completes has through = E and Sealed evidence: S's header from the seat tail and the fence certificate G's genesis carries, over Logkeeper's chain at E.
+-- The boundary root is never built from Committed evidence over S's writer seal, whose commit can lie below E.
+-- The root register holds the boundary root before its RootPublish, and keeps every root at a current tail boundary.
+-- A boundary cut that froze nothing publishes its root before the claim returns; a failure leaves it pending for the flush loop and the claim still serves.
+-- A roll in place publishes its boundary root at once, uploading what the cut froze, since an idle writer starts no flush and the next forced roll would supersede it.
+-- Root objects are named by position and publishing writer epoch, so two publishers' roots at one position coexist, and a by-position lookup resolves by the digest its Checkpoint or RootPublish names.
+-- Retirement only reads registered roots: no flush, cover, park or drop path cuts, publishes or rolls to produce a basis, and no root publication reseals the head.
 -- A drop needs the basis only at the new floor's predecessor, not at each earlier segment boundary.
 -- Segment drops retire an oldest-first prefix of the tail, and the first segment that does not drop stops the pass.
+-- A park only publishes the roots its flush loop owes, then drops the rolled tail under them, and refuses park-tail-retained while a drop answered Needed or Pending leaves a segment.
+-- A self-roll due by the segment's age alone waits while any cut is unpublished; a forced roll (quarantine, a lost or fencing member, the hard lifetime or record count) never waits.
 -- Replay publishes its candidate only after residency and the final fold succeed.
 -- A persisted name retired through schema evolution requires a replacement identity and refusal of the previous identity.
 -- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.

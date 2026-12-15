@@ -520,7 +520,7 @@ async fn a_park_after_a_roll_drops_the_rolled_segment_and_wakes_from_the_root() 
 }
 
 #[tokio::test]
-async fn a_park_right_after_a_roll_cuts_a_root_to_cover_the_rolled_segment_and_drops_it() {
+async fn a_park_right_after_a_roll_drops_the_rolled_segment_below_the_claims_boundary_root() {
     park_after_a_roll(false).await;
 }
 
@@ -579,7 +579,7 @@ async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_dat
 }
 
 #[tokio::test]
-async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
+async fn an_idle_repark_keeps_the_opened_root_object_and_its_original_cut() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
@@ -589,15 +589,15 @@ async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let first = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = first.root.through;
     let cold = writer.seat_lifecycle().seal_parked(first).await.unwrap();
-    let original = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
+    let original = crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, through).await;
+    let original_bytes = cell.raw(&original).await.unwrap();
 
     let mut writer = wake(&cell, &handle, cold).await;
     assert_eq!(writer.head().cut().basis, applied.basis, "the first wake preserves the data cut");
     let next = writer.seat_lifecycle().park_cold().await.unwrap();
     assert!(next.root.through > through);
     let cold = writer.seat_lifecycle().seal_parked(next).await.unwrap();
-    let same_root = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
-    assert_eq!(same_root, original);
+    assert_eq!(cell.raw(&original).await.unwrap(), original_bytes, "the opened root's object and checkpoint stay immutable");
 
     let reopened = wake(&cell, &handle, cold).await;
     assert_eq!(reopened.head().cut().basis, applied.basis, "reparking preserves the same data cut");
@@ -1368,7 +1368,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     awake.flush_writer().flush().await.unwrap();
     let newest = cell.storage.newest_root(DATABASE).await.unwrap().unwrap();
     assert!(newest.through > parked.root.through, "a flush root above the parked one");
-    let RootBasis::Checkpoint(durable) = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, newest.through).await.unwrap().basis
+    let RootBasis::Checkpoint(durable) = crate::pipeline::test_support::root_object_at(cell.store.as_ref(), DATABASE, newest.through).await.basis
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3001);
@@ -1383,7 +1383,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
         "the successor's manifest records its DeclaredLoss birth, and the lost database's lists it as a child");
     assert_eq!(super::visible_docs(&woken).await, 2, "the successor inherits the newest durable root, not the parked one");
 
-    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(successor, Lsn(0)).unwrap()).await;
+    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(successor, Lsn(0), rtdb_fold_persisted::durable_roots::BIRTH_PUBLISHER).unwrap()).await;
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
         "the loss link outlives the successor's birth root, which retires like any other");
 }
@@ -1399,7 +1399,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     writer.apply_transaction(&put(1, 1, "before the loss")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let newest = cell.storage.newest_root(DATABASE).await.unwrap().unwrap();
-    let RootBasis::Checkpoint(durable) = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, newest.through).await.unwrap().basis
+    let RootBasis::Checkpoint(durable) = crate::pipeline::test_support::root_object_at(cell.store.as_ref(), DATABASE, newest.through).await.basis
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3004);
@@ -1512,7 +1512,8 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
     assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");
-    assert_eq!(writer.db_log.seat().unwrap().stand().tail.last(), Some(&degraded), "the degraded segment joins the tail");
+    assert!(!log.holds_key(degraded.id) && writer.db_log.seat().unwrap().stand().tail.is_empty(),
+        "the degraded segment retires below the roll's boundary root at once");
     assert!(!writer.seat_status().needs_reseal());
     writer.apply_transaction(&put(2, 2, "after the roll")).await.unwrap();
     assert_eq!(super::visible_docs(&writer).await, 2);
@@ -2499,7 +2500,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let (parent, _) = fork_parent(&born.value);
     let child = handle.sibling(CHILD);
     let (won, writer) = seal_hot(&child, born.version).await;
-    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(DATABASE, parent.through).unwrap()).await;
+    cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, parent.through).await).await;
 
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
@@ -2573,59 +2574,11 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     let (handle, s1, second) = s1_undropped_under_a_covering_root(&cell, &log).await;
     let s2 = segment(&handle).await;
     let (mut third, won) = resealed(&cell, &log, &handle, second).await;
-    assert_eq!(won.tail.first(), Some(&s1), "S1, below the newest root but not dropped, is still the writer's to drop");
-    assert_eq!(won.tail.last(), Some(&s2), "the tail ends at the segment the reseal fenced");
+    assert_eq!(won.tail, vec![s1.clone(), s2], "S1, below the newest root but not dropped, is still the writer's to drop");
     third.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
     third.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
     assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
-}
-
-#[tokio::test]
-async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_drops_and_forks() {
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut first = wake(&cell, &handle, cold).await;
-    first.apply_transaction(&put(1, 1, "on S0")).await.unwrap();
-    let s0 = segment(&handle).await;
-    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
-    let at_cut = second.apply_transaction(&put(2, 2, "under the cut")).await.unwrap();
-    let writer_epoch = second.authority().unwrap();
-    second.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    let frozen = second.state();
-    let tip = frozen.cut.as_ref().unwrap().through();
-    let frozen_version = frozen.stream.version(frozen.head).unwrap();
-    second.apply_transaction(&put(3, 3, "past the cut")).await.unwrap();
-    drop(second);
-
-    let (mut third, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert!(won.tail.contains(&s0), "the failover's tail holds the segment the cut's tip covers");
-    let writer_epoch = third.authority().unwrap();
-    let upload = third.flush_writer().begin_cut(writer_epoch, flush::Trigger::Policy).await.unwrap().expect("the successor resumes the pending cut");
-    third.flush_writer().finish_cut(writer_epoch, upload.upload().await.unwrap()).await.unwrap().expect("and publishes it from its predecessor's seal");
-    let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
-    assert_eq!(newest.through, Lsn(tip), "the root covers the tip its FlushCut follows");
-    assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Committed { .. }, .. })),
-        "the checkpoint is built from the seal, not sealed by the successor");
-    assert_eq!(super::visible_docs(&third).await, 3);
-    assert!(log.holds_key(s0.id), "a root inside S1 is no admission basis at S0's end, so S0 stays");
-    third.flush_writer().flush().await.unwrap().expect("the row past the cut is due");
-    assert!(!log.holds_key(s0.id), "the next idle root rolls at its own cut, and S0 drops below that basis");
-
-    let observed = third.state();
-    let frontier = observed.stream.version(observed.head).unwrap();
-    let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut.system_time)).await.unwrap();
-    assert_eq!(basis.exact, Some((frozen_version, at_cut.system_time)));
-    let image = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, basis.parent.through).await.unwrap();
-    let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("expected a published root"); };
-    assert_eq!(root.root_publish.root, basis.point.root);
-    assert!(root.root_publish.covers_version(frontier));
-    let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
-    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-    handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
-    let child = wake_db(&cell, &handle, CHILD).await;
-    assert_eq!(super::visible_docs(&child).await, 2, "the child reads the parent as of the cut");
 }
 
 #[tokio::test]
@@ -3094,4 +3047,283 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
     assert!(child.head().meta.witnessed_lo().unwrap() >= witness);
     let receipt = child.apply_transaction(&put(3, 3, "child")).await.unwrap();
     assert!(receipt.system_time > witness);
+}
+
+/// The flush cut that is `segment`'s first record, from the writer's retained records.
+fn first_cut(writer: &WriterCore, segment: &SegmentRef) -> Option<rtdb_fold_persisted::sections::FlushCut> {
+    let state = writer.state();
+    let at = usize::try_from(segment.genesis.base.0.checked_sub(state.floor.0)?).ok()?;
+    state.entry_sections.get(at)?.decode_section::<rtdb_fold_persisted::sections::FlushCut>().unwrap()
+}
+
+/// The boundary end `segment`'s genesis continues, as a flush cut names it.
+fn boundary_of(segment: &SegmentRef) -> rtdb_value::coord::Lsn {
+    rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0)
+}
+
+#[tokio::test]
+async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retires_the_predecessor_before_open_returns() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+
+    let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(matches!(won.root.decode().unwrap(), ColdRoot::Root(_)));
+    let g = segment(&handle).await;
+    assert_eq!(first_cut(&second, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: boundary_of(&g), through_tx: None }),
+        "the claim's first record at G.base is its boundary cut, which freezes nothing");
+    assert!(second.state().cut.is_none(), "the empty boundary root published before open returned");
+    let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert_eq!(newest.through, g.genesis.predecessor_end(), "the boundary root covers the boundary");
+    assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Sealed { .. }, .. })),
+        "the boundary root rests on the sealed segment's fence, never on its writer's seal");
+    assert!(!log.holds_key(s1.id), "S1's K_S is retired once the boundary root registers");
+
+    second.apply_transaction(&put(2, 2, "after the claim")).await.unwrap();
+    second.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let writer_epoch = second.authority().unwrap();
+    second.flush_writer().publish_catalog(writer_epoch).await.unwrap();
+    assert_eq!(segment(&handle).await, g, "no flush, cover or root publication after a claim rolls the seat");
+    assert_eq!(super::visible_docs(&second).await, 2);
+}
+
+#[tokio::test]
+async fn a_reseal_claim_freezes_its_predecessors_unflushed_rows_and_the_flush_loop_retires_it() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    first.apply_transaction(&put(2, 2, "unflushed on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    let g = segment(&handle).await;
+    assert!(matches!(first_cut(&second, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx: Some(_) }) if end == boundary_of(&g)),
+        "the boundary cut freezes the predecessor's unflushed row");
+    assert!(log.holds_key(s1.id), "S1 retires only once the boundary root's upload publishes");
+    second.apply_transaction(&put(3, 3, "admitted while the cut uploads")).await.unwrap();
+    second.flush_writer().flush().await.unwrap().expect("the flush loop completes the boundary cut");
+    assert!(!log.holds_key(s1.id), "S1's K_S is retired once the boundary root registers");
+    assert_eq!(segment(&handle).await, g, "no roll follows the claim");
+    assert_eq!(super::visible_docs(&second).await, 3);
+}
+
+#[tokio::test]
+async fn a_boundary_cut_supersedes_an_inherited_unpublished_cut_and_its_root_covers_every_row() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "on S0")).await.unwrap();
+    let s0 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.flush_writer().flush().await.unwrap().expect("the reseal's boundary cut publishes");
+    let s1 = segment(&handle).await;
+    let at_cut = second.apply_transaction(&put(2, 2, "under the cut")).await.unwrap();
+    let writer_epoch = second.authority().unwrap();
+    second.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    second.apply_transaction(&put(3, 3, "past the cut")).await.unwrap();
+    drop(second);
+
+    let (mut third, won) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(won.tail.contains(&s1), "the failover's tail holds the segment the cut lies in");
+    let g = segment(&handle).await;
+    assert!(matches!(first_cut(&third, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx: Some(_) }) if end == boundary_of(&g)),
+        "the claim's boundary cut supersedes the inherited cut and freezes its rows and the rows past it");
+    third.flush_writer().flush().await.unwrap().expect("the boundary cut publishes");
+    let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
+    assert_eq!(newest.through, g.genesis.predecessor_end(), "the root covers the boundary, not the inherited cut's tip");
+    assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Sealed { .. }, .. })),
+        "Committed evidence cannot certify the boundary, whose seal's commit may lie below it");
+    assert!(!log.holds_key(s0.id) && !log.holds_key(s1.id), "S0 and S1 drop below the boundary root");
+    assert_eq!(super::visible_docs(&third).await, 3);
+
+    let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut.system_time)).await.unwrap();
+    let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
+    handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
+    let child = wake_db(&cell, &handle, CHILD).await;
+    assert_eq!(super::visible_docs(&child).await, 2, "the child reads the parent as of the cut");
+}
+
+#[tokio::test]
+async fn a_self_roll_opens_its_fresh_segment_with_the_boundary_cut_and_retires_the_old_one() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    writer.apply_transaction(&put(2, 2, "live at the roll")).await.unwrap();
+    let s1 = segment(&handle).await;
+    log.lose_member(s1.id);
+
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    let s2 = segment(&handle).await;
+    writer.apply_transaction(&put(3, 3, "after the roll")).await.unwrap();
+    assert!(matches!(first_cut(&writer, &s2), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx: Some(_) }) if end == boundary_of(&s2)),
+        "the roll's first record on the fresh segment is its boundary cut, ahead of the next write");
+    assert!(!log.holds_key(s1.id), "the roll uploads its boundary cut at once, and S1 retires below its root");
+    assert_eq!(super::visible_docs(&writer).await, 3);
+}
+
+#[tokio::test]
+async fn an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+    log.lose_member(s1.id);
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    assert!(writer.state().cut.is_none(), "the idle roll's boundary root published with no upload");
+    assert!(!log.holds_key(s1.id), "S1 retires with no write after the roll");
+}
+
+#[test]
+fn only_a_roll_due_by_age_alone_waits_for_an_unpublished_cut() {
+    assert!(crate::pipeline::seat::roll_waits(true, false), "an age-due roll waits for the cut in flight");
+    assert!(!crate::pipeline::seat::roll_waits(true, true), "a forced roll never waits");
+    assert!(!crate::pipeline::seat::roll_waits(false, false), "with no cut pending a due roll proceeds");
+}
+
+#[tokio::test]
+async fn a_forced_roll_over_an_unpublished_own_cut_supersedes_it_with_its_boundary_cut() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "under the cut")).await.unwrap();
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+    log.lose_member(s1.id);
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)), "a lost member forces the roll");
+    assert!(writer.flush_writer().finish_cut(writer_epoch, upload.upload().await.unwrap()).await.unwrap().is_none(),
+        "the superseded cut's upload publishes nothing");
+    writer.flush_writer().flush().await.unwrap();
+    assert!(writer.state().cut.is_none(), "the boundary cut published");
+    assert!(!log.holds_key(s1.id));
+    assert_eq!(super::visible_docs(&writer).await, 1);
+}
+
+/// C1: a predecessor's head root object written ahead of a `RootPublish` that never landed sits at the boundary a
+/// failover's claim cuts; the claim's boundary root takes a name of its own beside it.
+#[tokio::test]
+async fn a_boundary_root_at_a_predecessors_unpublished_root_object_publishes_under_its_own_name() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+    let head = first.state().head;
+    log.limit_appends(KEY, 0);
+    let writer_epoch = first.authority().unwrap();
+    first.flush_writer().publish_current_root(writer_epoch).await.expect_err("the crash: its RootPublish never commits");
+    assert_eq!(rtdb_fold_persisted::durable_roots::object_keys_at(cell.store.as_ref(), DATABASE, head).await.unwrap().len(), 1,
+        "the head root's object was written ahead of its RootPublish");
+    drop(first);
+
+    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let g = segment(&handle).await;
+    assert_eq!(g.genesis.predecessor_end(), head, "the fence recovered the unpublished root's position");
+    assert_eq!(rtdb_fold_persisted::durable_roots::object_keys_at(cell.store.as_ref(), DATABASE, head).await.unwrap().len(), 2,
+        "the boundary root coexists with the predecessor's object at the same position");
+    assert!(second.state().cut.is_none(), "the boundary root published");
+    assert!(!log.holds_key(s1.id), "S1 retires below it");
+}
+
+/// C1: a wake whose segment stays empty leaves the park root object at the boundary the next claim cuts.
+#[tokio::test]
+async fn a_claim_after_an_empty_wake_segment_publishes_its_boundary_root_beside_the_park_root() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "parked")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let at = parked.root.through;
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let woken = wake(&cell, &handle, cold).await;
+    drop(woken);
+
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let g = segment(&handle).await;
+    assert_eq!(g.genesis.predecessor_end(), at, "the empty wake segment ends at the park root");
+    assert_eq!(first_cut(&second, &g), Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: boundary_of(&g), through_tx: None }));
+    assert_eq!(rtdb_fold_persisted::durable_roots::object_keys_at(cell.store.as_ref(), DATABASE, at).await.unwrap().len(), 2,
+        "the boundary root sits beside the park root object");
+    second.apply_transaction(&put(2, 2, "after the claim")).await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 2);
+}
+
+/// C13: a failover opens from a previous claimant's boundary root object whose `RootPublish` never landed; collection
+/// keeps it and its files until the new claimant's own boundary root publishes.
+#[tokio::test]
+async fn a_failover_from_an_unpublished_boundary_root_keeps_it_until_its_own_boundary_root_publishes() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "unflushed on S1")).await.unwrap();
+    drop(first);
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    let g = segment(&handle).await;
+    let boundary = g.genesis.predecessor_end();
+    log.limit_appends([2; 32], 1);
+    second.flush_writer().flush().await.expect_err("the crash: the boundary cut's publications commit, its RootPublish does not");
+    let objects = rtdb_fold_persisted::durable_roots::object_keys_at(cell.store.as_ref(), DATABASE, boundary).await.unwrap();
+    assert_eq!(objects.len(), 1, "the boundary root object was written ahead of its RootPublish");
+    drop(second);
+
+    let (third, won) = fail_over(&cell, &log, [3; 32]).await;
+    assert_eq!(won.root.through, boundary, "the walk opens from the unpublished boundary root object");
+    collect_all(&cell).await;
+    assert!(cell.stored(&objects[0]).await, "collection keeps the previous claimant's boundary root object");
+    assert_eq!(super::visible_docs(&third).await, 1);
+    assert!(third.state().cut.is_none(), "the new claimant's own boundary root published");
+}
+
+/// C11: a failure while publishing a claim's empty boundary root leaves the cut pending; the claim still opens a serving
+/// writer, and the flush loop publishes the root later.
+#[tokio::test]
+async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still_serves() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+    drop(first);
+
+    let handle = log.log(&cell, [2; 32], DATABASE);
+    let current = handle.head().await.unwrap();
+    log.silence(KEY);
+    let (won, writer) = seal_hot(&handle, current.version).await;
+    let won = Won::failover(handle.clone(), writer, cell.store.as_ref(), won).await.unwrap();
+    let mut second = writer_database(&cell).await;
+    // The upload of the boundary cut fails: a closed gate refuses it.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    gate.close();
+    second.flush_cut.upload_gate = Some(gate);
+    second.seat_lifecycle().open_writer(won).await.expect("the claim serves though its boundary root did not publish");
+    assert!(second.state().cut.is_some(), "the boundary cut landed and its root did not");
+    assert!(cell.incidents.count(crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL) >= 1, "the pending boundary root pages");
+    assert!(log.holds_key(s1.id));
+    second.apply_transaction(&put(2, 2, "served meanwhile")).await.unwrap();
+    second.flush_cut.upload_gate = None;
+    second.flush_writer().flush().await.unwrap().expect("the flush loop completes the boundary cut");
+    assert!(!log.holds_key(s1.id), "S1 retires once the boundary root registers");
+    assert_eq!(super::visible_docs(&second).await, 2);
 }

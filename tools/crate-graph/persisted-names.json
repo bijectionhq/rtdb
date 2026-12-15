@@ -3,13 +3,13 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
+   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
   "rtdb.fold.CensusFoldSnapshot": {
@@ -56,7 +56,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.EdepHeadRestore": {
@@ -68,7 +68,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
@@ -92,7 +92,7 @@
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
+   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.GenerationFloors": {
@@ -116,13 +116,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -158,7 +158,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -200,19 +200,19 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
+   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:084880aacdbf5bd8305079cec36dbffd1a7b3a4defbd7a539f44f3de95e24f67",
+   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
+   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.RowAddressHistory": {
@@ -230,7 +230,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:7075a2b68dc704c38cd23e627b43d837c307c862723bb1155ee67ce54cbf72a7",
+   "schema_id": "proto:d4bc36f0314706cbf826117002f7a0cd16599215a9e2f2babb7c4f71cbfb9bb4",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -242,7 +242,7 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:ff2b473c7613fcab4fe811ded1bafffc9a1936203b2e2ded8f40b293be007757",
+   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.StagingRoot": {
@@ -260,7 +260,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:7075a2b68dc704c38cd23e627b43d837c307c862723bb1155ee67ce54cbf72a7",
+   "schema_id": "proto:d4bc36f0314706cbf826117002f7a0cd16599215a9e2f2babb7c4f71cbfb9bb4",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TextEpochsSnapshot": {
@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:ad87c60d6683ef39b8499ce4713598d85f635b5192889842b15701fab7fecd19",
+   "schema_id": "proto:c32f1168c441aa505bc5a024e5b02e3882abada91fac6e67efcae64c1013e704",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -1742,6 +1742,7 @@
    "rtdb/birth-record",
    "rtdb/birth-record-format",
    "rtdb/birth-root",
+   "rtdb/boundary-root-pending",
    "rtdb/branches-retired",
    "rtdb/cancelled",
    "rtdb/cell-limits-unset",
@@ -5047,6 +5048,7 @@
    "rtdb.fold.FilteredBirthCensusEntry.aggregate=3",
    "rtdb.fold.FilteredBirthCensusEntry.position=1",
    "rtdb.fold.FilteredBirthCensusEntry.time=2",
+   "rtdb.fold.FlushCut.boundary_end=3",
    "rtdb.fold.FlushCut.seal=2",
    "rtdb.fold.FlushCut.through_tx=1",
    "rtdb.fold.ForkCapEntry.at=1",

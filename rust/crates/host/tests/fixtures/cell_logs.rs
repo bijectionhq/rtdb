@@ -179,7 +179,7 @@ impl CellLogs {
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
-        let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
+        let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(root)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::from_code(FORK_AT, "A fork inherits a root its flush checkpointed"));
         };

@@ -33,10 +33,15 @@ message Removed {
   repeated RemovedObject names = 1;
 }
 
-// Freezes the live index through `through_tx` with the writer's committed seal over the tip.
+// Freezes the live index through `through_tx`, at the tip `tip` names: the writer's committed seal over its own tip, or
+// the predecessor end of the segment whose first record this is (a boundary cut, which freezes every row not yet in
+// files, and whose `through_tx` is absent when there is none).
 message FlushCut {
   optional uint64 through_tx = 1;
-  optional bytes seal = 2;
+  oneof tip {
+    bytes seal = 2;
+    uint64 boundary_end = 3;
+  }
 }
 
 message DroppedSketches {

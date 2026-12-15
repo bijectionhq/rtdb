@@ -43,10 +43,12 @@ impl Fixture {
 
     /// Parks as Cell does: seals the head Cold, then drops the sealed segment under the park's own checkpoint.
     async fn park(&self, writer: &rtdb_writer::WriterHandle) -> Versioned<Head> {
-        let parked = writer.park_cold().await.unwrap();
-        let sealed = parked.segment().clone();
-        let cold = writer.seal_parked(parked).await.unwrap();
         let log = self.cell.logs().observer(Uuid::from_bytes(writer.database_id()));
+        // A park fences the segment it writes, which the head names while it is Hot.
+        let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is Hot") };
+        let sealed = logkeeper_contract::SegmentRef::new(genesis);
+        let parked = writer.park_cold().await.unwrap();
+        let cold = writer.seal_parked(parked).await.unwrap();
         writer.drop_parked_history(&log, &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
         cold
     }

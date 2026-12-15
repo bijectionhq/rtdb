@@ -498,15 +498,18 @@ impl WriterCore {
         )))
     }
 
-    /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`
-    /// as its first record, then raises the format floor and finishes a pending erasure.
+    /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first` as
+    /// its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<rtdb_tx::log_entry::GenesisAppend>, birth_at: Option<Lsn>) -> Result<()> {
+    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<seat::FirstRecord>, birth_at: Option<Lsn>) -> Result<()> {
         self.writes().install_writer(writer_epoch)?;
         let started = async {
-            if let Some(first) = first {
-                self.writes().append_genesis(writer_epoch, first).await?;
+            // Nothing precedes the first record on the segment.
+            match first {
+                Some(seat::FirstRecord::Genesis(genesis)) => self.writes().append_genesis(writer_epoch, genesis).await?,
+                Some(seat::FirstRecord::Boundary { end }) => self.flush_writer().cut_boundary(writer_epoch, end).await?,
+                None => {}
             }
             if let Some(at) = birth_at {
                 let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;

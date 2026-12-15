@@ -34,6 +34,9 @@ pub const RECOVERY_WRITER_EPOCH: Code =
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));
+/// A claim's boundary root did not publish, which keeps the sealed segments below it and their keys: it pages through
+/// `crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL` until a later flush publishes it.
+pub const BOUNDARY_ROOT_PENDING: Code = Code::new("rtdb/boundary-root-pending", Kind::Unavailable(UnavailableKind::LogUnavailable));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));

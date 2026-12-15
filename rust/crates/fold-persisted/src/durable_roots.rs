@@ -1,7 +1,10 @@
 //! Root objects and the root a `Cold` head names (SPEC r4 §3.1, §6.1, §9 Q16 and Q17).
 //!
-//! Every root a writer cuts is also an object `db/<db>/roots/<through>`, with `through` zero-padded to a fixed width so
-//! that the newest root of an awake database is the last name one listing returns.
+//! Every root a writer cuts is also an object `db/<db>/roots/<through>/<publisher>`, with `through` and the publishing
+//! writer epoch each zero-padded to a fixed width, so that the newest root of an awake database is the last name one
+//! listing returns and two writers' roots at one position, which a claim's boundary root and a predecessor's unpublished
+//! root can be, never share a name. A lookup at a position names the object it wants by the digest its `Checkpoint` or
+//! `RootPublish` names ([`RootNamed`]).
 //! A root carries the position its image is exact at and the last masking position at or below it, from which the next
 //! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
 //! child has a root of its own.
@@ -812,13 +815,47 @@ pub fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(roots_prefix(db))?)
 }
 
-/// The root object's name: `through` in twenty decimal digits, so names sort as positions do.
-pub fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
-    Ok(root_object(db, through)?.key().clone())
+/// The publisher a birth root is named by: it is written before any writer epoch exists.
+pub const BIRTH_PUBLISHER: u64 = 0;
+
+/// The root object's name: `through`, then the writer epoch `publisher` that wrote it, each in twenty decimal digits,
+/// so names sort as positions do and two publishers' roots at one position never share a name.
+pub fn root_key(db: Uuid, through: Lsn, publisher: u64) -> Result<ObjectKey> {
+    Ok(root_object(db, through, publisher)?.key().clone())
 }
 
-pub fn root_object(db: Uuid, through: Lsn) -> Result<Passthrough> {
-    Ok(Passthrough::root_object(db, &format!("{:020}", through.0))?)
+pub fn root_object(db: Uuid, through: Lsn, publisher: u64) -> Result<Passthrough> {
+    Ok(Passthrough::root_object(db, &format!("{:020}/{:020}", through.0, publisher))?)
+}
+
+/// The prefix every root object of `db` at `through` is named under, whichever writer published it.
+fn position_prefix(db: Uuid, through: Lsn) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
+}
+
+/// The position a root object's name records, `None` for a key that names no root object of `db`.
+pub fn root_key_position(db: Uuid, key: &ObjectKey) -> Option<Lsn> {
+    let rest = key.as_str().strip_prefix(&roots_prefix(db))?.strip_prefix('/')?;
+    let (position, publisher) = rest.split_once('/')?;
+    (position.len() == 20 && publisher.len() == 20 && publisher.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| position.parse().ok().map(Lsn)).flatten()
+}
+
+/// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,
+/// or the catalog root a `RootPublish` names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RootNamed {
+    Object(Digest32),
+    Catalog([u8; 32]),
+}
+
+impl RootNamed {
+    fn names(self, image: &ColdImage) -> Result<bool> {
+        Ok(match self {
+            Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
+            Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish.root == digest),
+        })
+    }
 }
 
 /// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
@@ -826,7 +863,7 @@ pub fn root_object(db: Uuid, through: Lsn) -> Result<Passthrough> {
 /// root is written.
 pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
     if let Some(checkpoint) = newest_checkpoint(store, db).await? {
-        let root = object_at(store, db, checkpoint.through).await?.root;
+        let root = object_at(store, db, checkpoint.through, RootNamed::Object(checkpoint.root)).await?.root;
         return Ok(Some((DurablePoint::Checkpoint { stamps: logkeeper_contract::Stamps::empty(checkpoint.genesis().id()), checkpoint: Box::new(checkpoint) }, root)));
     }
     let Some(birth) = birth_object(store, db).await? else { return Ok(None); };
@@ -843,29 +880,53 @@ pub async fn newest_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdIma
     newest_object_through(store, db, None).await
 }
 
-/// The newest root object of `db` at or below the log position `through`, or the newest of all without one.
+/// The newest root object of `db` at or below the log position `through`, or the newest of all without one: the
+/// highest position, and at it the newest publisher's.
 pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
-    let upper = through.map(|through| root_key(db, through)).transpose()?;
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
-    let Some(newest) = listed.into_iter().map(|object| object.key)
-        .filter(|key| upper.as_ref().is_none_or(|upper| key.as_str() <= upper.as_str()))
-        .max_by(|a, b| a.as_str().cmp(b.as_str())) else {
+    let Some((position, newest)) = listed.into_iter()
+        .filter_map(|object| root_key_position(db, &object.key).map(|position| (position, object.key)))
+        .filter(|(position, _)| through.is_none_or(|through| *position <= through))
+        .max_by(|(_, a), (_, b)| a.as_str().cmp(b.as_str())) else {
         return Ok(None);
     };
     let image = RootObject::decode(&store.read_object(&newest, ObjectRead::Whole).await?)?.image()?;
-    if root_key(db, image.decode()?.object_position())? != newest {
+    if image.decode()?.object_position() != position {
         return Err(malformed("a root object is named for another position"));
     }
     Ok(Some(image))
 }
 
-/// The root object of `db` at `through`, with its basis.
-pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
-    RootObject::decode(&store.read_object(&root_key(db, through)?, ObjectRead::Whole).await?)?.image()
+/// The root object of `db` at `through` that `named` names, with its basis.
+pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed) -> Result<ColdImage> {
+    let prefix = position_prefix(db, through)?;
+    let mut keys: Vec<ObjectKey> = store.list(Some(&prefix)).await?.into_iter().map(|object| object.key)
+        .filter(|key| root_key_position(db, key) == Some(through)).collect();
+    keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
+    for key in keys {
+        let image = match store.read_object(&key, ObjectRead::Whole).await {
+            Ok(bytes) => RootObject::decode(&bytes)?.image()?,
+            // Collected since the listing.
+            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if named.names(&image)? {
+            return Ok(image);
+        }
+    }
+    Err(rtdb_blob::error::Error::MissingObject(prefix.as_str().to_owned()).into())
+}
+
+/// The keys of every root object of `db` at `through`, newest publisher first.
+pub async fn object_keys_at(store: &UnitStore, db: Uuid, through: Lsn) -> Result<Vec<ObjectKey>> {
+    let mut keys: Vec<ObjectKey> = store.list(Some(&position_prefix(db, through)?)).await?.into_iter().map(|object| object.key)
+        .filter(|key| root_key_position(db, key) == Some(through)).collect();
+    keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
+    Ok(keys)
 }
 
 pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImage>> {
-    match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
+    match store.read_object(&root_key(db, Lsn(0), BIRTH_PUBLISHER)?, ObjectRead::Whole).await {
         Ok(bytes) => RootObject::decode(&bytes)?.image().map(Some),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -933,7 +994,7 @@ pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<
 /// Every root object of `db`, oldest first, with its basis.
 pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
     let mut keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
-        .map(|object| object.key).collect();
+        .map(|object| object.key).filter(|key| root_key_position(db, key).is_some()).collect();
     keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
@@ -1045,7 +1106,7 @@ pub async fn put_birth_root(
     if let ColdRoot::Imported(imported) = &root && imported.owner != child {
         rtdb_lineage::lineage::reference_birth_root(store, imported.owner, child, 0, imported.root_publish.root).await?;
     }
-    root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
+    root_object(child, Lsn(0), BIRTH_PUBLISHER)?.write(store, cold.object().encode()?).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.
@@ -1108,7 +1169,7 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 pub async fn put_unflushed_loss_successor(
     store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, custody_edep: Option<u64>,
 ) -> Result<(ColdImage, RootBasis)> {
-    let birth = object_at(store, lost, Lsn(0)).await?;
+    let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
             ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census, custody_edep: inherited.max(custody_edep) }, RootBasis::Empty)?,
@@ -1302,10 +1363,35 @@ mod tests {
     }
 
     #[test]
-    fn root_names_sort_as_their_positions() {
+    fn root_names_sort_as_their_positions_then_their_publishers() {
         let db = Uuid::from_u128(1);
-        let (nine, ten) = (root_key(db, Lsn(9)).unwrap(), root_key(db, Lsn(10)).unwrap());
+        let (nine, ten) = (root_key(db, Lsn(9), 7).unwrap(), root_key(db, Lsn(10), 3).unwrap());
         assert!(nine.as_str() < ten.as_str());
+        assert!(root_key(db, Lsn(10), 3).unwrap().as_str() < root_key(db, Lsn(10), 4).unwrap().as_str());
+        assert_eq!(root_key_position(db, &ten), Some(Lsn(10)));
+        assert_eq!(root_key_position(Uuid::from_u128(2), &ten), None, "another database's root names no position here");
+        assert_eq!(root_key_position(db, &roots_prefix_key(db).unwrap()), None);
+    }
+
+    #[tokio::test]
+    async fn two_publishers_roots_at_one_position_coexist_and_each_is_found_by_its_digest() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let db = Uuid::from_u128(1);
+        let images: Vec<_> = [Lsn(0), Lsn(3)].into_iter().map(|last_masking| {
+            let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking, depth: 0 };
+            ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap()
+        }).collect();
+        for (publisher, image) in [5, 6].into_iter().zip(&images) {
+            root_object(db, image.through, publisher).unwrap().write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
+        }
+        for image in &images {
+            let found = object_at(store.as_ref(), db, Lsn(10), RootNamed::Object(root_digest(&image.root))).await.unwrap();
+            assert_eq!(found.root, image.root);
+        }
+        assert_eq!(object_keys_at(store.as_ref(), db, Lsn(10)).await.unwrap(), vec![root_key(db, Lsn(10), 6).unwrap(), root_key(db, Lsn(10), 5).unwrap()]);
+        assert_eq!(newest_object(store.as_ref(), db).await.unwrap().unwrap().root, images[1].root, "the newest publisher's root at the newest position");
+        assert!(object_at(store.as_ref(), db, Lsn(10), RootNamed::Object([9; 32])).await.unwrap_err()
+            .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
     }
 
     #[tokio::test]
@@ -1315,7 +1401,7 @@ mod tests {
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
             let image = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap();
-            root_object(db, image.through).unwrap().write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
+            root_object(db, image.through, through).unwrap().write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
     }

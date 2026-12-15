@@ -161,18 +161,30 @@ impl TryFrom<proto::Removed> for Removed {
     }
 }
 
-/// Freezes the live rows through `through_tx` with the writer's committed seal over the tip.
+/// Freezes the live rows through `through_tx` for a flush cut, at the tip the cut's root covers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FlushCut {
-    pub through_tx: Version,
-    pub seal: [u8; BATCH_SEAL_BYTES],
+pub enum FlushCut {
+    /// A writer's cut of its own tip, the record after it, with its committed seal over that tip.
+    Own { through_tx: Version, seal: [u8; BATCH_SEAL_BYTES] },
+    /// A claim's cut at the boundary `end`, the predecessor end of the segment whose first record it is: it freezes every
+    /// row not yet in files through `end`, and has no `through_tx` when there is none.
+    Boundary { end: Lsn, through_tx: Option<Version> },
 }
 
 impl FlushCut {
+    /// The newest transaction the cut freezes, if any.
+    pub fn through_tx(&self) -> Option<Version> {
+        match self {
+            Self::Own { through_tx, .. } => Some(*through_tx),
+            Self::Boundary { through_tx, .. } => *through_tx,
+        }
+    }
+
     pub(crate) fn to_proto(&self) -> proto::FlushCut {
-        proto::FlushCut {
-            through_tx: Some(self.through_tx.0),
-            seal: Some(self.seal.to_vec()),
+        use proto::flush_cut::Tip;
+        match self {
+            Self::Own { through_tx, seal } => proto::FlushCut { through_tx: Some(through_tx.0), tip: Some(Tip::Seal(seal.to_vec())) },
+            Self::Boundary { end, through_tx } => proto::FlushCut { through_tx: through_tx.map(|tx| tx.0), tip: Some(Tip::BoundaryEnd(end.0)) },
         }
     }
 }
@@ -194,11 +206,16 @@ impl TryFrom<proto::FlushCut> for FlushCut {
     type Error = Anomaly;
 
     fn try_from(cut: proto::FlushCut) -> Result<Self> {
-        let through_tx = cut.through_tx.ok_or_else(|| invalid("A flush cut requires its through_tx version"))?;
-        let seal = cut.seal
-            .and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(|| invalid("A flush cut's seal has a batch seal's bytes"))?;
-        Ok(Self { through_tx: Version(through_tx), seal })
+        use proto::flush_cut::Tip;
+        match cut.tip {
+            Some(Tip::Seal(seal)) => {
+                let through_tx = cut.through_tx.ok_or_else(|| invalid("A flush cut requires its through_tx version"))?;
+                let seal = seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?;
+                Ok(Self::Own { through_tx: Version(through_tx), seal })
+            }
+            Some(Tip::BoundaryEnd(end)) => Ok(Self::Boundary { end: Lsn(end), through_tx: cut.through_tx.map(Version) }),
+            None => Err(invalid("A flush cut names no tip")),
+        }
     }
 }
 
@@ -316,9 +333,16 @@ mod tests {
         let removed = Removed { names: vec![name(1), name(2)] };
         assert_eq!(Removed::try_decode(&removed.encode().unwrap()).unwrap(), removed);
 
-        let cut = FlushCut { through_tx: Version(11), seal: [12; BATCH_SEAL_BYTES] };
+        let cut = FlushCut::Own { through_tx: Version(11), seal: [12; BATCH_SEAL_BYTES] };
         assert_eq!(FlushCut::try_decode(&cut.encode().unwrap()).unwrap(), cut);
-        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: Some(11), seal: Some(vec![12; 16]) }.encode_to_vec()).is_err());
+        use proto::flush_cut::Tip;
+        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: Some(11), tip: Some(Tip::Seal(vec![12; 16])) }.encode_to_vec()).is_err());
+        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: None, tip: Some(Tip::Seal(vec![12; BATCH_SEAL_BYTES])) }.encode_to_vec()).is_err(),
+            "a writer's own cut names the transaction it freezes through");
+        assert!(FlushCut::try_decode(&proto::FlushCut { through_tx: Some(11), tip: None }.encode_to_vec()).is_err());
+        for boundary in [FlushCut::Boundary { end: Lsn(7), through_tx: Some(Version(6)) }, FlushCut::Boundary { end: Lsn(7), through_tx: None }] {
+            assert_eq!(FlushCut::try_decode(&boundary.encode().unwrap()).unwrap(), boundary);
+        }
 
         let sketches = SketchesDropped {
             tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }],
