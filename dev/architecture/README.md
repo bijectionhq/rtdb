@@ -387,6 +387,7 @@ The only incoming edges to Roots are the exceptions below.
 **Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete providers.
 - `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - The `rtdb-acceptance` test harness may use other Roots through dev-dependencies to exercise real assembly.
+- A crate's dev-dependency on itself is not an edge: it only turns on the crate's own features (such as `test-support`) for its integration tests, which Cargo builds without `cfg(test)`, so the checker exempts exactly that self dev-dependency and nothing else.
 
 ## Upward test dependencies
 

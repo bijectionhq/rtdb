@@ -198,11 +198,18 @@ def workspace(meta):
     return {p['name']: p for p in meta['packages'] if p['id'] in members}
 
 
+def own_feature_toggle(src, dep):
+    # A crate's dev-dependency on itself only turns on its own features (such as `test-support`) for its integration
+    # tests, which Cargo builds against the library without `cfg(test)`. It is not an edge between crates, so no layer
+    # rule applies to it; every edge between two different crates is still judged by `permits`.
+    return dep['kind'] == 'dev' and dep['name'] == src
+
+
 def inversions(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies'] if dep['name'] in packages and dep['name'] in MAP
-            if not permits(src, dep['name'], dep['kind'] or 'normal')}
+            if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 
 def forbidden_edges(packages, meta=None):

@@ -92,6 +92,19 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
+    def test_only_a_dev_self_dependency_is_exempt_from_the_layer_rules(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages['rtdb-host'] = package([('host', 'dev'), ('host', 'build'), ('host', None), ('cli', 'dev'), ('deploy', 'dev')])
+        packages['rtdb-session'] = package([('session', 'dev'), ('cell', 'dev'), ('cell', None)])
+        self.assertEqual(ideal.inversions(packages), {
+            ('build', 'rtdb-host', 'rtdb-host'),
+            ('normal', 'rtdb-host', 'rtdb-host'),
+            ('dev', 'rtdb-host', 'rtdb-cli'),
+            ('dev', 'rtdb-host', 'rtdb-deploy'),
+            ('normal', 'rtdb-session', 'rtdb-cell'),
+        })
+        self.assertFalse(ideal.permits('rtdb-host', 'rtdb-host', 'dev'))
+
     def test_upward_edges_require_an_exception_even_when_named_in_uses(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-tx'] = package([('eval', None), ('eval', 'build'), ('eval', 'dev')])
