@@ -293,11 +293,19 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a settled epoch is returned only after checking the writer prefix": "fn settled_authority\\(&self\\) -> Result<Option<AppendAuthority>> \\{\\s*let epoch = self\\.database\\.authority\\(\\)\\?;\\s*Ok\\(self\\.settled_for_flush\\(epoch\\)\\?\\.then_some\\(epoch\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
         "protected payload keys are registered before uploading sealed pages": "(?s)if let Some\\(units\\) = protected \\{\\s*let seal = self\\.output\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(\\s*self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal, units: units\\.clone\\(\\) \\},\\s*\\)\\.await\\?;\\s*\\}\\s*self\\.output\\.store\\.put_unit",
-        "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)held = Some\\(root\\.protected_payloads\\(&reader\\)\\.await\\?\\);.*?if payload\\.epoch > epoch \\|\\| held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\) \\{\\s*continue;\\s*\\}.*?if payload\\.seal\\.lineage != lineage \\{\\s*return Err\\(.*?records\\.retire_staged_payload.*?if !self\\.flush_read\\(\\)\\.settled_for_flush\\(authority\\)\\? \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s*let root = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\)\\.clone\\(\\);\\s*retire_unheld_payloads\\(&self\\.store, self\\.options\\.database, authority\\.epoch\\.0, self\\.options\\.units\\.lineage\\(\\), &root\\)",
+        "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)held = Some\\(root\\.protected_payloads\\(&reader\\)\\.await\\?\\);.*?if payload\\.epoch > epoch \\|\\| held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\) \\{\\s*continue;\\s*\\}.*?if payload\\.seal\\.lineage != lineage \\{\\s*return Err\\(.*?records\\.retire_staged_payload.*?let\\ authority\\ =\\ self\\.flush_read\\(\\)\\.settled_authority\\(\\)\\?\\.ok_or_else\\(no_writer\\)\\?;\\s*let root = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\)\\.clone\\(\\);\\s*retire_unheld_payloads\\(&self\\.store, self\\.options\\.database, authority\\.epoch\\.0, self\\.options\\.units\\.lineage\\(\\), &root\\)",
         "an erased staged part is removed from the ordered root before puncture": "(?s)let root = tx\\.staging_settlement\\(\\)\\.map_or\\(predecessor, \\|edit\\| &edit\\.next\\);.*?directory\\.settle_erased_units\\(predecessor, root, &units, write\\.version\\.0, tx\\.census_moment\\(\\)\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;.*?write\\.entry\\.sections = writer\\.pipeline\\.settle_erased_staging\\(write\\.version\\.0, &write\\.entry\\.sections, edit\\)\\?;"
       }
     },
