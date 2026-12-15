@@ -367,10 +367,16 @@ impl BatchCursor for BatchExpressions {
             let (column, owner) = if index < self.passthrough {
                 batch.columns[index].duplicate_for_projection(batch.column_reservation(index), memory)?
             } else {
-                match project_bound_column(program.root(), &batch, memory)? {
+                let projected = match project_bound_column(program.root(), &batch, memory)? {
                     Some(projected) => projected,
                     None => self.execution.eval_program_column(program, &batch)?,
+                };
+                if !copies_input(program.root())
+                    && let Column::Arrow { field, array, .. } = &projected.0
+                {
+                    rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
                 }
+                projected
             };
             columns.push(column);
             owners[index] = Some(owner);
@@ -386,6 +392,16 @@ impl BatchCursor for BatchExpressions {
 }
 
 type ProjectedColumn = (Column, Arc<MemoryReservation>);
+
+/// A direct projection carries the input representation, including raw aggregate coefficients.
+fn copies_input(node: &ProgramNode) -> bool {
+    match node {
+        ProgramNode::Lowered(LoweredNode::Column { .. } | LoweredNode::RowCopy { .. }) => true,
+        ProgramNode::Lowered(LoweredNode::Field { input, .. }) =>
+            matches!(input.as_ref(), ProgramNode::Lowered(LoweredNode::Column { .. })),
+        _ => false,
+    }
+}
 
 fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<Option<ProjectedColumn>> {
     let ProgramNode::Lowered(node) = node else { return Ok(None); };
@@ -403,11 +419,7 @@ fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<Me
                 ProgramNode::Lowered(LoweredNode::Column { index, .. }) => Some(*index),
                 _ => None,
             }).collect::<Option<Vec<_>>>() else { return Ok(None); };
-            let projected = project_struct_columns(&indices, data_type, batch, memory)?;
-            if let Some((Column::Arrow { field, array, .. }, _)) = &projected {
-                rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
-            }
-            Ok(projected)
+            project_struct_columns(&indices, data_type, batch, memory)
         }
         LoweredNode::RowCopy { columns, data_type } => {
             let indices = columns.iter().map(|(index, _, _)| *index).collect::<Vec<_>>();
