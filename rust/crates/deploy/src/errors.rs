@@ -13,6 +13,8 @@ pub const INVALID_SECRET_REF: Code = Code::new("rtdb.deploy/secret-ref", Kind::I
 /// A secret file named by a reference cannot be read.
 pub const SECRET_FILE_UNREADABLE: Code = Code::new("rtdb.deploy/secret-ref", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const IO: Code = Code::new("rtdb.deploy/io", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A declared-loss reader session or one of its history reads failed.
+pub const RECOVERY_READER: Code = Code::new("rtdb.deploy/recovery-reader", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const KEY_HOME_VERSIONED: Code = Code::new("rtdb.server/key-home-versioned", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node on keeper hints was told no zone, or an unnamed one, to read them in.

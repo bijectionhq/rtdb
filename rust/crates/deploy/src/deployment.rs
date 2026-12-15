@@ -35,10 +35,21 @@ pub struct Cloud {
     pub objects: CloudObjects,
     pub keys: KmsKeyHome,
     pub recovery_history_bucket: String,
+    pub recovery_witness: RecoveryWitnessTable,
     pub metrics: CloudMetrics,
     /// The process's AWS settings, read from the root's environment snapshot when the document is decoded.
     #[serde(skip)]
     pub(crate) aws: rtdb_identity_aws::network::AwsSettings,
+}
+
+/// The Cell's recovery witness: a DynamoDB global table in multi-Region strong consistency across the serving region,
+/// the recovery region and a third witness region. Each process uses the replica in its own AWS region.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecoveryWitnessTable {
+    pub table: String,
+    /// The bound on the host clock's error that witness time adds to every local reading.
+    pub clock_error_bound_ms: u64,
 }
 
 /// The CloudWatch destination every cloud node uses for its metrics, including its pool's read demand.
@@ -208,6 +219,7 @@ impl Deployment {
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
+                cloud.recovery_witness.validate()?;
             }
             Self::Local(local) => {
                 for (field, path) in [
@@ -264,6 +276,21 @@ impl Deployment {
             return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }
         Ok((zones, replication))
+    }
+}
+
+impl RecoveryWitnessTable {
+    fn validate(&self) -> Result<()> {
+        let table = &self.table;
+        if table.len() < 3 || table.len() > 255
+            || !table.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            return Err(invalid("recoveryWitness.table must be a DynamoDB table name"));
+        }
+        if self.clock_error_bound_ms == 0 {
+            return Err(invalid("recoveryWitness.clockErrorBoundMs must be positive"));
+        }
+        Ok(())
     }
 }
 

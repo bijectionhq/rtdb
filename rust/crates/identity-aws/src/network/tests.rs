@@ -87,10 +87,13 @@ async fn every_service_scope_admits_only_its_own_regional_origins() {
     let scope = aws.scope(AwsService::S3 { bucket: "data" }, REGION).unwrap();
     assert_eq!(scope.region(), REGION);
     aws.scope(AwsService::Kms, "eu-west-1").unwrap();
+    aws.scope(AwsService::Sts, REGION).unwrap();
     for (service, region) in [
         (AwsService::CloudWatch, REGION),
         (AwsService::AcmPca, REGION),
         (AwsService::Ec2, REGION),
+        (AwsService::DynamoDb, REGION),
+        (AwsService::Sts, "eu-west-1"),
         (AwsService::S3 { bucket: "data" }, "eu-west-1"),
     ] {
         let error = aws.scope(service, region).unwrap_err();

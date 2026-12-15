@@ -25,9 +25,11 @@ use crate::secret::Environment;
 
 mod key_home;
 mod keepers;
+mod recovery;
 mod registers;
 
 pub use keepers::{KeeperTransport, keeper_zones};
+pub use recovery::{DeclaredLossReader, DeclaredLossSource};
 pub use registers::{bind_pool_domain, pool_domains};
 
 #[cfg(test)]
@@ -137,6 +139,7 @@ async fn node_providers(
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
+    let region_recovery = recovery::node_ports(bound, &identity.scope().cell).await?;
     Ok(NodeProviders {
         effects,
         cloudwatch,
@@ -148,7 +151,7 @@ async fn node_providers(
         keeper_verifier,
         segment_keys,
         domain,
-        region_recovery: None,
+        region_recovery,
         network,
     })
 }

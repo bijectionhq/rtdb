@@ -18,6 +18,7 @@ deployment:
       kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
       replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
     recoveryHistoryBucket: history
+    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}
     metrics: {namespace: rtdb.test.metrics}
 process:
   node:
@@ -57,6 +58,11 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(cloud.keys.kms_key_arn.region(), "eu-north-1");
     assert_eq!(cloud.keys.replica_kms_key_arn.region(), "eu-west-1");
     assert_eq!(cloud.recovery_history_bucket, "history");
+    assert_eq!(cloud.recovery_witness.table, "rtdb-cell-witness");
+    for witness in ["{table: rtdb-cell-witness, clockErrorBoundMs: 0}", "{table: 'witness table', clockErrorBoundMs: 5}"] {
+        let document = CLOUD.replace("{table: rtdb-cell-witness, clockErrorBoundMs: 5}", witness);
+        assert!(Config::decode(&document).is_err(), "{witness}");
+    }
     assert!(!config.is_local());
     let Process::Node(node) = &config.process else { panic!("a node") };
     assert!(node.local_compaction, "a node compacts its own databases unless told otherwise");
