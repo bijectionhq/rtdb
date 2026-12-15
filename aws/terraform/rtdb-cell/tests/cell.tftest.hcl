@@ -771,75 +771,28 @@ run "the_recovery_history_bucket_refuses_other_principals" {
   }
 }
 
-run "declared_loss_reads_only_the_certified_recovery_prefix" {
+run "nothing_static_binds_a_declared_loss_operation" {
   command = apply
   variables {
     recovery_partners = [{ cell = "cell-b", account = "111122223333", pool = "recovery" }]
-    declared_loss_reader = {
-      covered_prefix = "log/00112233445566778899001122334455/segments/aabbccddeeff00112233445566778899/"
-      expires_at     = "2030-01-02T03:04:05Z"
-    }
   }
 
   assert {
-    condition = one([
-      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
-      if statement.Sid == "DeclaredLossRead"
-      ]) == {
-      Sid       = "DeclaredLossRead"
-      Effect    = "Allow"
-      Principal = { AWS = aws_iam_role.declared_loss_reader[0].arn }
-      Action    = ["s3:GetObject"]
-      Resource  = ["${aws_s3_bucket.recovery_history.arn}/${var.declared_loss_reader.covered_prefix}*"]
-      Condition = { DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at } }
-    }
-    error_message = "The recovery role's object allow is a time-bound GetObject on the exact prefix."
-  }
-
-  assert {
-    condition = one([
-      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
-      if statement.Sid == "DeclaredLossListCover"
-      ]) == {
-      Sid       = "DeclaredLossListCover"
-      Effect    = "Allow"
-      Principal = { AWS = aws_iam_role.declared_loss_reader[0].arn }
-      Action    = ["s3:ListBucket"]
-      Resource  = [aws_s3_bucket.recovery_history.arn]
-      Condition = {
-        StringLike   = { "s3:prefix" = "${var.declared_loss_reader.covered_prefix}*" }
-        DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at }
-      }
-    }
-    error_message = "The recovery role lists only under the exact prefix, before expiry, so a missing object is told from a denial."
-  }
-
-  assert {
-    condition = toset([
+    condition = length([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
-      if try(statement.Effect == "Allow" && statement.Principal.AWS == aws_iam_role.declared_loss_reader[0].arn, false)
-    ]) == toset(["DeclaredLossRead", "DeclaredLossListCover"])
-    error_message = "The recovery role has exactly the prefix read and the prefix listing."
+      if try(statement.Effect == "Allow" && statement.Principal.AWS == aws_iam_role.declared_loss_reader[0].arn, false) ||
+      can(statement.Condition.DateLessThan) || can(statement.Condition.DateGreaterThanEquals)
+    ]) == 0
+    error_message = "The history bucket names no operation's prefix or expiry; each reader session policy alone carries them."
   }
 
   assert {
-    condition = toset([
-      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
-      if try(statement.Effect == "Deny" && statement.Condition.ArnEquals["aws:PrincipalArn"] == "arn:aws:iam::123456789012:role/rtdb-loss/cell-a", false)
-    ]) == toset([
-      "DenyDeclaredLossListOutsideCover", "DenyDeclaredLossReadOutsideCover", "DenyDeclaredLossOtherAccess",
-      "DenyExpiredDeclaredLossRead",
-    ])
-    error_message = "Other prefixes, other operations, listings outside the prefix and expired reads and listings are denied even if the role has broader identity grants."
+    condition = length([
+      for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement : statement.Sid
+      if strcontains(statement.Sid, "DeclaredLoss") || can(statement.Condition.DateLessThan)
+    ]) == 0
+    error_message = "The domain-key replica grants the reader nothing per operation; it decrypts through its own identity grant."
   }
-}
-
-run "a_declared_loss_operation_needs_a_commissioned_partner" {
-  command = plan
-  variables {
-    declared_loss_reader = { covered_prefix = "log/0011/segments/aabb/", expires_at = "2030-01-02T03:04:05Z" }
-  }
-  expect_failures = [var.declared_loss_reader]
 }
 
 run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_reader" {
@@ -918,7 +871,7 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
         if startswith(statement.Sid, "DeclaredLoss")
       ]) == 0
     )
-    error_message = "With no admitted operation the reader still reaches the history bucket only to read and list it."
+    error_message = "The reader reaches the history bucket only to read and list it, and no bucket statement names an operation."
   }
 }
 
