@@ -49,9 +49,9 @@ fn a_register_call_of_a_cell_media_process_is_consulted() {
     cell.block_on(async {
         let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
         let store = rtdb_store::register::RegisterStore::new(providers.registers.clone());
-        let cell = rtdb_store::register::Cell::new(providers.identity.scope().cell.as_str());
-        let root = rtdb_cell_records::grant_roots::GrantRootRegisters::key(&cell).unwrap();
-        assert!(store.list_all("rtdb/").await.unwrap().contains(&root));
+        let key = "rtdb/fixture/cell-media/register";
+        assert!(store.create(key, bytes::Bytes::from_static(b"registered")).await.unwrap().applied().is_some());
+        assert_eq!(store.list_all("rtdb/fixture/cell-media/").await.unwrap(), [key]);
     });
     assert!(cell.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"
         && entry.process.as_str() == "node-1" && entry.outcome == TraceOutcome::Proceed));
