@@ -260,9 +260,16 @@ mod tests {
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
         use rtdb_adapter_api::data::v1::refusal::{Effect, Reason};
 
-        for (path, expected) in [(DATA_READ, Effect::NotApplied), (WATCH_SESSION, Effect::NotApplied),
-            (rtdb_adapter_api::data_paths::SUBMIT, Effect::MayHaveApplied)]
-        {
+        use rtdb_adapter_api::{cell_paths, data_paths};
+
+        for (path, expected) in [
+            (DATA_READ, Effect::NotApplied),
+            (WATCH_SESSION, Effect::NotApplied),
+            (cell_paths::READ_FENCE_REBUILD, Effect::NotApplied),
+            (data_paths::SUBMIT, Effect::MayHaveApplied),
+            (cell_paths::REBUILD_FENCE_REGISTERS, Effect::MayHaveApplied),
+            (cell_paths::DISPOSE_FENCE_REBUILD_MEMBER, Effect::MayHaveApplied),
+        ] {
             let status = unknown_transport_status("lost exchange", forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::Unknown);
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();

@@ -72,6 +72,9 @@ verbs! {
     GetCellAccount,
     ListCellAccounts,
     ResolveFenceActor,
+    RebuildFenceRegisters,
+    ReadFenceRebuild,
+    DisposeFenceRebuildMember,
     WatchSession,
     Heads,
     SealsAfter,
@@ -138,6 +141,8 @@ impl Verb {
                 | Self::SwapFenceLineage
                 | Self::FenceRegionLoss
                 | Self::ImportRegionLoss
+                | Self::RebuildFenceRegisters
+                | Self::DisposeFenceRebuildMember
                 | Self::SetCellAccount
                 | Self::CreateInstallation
                 | Self::DeleteInstallation
