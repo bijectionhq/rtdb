@@ -3041,7 +3041,8 @@ async fn a_large_bind_holds_its_arguments_and_not_its_frame() {
     let memory = Arc::clone(running.node.memory());
     let baseline = memory.used_bytes();
     let mut client = Client::connect(&running.server, None).await;
-    client.parse("large", "SELECT $1 AS v", &[25]).await;
+    // A write portal decodes the argument at Bind and produces no result batch before Execute.
+    client.parse("large", "INSERT INTO docs (_id, v) VALUES (1, $1)", &[25]).await;
     client.send(b'H', &[]).await;
     assert_eq!(client.receive().await.0, b'1');
     let statement = memory.used_bytes();
@@ -3086,23 +3087,23 @@ async fn a_prepared_statement_charges_its_retained_text_not_a_multiple_of_it() {
 #[tokio::test]
 async fn sync_answers_before_the_finished_transaction_releases_its_portals() {
     let running = Running::start(ServerConfig::default(), None).await;
-    let memory = Arc::clone(running.node.memory());
     let Probed { mut client, flushes, .. } = probed_client(&running).await;
-    client.parse("one", "SELECT 1 AS n", &[]).await;
+    let argument = vec![b'x'; 256 << 10];
+    client.parse("one", "SELECT $1 IS NOT NULL AS n", &[25]).await;
     for round in 0..2 {
-        client.bind("", "one").await;
+        client.send(b'B', &bind_body("", "one", &[], &[Some(&argument)])).await;
         client.execute("", 0).await;
         client.send(b'H', &[]).await;
         let executed = client.through(b'C').await;
         assert_eq!(tags(&executed), if round == 0 { b"12DC".as_slice() } else { b"2DC".as_slice() });
-        let bound = memory.used_bytes();
         client.send(b'S', &[]).await;
         assert_eq!(client.through(b'Z').await, [(b'Z', b"I".to_vec())]);
         let answered = *flushes.lock().unwrap().last().unwrap();
         client.send(b'S', &[]).await;
         assert_eq!(tags(&client.through(b'Z').await), b"Z");
-        let released = memory.used_bytes();
-        assert!(answered >= bound && released < bound, "Sync answers ({answered}) with the portal still held ({bound}), then releases it ({released})");
+        let released = *flushes.lock().unwrap().last().unwrap();
+        assert!(answered.saturating_sub(released) >= argument.len(),
+            "ReadyForQuery flushes with the bound argument held ({answered}), then releases it ({released})");
     }
     drop(client);
     running.stop().await;
