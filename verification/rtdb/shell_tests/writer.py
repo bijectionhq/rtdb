@@ -1448,7 +1448,7 @@ class WriterShellTests(ShellCase):
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
              "entry.position >= position) {\n            let entry = self.in_flight.pop_back()", "entry.position > position) {\n            let entry = self.in_flight.pop_back()"),
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "self.deciding.remove(&entry.key);", ""),
+             "self.deciding.remove(&entry.key);\n            dropped.push(entry.key);", "dropped.push(entry.key);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

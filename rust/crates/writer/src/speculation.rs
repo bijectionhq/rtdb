@@ -572,10 +572,13 @@ impl SpeculativeHead {
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
         let mut released = Vec::new();
-        while self.in_flight.front().is_some_and(|entry| entry.position <= through) {
-            let InFlight { key, tx, write, meta, cut, .. } = self.in_flight.pop_front().expect("checked front");
-            released.push(self.durable.adopt_staged(&tx, write, meta, cut)?);
-            self.deciding.remove(&key);
+        while let Some(entry) = self.in_flight.front().filter(|entry| entry.position <= through) {
+            let receipt = self.durable.adopt_staged(
+                &entry.tx, Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut,
+            )?;
+            self.deciding.remove(&entry.key);
+            self.in_flight.pop_front();
+            released.push(receipt);
         }
         Ok(released)
     }
@@ -764,6 +767,25 @@ mod tests {
         assert_eq!(head.in_flight(), 0);
         assert_eq!(head.predecessor(), head.durable().cut());
         assert_eq!(head.decided_through(), 5);
+    }
+
+    #[tokio::test]
+    async fn failed_adoption_keeps_the_suffix_and_retry_identity_until_withdrawal() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
+        let original = head.durable().cut();
+        let pending = head.in_flight.front_mut().unwrap();
+        let key = pending.key.clone();
+        pending.cut = original;
+        assert!(head.acknowledge(5).is_err());
+        assert_eq!(head.in_flight(), 1);
+        assert!(head.is_deciding(&key));
+        let dropped = head.withdraw();
+        assert_eq!(dropped.len(), 1);
+        assert!(dropped[0] == key);
+        assert!(!head.is_deciding(&key));
+        assert_eq!(head.predecessor(), original);
     }
 
     #[tokio::test]

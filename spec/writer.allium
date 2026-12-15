@@ -492,6 +492,7 @@ rule GroupCommitQueuedWrites {
     -- A batchable order with missing or stale receipt evidence, residual keys, unsettled deadlines or a further read round can yield before taking a position.
     -- The ready prefix can append and settle while a single owned worker prepares the unassigned suffix in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
+    -- A failed adoption keeps the affected decision and its retry identity together until recovery withdraws the suffix.
     -- Retries of deciding keys still join their original settlement.
     -- Each ready prefix returns in order without waiting for later reads in the same suffix.
     -- The elapsed interval from first polling each deferred prefix through its delivery includes intervening actor turns.
