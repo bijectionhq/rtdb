@@ -177,7 +177,8 @@ The second raises only the connection limit to 64 and adds a 64-client case.
 Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
 The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The test cell raises its per-database keeper quota from 64 MiB to cover the placed 256 MiB unpublished bound.
-The in-process keeper witness and key lease clocks remain fixture-controlled.
+The fixture seeds the keeper interval at startup wall time so that pgwire retry deadlines fall inside the retry window.
+The keeper witness and key lease clocks remain fixture-controlled.
 
 Each run seeds one table once and appends disjoint integer keys over four rounds in one database.
 Each concurrency case spreads 192 single-row autocommits across the clients and reports commits/s over the worker interval and p50, p95 and p99 latency in milliseconds.
