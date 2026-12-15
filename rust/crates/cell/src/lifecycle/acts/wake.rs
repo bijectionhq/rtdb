@@ -20,7 +20,8 @@ use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_cell_due::due::{Disposition, ReportPosition};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
-use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, Seats, seat_grant, seat_kind, standing_floor};
+use crate::lifecycle::seats::{Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
+use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 
 /// How many times a wake reads the head again after another seal moved it.

@@ -56,7 +56,7 @@ mod wake;
 use super::acts::{Handed, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::{MoveFence, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
-use crate::seat::Seat;
+use crate::seat::{Seat, SeatKind};
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, Place, Reseal};
 use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
@@ -100,15 +100,6 @@ impl SeatPredecessor {
             Self::Handoff(handed) => HeadVersion(handed.version),
         }
     }
-}
-
-/// What a seat is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatKind {
-    /// An ordinary serving seat.
-    Serving,
-    /// A transient erase-only seat, for one ordered erase while suspended (Amendment 8).
-    Erasure,
 }
 
 /// The kind of seat a seal under `standing` opens: a suspended database admits only a transient erase-only seat.

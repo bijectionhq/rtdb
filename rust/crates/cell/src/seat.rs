@@ -16,6 +16,15 @@ use uuid::Uuid;
 use rtdb_database::DatabaseHandle;
 use self::maintenance::DatabaseMaintenance;
 
+/// What a seat is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatKind {
+    /// An ordinary serving seat.
+    Serving,
+    /// A transient erase-only seat, for one ordered erase while suspended (Amendment 8).
+    Erasure,
+}
+
 /// A placed writer's supervision and administrative operations.
 pub struct Seat {
     handle: Arc<DatabaseHandle>,

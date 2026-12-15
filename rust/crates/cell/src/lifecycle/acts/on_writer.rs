@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{LifecycleActs, SealOutcome, WriterSeat};
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_records::restore_points::RestorePoints;
-use crate::lifecycle::seats::SeatKind;
+use crate::seat::SeatKind;
 use rtdb_cell_records::records::LifecycleOutcome;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::Standing;

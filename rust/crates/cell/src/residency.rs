@@ -15,8 +15,7 @@ use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
 
-use crate::seat::Seat;
-use crate::lifecycle::seats::SeatKind;
+use crate::seat::{Seat, SeatKind};
 
 /// Admission dimensions owned by [`Residency`] (replacing `OverloadCause` for node residency).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

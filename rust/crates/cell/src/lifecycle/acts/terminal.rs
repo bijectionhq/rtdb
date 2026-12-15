@@ -12,7 +12,7 @@ use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
-use crate::lifecycle::seats::SeatKind;
+use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;

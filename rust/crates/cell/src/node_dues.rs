@@ -29,7 +29,7 @@ use rtdb_cell_due::due_queue::{SegmentDuePayload, SegmentSubject};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
-use crate::lifecycle::seats::SeatKind;
+use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use crate::residency::TenancyState;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};

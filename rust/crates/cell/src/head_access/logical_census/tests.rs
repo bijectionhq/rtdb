@@ -359,7 +359,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
     use crate::{databases::WriterDatabases, residency::Residency};
-    use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{SeatKind, Seats, SeatsParts}};
+    use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
+    use crate::seat::SeatKind;
     use rtdb_cell_records::{feed_keys::BirthFeedKeys, name::DatabaseName, records::LifecycleOutcome};
 
     struct MovePools(BTreeMap<Pool, PoolLog>);

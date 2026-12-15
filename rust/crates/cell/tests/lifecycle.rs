@@ -18,6 +18,7 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
+use rtdb_cell::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};

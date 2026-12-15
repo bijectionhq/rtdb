@@ -15,7 +15,8 @@ use rtdb_cell::lifecycle::acts::{
 use rtdb_cell::lifecycle::desk::HeadView;
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_cell::lifecycle::seats::{Reopening, Rolled, SeatKind};
+use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
+use rtdb_cell::seat::SeatKind;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
     ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, QuarantineEvidenceRecord,

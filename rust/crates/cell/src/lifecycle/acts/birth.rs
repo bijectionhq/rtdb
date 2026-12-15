@@ -17,7 +17,7 @@ use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
-use crate::lifecycle::seats::SeatKind;
+use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use super::verbs::{ended, quarantined_during};

@@ -1288,7 +1288,7 @@ async fn an_act_on_the_writer_of_an_ended_or_suspended_database_seats_nothing() 
 async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene() {
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(100));
-    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
@@ -1314,13 +1314,13 @@ async fn a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_
     let db = Db(Uuid::from_u128(101));
     let other = logkeeper_contract::KeyDigest::from([7; 32]);
     *trace.place.lock() = Some(Place::Writer(other));
-    let redirected = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+    let redirected = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(redirected, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
-    let reevaluated = acts.wake(db, super::WakeBasis::Reevaluate, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+    let reevaluated = acts.wake(db, super::WakeBasis::Reevaluate, crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(reevaluated, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
     assert!(trace.events.lock().is_empty(), "a redirect seals nothing");
 
-    let taken = acts.wake(db, absence_of(4, other), crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+    let taken = acts.wake(db, absence_of(4, other), crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(taken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
 }
@@ -1332,7 +1332,7 @@ async fn an_absence_of_another_predecessor_or_writer_seals_nothing() {
     let other = logkeeper_contract::KeyDigest::from([7; 32]);
     *trace.place.lock() = Some(Place::Writer(other));
     for stale in [absence_of(3, other), absence_of(4, [8; 32])] {
-        let answer = acts.wake(db, stale, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
+        let answer = acts.wake(db, stale, crate::seat::SeatKind::Serving).await.unwrap();
         assert_eq!(answer, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
     }
     assert!(trace.events.lock().is_empty(), "an absence of a different head nominates no fence");
@@ -1346,11 +1346,11 @@ async fn a_suspended_database_wakes_only_for_erasure() {
     acts.suspend(db, id, DueSet::empty()).await.unwrap();
     trace.events.lock().clear();
 
-    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap_err();
+    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
     assert!(trace.events.lock().is_empty(), "a refused wake seals nothing");
 
-    acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Erasure).await.unwrap();
+    acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Erasure).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["seat:v6:e1", "exact:v6", "hygiene"]);
     assert_eq!(trace.derived.lock().last(), Some(&(db, Disposition::Parked)));
 }
@@ -1360,7 +1360,7 @@ async fn a_wake_whose_seat_report_fails_releases_the_writer_it_seated() {
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(103));
     *trace.fail_next_exact_report.lock() = true;
-    acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap_err();
+    acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact-failed:v5", "release"]);
 }
 
