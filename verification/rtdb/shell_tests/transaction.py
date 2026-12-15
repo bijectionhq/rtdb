@@ -4478,6 +4478,9 @@ class TransactionShellTests(ShellCase):
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "match check_unique(&overlay, tuple, 0) {", "match Ok::<(), Refusal>(()) {"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
+             "!scoped_unique_fits(&overlay, scope).map_err(|cause| cause.at(SubmitSite::Condition))?",
+             "scoped_unique_fits(&overlay, scope).map_err(|cause| cause.at(SubmitSite::Condition))?"),
+            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
              "if duplicate {\n            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);",
              "if duplicate {\n            return judge_arm(judged, submit, Branch::Primary, Vec::new(), on_false, identity, reclaims);"),
             ("only a duplicate of the primary overlay selects the alternative before either arm spends",
@@ -4619,8 +4622,9 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, append,
-            "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {",
-            ("if writes.is_empty() && submit.unique_conditions().is_empty() {",),
+            "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {",
+            ("if writes.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {",
+             "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {"),
         )
         self.check_rejected_replacements(
             shell, "commit admission joins the local floor with the captured family purge",
