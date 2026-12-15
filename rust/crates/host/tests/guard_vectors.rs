@@ -93,7 +93,11 @@ fn predicate(json: &Json) -> Predicate {
 }
 
 fn units(json: &Json) -> BTreeSet<Vec<u8>> {
-    json.as_array().map(|units| units.iter().map(bytes).collect()).unwrap_or_default()
+    let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+    json.as_array().map(|units| units.iter().map(|unit| {
+        let name = unit.as_str().expect("a vector unit name");
+        [home.as_slice(), name.as_bytes()].concat()
+    }).collect()).unwrap_or_default()
 }
 
 fn step(json: &Json) -> adapter::Mutation {
