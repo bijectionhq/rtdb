@@ -150,7 +150,7 @@ Each variable is optional, and a flag given on the command line overrides the on
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-The pinned Logkeeper contract 0.23.0 uses log format 25, segment wire version `0xD6`, keeper store version 7, and hint bucket format `logkeeper/hint-bucket/v2`.
+The pinned Logkeeper contract 0.24.0 uses log format 25, segment wire version `0xD6`, keeper store version 7, and hint bucket format `logkeeper/hint-bucket/v2`.
 The owner WAL starts with `LKAOW2:` followed by store version 7.
 A keeper's checkpointed tombstone keeps its genesis's scope and writer key, so keeper stores of version 6 do not open; replace the keeper media at the repin.
 The pinned keeper requires those wire and file identities.

@@ -498,6 +498,9 @@ impl SegmentReads for Hooked {
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
         SegmentReads::read(&*self.inner, segment, from, max)
     }
+    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+        SegmentReads::read_sealed(&*self.inner, segment, sealed, from, max)
+    }
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
         SegmentReads::predecessor(&*self.inner, segment)
     }
