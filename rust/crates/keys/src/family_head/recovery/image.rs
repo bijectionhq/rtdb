@@ -5,7 +5,8 @@
 //! Each region holds its own seal of every object under the bucket's outer AEAD with that region's bucket generation,
 //! so destroying one region's generation erases that region's copy alone.
 //! The base holds the database's plaintext catalog closure at one applied keeper position, with the logical cut, the
-//! issuer marks and the retirement effects that closure already reflects.
+//! issuer marks and the retirement effects that closure already reflects; the closure also holds every file a catalog
+//! publication of the suffix names, which a flush or compaction above the base root wrote.
 //! Each suffix object holds the committed batches of a contiguous keeper position range above the base.
 //! Every object is canonical CBOR, tagged with its format domain, and decodes only when it is consumed exactly.
 //! The checked image carries no key. A replacement inherits the source's lineage, whose key reaches the replacement
@@ -14,6 +15,9 @@
 //! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
 //! It carries the family founder's stale-work bound as the source Cell's Control held it at capture, from which the
 //! replacement Cell re-establishes the inherited family's founder authority.
+//! The base's issuer marks and retirement effects are what the closure already reflects; every closure committed to the
+//! family head after them is applied to the checked image as the family erase its effect encodes
+//! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
 
 use std::{collections::BTreeMap, convert::Infallible, num::NonZeroU64};
 
@@ -38,6 +42,7 @@ use super::{
     cose::{array, decode_mark, fixed, list, uuid},
     fault, prepare_shipment,
 };
+use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
 const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v2";
@@ -119,7 +124,8 @@ pub struct ImageBase {
     /// The source's framed catalog publication at `position`, whose root `catalog_root` names: the frontier, chain
     /// and fold digests and floors a catalog opens with.
     pub root_publish: Vec<u8>,
-    /// Strictly ordered by name.
+    /// Every page and file the catalog root reaches, and every file a catalog publication of the suffix names, so the
+    /// suffix folds over these units alone. Strictly ordered by name.
     pub units: Vec<ImageUnit>,
     pub birth: ImageBirth,
     /// The family founder's stale-work bound in the source Cell at capture.
@@ -425,12 +431,14 @@ fn read_cut(input: &mut Decoder<'_>) -> Option<TimedCut> {
     Some(TimedCut { basis: Cut::new(database, version), system_time: Timestamp(input.i64().ok()?) })
 }
 
-/// One closure effect applied to the certified image after its basis, in committed issuer order.
-#[derive(Debug)]
+/// One closure applied to the certified image after its basis, in committed issuer order: the family erase by unit its
+/// issuer committed at `position` of its own log, which the source applied after the base cut or never reached.
+/// A replacement born from the image owes it a resolution of its own history before it serves.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AppliedClosure {
     pub issuer: Uuid,
     pub position: u64,
-    pub effect: Zeroizing<Vec<u8>>,
+    pub erase: FamilyEraseEffect,
 }
 
 /// A base and contiguous suffix authenticated against one database certificate, with the closure effects applied since.
@@ -461,7 +469,8 @@ impl CertifiedImage {
         &self.suffix
     }
 
-    /// Closure effects the replacement must apply before serving, in the order they were applied.
+    /// The family erases the replacement must apply before serving, in the order they were applied: each issuer's in
+    /// advancing position.
     pub fn closures(&self) -> &[AppliedClosure] {
         &self.closures
     }
@@ -549,7 +558,8 @@ impl RecoveryImage for CertifiedImage {
         if issuer.is_nil() || previous.or(base).is_some_and(|after| position <= after) {
             return Err(fault("A recovery closure does not advance its issuer on the image"));
         }
-        self.closures.push(AppliedClosure { issuer, position, effect: Zeroizing::new(bytes.to_vec()) });
+        let erase = FamilyEraseEffect::decode(bytes)?;
+        self.closures.push(AppliedClosure { issuer, position, erase });
         Ok(())
     }
 

@@ -5,7 +5,8 @@ use std::num::NonZeroU64;
 use futures::StreamExt;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
-    Bucket, Generation, Object, RecoveryImageBuilder, RegionalKey,
+    Bucket, Generation, Object, RecoveryImage as _, RecoveryImageBuilder, RegionalKey,
+    family_state::FamilyEraseEffect,
     image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
 };
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
@@ -247,4 +248,107 @@ async fn collection_never_collects_imported_objects_while_they_are_reachable() {
     }
     let replacement = cell.reader(REPLACEMENT).await;
     assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, before);
+}
+
+#[tokio::test]
+async fn a_suffix_publishing_a_flush_whose_root_the_export_does_not_find_ships_its_files_with_the_closure() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "base")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    writer.apply_transaction(&put(2, 2, "pending")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    writer.apply_transaction(&put(3, 3, "suffix")).await.unwrap();
+    let at = committed_cut(&cell).await;
+    let expected = {
+        let source = cell.reader(DATABASE).await;
+        rows_at(&source, docs(), source.head().cut()).await
+    };
+    // The second flush's root object is not there yet, as for a flush still pending: the newest root at or below the
+    // cut is the first flush's, and the suffix above it holds the second flush's catalog publications.
+    let roots = rtdb_fold_persisted::durable_roots::root_objects(cell.store.as_ref(), DATABASE).await.unwrap();
+    let (pending, _) = roots.last().unwrap();
+    cell.lose(pending).await;
+    let image = certified(&cell, at).await;
+    let base = rtdb_fold_persisted::durable_roots::newest_object_through(cell.store.as_ref(), DATABASE, Some(at.position))
+        .await.unwrap().unwrap();
+    assert_eq!(image.base().position, base.through.0, "the base is the newest root the export finds");
+    assert!(!image.suffix().is_empty());
+
+    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), REPLACEMENT, DATABASE).await.unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let replacement = cell.reader(REPLACEMENT).await;
+    assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, expected,
+        "the suffix folds over the shipped closure, the pending flush's files included");
+}
+
+#[tokio::test]
+async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_holds_no_source_object() {
+    let (cell, image, receipts) = source().await;
+    let expected = {
+        let source = cell.reader(DATABASE).await;
+        rows_at(&source, docs(), source.head().cut()).await
+    };
+    let source_units: std::collections::BTreeSet<String> = image.base().units.iter().map(|unit| unit.name.clone()).collect();
+    // The source's storage domain and key home are lost with its Cell; only the certified image survives.
+    drop(cell);
+
+    // The partner Cell's own storage domain, leaf and key home. Both fixtures derive the same lineage secret, which
+    // stands in for the source family key the partner adopts under its own key home.
+    let partner = Cell::new();
+    let store = partner.store.as_ref();
+    assert!(!rtdb_lineage::lineage_secrets::has_birth(store, DATABASE).await.unwrap(), "the source was never born here");
+    rtdb_lineage::lineage_secrets::inherit_birth(store, REPLACEMENT, DATABASE).await.unwrap();
+    let binding = image.binding([9; 32]);
+    let cold = partner.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
+    partner.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(store, REPLACEMENT).await.unwrap(), DATABASE,
+        "the replacement inherits the family founded in the lost Cell");
+
+    let mut replacement = partner.writer(REPLACEMENT, 1).await;
+    assert_eq!(rows_at(&replacement, docs(), replacement.head().cut()).await, expected);
+    for name in &source_units {
+        let key = rtdb_blob::key::ObjectKey::new(name.as_str()).unwrap();
+        assert!(!partner.stored(&key).await, "{name} is a source object in the partner domain");
+    }
+    let last = receipts.last().unwrap();
+    let next = replacement.apply_transaction(&put(4, 4, "partner")).await.unwrap();
+    assert!(next.basis.version() > last.basis.version());
+    replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let reopened = partner.reader(REPLACEMENT).await;
+    assert_eq!(rows_at(&reopened, docs(), TimedCut {
+        basis: rtdb_value::coord::Cut::new(*REPLACEMENT.as_bytes(), last.basis.version().0), system_time: last.system_time,
+    }).await, expected, "the partner's own root keeps the imported history at the cut");
+}
+
+#[tokio::test]
+async fn a_replacement_born_owing_its_images_family_erases_resolves_them_before_it_serves() {
+    let (cell, mut image, _) = source().await;
+    let issuer = Uuid::from_u128(0x5eed);
+    let unit = [0x0c; 32];
+    let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
+    image.apply_closure(issuer, 7, &erase.encode().unwrap()).unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
+    assert_eq!(imported.owed, image.closures().to_vec(), "the birth root carries the erases the image applied");
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+
+    let reader = cell.reader(REPLACEMENT).await;
+    assert!(reader.erasure_reader.current().closes(&unit), "reads admit the owed erase under the family mask from birth");
+
+    let mut replacement = cell.writer(REPLACEMENT, 1).await;
+    replacement.erasure_work().hold_family_closure().await.unwrap();
+    let held = replacement.erasure_reader.current();
+    assert!(held.unresolved().is_empty(), "the writer resolves every erase it was born owing before it serves");
+    assert!(held.closes(&unit));
+    replacement.erasure_work().require_family_resolved().unwrap();
+
+    // Past its first root of its own, its own ledger's resolution keeps the unit closed.
+    replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let reopened = cell.reader(REPLACEMENT).await;
+    let after = reopened.erasure_reader.current();
+    assert!(after.closes(&unit) && after.unresolved().is_empty());
 }

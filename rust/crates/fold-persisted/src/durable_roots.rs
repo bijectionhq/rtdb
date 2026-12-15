@@ -39,7 +39,7 @@ use logkeeper_contract::{
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
-use rtdb_keys::family_head::recovery::image::ImageBinding;
+use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, ImageBinding}};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
@@ -185,12 +185,17 @@ impl ForkRoot {
 /// database certificate, the inventoried base object and the certified cut.
 /// `owner` is the database whose id names the catalog: the replacement, or the never-flushed replacement whose declared
 /// loss `lost` an in-Cell successor inherits it from.
+/// `owed` holds the family erases by unit the family head committed after the certified base, which the image applied
+/// and the projected catalog does not reflect: no ledger of this storage domain records them, so the database born on
+/// this root holds them from its birth and owes each a resolution of its own history before its first root of its own.
+/// They are strictly ordered by issuer and position.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportedRoot {
     pub owner: Uuid,
     pub lost: Option<Uuid>,
     pub binding: ImageBinding,
     pub root_publish: RootPublish,
+    pub owed: Vec<AppliedClosure>,
     pub custody_edep: Option<u64>,
 }
 
@@ -220,6 +225,11 @@ impl ImportedRoot {
         {
             return Err(malformed("an imported root disagrees with its certified cut"));
         }
+        if self.owed.iter().any(|erase| erase.issuer.is_nil())
+            || !self.owed.windows(2).all(|pair| (pair[0].issuer, pair[0].position) < (pair[1].issuer, pair[1].position))
+        {
+            return Err(malformed("an imported root's owed family erases are not strictly ordered"));
+        }
         Ok(())
     }
 
@@ -243,6 +253,16 @@ impl ImportedRoot {
         bytes.extend_from_slice(&binding.position.to_be_bytes());
         bytes.extend_from_slice(&binding.cut.basis.version().0.to_be_bytes());
         bytes.extend_from_slice(&binding.cut.system_time.0.to_be_bytes());
+        let owed = u32::try_from(self.owed.len()).map_err(|_| malformed("an imported root owes too many family erases"))?;
+        bytes.extend_from_slice(&owed.to_be_bytes());
+        for erase in &self.owed {
+            let effect = erase.erase.encode()?;
+            let length = u32::try_from(effect.len()).map_err(|_| malformed("an owed family erase is too large"))?;
+            bytes.extend_from_slice(erase.issuer.as_bytes());
+            bytes.extend_from_slice(&erase.position.to_be_bytes());
+            bytes.extend_from_slice(&length.to_be_bytes());
+            bytes.extend_from_slice(&effect);
+        }
         bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
@@ -269,13 +289,32 @@ impl ImportedRoot {
         let position = bytes.get_u64();
         let version = bytes.get_u64();
         let system_time = Timestamp(bytes.get_i64());
+        if bytes.remaining() < 4 {
+            return Err(malformed("an imported root's owed family erases are truncated"));
+        }
+        let mut owed = Vec::new();
+        for _ in 0..bytes.get_u32() {
+            if bytes.remaining() < 16 + 8 + 4 {
+                return Err(malformed("an imported root's owed family erase is truncated"));
+            }
+            let issuer = take_uuid(&mut bytes);
+            let at = bytes.get_u64();
+            let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
+            if bytes.remaining() < length {
+                return Err(malformed("an imported root's owed family erase is truncated"));
+            }
+            let erase = FamilyEraseEffect::decode(&bytes[..length])
+                .map_err(|_| malformed("an imported root's owed family erase is not canonical"))?;
+            bytes.advance(length);
+            owed.push(AppliedClosure { issuer, position: at, erase });
+        }
         let root_publish = crate::sections::RootPublish::try_decode(bytes)
             .map_err(|_| malformed("an imported root names no publication"))?.0;
         let binding = ImageBinding {
             source, lineage, certificate_digest, base_digest, position,
             cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
         };
-        let root = Self { owner, lost, binding, root_publish, custody_edep: None };
+        let root = Self { owner, lost, binding, root_publish, owed, custody_edep: None };
         root.check()?;
         Ok(root)
     }
@@ -1374,7 +1413,35 @@ mod tests {
             source: SOURCE, lineage: FOUNDER, certificate_digest: [6; 32], base_digest: [7; 32], position: 12, cut,
         };
         let root_publish = RootPublish { frontier: Version(9), through: rtdb_value::coord::Lsn(0), ..root_publish(0) };
-        ImportedRoot { owner: REPLACEMENT, lost: None, binding, root_publish, custody_edep: None }
+        ImportedRoot { owner: REPLACEMENT, lost: None, binding, root_publish, owed: Vec::new(), custody_edep: None }
+    }
+
+    fn owed(issuer: u128, position: u64, unit: u8) -> AppliedClosure {
+        AppliedClosure {
+            issuer: Uuid::from_u128(issuer),
+            position,
+            erase: FamilyEraseEffect { t_e: Timestamp(15), erase_by: Timestamp(30), inflight_micros: 5, units: [[unit; 32]].into() },
+        }
+    }
+
+    #[test]
+    fn an_imported_root_carries_the_family_erases_its_database_owes_from_birth() {
+        let owing = ImportedRoot { owed: vec![owed(0x61, 3, 1), owed(0x61, 5, 2), owed(0x62, 1, 3)], ..imported() };
+        let root = ColdRoot::Imported(owing.clone());
+        assert_eq!(ColdRoot::decode(&root.encode().unwrap()).unwrap(), root);
+        assert_ne!(root.encode().unwrap(), ColdRoot::Imported(imported()).encode().unwrap(), "the owed erases are part of the birth");
+        let successor = ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(REPLACEMENT), ..owing.clone() }), RootBasis::Empty).unwrap();
+        let ColdRoot::Imported(inherited) = successor.decode().unwrap() else { unreachable!() };
+        assert_eq!(inherited.owed, owing.owed, "an in-Cell successor owes what its predecessor owed");
+
+        for unordered in [
+            vec![owed(0x61, 5, 2), owed(0x61, 3, 1)],
+            vec![owed(0x61, 3, 1), owed(0x61, 3, 2)],
+            vec![owed(0, 3, 1)],
+        ] {
+            let refused = ImportedRoot { owed: unordered, ..imported() };
+            assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
     }
 
     #[test]

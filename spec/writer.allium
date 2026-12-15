@@ -19,6 +19,8 @@
 -- The single-log writer supplies its own reservation authority.
 -- A single-log cursor pin takes its cut and time from the local history and holds them through the ordered pin register.
 -- A recovery image export reads one database at a committed cut only from durable state: the newest root object at or below the cut, the catalog closure that root names, and the committed records above it read back from the keepers through its own reader seat.
+-- The exported closure also holds every file a catalog publication among those records names, so a flush or compaction whose root object is not the newest at or below the cut never leaves the suffix naming a file outside the image.
+-- A database born on an imported root that owes family erases resolves each before it serves, and refuses its first root of its own until it has.
 -- The export never reads the serving writer's head, refuses a cut above the committed position or below the first root of the database's own, and refuses a cut whose records are no longer retained or whose recorded time differs.
 -- The record at the cut must carry the writer epoch the barrier names; a cut written under another tenure is refused.
 -- A single-log retirement pass sees one local owner at the writer's published job root, or an unavailable Home before that root can be offered.

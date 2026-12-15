@@ -106,10 +106,13 @@ impl ErasureWork<'_> {
     /// database of this database's lineage chain, its ancestors and the lost ids it succeeds, and their ledgers where a
     /// mark moved, so the decision reads every erase by unit the family root acknowledged before it (its entry is
     /// written and its mark raised ahead of the acknowledgement). A database whose chain is itself alone reads its own
-    /// closures from its own log's markers and reads nothing here.
+    /// closures from its own log's markers and reads nothing here, unless it still owes a family erase it was born owing
+    /// (a regional replacement's, RG-833), which it resolves here like one an ancestor issued.
     pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
         let own = *self.database.options.database.as_bytes();
-        if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own)) {
+        if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own))
+            && self.database.erasure_reader.current().unresolved().is_empty()
+        {
             return Ok(());
         }
         self.refresh_ledgers_now().await?;

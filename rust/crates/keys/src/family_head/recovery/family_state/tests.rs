@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     sync::{Arc, atomic::AtomicI64},
     time::Duration,
 };
@@ -39,11 +40,17 @@ fn witness(table: &Arc<MemoryWitnessTable>, region: &str) -> Arc<RecoveryWitness
     ))
 }
 
-fn closure(before: IssuerMark, position: u64, effect: &[u8]) -> FamilyClosure {
-    FamilyClosure {
-        link: ClosureLink { before, position, effect: Sha256::digest(effect).into() },
-        effect: effect.to_vec(),
+/// The family erase closing the one unit `label` names.
+fn erase(label: &[u8]) -> FamilyEraseEffect {
+    FamilyEraseEffect {
+        t_e: Timestamp(10), erase_by: Timestamp(20), inflight_micros: 5, units: BTreeSet::from([Sha256::digest(label).into()]),
     }
+}
+
+/// The closure of `erase(label)` linked after `before`, unchecked, so a case can build one that does not advance.
+fn closure(before: IssuerMark, position: u64, label: &[u8]) -> FamilyClosure {
+    let effect = erase(label).encode().unwrap();
+    FamilyClosure { link: ClosureLink { before, position, effect: Sha256::digest(&effect).into() }, effect }
 }
 
 fn origin(issuer: u128) -> IssuerMark {
@@ -82,6 +89,44 @@ fn a_successor_refuses_a_closure_that_skips_or_replaces_its_issuers_committed_ma
         "a closure that does not advance its issuer");
 }
 
+#[test]
+fn a_family_erase_effect_round_trips_canonically_and_refuses_an_empty_or_unordered_one() {
+    let effect = FamilyEraseEffect { units: BTreeSet::from([[1; 32], [2; 32]]), ..erase(b"a") };
+    let bytes = effect.encode().unwrap();
+    assert_eq!(FamilyEraseEffect::decode(&bytes).unwrap(), effect);
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert!(FamilyEraseEffect::decode(&trailing).is_err());
+
+    for refused in [
+        FamilyEraseEffect { units: BTreeSet::new(), ..erase(b"a") },
+        FamilyEraseEffect { t_e: Timestamp::MIN, ..erase(b"a") },
+        FamilyEraseEffect { erase_by: Timestamp(9), ..erase(b"a") },
+        FamilyEraseEffect { inflight_micros: 0, ..erase(b"a") },
+    ] {
+        assert!(refused.encode().is_err(), "{refused:?}");
+    }
+
+    // The same units in descending order are another encoding of the same set, and are refused.
+    let mut out = Encoder::new(Vec::new());
+    out.array(5).unwrap().str(ERASE_EFFECT_DOMAIN).unwrap().i64(10).unwrap().i64(20).unwrap().u64(5).unwrap()
+        .array(2).unwrap().bytes(&[2; 32]).unwrap().bytes(&[1; 32]).unwrap();
+    assert!(FamilyEraseEffect::decode(&out.into_writer()).is_err());
+}
+
+#[test]
+fn a_closure_carries_only_a_family_erase_and_its_digest_names_exactly_those_bytes() {
+    let closure = FamilyClosure::erase(origin(1), 3, &erase(b"a")).unwrap();
+    assert_eq!(closure.link.effect, <[u8; 32]>::from(Sha256::digest(&closure.effect)));
+    assert_eq!(FamilyClosure::decode(&closure.encode().unwrap()).unwrap(), closure);
+    let opaque = FamilyClosure {
+        link: ClosureLink { before: origin(1), position: 3, effect: Sha256::digest(b"opaque").into() },
+        effect: b"opaque".to_vec(),
+    };
+    assert!(FamilyState::successor(&FamilyState::genesis(), vec![opaque], vec![]).is_err(),
+        "an effect that is no family erase has no production format");
+}
+
 #[tokio::test]
 async fn family_heads_found_once_and_advance_through_the_witness_with_material_in_both_regions() {
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, "eu-central-1"]);
@@ -110,7 +155,8 @@ async fn family_heads_found_once_and_advance_through_the_witness_with_material_i
     let target = state.issuer_marks[&Uuid::from_u128(1)];
     assert_eq!(target, second.link.after().unwrap());
     let interval = recovery.closure_interval(origin(1), target).await.unwrap();
-    assert_eq!(interval.iter().map(|replay| replay.effect.as_slice()).collect::<Vec<_>>(), vec![&b"erase a"[..], &b"erase b"[..]]);
+    assert_eq!(interval.iter().map(|replay| replay.effect.clone()).collect::<Vec<_>>(), vec![first.effect.clone(), second.effect.clone()]);
+    assert_eq!(FamilyEraseEffect::decode(&interval[1].effect).unwrap(), erase(b"erase b"));
     verify_issuer_interval(origin(1), target, &interval.iter().map(|replay| replay.link).collect::<Vec<_>>()).unwrap();
     assert_eq!(recovery.closure_interval(first.link.after().unwrap(), target).await.unwrap().len(), 1);
     assert!(recovery.closure_interval(origin(2), target).await.is_err());

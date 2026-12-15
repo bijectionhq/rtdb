@@ -471,6 +471,13 @@ impl PublishRecord {
     /// Validated files in output order.
     pub fn files(&self) -> &[LiveFile] { &self.files }
 
+    /// Every object this publication adds to its table's catalog: each output file's data, metadata and derived files,
+    /// and each derivation's derived files.
+    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
+        self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
+            .chain(self.derivations.iter().flat_map(Derivation::object_names))
+    }
+
     /// The live tries a derived publication extends; empty for any other publication.
     pub fn derivations(&self) -> &[Derivation] { &self.derivations }
 

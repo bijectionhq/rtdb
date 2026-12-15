@@ -8,14 +8,19 @@
 //! under its digest, the state under its root, and each closure under its issuer and the mark it produces, so a
 //! closure interval is opened by walking back from the committed target mark to the base mark.
 //! Material is immutable: an object is created once and counts only if it holds exactly the expected bytes.
+//! A closure's effect is one family erase by unit ([`FamilyEraseEffect`]): what every other member of the family owes a
+//! resolution of its own history, and what a regional replacement applies before it serves.
 
-use std::{convert::Infallible, sync::Arc};
+use std::{collections::BTreeSet, convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, RegisterError};
 use minicbor::{Decoder, Encoder, encode::Error};
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_value::{
+    error::{Anomaly, Kind, NotFoundKind, Result},
+    timestamp::Timestamp,
+};
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -34,10 +39,76 @@ use crate::{
 const STATE_DOMAIN: &str = "rtdb/recovery/family-state/v1";
 const STATE_ROOT: &[u8] = b"rtdb.family-state-root/v1\0";
 const CLOSURE_DOMAIN: &str = "rtdb/recovery/family-closure/v1";
+const ERASE_EFFECT_DOMAIN: &str = "rtdb/recovery/family-erase/v1";
 const FOUNDING: &[u8] = b"rtdb.family-founding/v1\0";
 const ROOT: &str = "family/v1";
 
 type Cbor = Encoder<Vec<u8>>;
+
+/// The effect of one family closure: an erase by unit its issuer committed, as the issuer's erase ledger entry records
+/// it (`rtdb_erase_ledger::erase_ledger::Entry`). The issuer and its position are the closure link's.
+/// It carries what a member that never read the issuer's ledger needs to hold the closure and owe its resolution: the
+/// erase's admission time and the in-flight bound recorded with it, which give the units' in-flight deadline, the legal
+/// deadline `erase_by`, and the digests of the units it closed (`rtdb_value::unit_digest::UnitDigest`), never empty.
+/// It holds no plaintext unit and no subject.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FamilyEraseEffect {
+    pub t_e: Timestamp,
+    pub erase_by: Timestamp,
+    pub inflight_micros: u64,
+    pub units: BTreeSet<[u8; 32]>,
+}
+
+impl FamilyEraseEffect {
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.check()?;
+        let mut out = Encoder::new(Vec::new());
+        self.write(&mut out).map_err(|_| fault("A family erase effect could not be encoded"))?;
+        Ok(out.into_writer())
+    }
+
+    /// The effect `bytes` encode, refusing any other bytes, so a closure's digest names exactly one erase.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Decoder::new(bytes);
+        let effect = Self::read(&mut input)
+            .filter(|_| input.position() == bytes.len())
+            .ok_or_else(|| fault("A family erase effect is not canonical"))?;
+        effect.check()?;
+        Ok(effect)
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.units.is_empty() || self.t_e == Timestamp::MIN || self.erase_by < self.t_e || self.inflight_micros == 0 {
+            return Err(fault("A family erase effect needs its units, its admission time and its deadlines"));
+        }
+        Ok(())
+    }
+
+    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
+        out.array(5)?
+            .str(ERASE_EFFECT_DOMAIN)?
+            .i64(self.t_e.0)?
+            .i64(self.erase_by.0)?
+            .u64(self.inflight_micros)?
+            .array(self.units.len() as u64)?;
+        for unit in &self.units {
+            out.bytes(unit)?;
+        }
+        Ok(())
+    }
+
+    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+        array(input, 5)?;
+        (input.str().ok()? == ERASE_EFFECT_DOMAIN).then_some(())?;
+        let t_e = Timestamp(input.i64().ok()?);
+        let erase_by = Timestamp(input.i64().ok()?);
+        let inflight_micros = input.u64().ok()?;
+        let units = list(input, fixed::<32>)?;
+        // Canonical: strictly ascending, as the set keeps them.
+        units.windows(2).all(|pair| pair[0] < pair[1]).then_some(())?;
+        Some(Self { t_e, erase_by, inflight_micros, units: units.into_iter().collect() })
+    }
+}
 
 /// One closure a revision applied: its chain link and the exact effect bytes whose digest the link names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,10 +118,19 @@ pub struct FamilyClosure {
 }
 
 impl FamilyClosure {
+    /// The closure continuing `before` with `erase`, its issuer's erase by unit at `position`.
+    pub fn erase(before: IssuerMark, position: u64, erase: &FamilyEraseEffect) -> Result<Self> {
+        let effect = erase.encode()?;
+        let closure = Self { link: ClosureLink { before, position, effect: Sha256::digest(&effect).into() }, effect };
+        closure.check()?;
+        Ok(closure)
+    }
+
     fn check(&self) -> Result<IssuerMark> {
         if <[u8; 32]>::from(Sha256::digest(&self.effect)) != self.link.effect || self.link.before.issuer.is_nil() {
             return Err(fault("A family closure's bytes disagree with its link"));
         }
+        FamilyEraseEffect::decode(&self.effect)?;
         self.link.after()
     }
 

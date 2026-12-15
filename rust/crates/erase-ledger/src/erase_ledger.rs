@@ -842,6 +842,39 @@ impl ExactMasking for ExactMaskWitness {
 struct LedgerCache {
     ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
     current: Option<Arc<LineageErasures>>,
+    /// The family erases the database owes from its birth, and their masks, which every merge holds.
+    birth: Vec<BirthOwedErase>,
+    birth_masks: LineageErasures,
+}
+
+/// A family erase by unit a database owes from its birth, which no ledger of its lineage chain in this storage domain
+/// records: one a regional replacement's imported birth root carries (RG-833), committed to the family head after the
+/// certified base by an issuer whose ledger stayed in the lost Cell.
+/// It holds what the issuer's ledger entry holds for a member: the issuer and its position, the erase's admission time
+/// and in-flight bound, its legal deadline and the digests of the units it closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BirthOwedErase {
+    pub issuer: [u8; 16],
+    pub position: u64,
+    pub t_e: Timestamp,
+    pub erase_by: Timestamp,
+    pub inflight_micros: u64,
+    pub units: BTreeSet<[u8; 32]>,
+}
+
+impl BirthOwedErase {
+    /// Reads this erase into `erased` as [`Entry::read_into`] reads an issuer's own erase by unit.
+    fn read_into(&self, erased: &mut LineageErasures) -> Result<()> {
+        if self.units.is_empty() {
+            return Err(corrupt("A family erase owed from birth closes no unit"));
+        }
+        let deadline = EraseInflight::recorded(Duration::from_micros(self.inflight_micros))?.deadline(self.t_e);
+        erased.record_inflight_until(self.t_e, deadline);
+        erased.close_units(self.units.iter().copied(), deadline);
+        erased.due_units(self.units.iter().copied(), self.erase_by);
+        erased.issue_family(self.issuer, self.position, self.units.iter().copied());
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -869,6 +902,24 @@ pub struct ErasureReader {
 impl ErasureReader {
     pub fn new(store: Arc<UnitStore>, domain: String, own: Uuid, marks: Option<MaskingMarks>) -> Self {
         Self { store, domain, own, marks, cache: std::sync::Mutex::new(LedgerCache::default()) }
+    }
+
+    /// Holds `owed`, the family erases this database owes from its birth, in every later refresh: each reads as an erase
+    /// by unit another database of the chain issued, so reads admit it under the family mask, a write of one of its units
+    /// is refused, and the database owes its resolution until its own ledger records one, whose entry then keeps the
+    /// units closed. A change drops the merged erasures, so the next refresh merges them again.
+    pub fn owe_from_birth(&self, owed: &[BirthOwedErase]) -> Result<()> {
+        let mut masks = LineageErasures::default();
+        for erase in owed {
+            erase.read_into(&mut masks)?;
+        }
+        let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.birth != owed {
+            cache.birth = owed.to_vec();
+            cache.birth_masks = masks;
+            cache.current = None;
+        }
+        Ok(())
     }
 
     /// The erases of the chain as of the last refresh.
@@ -1082,6 +1133,7 @@ impl ErasureReader {
                 merged.read_through(*db.as_bytes(), ledger.newest());
             }
         }
+        merged.extend_inherited(&cache.birth_masks);
         let merged = Arc::new(merged);
         cache.current = Some(Arc::clone(&merged));
         Ok(merged)

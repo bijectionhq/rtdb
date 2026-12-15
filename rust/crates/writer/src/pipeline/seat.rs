@@ -475,6 +475,25 @@ impl SeatStatus<'_> {
 }
 
 impl WriterCore {
+    /// Holds the family erases a regional replacement's imported birth root `root` carries (RG-833) in this database's
+    /// erasure reader, so its reads admit them under the family mask from its first read and its writer resolves each in
+    /// its own history before its first root of its own; any other root holds none, its own ledger recording every
+    /// resolution of an erase owed from birth.
+    pub(super) fn hold_birth_erases(&self, root: &ColdRoot) -> Result<()> {
+        let owed = match root {
+            ColdRoot::Imported(imported) => imported.owed.iter().map(|owed| rtdb_erase_ledger::erase_ledger::BirthOwedErase {
+                issuer: owed.issuer.into_bytes(),
+                position: owed.position,
+                t_e: owed.erase.t_e,
+                erase_by: owed.erase.erase_by,
+                inflight_micros: owed.erase.inflight_micros,
+                units: owed.erase.units.clone(),
+            }).collect(),
+            _ => Vec::new(),
+        };
+        self.erasure_reader.owe_from_birth(&owed)
+    }
+
     pub(super) async fn prepare_birth_append(
         &mut self, cold: &ColdRoot, cold_birth_version: Option<Version>,
         cold_cut_time: Option<Timestamp>, unwritten: bool,
@@ -607,6 +626,7 @@ impl SeatLifecycle<'_> {
             },
             _ => recorded,
         };
+        database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
@@ -804,6 +824,7 @@ impl SeatLifecycle<'_> {
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.catch_up(through).await?;
+        self.database.hold_birth_erases(&cold)?;
         self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {

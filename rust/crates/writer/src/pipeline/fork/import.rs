@@ -10,6 +10,11 @@
 //! the replacement's own publication and upload tag.
 //! Its catalog is written at position zero, named for the replacement, and published as the replacement's `Imported`
 //! birth root on `RootBasis::Empty`, whose stream continues the source's versions from the cut.
+//! The family erases the image applied above its base are not projected away: the root carries them as owed from birth,
+//! so the replacement's reads admit them under the family mask and its writer resolves each in its own history, through
+//! the same `FamilyResolution` every member of a fork family owes an erase by unit, before its first root of its own.
+//! The base closure holds every page and file the suffix's catalog publications name as well as the base root's, so the
+//! suffix fold reads them back from the staged copy.
 
 use std::sync::Arc;
 
@@ -27,7 +32,7 @@ use rtdb_unit_store::{
 };
 use rtdb_value::{
     coord::{Lsn as RootLsn, Version},
-    error::{Anomaly, IncorrectKind, Kind, Result, UnsupportedKind},
+    error::{Anomaly, IncorrectKind, Kind, Result},
     schema::Schema as _,
 };
 use logkeeper_contract::{Lsn, RootBasis};
@@ -51,12 +56,6 @@ impl WriterCore {
         }
         if self.options.units.lineage().0 != *binding.lineage.as_bytes() {
             return Err(mismatch("The replacement does not seal under the certified source lineage"));
-        }
-        if !image.closures().is_empty() {
-            return Err(Anomaly::from_code(
-                Kind::Unsupported(UnsupportedKind::Unsupported).code(),
-                "Applied closure effects have no production format, so an image carrying them cannot be imported yet",
-            ));
         }
         let base = image.base();
         let publish = rtdb_fold_persisted::sections::RootPublish::try_decode(&base.root_publish)
@@ -150,9 +149,20 @@ impl WriterCore {
             reader_lease_floor: source_publish.reader_lease_floor,
             writer_history_floor: source_publish.writer_history_floor,
         };
-        let imported = ImportedRoot { owner: replacement, lost: None, binding: *binding, root_publish, custody_edep: None };
+        let imported = ImportedRoot {
+            owner: replacement, lost: None, binding: *binding, root_publish, owed: owed(image), custody_edep: None,
+        };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)
     }
+}
+
+/// The family erases the image applied above its base, ordered by issuer and position (the image applied each issuer's
+/// in advancing position): the replacement's projected catalog does not reflect them, so it owes each a resolution of
+/// its own history from its birth.
+fn owed(image: &CertifiedImage) -> Vec<rtdb_keys::family_head::recovery::image::AppliedClosure> {
+    let mut owed = image.closures().to_vec();
+    owed.sort_by_key(|closure| (closure.issuer, closure.position));
+    owed
 }
 
 /// The base publication the image's state opened from.

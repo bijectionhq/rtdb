@@ -262,13 +262,32 @@ async fn closures_apply_only_in_advancing_issuer_order_above_the_base_marks() {
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
     let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
     let issuer = Uuid::from_u128(5);
-    assert!(image.apply_closure(issuer, 2, b"replayed").is_err());
-    image.apply_closure(issuer, 3, b"erase").unwrap();
-    assert!(image.apply_closure(issuer, 3, b"erase").is_err());
-    image.apply_closure(Uuid::from_u128(6), 1, b"first").unwrap();
-    assert!(image.apply_closure(Uuid::nil(), 1, b"nil").is_err());
+    let effect = erase([4; 32]).encode().unwrap();
+    assert!(image.apply_closure(issuer, 2, &effect).is_err());
+    image.apply_closure(issuer, 3, &effect).unwrap();
+    assert!(image.apply_closure(issuer, 3, &effect).is_err());
+    image.apply_closure(Uuid::from_u128(6), 1, &erase([6; 32]).encode().unwrap()).unwrap();
+    assert!(image.apply_closure(Uuid::nil(), 1, &effect).is_err());
     assert_eq!(image.closures().iter().map(|closure| (closure.issuer, closure.position)).collect::<Vec<_>>(),
         vec![(issuer, 3), (Uuid::from_u128(6), 1)]);
+    assert_eq!(image.closures()[0].erase, erase([4; 32]));
+}
+
+fn erase(unit: [u8; 32]) -> FamilyEraseEffect {
+    FamilyEraseEffect { t_e: Timestamp(20), erase_by: Timestamp(30), inflight_micros: 5, units: [unit].into() }
+}
+
+#[tokio::test]
+async fn a_closure_whose_effect_is_no_family_erase_is_refused_and_leaves_the_image_unchanged() {
+    let base_bytes = base().encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let mut image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
+    let issuer = Uuid::from_u128(5);
+    assert!(image.apply_closure(issuer, 3, b"opaque").is_err());
+    let empty = FamilyEraseEffect { units: Default::default(), ..erase([4; 32]) };
+    assert!(empty.encode().is_err());
+    assert!(image.closures().is_empty());
+    image.apply_closure(issuer, 3, &erase([4; 32]).encode().unwrap()).unwrap();
 }
 
 #[test]

@@ -220,7 +220,7 @@ entity PublicationReceipt {
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
--- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects.
+-- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects, and every file a catalog publication of the suffix names.
 -- The base also holds the catalog publication its root names and the source database's immutable birth facts: its class and tenant access with the explicit Erase and Export ceilings.
 -- A replacement takes its birth facts only from the certified base, with each stable assigned key renamed into the replacement Cell's realm and keeping exactly its rights.
 -- Each suffix object holds the committed batches of a contiguous keeper position range above the base, each with its logical version and system time.
@@ -260,7 +260,9 @@ entity PublicationReceipt {
 -- A replacement is born on an imported birth root on the Empty basis at position zero, which names its binding and a catalog of its own at the certified cut.
 -- Its stream is aligned at the certified cut, so every imported event keeps the version and system time the source committed it at.
 -- The imported catalog holds every row and version of the image at the cut in objects sealed under the replacement's own publication, and no source object is stored in the replacement Cell.
--- An image carrying applied closure effects is refused until those effects have a production format.
+-- A closure's effect is one family erase by unit: its admission time, in-flight bound, legal deadline and the digests of the units it closed, as canonical CBOR whose digest the closure link names; any other effect is refused.
+-- An imported birth root carries the family erases its image applied above the base, and the replacement holds them from birth: reads admit them under the family mask, a write of one of their units is refused, and the writer resolves each in its own history before it serves and before its first root of its own, whose own ledger then keeps the units closed.
+-- The base closure also holds every file a catalog publication of the suffix names, so the suffix folds over the shipped units alone wherever the cut falls relative to a pending flush or compaction.
 -- Collection keeps every object the imported catalog reaches while it is the replacement's current root, and erasure of the replacement reaches each of them.
 -- An exact retry of a replacement birth finds the same root and head; another import's root for the same replacement is refused.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.

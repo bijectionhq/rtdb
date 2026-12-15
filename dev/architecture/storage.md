@@ -209,7 +209,12 @@ It stages the base closure's plaintext in memory under the inherited lineage, so
 It opens the source's catalog from the base publication and applies the committed suffix at its own positions, checking each record's version and time against the image.
 It re-identifies the fold as the replacement's (`DbHead::imported_birth`): same lineage id, no fork edge, ancestors or caps, succeeding the source's loss.
 Then it projects every row and version at the cut into new files sealed under the replacement's own publication and genesis upload tag, through the filtered fork's projection (`Projection::files` with `Selection::Whole`) and `write_root`.
-An image carrying applied closure effects is refused: those effects have no production format yet.
+The base closure holds every file the suffix's catalog publications name besides the base root's, so the suffix fold reads a pending flush's files from the staged copy too.
+A closure's effect is a family erase by unit (`FamilyEraseEffect`, `rtdb-keys` `family_state.rs`, `rtdb/recovery/family-erase/v1`): the erase's admission time and recorded in-flight bound, its legal deadline and the digests of the units it closed, as the issuer's erase ledger entry records them; the closure link's issuer and position name it, as `Entry.resolves` names a family erase.
+`FamilyClosure` and `CertifiedImage::apply_closure` refuse any other effect bytes.
+The image's applied closures are not projected away: the imported root carries them, ordered by issuer and position, as `ImportedRoot::owed`, since no ledger of the partner domain records them.
+Opening the replacement from that root holds them in its `ErasureReader` (`owe_from_birth`, `BirthOwedErase`), merged into every refresh as erases another database of the chain issued, so reads admit them under the family mask and a write of a closed unit is refused from birth.
+The woken writer resolves each through the ordinary `FamilyResolution` before it serves (`hold_family_closure` no longer skips a database whose chain is itself alone while it owes one), and `require_family_resolved` refuses its first flush until it has; its own ledger's resolving entry then keeps the units closed under every later root.
 The root object goes first and joins the inherited family (`inherit_birth`); the parked `Cold` head is then created on it, and its first writer appends the `SucceedsLoss { lost: source, start: At(point) }` genesis (`GenesisAppend::Imported`) at position one, a forked birth that names no fork catalog.
 The committed birth digest is the digest of the birth root's bytes, which the head names, and an exact retry finds the same root and head.
 Replay opens an `Imported` birth with `roots::open_imported_birth` and continues at position one on the aligned stream.
