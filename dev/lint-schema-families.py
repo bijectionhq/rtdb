@@ -30,6 +30,25 @@ PROTO_PKG_RE = re.compile(r'^\s*package\s+([A-Za-z0-9_.]+)\s*;', re.M)
 PROTO_MSG_RE = re.compile(r'\bmessage\s+([A-Za-z_]\w*)\s*\{')
 
 
+def test_only_module(rs, src_dir):
+    """Recognize external Rust modules whose sole declaration is gated on test support."""
+    if rs == src_dir / "lib.rs":
+        return False
+    directory = rs.parent
+    parents = ([src_dir / "lib.rs"] if directory == src_dir else
+               [directory.with_suffix(".rs"), directory / "mod.rs"])
+    existing = [path for path in parents if path.is_file()]
+    if len(existing) != 1:
+        return False
+    parent = existing[0].read_text(encoding="utf-8")
+    declaration = rf'\bmod\s+{re.escape(rs.stem)}\s*;'
+    if len(re.findall(declaration, parent)) != 1:
+        return False
+    return bool(re.search(
+        r'(?m)^\s*#\[cfg\((?:test|any\(test,\s*feature\s*=\s*"test-support"\))\)\]\s*'
+        r'(?:#\[doc\(hidden\)\]\s*)?(?:pub(?:\(crate\))?\s+)?' + declaration, parent))
+
+
 def strip_cfg_test(source):
     """Strip `#[cfg(test)] mod ... { ... }` blocks and `#[cfg(test)]` trailing tails."""
     out = []
@@ -170,6 +189,8 @@ def check_repo(root):
             if rs.name == "tests.rs" or "tests" in rs.relative_to(src_dir).parts:
                 continue
             prod = strip_cfg_test(rs.read_text(encoding="utf-8"))
+            if IMPL_SCHEMA_RE.search(prod) and test_only_module(rs, src_dir):
+                continue
             for m in IMPL_SCHEMA_RE.finditer(prod):
                 ty = m.group(1)
                 body = extract_block(prod, m.end() - 1)
@@ -246,6 +267,17 @@ def selftest():
         (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
         assert check_repo(root) == [], f"clean fixture failed: {check_repo(root)}"
 
+        demo = root / "rust/crates/demo/src"
+        fixture = demo / "fixture.rs"
+        fixture.write_text(good_impl.replace("REC_ID", "SchemaId([1; 32])"), encoding="utf-8")
+        for guard in ('#[cfg(test)]', '#[cfg(any(test, feature = "test-support"))]'):
+            (demo / "lib.rs").write_text(good_impl + guard + "\n#[doc(hidden)]\npub mod fixture;\n", encoding="utf-8")
+            assert check_repo(root) == [], "test-only fixture counted as production"
+        for guard in ("", '#[cfg(feature = "storage")]', '#[cfg(test)]\nmod other;'):
+            (demo / "lib.rs").write_text(good_impl + guard + "\npub mod fixture;\n", encoding="utf-8")
+            assert any("hand-numbered" in e for e in check_repo(root)), "missed external production schema"
+        fixture.unlink()
+
         # Mutant 1: hand-numbered SchemaId literal
         (root / "rust/crates/demo/src/lib.rs").write_text(
             good_impl.replace("REC_ID", "SchemaId([1; 32])"), encoding="utf-8"
@@ -279,7 +311,7 @@ def selftest():
         (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
         (root / "rust/crates/format/src/lib.rs").write_text("pub const FORMAT_VERSION: u32 = 280;\n", encoding="utf-8")
         assert any("FORMAT_VERSION" in e for e in check_repo(root)), "missed reintroduced FORMAT_VERSION"
-    print("schema-families: selftest passed (5 mutants killed)")
+    print("schema-families: selftest passed (8 mutants killed)")
 
 
 def main():
