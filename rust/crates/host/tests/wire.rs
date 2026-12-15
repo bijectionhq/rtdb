@@ -3649,6 +3649,16 @@ async fn fixed_table_profile(config: ServerConfig, rounds: &str, writes: &str, c
         "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", rounds, "--writes", writes, "--samples", "24", "--clients",
     ];
     args.extend_from_slice(clients);
-    run_profile(&running, &args).await;
+    let start = rtdb_effects::system::wall().now().as_micros();
+    let elapsed = tokio::time::Instant::now();
+    tokio::select! {
+        () = run_profile(&running, &args) => {}
+        () = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                running.advance_keeper_clock(start + i64::try_from(elapsed.elapsed().as_micros()).unwrap());
+            }
+        } => unreachable!(),
+    }
     running.stop().await;
 }

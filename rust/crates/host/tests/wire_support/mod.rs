@@ -290,6 +290,10 @@ pub fn rows(frames: &[(u8, Vec<u8>)]) -> Vec<Vec<Option<Vec<u8>>>> {
 }
 
 impl Running {
+    pub fn advance_keeper_clock(&self, micros: i64) {
+        self.cell.set_keeper_interval(micros, micros + 1);
+    }
+
     pub async fn compact_once(&self) {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let writer = self.seat.maintenance();

@@ -183,9 +183,11 @@ The fixed-table fixture shares one adaptive append controller using the in-proce
 The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The test cell raises its per-database keeper quota from 64 MiB to cover the placed 256 MiB unpublished bound.
 The fixture seeds the keeper interval at startup wall time so that pgwire retry deadlines fall inside the retry window.
-The keeper witness and key lease clocks remain fixture-controlled.
+The fixture advances the keeper interval from wall time using monotonic elapsed time every 100 ms, independently of compaction.
+Otherwise, once the writer has run for 60 seconds, even a new batch can meet the oldest-batch age threshold immediately.
+The key lease clock remains fixture-controlled.
 
-Each run seeds one table once and appends disjoint integer keys over four rounds in one database.
+The two short profiles each seed one table once and append disjoint integer keys over four rounds in one database.
 Each concurrency case spreads 192 single-row autocommits across the clients and reports commits/s over the worker interval and p50, p95 and p99 latency in milliseconds.
 One client then makes 24 commits per batch size (1, 8 and 32 rows) and 24 single-row commits per read delay (0, 10 and 30 ms).
 These cases report insert p50 and p95 in milliseconds and rates based on time inside the insert calls.
@@ -307,3 +309,53 @@ The fourth-round 32-client p95 fell from 10,084 ms to 222.7 ms.
 A four-second stack sample during that round showed keeper WAL synchronization as a prominent wait.
 The runs shared a machine but background load varied.
 These numbers precede the adaptive controller in the fixture, sealed IID membership, reader-side confirmation, worker preparation, and the scheduling changes.
+
+=== Fixed-table qualification, 2026-12-15
+
+The measured production code was RTDB `1229e86552` with Logkeeper `9e92184d`.
+The four-worker loopback host ran on a shared 10-core macOS machine with Rust 1.100.0 and psycopg 3.3.10.
+The release build used `--features test-support`, LTO disabled and 16 codegen units.
+The first pair used a fixed keeper interval seeded at startup.
+The second pair advanced that interval every 100 ms while leaving the writer, quorum, WAL synchronization and compaction loop unchanged.
+Concurrent compilation varied during these sequential runs.
+The comparison identifies a fixture problem and does not measure a production speedup.
+
+The short runs both verified 9,600 rows with phase collection off.
+Each rate divides 768 commits by the sum of the four worker intervals for that client count, excluding setup, verification, batch and delay cases.
+
+[cols="1,1,1,1,1,1,1,1",options="header"]
+|===
+|Keeper clock |1 |2 |4 |8 |16 |32 |64 clients
+|Fixed |40.3 |37.6 |39.5 |35.4 |42.3 |36.3 |32.4
+|Advancing |36.0 |34.4 |31.9 |40.0 |49.3 |60.7 |99.1
+|===
+
+At 64 clients the advancing cases delivered 88.6, 80.9, 147.9 and 100.6 commits/s.
+Each client made only three commits in each of these cases.
+An earlier point-routing build reached 196.5 commits/s across the same four short cases with the original fixture.
+That historical result warrants a repeat with the same advancing clock and isolated host before attributing the difference to any writer change.
+
+Both sustained runs verified 9,248 rows with phase collection enabled.
+Across the eight concurrency cases the fixed clock recorded 1,056 finish-cut events and the advancing clock recorded two.
+The last eight-client case went from 11.7 to 42.1 commits/s and mean prefetch time fell from 121 ms to 0.65 ms.
+The advancing run took 177.89 seconds including the batch and delay cases.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Clients |Combined commits/s |Ascending p95 (ms) |Descending p95 (ms) |Writes/group |Groups/s
+|8 |40.5 |301 |272 |1.14 |35.7
+|16 |42.6 |540 |601 |1.37 |31.1
+|32 |46.5 |869 |1412 |1.68 |27.6
+|64 |72.6 |1933 |1511 |2.57 |28.3
+|===
+
+Rates use the combined worker time of the two 1,024-commit cases at each concurrency.
+At 64 clients the writer spent 57.6% of measured burst time staging and 34.8% waiting for quorum, with zero observed capacity wait.
+Mean physical sync time was 8.79 ms across keeper replicas.
+Every advancing concurrency case peaked at one outstanding group with 16 configured slots and recorded one sealed group per append-bearing physical sync and zero sync failures.
+More clients increased writes per group while groups per second fell.
+The next experiment should trace why staging the next group cannot overlap the first group's quorum wait, including how often deferred preparations block intake.
+Increasing the configured depth alone has no supporting evidence here.
+
+link:fixed-table-2026-12-15.csv[Per-case results] include the latency percentiles, mean sync and prefetch durations and completed cut counts.
+The short runs leave phase columns empty.
