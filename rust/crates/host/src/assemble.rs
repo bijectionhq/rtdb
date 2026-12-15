@@ -2,11 +2,14 @@
 //! and builds the log tier from the providers' keeper boundary. No caller chooses engine parts; [`Providers`] is the
 //! only variation between production and test.
 
+use std::sync::Arc;
+
 use rtdb_identity::PoolRole;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::HostDriver;
 use crate::handle::HostHandle;
+use crate::health::{HealthConfig, HealthDriver};
 use crate::providers::Providers;
 use crate::spec::{ProcessSpec, Role};
 
@@ -25,7 +28,24 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         }
         _ => {}
     }
-    let supervision = HostDriver::supervise();
+    let mut supervision = HostDriver::supervise();
+    if let Some(address) = spec.probe {
+        let network = match &providers {
+            Providers::Node(p) => &p.network,
+            Providers::Worker(p) => &p.network,
+            Providers::Ingress(p) => &p.network,
+            Providers::Control(p) => &p.network,
+            Providers::Follower(p) => &p.network,
+        };
+        let config = HealthConfig { address: address.into(), ..Default::default() };
+        let memory = match &spec.role {
+            Role::Node(s) => Arc::clone(&s.memory),
+            Role::Worker(s) => Arc::clone(&s.memory),
+            Role::Follower(s) => Arc::clone(&s.memory),
+            Role::Control(_) | Role::Ingress(_) => config.connection_budget(),
+        };
+        supervision.driver.probe = Some(HealthDriver::bind(config, network.as_ref(), memory, &supervision.driver.cancellation()).await?);
+    }
     match (spec.role, providers) {
         (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers, supervision).await,
         (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers, supervision).await,

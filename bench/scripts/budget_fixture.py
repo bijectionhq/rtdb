@@ -67,7 +67,6 @@ def server_configuration():
         "server: {host: 127.0.0.1, port: 35432}\n"
         "grpc: {host: 127.0.0.1, port: 33000}\n"
         f"authn: !SingleRootUser {{password: {BENCHMARK_PASSWORD}}}\n"
-        "healthz: {host: 127.0.0.1, port: 38080}\n"
         "defaultTz: UTC\n"
         "log: !Local {path: log}\n"
         "storage: !Local {path: storage}\n"

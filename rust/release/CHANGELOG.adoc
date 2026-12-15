@@ -18,7 +18,9 @@ This is a hard cutover with zero existing users and no compatibility switch.
 * A configured account without a database grant has no access to that database.
 * Client listeners refuse startup without authentication configured.
   Passwordless root requires the explicit `authn: !SingleRootUser {insecureLocal: true}` opt-in and loopback listeners.
-* The health listener defaults to localhost.
-  `/metrics` and `/system/*` require authentication and are served only over loopback.
+* The optional process probe listener returns HTTP 404 for `/metrics`.
+  Move the engine's `healthz` address to the process's `probe` field and configure a push exporter for metrics.
+* C ABI v5 removes `database_healthz_port`.
+  Read the process probe address from the ready receipt.
 * OIDC requires a nonempty configured audience and a matching UserInfo audience.
   Tokens require a finite positive lifetime and expire at the deadline.

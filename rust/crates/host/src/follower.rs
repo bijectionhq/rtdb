@@ -205,6 +205,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         _ => None,
     };
     let Supervision { mut driver, commands, lifecycle } = supervision;
+    driver.register_probe(&server)?;
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();

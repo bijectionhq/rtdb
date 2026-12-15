@@ -51,6 +51,9 @@ pub enum Process {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     /// Control's certificate under the deployment's trust anchors. The deployment's identity belongs to the node.
     pub control_identity: CertificateFiles,
     pub control: ControlProcess,
@@ -61,6 +64,9 @@ pub struct LocalProcess {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NodeProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     /// Where the node accepts verified peers.
     pub peer: SocketAddr,
     /// The address peers use when the peer listener binds on all interfaces.
@@ -152,6 +158,9 @@ pub struct LocalListener {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkerProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     /// The worker's peer listener: its pool's nodes dispatch jobs to it, and its zone reads its peer cache from it.
     pub peer: SocketAddr,
     #[serde(default)]
@@ -171,6 +180,9 @@ pub struct WorkerProcess {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FollowerProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     /// Where the follower accepts its pool's nodes' relayed reads.
     pub peer: SocketAddr,
     /// The address peers use when the peer listener binds on all interfaces.
@@ -201,6 +213,9 @@ pub struct FollowerProcess {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngressProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     /// The cell the edge routes into.
     pub cell: String,
     pub listen: SocketAddr,
@@ -221,6 +236,9 @@ pub struct IngressProcess {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ControlProcess {
+    /// Optional address for this process's public HTTP probes.
+    #[serde(default)]
+    pub probe: Option<SocketAddr>,
     pub listen: SocketAddr,
     #[serde(default)]
     pub home_account: Option<rtdb_domain::cell_account::AccountId>,
@@ -294,6 +312,17 @@ impl Config {
 
 impl Process {
     fn validate_network(&self, local: bool) -> Result<()> {
+        let probe = match self {
+            Self::Node(node) => node.probe,
+            Self::Worker(worker) => worker.probe,
+            Self::Follower(follower) => follower.probe,
+            Self::Ingress(ingress) => ingress.probe,
+            Self::Control(control) => control.probe,
+            Self::Local(process) => process.probe_address()?,
+        };
+        if let Some(address) = probe {
+            validate_listener(address, None, local)?;
+        }
         match self {
             Self::Node(node) => validate_listener(node.peer, node.advertise_host.as_deref(), local),
             Self::Worker(worker) => validate_listener(worker.peer, worker.advertise_host.as_deref(), local),
@@ -331,12 +360,21 @@ fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bo
 }
 
 impl LocalProcess {
+    fn probe_address(&self) -> Result<Option<SocketAddr>> {
+        if self.node.probe.is_some() || self.control.probe.is_some() {
+            return Err(invalid("A combined local process names its probe only at process.local.probe"));
+        }
+        Ok(self.probe)
+    }
+
     /// The Control and Node specs, in that order.
     pub fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)> {
         if !matches!(deployment, Deployment::Local(_)) {
             return Err(invalid("process.local requires deployment.local"));
         }
-        Ok((self.control.spec()?, self.node.spec(deployment, wall)?))
+        let mut node = self.node.spec(deployment, wall)?;
+        node.probe = self.probe_address()?;
+        Ok((self.control.spec()?, node))
     }
 }
 
@@ -401,7 +439,7 @@ impl NodeProcess {
             ..defaults
         };
         let peer = self.peer;
-        Ok(ProcessSpec { role: Role::Node(NodeSections {
+        Ok(ProcessSpec { probe: self.probe, role: Role::Node(NodeSections {
             configuration, allocation_limit_bytes, memory,
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes),
             scale: self.scale()?,
@@ -453,7 +491,7 @@ impl FollowerProcess {
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();
         let admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
-        Ok(ProcessSpec { role: Role::Follower(FollowerSections {
+        Ok(ProcessSpec { probe: self.probe, role: Role::Follower(FollowerSections {
             configuration, allocation_limit_bytes, memory,
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0),
             scale: self.scale()?,
@@ -486,6 +524,7 @@ impl WorkerProcess {
         let memory = configuration.execution_memory(self.memory_limit_bytes.unwrap_or(usize::MAX))?;
         let zone = self.zone.clone().unwrap_or_else(|| "local".to_owned());
         Ok(ProcessSpec {
+            probe: self.probe,
             role: Role::Worker(WorkerSections {
                 configuration,
                 memory,
@@ -519,6 +558,7 @@ impl IngressProcess {
     /// The edge's process spec.
     pub fn spec(&self) -> ProcessSpec {
         ProcessSpec {
+            probe: self.probe,
             role: Role::Ingress(IngressSections {
                 cell: Cell::new(&self.cell),
                 listen: self.listen,
@@ -544,6 +584,7 @@ impl ControlProcess {
             return Err(invalid("The control legalErasureBound must be positive"));
         }
         Ok(ProcessSpec {
+            probe: self.probe,
             role: Role::Control(ControlSections {
                 listen: self.listen,
                 advertise_host: self.advertise_host.clone(),

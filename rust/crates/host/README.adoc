@@ -1,20 +1,16 @@
 = Server composition source
 
 Assembles placed applications, listeners, backend providers and process lifetimes.
-`HealthDriver` owns the health HTTP listener and a bounded set of joined connection tasks.
-`HealthHandle` is a passive shutdown capability and retains the resolved address.
-Each connection selects HTTP progress or cancellation, requests graceful shutdown, and closes after its drain deadline.
-The listener stops accepting before joining every connection.
-`HealthApplication` and the Prometheus renderer are passive components.
+Each process can bind one optional `probe` socket through `ProcessSpec`.
+The engine rejects the retired `healthz` key.
+`HostDriver` starts the bound `HealthDriver` when the role serves, announces its address and requests shutdown through `HealthHandle` at drain.
+The listener stops accepting before joining its bounded set of connections.
+The passive `HealthApplication` handles only `GET /healthz/started`, `GET /healthz/alive` and `GET /healthz/ready`.
+The responses depend only on listener lifecycle and remain independent of attachment failures.
+Every bind returns HTTP 404 for `/metrics`.
+Configured exporters push metrics from the shared registry.
 
-The `healthz` listener defaults to `127.0.0.1`, including when the host is omitted or null.
-`GET /healthz/started`, `GET /healthz/alive`, and `GET /healthz/ready` serve fixed public probe responses.
-A failed primary attachment makes liveness return HTTP 503 with a fixed body.
-An explicit non-loopback bind serves public probes only.
-On the loopback bind, `GET /metrics` and `/system/` requests use the client listeners' configured Password or Client Credentials login with the accepted peer address.
-Each request supplies fresh credentials through HTTP Basic for Password or `Authorization: Client <base64(client-id:client-secret)>` for Client Credentials.
-Prometheus exports a database-labelled series only when the caller has an unrestricted-label Read grant and the current attachment admits the caller.
-Series with an empty or absent database label require Control on the system database.
+Until stage 5, a loopback peer of a loopback-bound node or follower can also reach the authenticated finish-block handler.
 `POST /system/finish-block?db=<name>` requires Control and tenant access for the single named attachment.
 The raw `db` value must match the database name.
 Missing, empty, or duplicate `db` parameters return HTTP 400.
@@ -22,21 +18,17 @@ Absent and forbidden databases receive the same HTTP 404 response.
 The password-authenticated single-root account has Control.
 For a UserList or OpenIdConnect account, set `control: true` together with `labels: {all: true}` on its database grant.
 Control is independent of the grant's data `access` and defaults to denied.
-The Prometheus renderer exports counters, gauges and timer observations from the same metric provider used by SQL catalogs.
-Rendered byte slices keep their memory reservation alive.
-Each family is written once under Micrometer's `# HELP` and `# TYPE` lines, with a timer or distribution summary's maximum as its own `_max` gauge family.
 
-`ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, the pgwire service, the gRPC services and the health listener.
+The serving engine constructs the node, authenticator, shared metrics registry, pgwire service and gRPC services.
+It binds no sockets.
+The client front, peer relay, cell ingress and a local deployment's loopback listener hand the services their connections.
 The edge binds `process.ingress.listen` once for both direct TLS pgwire and HTTP/2.
 A `postgresql` ClientHello reaches a member of its SNI pool unchanged.
 An `h2` ClientHello terminates at the edge under the ingress wildcard, and each RPC names its certificate-authorized target.
-The engine binds no client socket: the client front, the peer relay, the cell ingress and a local deployment's loopback listener hand the pgwire and gRPC services their connections.
 The gRPC services (`rtdb-grpc::server`) are `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null.
 `pgwire: {maxConnections}` bounds the pgwire service's connections and `paging: {pageTokenTtl}` bounds every gRPC service's continuation tokens.
-Every bind completes before a driver starts.
-Ordinary listener-setup failures close the unstarted node and drain its resource region.
-Inspection-only callers use `ServerDriver::close_without_run` to release bound listeners and drain resources without starting database workers.
-The active server owner requests listener shutdown and joins their connection work before stopping and joining the node.
+Inspection-only callers use `ServerDriver::close_without_run` to drain resources without starting database workers.
+The server owner shuts down the connection services before stopping and joining the node.
 Configured tracing starts a bounded OTLP HTTP exporter under the server owner.
 OTLP uses the process network and an Infrastructure grant for the configured collector origin.
 Supply the pinned HTTPS PEM bundle in `tracer.caCertificate`.

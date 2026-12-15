@@ -21,21 +21,19 @@ authn: !ManagedWorkloadOidc
 
 #[test]
 fn a_configuration_without_authn_disables_login_without_a_password_and_takes_rtdb_password() {
-    let yaml = "healthz: {port: 8080}";
+    let yaml = "{}";
     let config = NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.auth, AuthConfig::Disabled));
     let config = NodeConfiguration::from_yaml_with_environment(yaml, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::SingleRootUser { password } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
-    let health = config.health.unwrap();
-    assert_eq!((health.host.as_str(), health.port), ("127.0.0.1", 8080));
 }
 
 #[test]
-fn health_defaults_to_loopback_for_omitted_and_null_hosts() {
-    for health in ["{port: 8080}", "{host: null, port: 8080}"] {
-        let settings = decode(&format!("healthz: {health}")).unwrap().health.unwrap();
-        assert_eq!(settings.host, "127.0.0.1");
+fn engine_refuses_probe_and_retired_healthz_even_when_null() {
+    for yaml in ["healthz: {port: 8080}", "healthz: null", "probe: '[::1]:8080'", "probe: null"] {
+        assert!(decode(yaml).is_err(), "{yaml}");
+        assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
     }
 }
 
@@ -186,9 +184,9 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
-    let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT", &environment, false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(config.health.as_ref().unwrap().port, 8081);
+    let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "CONNECTIONS" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
+    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\npgwire:\n  maxConnections: !Env CONNECTIONS", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(config.pgwire.as_ref().unwrap().connections, 8081);
     assert_eq!(config.indexer.skip_transactions.iter().map(|position| position.0).collect::<Vec<_>>(), vec![2, 9]);
     assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
     assert!(!format!("{config:?}").contains("secret"));
@@ -364,7 +362,7 @@ fn startup_rejects_postgres_remote_configuration() {
 
 #[test]
 fn ingest_configuration_serves_no_listener_and_names_no_database_media() {
-    let config = NodeConfiguration::from_yaml_with_environment("healthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment("{}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
     assert!(config.pgwire.is_none());
     assert!(config.grpc.is_none());
     for yaml in ["databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}", "log: !Local {path: /log}", "storage: !Local {path: /objects}"] {
@@ -476,15 +474,6 @@ fn search_settings_reject_removed_write_format_key() {
     assert_eq!(decode("search: {threads: 2}").unwrap().search.threads, 2);
     assert!(decode("search: {writeFormat: 13}").is_err());
     assert!(decode("search: {writeFormat: 16}").is_err());
-}
-
-#[test]
-fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
-    for (yaml, port) in [("healthz: {port: 99999}", 99999), ("healthz: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
-        let error = decode(yaml).unwrap_err();
-        assert_eq!((error.code.name, error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
-    }
-    assert!(decode("healthz: {port: -1}").is_ok());
 }
 
 #[test]

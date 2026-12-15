@@ -11,12 +11,12 @@ class BudgetBenchmarkTest(unittest.TestCase):
     def test_effective_query_limits_match_inside_the_same_total_budget(self):
         self.assertEqual(ENGINE_BYTES, 536_870_912)
         self.assertEqual(ENGINE_BYTES, QUERY_BYTES + NATIVE_CACHE_BYTES)
-        native = (f'rtdb_allocator_memory_limit_bytes{{allocator="query",database=""}} {QUERY_BYTES}\n'
-                  f'rtdb_allocator_memory_limit_bytes{{allocator="memory-cache",database=""}} {NATIVE_CACHE_BYTES}\n'
-                  'rtdb_allocator_memory_limit_bytes{allocator="buffer-pool",database="rtdb"} 123\n')
-        self.assertEqual(parse_allocator_limits("candidate", native), expected_limits("candidate"))
+        native = [({"allocator": "query", "database": ""}, QUERY_BYTES),
+                  ({"allocator": "memory-cache", "database": ""}, NATIVE_CACHE_BYTES),
+                  ({"allocator": "buffer-pool", "database": "rtdb"}, 123)]
+        self.assertEqual(parse_allocator_limits(native), expected_limits("candidate"))
         with self.assertRaisesRegex(ValueError, "multiple allocator limit metrics"):
-            parse_allocator_limits("candidate", native + native)
+            parse_allocator_limits(native + native)
 
     def test_both_window_scales_and_all_pressure_inputs_keep_expected_cardinalities(self):
         self.assertEqual([(scale, [case["id"] for case in cases]) for scale, cases in COHORTS],

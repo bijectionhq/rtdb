@@ -4,7 +4,7 @@
       "paths": ["rust/crates/host/src/health.rs"],
       "require": {
         "the bound listener passes only its shutdown signal to public probes": "let cancellation = parent\\.child_token\\(\\);\\s*let health = Arc::new\\(HealthApplication \\{ checks: HealthChecks::new\\(cancellation\\.clone\\(\\)\\) \\}\\);",
-        "the three public routes delegate to the process probe source": "\"/healthz/started\" => self\\.checks\\.started\\(\\),\\s*\"/healthz/alive\" => self\\.checks\\.alive\\(\\),\\s*\"/healthz/ready\" => self\\.checks\\.ready\\(\\),"
+        "the three public routes delegate to the process probe source": "enum Probe \\{\\s*Started,\\s*Alive,\\s*Ready,\\s*\\}[\\s\\S]*?let probe = match request\\.uri\\(\\)\\.path\\(\\) \\{\\s*\"/healthz/started\" => Probe::Started,\\s*\"/healthz/alive\" => Probe::Alive,\\s*\"/healthz/ready\" => Probe::Ready,\\s*_ => return Ok\\(text\\(404, \"Not found\"\\)\\),\\s*\\};[\\s\\S]*?match probe \\{\\s*Probe::Started => self\\.checks\\.started\\(\\),\\s*Probe::Alive => self\\.checks\\.alive\\(\\),\\s*Probe::Ready => self\\.checks\\.ready\\(\\),\\s*\\}"
       }
     },
     {

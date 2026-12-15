@@ -297,10 +297,11 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/health/admin.rs"
+        "rust/crates/host/src/health.rs",
+        "rust/crates/host/src/health/*.rs"
       ],
-      "require": {
-        "Prometheus includes node series only with Control on the system database": "principal\\.revalidate\\(self\\.node\\.now\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s+may_read_node_metrics\\s*=\\s*principal\\.authorize_control\\(self\\.node\\.system_database\\(\\)\\)\\.is_ok\\(\\);[\\s\\S]*?rows\\.rows\\(\\)\\.iter\\(\\)\\.filter\\(\\|row\\|\\s*\\{\\s*let\\s+Some\\(name\\)\\s*=\\s*row\\.database_tag\\(\\)\\s+else\\s*\\{\\s*return\\s+may_read_node_metrics;\\s*\\};"
+      "forbid": {
+        "probe HTTP has no metrics route or telemetry reader": "/metrics|CatalogMetrics|\\.sample\\(\\)|prometheus::"
       }
     },
     {

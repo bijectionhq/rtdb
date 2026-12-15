@@ -20,7 +20,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import uuid
 
 import psycopg
@@ -128,9 +127,9 @@ def epoch_micros(timestamp):
 @contextlib.contextmanager
 def cell(binary, data, logs):
     ports = set()
-    while len(ports) < 9:
+    while len(ports) < 8:
         ports.add(free_port())
-    directory, pg, flight_port, node_pg, node_flight, health, *logs = sorted(ports)
+    directory, pg, flight_port, node_pg, node_flight, *log_ports = sorted(ports)
 
     def address(port):
         return f"127.0.0.1:{port}"
@@ -147,9 +146,6 @@ def cell(binary, data, logs):
 server:
   port: {node_pg}
   numThreads: 4
-healthz:
-  host: 127.0.0.1
-  port: {health}
 flightSql:
   port: {node_flight}
   ownedNativeActions: true
@@ -169,7 +165,7 @@ flightSql:
             return process.pid
 
         start("directory", directory, "directory", *state, "--listen", address(directory))
-        for index, port in enumerate(logs):
+        for index, port in enumerate(log_ports):
             start(f"log-{index}", port, "logkeeper", *remote, "--listen", address(port),
                   "--data", data / f"log-{index}", "--zone", f"zone-{index}")
         writer = start("writer", node_flight, "node", *remote, "--config", config, "--zone", "writer",
@@ -180,7 +176,7 @@ flightSql:
         with (logs / "install.json").open("w") as output:
             subprocess.run([binary, "install", *remote, "--id", str(INSTALLATION), "--name", NAME,
                             "--org", "benchmark", "--replicas", "3"], stdout=output, check=True, timeout=30)
-        yield pg, flight_port, health, writer
+        yield pg, flight_port, writer
 
 
 def prepare(pg, port, workload):
@@ -243,7 +239,7 @@ def verify_hosted_receipts(port, results):
         raise AssertionError(f"{len(expected)} hosted receipts are missing")
 
 
-def measure(args, count, logs, pg, port, health, writer):
+def measure(args, count, logs, pg, port, writer):
     name, commit = prepare(pg, port, args.workload)
     shared, authorization = None, None
     if args.shared_session:
@@ -303,8 +299,6 @@ def measure(args, count, logs, pg, port, health, writer):
         if args.sample_seconds and process.wait() != 0:
             raise RuntimeError("Sampling the writer failed")
 
-    with urllib.request.urlopen(f"http://127.0.0.1:{health}/metrics", timeout=10) as metrics:
-        (logs / "writer.prom").write_bytes(metrics.read())
     keys = [key for batch, _, _ in results for key in batch]
     receipts = sorted(receipt for _, batch, _ in results for receipt in batch)
     if any(a[0] >= b[0] or a[1] >= b[1] for a, b in zip(receipts, receipts[1:])):

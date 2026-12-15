@@ -105,6 +105,13 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("oidc-active-proof", law, original, (mutant,))
 
+    def test_probe_cannot_scrape(self):
+        self.check_forbidden_replacements(
+            "authz-deny-by-default", "probe HTTP has no metrics route or telemetry reader",
+            '"/healthz/ready" => Probe::Ready,',
+            ('"/metrics" => Probe::Ready,', '"/healthz/ready" => self.metrics.sample().await,'),
+        )
+
     def test_authz_diagnostic_disclosure_mutants(self):
         for law, original, mutants in (
             ("only a nonempty database tag identifies a database series",
@@ -115,13 +122,6 @@ class TrustShellTests(ShellCase):
              "if metric.database_tag().is_some_and(|name| name != context.catalog.default_database.as_str()) {",
              ("if kind == SystemRelationId::MetricsGauges && metric.database_tag().is_some_and(|name| name != context.catalog.default_database.as_str()) {",
               "if false {")),
-            ("Prometheus includes node series only with Control on the system database",
-             "return may_read_node_metrics;",
-             ("return true;",)),
-            ("Prometheus includes node series only with Control on the system database",
-             "principal.authorize_control(self.node.system_database()).is_ok()",
-             ("principal.authorize_scoped(self.node.system_database(), Right::Read).is_ok()",
-              'principal.authorize_control("tenant").is_ok()')),
             ("the node role roster is refused at both catalog binding entries",
              "!matches!(id, SystemRelationId::PgUser | SystemRelationId::PgRoles)",
              ("!matches!(id, SystemRelationId::PgRoles)", "true")),

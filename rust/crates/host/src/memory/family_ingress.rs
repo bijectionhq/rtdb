@@ -10,7 +10,7 @@ use crate::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, R
 
 pub(super) fn minimal_configuration() -> crate::config::NodeConfiguration {
     let mut configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "healthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+        "compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
         &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap();
     configuration.grpc = None;
@@ -21,7 +21,7 @@ pub(super) fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> Process
     let configuration = minimal_configuration();
     let allocation_limit_bytes = 512 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
-    ProcessSpec { role: Role::Node(NodeSections {
+    ProcessSpec { probe: None, role: Role::Node(NodeSections {
         configuration, allocation_limit_bytes, memory,
         limits: media.limits(),
         scale: rtdb_log::keeper::Scale::default(),
@@ -104,7 +104,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
 
     let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
-    let control = ProcessSpec { role: Role::Control(ControlSections {
+    let control = ProcessSpec { probe: None, role: Role::Control(ControlSections {
         listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
         assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())), genesis_databases: Vec::new(),
         legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
@@ -140,7 +140,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let cert = params.signed_by(&key, &issuer).unwrap();
     let clients = ClientPoolTrust::new(CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), std::slice::from_ref(ca.der())).unwrap();
     let providers = media.ingress_providers(clients).await.unwrap();
-    let ingress = ProcessSpec { role: Role::Ingress(IngressSections {
+    let ingress = ProcessSpec { probe: None, role: Role::Ingress(IngressSections {
         cell: Cell::new(MEMORY_CELL), listen: "127.0.0.1:0".parse().unwrap(),
         options: rtdb_cell::edge::ingress::IngressOptions::default(),
     }) };

@@ -1,5 +1,5 @@
-#ifndef RTDB_ABI_V4_H
-#define RTDB_ABI_V4_H
+#ifndef RTDB_ABI_V5_H
+#define RTDB_ABI_V5_H
 #include <stddef.h>
 #include <stdint.h>
 
@@ -48,7 +48,7 @@ struct ArrowArray {
 };
 #endif
 
-/* Complete function table for ABI major 3.
+/* Complete function table for ABI major 5.
  * Every function pointer is non-null; any incompatible change publishes a new major.
  * Calls are blocking and return 0 on success, 1 on failure with an owned error handle.
  * Errors decode as rtdb.error.v1.Error protobuf bytes via error_bytes (no SQLSTATE, no Transit).
@@ -87,7 +87,6 @@ typedef struct RtdbAbi {
     int32_t (*database_pgwire_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_pgwire_client_host)(RtdbHandle database, uint8_t *out, size_t capacity, size_t *length, RtdbHandle *error);
     int32_t (*database_flight_sql_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
-    int32_t (*database_healthz_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_catalog_status)(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
 
     int32_t (*database_auth_method)(
@@ -165,8 +164,8 @@ typedef struct RtdbAbi {
     int32_t (*cursor_consumer_error)(RtdbHandle cursor, RtdbHandle *error);
 } RtdbAbi;
 
-/* Single exported symbol returning the immutable ABI v3 function table. */
-const RtdbAbi *rtdb_abi_v4(void);
+/* Single exported symbol returning the immutable ABI v5 function table. */
+const RtdbAbi *rtdb_abi_v5(void);
 
 #ifdef __cplusplus
 }

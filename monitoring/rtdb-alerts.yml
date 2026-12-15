@@ -1,11 +1,10 @@
 groups:
   - name: rtdb-node
     rules:
-      - alert: RtdbScrapeDown
-        expr: up{job="rtdb"} == 0
-        for: 2m
+      - alert: RtdbMetricsMissing
+        expr: absent_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb"}[5m])
         annotations:
-          summary: Prometheus cannot scrape the RTDB health listener's /metrics
+          summary: No RTDB memory budget samples arrived in the last five minutes
       - alert: RtdbMemoryBudgetNearLimit
         expr: rtdb_allocator_root_memory_allocated_bytes{job="rtdb"} / rtdb_allocator_root_memory_limit_bytes{job="rtdb"} > 0.9
         for: 10m

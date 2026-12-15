@@ -18,6 +18,8 @@ mod tests;
 /// The addresses a serving process is reached at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Addresses {
+    /// The process probe endpoint, when configured.
+    pub probe: Option<rtdb_net::NetAddress>,
     /// Where verified peers reach a node or control process.
     pub peer: Option<rtdb_net::NetAddress>,
     /// Where the node's client front terminates client TLS: pgwire under ALPN `postgresql`, when the node serves it,
@@ -99,6 +101,7 @@ pub(crate) enum Command {
 
 /// Active Object: one process's supervisor. Run once; it writes [`HostLifecycle`] and nothing else does.
 pub struct HostDriver {
+    pub(crate) probe: Option<(crate::health::HealthHandle, crate::health::HealthDriver)>,
     status: watch::Sender<HostStatus>,
     commands: mpsc::UnboundedReceiver<Command>,
     components: JoinSet<Result<()>>,
@@ -127,7 +130,7 @@ impl HostDriver {
         let (status, lifecycle) = watch::channel(HostStatus::Starting);
         let (commands, receiver) = mpsc::unbounded_channel();
         let driver = Self {
-            status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), ready: Box::pin(std::future::pending()),
+            probe: None, status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), ready: Box::pin(std::future::pending()),
             drain: None, drain_within: Duration::ZERO, stop: None, after_stop: None, held: Vec::new(),
         };
         Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
@@ -136,6 +139,16 @@ impl HostDriver {
     /// What the process waits on before it serves: its listeners bound and, for a node, its member record published.
     pub(crate) fn ready_with(&mut self, ready: BoxFuture<'static, Result<Addresses>>) {
         self.ready = ready;
+    }
+
+    /// The serving roles publish probe accept totals through their process registry.
+    pub(crate) fn register_probe(&mut self, server: &crate::ServerHandle) -> Result<()> {
+        if let Some((_, probe)) = &mut self.probe {
+            probe.attach_finish_block(server.node().clone(), std::sync::Arc::clone(server.authenticator()));
+            let registration = server.metric_registry().register_accept("probe", std::sync::Arc::clone(probe.accept_metrics()))?;
+            self.hold(registration);
+        }
+        Ok(())
     }
 
     /// Stops the process when `exit` is cancelled: the process's own request to exit.
@@ -182,11 +195,17 @@ impl HostDriver {
     /// Runs the process to its end. `Err` when it failed to start or a component failed.
     pub async fn run(mut self) -> Result<()> {
         let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
+        let mut probe = None;
         let mut serving = false;
         let exit = loop {
             tokio::select! {
                 addresses = &mut ready, if !serving => match addresses {
-                    Ok(addresses) => {
+                    Ok(mut addresses) => {
+                        if let Some((handle, listener)) = self.probe.take() {
+                            addresses.probe = Some(handle.address().clone());
+                            self.spawn(listener.run());
+                            probe = Some(handle);
+                        }
                         serving = true;
                         self.status.send_replace(HostStatus::Serving(addresses));
                     }
@@ -194,6 +213,7 @@ impl HostDriver {
                 },
                 Some(command) = self.commands.recv() => break match command {
                     Command::Shutdown => {
+                        if let Some(listener) = probe { listener.shutdown(); }
                         self.status.send_replace(HostStatus::Draining);
                         if let Some(drain) = self.drain.take() {
                             let _ = tokio::time::timeout(self.drain_within, drain).await;

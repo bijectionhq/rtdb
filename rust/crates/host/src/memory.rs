@@ -104,6 +104,7 @@ impl MemoryMedia {
     /// Settings for the Control process that commissions databases in an ephemeral cell.
     pub fn embedded_control_spec(&self) -> ProcessSpec {
         ProcessSpec {
+            probe: None,
             role: Role::Control(ControlSections {
                 listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
                 advertise_host: None,
@@ -120,7 +121,7 @@ impl MemoryMedia {
         &self, cache_dir: &Path, allocation_limit_bytes: usize, now: SystemTime,
     ) -> Result<ProcessSpec> {
         let mut configuration = crate::config::NodeConfiguration::from_engine(
-            crate::config::yaml::parse_yaml("healthz: null\ncompactor: {threads: 0}")?,
+            crate::config::yaml::parse_yaml("compactor: {threads: 0}")?,
             now,
         )?;
         // The embedding reaches its node in-process, so the node runs no client service and binds no client front.
@@ -130,6 +131,7 @@ impl MemoryMedia {
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         Ok(ProcessSpec {
+            probe: None,
             role: Role::Node(NodeSections {
                 configuration,
                 allocation_limit_bytes,

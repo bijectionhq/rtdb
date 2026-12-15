@@ -123,15 +123,18 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         Process::Node(_) => |addresses| node_ready_payload(addresses, None),
         Process::Control(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
+            "probe": addresses.probe.as_ref().map(ToString::to_string),
             "control": addresses.peer.as_ref().map(ToString::to_string),
         }),
         Process::Follower(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
+            "probe": addresses.probe.as_ref().map(ToString::to_string),
             "peer": addresses.peer.as_ref().map(ToString::to_string),
             "node": addresses.node,
         }),
         Process::Worker(_) | Process::Ingress(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
+            "probe": addresses.probe.as_ref().map(ToString::to_string),
             "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     };
@@ -227,6 +230,7 @@ fn install_process_logging(config: &Config) -> Result<()> {
 fn node_ready_payload(addresses: &Addresses, control: Option<&rtdb_net::NetAddress>) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "format": LOCAL_PROCESS_PROTOCOL,
+        "probe": addresses.probe.as_ref().map(ToString::to_string),
         "peer": addresses.peer.as_ref().map(ToString::to_string),
         "node": addresses.node,
         "client": addresses.client.as_ref().map(ToString::to_string),
@@ -351,6 +355,7 @@ mod tests {
         let control = endpoint("[::1]:3005");
         let mut addresses = Addresses {
             peer: Some(endpoint("[::1]:3001")),
+            probe: Some(endpoint("[::1]:8081")),
             node: Some("node-id".into()),
             client: Some(endpoint("[::1]:6432")),
             local_grpc: Some(endpoint("[::1]:50051")),
@@ -358,15 +363,17 @@ mod tests {
         };
         let receipt = node_ready_payload(&addresses, Some(&control));
         assert_eq!(receipt, serde_json::json!({
-            "format": 2, "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
+            "format": 2, "probe": "[::1]:8081", "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
             "client": "[::1]:6432", "localPgwire": null, "localGrpc": "[::1]:50051",
         }));
 
         addresses.local_pgwire = Some(endpoint("[::1]:5432"));
         addresses.local_grpc = None;
+        addresses.probe = None;
         let receipt = node_ready_payload(&addresses, None);
         assert!(receipt.get("control").is_none());
         assert_eq!(receipt["localPgwire"], "[::1]:5432");
         assert!(receipt["localGrpc"].is_null());
+        assert_eq!(receipt.get("probe"), Some(&serde_json::Value::Null));
     }
 }

@@ -7,8 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_database::attached::LocalCatalog;
 use super::{Database, database::DatabaseFactory};
 
-/// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them; Prometheus shows it
-/// as `rtdb_sql_interactive_conflict_total`.
+/// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them.
 pub(crate) const INTERACTIVE_CONFLICTS: &str = "rtdb.sql.interactive.conflict";
 
 pub(crate) struct NodeMetrics {

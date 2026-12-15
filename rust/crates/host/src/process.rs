@@ -776,6 +776,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
+    driver.register_probe(&server)?;
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();
@@ -832,7 +833,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
             local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
             local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
-            listen: None, node: Some(agent.node_id().to_owned()),
+            node: Some(agent.node_id().to_owned()), ..Addresses::default()
         };
         let monotonic = Arc::clone(effects.monotonic());
         let require_summary = settings.pool_class.is_some();

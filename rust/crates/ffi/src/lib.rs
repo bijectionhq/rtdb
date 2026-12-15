@@ -1,4 +1,4 @@
-//! Versioned blocking C ABI (`rtdb_abi_v4()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//! Versioned blocking C ABI (`rtdb_abi_v5()`); ownership and thread-safety requirements are in `include/rtdb.h`.
 #![recursion_limit = "256"]
 mod arrow;
 mod auth;
@@ -54,7 +54,7 @@ impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
     }
 }
 
-/// Complete, mandatory function table for ABI major 3 (Pass N §3.5, I12-21).
+/// Complete, mandatory function table for ABI major 5 (Pass N §3.5, I12-21).
 /// Every entry is a non-null `extern "C"` function pointer; any change is a new major.
 #[repr(C)]
 pub struct RtdbAbi {
@@ -81,7 +81,6 @@ pub struct RtdbAbi {
     pub database_pgwire_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_pgwire_client_host: unsafe extern "C" fn(database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64) -> i32,
     pub database_flight_sql_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
-    pub database_healthz_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_catalog_status: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
     pub database_auth_method: unsafe extern "C" fn(
         database: u64,
@@ -166,8 +165,8 @@ pub struct RtdbAbi {
     pub cursor_consumer_error: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
 }
 
-static ABI_V4: RtdbAbi = RtdbAbi {
-    major: 4,
+static ABI_V5: RtdbAbi = RtdbAbi {
+    major: 5,
     size: std::mem::size_of::<RtdbAbi>(),
     database_attach,
     database_attach_scoped,
@@ -176,7 +175,6 @@ static ABI_V4: RtdbAbi = RtdbAbi {
     database_pgwire_port,
     database_pgwire_client_host,
     database_flight_sql_port,
-    database_healthz_port,
     database_catalog_status,
     database_auth_method,
     database_authenticate: auth::database_authenticate,
@@ -214,10 +212,10 @@ static ABI_V4: RtdbAbi = RtdbAbi {
     cursor_consumer_error,
 };
 
-/// Single exported C ABI entry point returning the complete ABI v4 function table.
+/// Single exported C ABI entry point returning the complete ABI v5 function table.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v4() -> *const RtdbAbi {
-    &ABI_V4
+pub extern "C" fn rtdb_abi_v5() -> *const RtdbAbi {
+    &ABI_V5
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -943,17 +941,6 @@ unsafe fn write_client_host(
     }
     *length = host.len();
     Ok(())
-}
-
-unsafe extern "C" fn database_healthz_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            *output(out)? = database.0.server.addresses().health.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
-            Ok(())
-        })
-    }
 }
 
 unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error: *mut u64) -> i32 {

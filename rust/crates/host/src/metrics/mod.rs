@@ -2,6 +2,8 @@
 
 pub(crate) mod histogram;
 mod accept;
+mod key_home;
+pub(crate) use key_home::register_key_home;
 mod incidents;
 mod meter;
 pub(crate) mod trace;

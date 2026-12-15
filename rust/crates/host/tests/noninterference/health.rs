@@ -1,14 +1,9 @@
-use std::{
-    num::NonZeroUsize,
-    sync::{Arc, atomic::{AtomicUsize, Ordering}},
-};
-
 use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentReads, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::AttachmentHealth;
 use rtdb_host::health::{HealthConfig, HealthDriver};
-use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
+use std::num::NonZeroUsize;
 use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout};
 use rtdb_tx::transact::{Cell, GuardedWrite, Row, RowEffect};
 use rtdb_value::id::{EntityId, TableRef};
@@ -17,25 +12,15 @@ use rtdb_value::value::Value;
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
-#[derive(Default)]
-struct CountedHealthMetrics(AtomicUsize);
-
-impl CatalogMetrics for CountedHealthMetrics {
-    fn metrics(&self) -> rtdb_value::error::Result<CatalogRows<CatalogMetric>> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(CatalogRows::new(Vec::new(), Arc::new(())))
-    }
-}
-
 #[tokio::test]
 async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() {
     let running = Running::start(Some(PASSWORD), Default::default()).await;
     let auth = Authenticator::open(auth_config(), running.node.memory().clone(), running.node.monotonic(), None)
         .await.unwrap();
     let network = Arc::new(rtdb_net::TcpNetwork::new(running.node.monotonic()));
-    let metrics = Arc::new(CountedHealthMetrics::default());
-    let (listener, driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
-        running.node.clone(), metrics.clone(), auth, running.node.cancellation()).await.unwrap();
+    let (listener, mut driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
+        running.node.memory().clone(), running.node.cancellation()).await.unwrap();
+    driver.attach_finish_block(running.node.clone(), auth);
     let task = tokio::spawn(driver.run());
     let base = format!("http://{}", listener.address());
     let endpoint = InfrastructureEndpoint::new(&base, None).unwrap();
@@ -46,9 +31,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     assert!(running.node.catalog().database(MAIN).is_err());
     let absent = probe(&client, &base).await;
     assert_eq!(healthy, absent);
-    assert_eq!(metrics.0.load(Ordering::Relaxed), 0);
     let operator_absent = operator_observations(&client, &base).await;
-    assert_eq!(metrics.0.load(Ordering::Relaxed), 1);
 
     let database = uuid::Uuid::from_u128(481);
     let logs = running.cell.logs();
@@ -92,9 +75,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     assert!(matches!(serving.placed().health().status(), AttachmentHealth::Failed(_)));
     let failed = probe(&client, &base).await;
     assert_eq!(failed, absent);
-    assert_eq!(metrics.0.load(Ordering::Relaxed), 1);
     assert_eq!(operator_observations(&client, &base).await, operator_absent);
-    assert_eq!(metrics.0.load(Ordering::Relaxed), 2);
     assert_eq!(failed.iter().map(|(status, _, body)| (status.as_u16(), body.as_str())).collect::<Vec<_>>(),
         [(200, "Started."), (200, "Alive."), (200, "Ready.")]);
 
@@ -108,7 +89,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
 async fn operator_observations(client: &HttpClient<Infrastructure>, base: &str) -> Vec<(http::StatusCode, String)> {
     let credential = STANDARD.encode(format!("{READER}:{PASSWORD}"));
     let mut replies = Vec::new();
-    for (method, path, expected) in [(http::Method::GET, "metrics", http::StatusCode::OK),
+    for (method, path, expected) in [(http::Method::GET, "metrics", http::StatusCode::NOT_FOUND),
         (http::Method::POST, "system/finish-block?db=rtdb", http::StatusCode::NOT_FOUND)] {
         let request = http::Request::builder().method(method).uri(format!("{base}/{path}"))
             .header(http::header::AUTHORIZATION, format!("Basic {credential}"))

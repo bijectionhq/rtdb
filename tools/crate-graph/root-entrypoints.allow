@@ -111,7 +111,7 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-owned cases for this acceptance tier.
 
 # rtdb-ffi
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v4	Exports the single versioned RTDB C ABI function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v5	Exports the single versioned RTDB C ABI function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI v2 function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
@@ -163,7 +163,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	struct DiskCacheSettings	Parses or 
 rtdb-host	rust/crates/host/src/config/mod.rs	struct FlightSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct GarbageSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct GrpcSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	struct HealthSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct IndexerSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct KeyVaultSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct MemoryCacheSettings	Parses or carries typed host startup configuration.
@@ -213,6 +212,7 @@ rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shutdown	Controls 
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn wait_for_pool_capacity	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct Attachment	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct HostHandle	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn attach_finish_block	Mounts the temporary loopback finish-block handler until stage 5.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn bind	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn run	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthHandle > fn address	Configures, binds, or stops the host health listener.
@@ -244,12 +244,10 @@ rtdb-host	rust/crates/host/src/lib.rs	mod metric_export	Exposes the shared host 
 rtdb-host	rust/crates/host/src/lib.rs	mod node_assembly	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod process_runtime	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod prometheus	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::HostedOptions	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
@@ -312,7 +310,6 @@ rtdb-host	rust/crates/host/src/process.rs	struct PoolSeat	Selects providers or c
 rtdb-host	rust/crates/host/src/process.rs	struct KeeperErasureTime	Supplies erasure jobs with time witnessed by the pool's keepers.
 rtdb-host	rust/crates/host/src/process.rs	impl KeeperErasureTime > fn over	Creates the erasure-time witness for a pool's log.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
-rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
 rtdb-host	rust/crates/host/src/providers.rs	enum Certification	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum Keys	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct OpenedObjects	Assembles a process from its role's spec and its providers (Pass O).
@@ -338,7 +335,6 @@ rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn home	Opens th
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_hosted_application	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn addresses	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn authenticator	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn disk_cache	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn flight	Configures or drives the shared server lifecycle and listeners.
@@ -347,7 +343,6 @@ rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn metrics	Configu
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn node	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn pgwire	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn shutdown	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/host/src/runtime.rs	struct ListenerAddresses	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct HostedOptions	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerDriver	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerHandle	Configures or drives the shared server lifecycle and listeners.

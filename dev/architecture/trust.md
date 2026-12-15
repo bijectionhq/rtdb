@@ -98,9 +98,11 @@ Cell-heads reads and pool attachments use the same policy for a database birth.
 Capability Route and sealed-feed admission check the proved member against the published audience before reading protected route or archive evidence.
 An authenticated member check also precedes a departure lookup that may disclose a destination.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
-The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.
-The public health probes are served after listener bind, and readiness ends when the listener starts draining.
-Their source receives only the listener shutdown token.
+The process probe listener accepts unauthenticated GETs for started, alive and ready.
+The probe source receives only the listener shutdown token and returns fixed process status independent of attachments.
+The listener starts serving with the role and readiness ends when the listener starts draining.
+The listener has no scrape route, even for an authenticated loopback caller.
+Only configured push exporters publish metrics.
 `read_footprint` grants metering only.
 The retired `assert-reader-scope` right is refused in rights masks and names.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.

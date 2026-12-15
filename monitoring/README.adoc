@@ -1,37 +1,22 @@
 = Monitoring RTDB
 
-The health listener serves public probes at `/healthz/started`, `/healthz/alive`, and `/healthz/ready` on any bind address.
-It serves the operator routes `/metrics` and `/system/*` only when it is bound to a loopback address, and only to loopback peers.
-On any other bind, or to any other peer, those routes answer HTTP 404, so run the scraper on the same host as the node.
+== Process probes
 
-[source,yaml]
-----
-healthz:
-  host: "127.0.0.1"
-  port: 8081
-tracer:
-  enabled: true
-  endpoint: "http://localhost:4318/v1/traces"
-  serviceName: "rtdb-dev"
-  queryTracing: true
-  transactionTracing: true
-----
+Set the optional `probe` field under the process role, for example `probe: '[::1]:8081'` under `process.node`.
+For a combined local process set `process.local.probe` once.
+The unauthenticated GET paths are `/healthz/started`, `/healthz/alive` and `/healthz/ready`.
+Readiness ends at drain.
+Remove `healthz` from the engine configuration.
+The process returns HTTP 404 for `/metrics` even on loopback.
 
-== Scrape authentication
+== Metric export
 
-Every `/metrics` request carries fresh credentials: HTTP Basic for an account whose authentication rule is Password, or `Authorization: Client <base64(client-id:client-secret)>` for client credentials.
-A request with a capability chain, or without credentials the node's `authn` policy admits, receives HTTP 401 with `WWW-Authenticate: Basic realm="RTDB"`.
-What an admitted scrape returns depends on the account's grants.
+Cloud deployments name their CloudWatch destination in `deployment.cloud.metrics.namespace`.
+The configured exporter pushes metrics from the process registry.
+No scrape credentials or monitoring accounts are needed.
+Listener accept series distinguish `probe`, `local_pgwire` and `local_grpc` where present.
 
-* Node-wide series carry no `database` label: memory, CPU, query and transaction errors and latencies, connections, listener accept totals, trace export totals and key-home repairs.
-  They require Control on the system database `rtdb`: set `control: true` with `labels: {all: true}` on the account's `rtdb` grant.
-* A series labelled with a database requires a Read grant with `labels: {all: true}` on that database, and tenant access that the database's current attachment admits.
-
-An account without either grant is still admitted, and its scrape returns no series.
-
-== Exported series
-
-Series carry a `node_id` label; listener series also carry `listener` (`health`, or `local_pgwire` and `local_grpc` on a local deployment's node).
+The optional Prometheus dashboard and alerts expect the following series after conversion by an external metrics pipeline.
 
 [cols="1,2"]
 |===
@@ -65,9 +50,6 @@ Series carry a `node_id` label; listener series also carry `listener` (`health`,
 |Repairs of a corrupt secondary key-home copy that were refused and await an operator, on a hosted node.
 |===
 
-Compaction workers serve no `/metrics`.
-A worker with metric `modules` configured publishes its memory, CPU and disk-cache series through them.
-
 == Tracing
 
 Tracing is opt-in and exports OTLP protobuf over HTTP.
@@ -77,15 +59,14 @@ The exporter sends up to 64 spans per request, gathered for at most 250 ms after
 
 == Local dashboard
 
-Add a password-verified `rtdb_monitor` account to `authn`, with a Control grant on `rtdb` for node-wide series.
-For each database Prometheus should monitor, also give it a Read grant with `labels: {all: true}` and tenant access to that database.
-Set `RTDB_PROMETHEUS_PASSWORD_FILE` to the path of a file containing the account password, readable by the Prometheus container.
 From this directory, start the monitoring services with `docker compose up -d` on a Docker host with host networking enabled.
-Prometheus uses host networking to scrape `127.0.0.1:8081/metrics` with HTTP Basic authentication.
-Adjust link:prometheus.yml[the scrape configuration] if the loopback port or scrape username differs.
+Prometheus listens for remote writes on `http://127.0.0.1:9090/api/v1/write`.
+Supply your own bridge from the exported metrics to that receiver, with the series names above, `job="rtdb"` and an `instance` label per process.
+The stack includes no CloudWatch bridge.
+Without one, the dashboard has no RTDB samples and the missing-metrics alert fires.
 Open Grafana at http://localhost:3300 to view the provisioned link:dashboards/rtdb-host.json[RTDB Host dashboard].
 Select Tempo in Grafana Explore to inspect traces by the configured service name.
 
-The dashboard shows scrape availability, the memory budget's allocation, peak and limit, refused reservations, process and host CPU use, query and transaction error rates and p99 latencies, connection refusals per listener, and key-home repairs awaiting an operator.
-Prometheus loads link:rtdb-alerts.yml[the alert rules] for an unreachable scrape, a memory budget above 90% of its limit or refusing reservations, p99 query or transaction latency above its threshold, sustained transaction errors, refused connections, and stuck key-home repairs.
-For an existing Grafana deployment, import the same dashboard and select the Prometheus source that scrapes RTDB.
+The dashboard shows recent sample counts, the memory budget's allocation, peak and limit, refused reservations, process and host CPU use, query and transaction error rates and p99 latencies, connection refusals per listener, and key-home repairs awaiting an operator.
+Prometheus loads link:rtdb-alerts.yml[the alert rules] for a missing metrics feed, a memory budget above 90% of its limit or refusing reservations, p99 query or transaction latency above its threshold, sustained transaction errors, refused connections, and stuck key-home repairs.
+For an existing Grafana deployment, import the same dashboard and select the Prometheus source that receives your exported RTDB metrics.

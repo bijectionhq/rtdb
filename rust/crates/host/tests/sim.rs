@@ -30,7 +30,7 @@ use support::CellMedia;
 
 fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
     let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("healthz: null\ncompactor: {threads: 0}").unwrap(),
+        rtdb_host::config::yaml::parse_yaml("compactor: {threads: 0}").unwrap(),
         std::time::UNIX_EPOCH,
     )
     .unwrap();
@@ -39,6 +39,7 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
     let allocation_limit_bytes = 256 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
     ProcessSpec {
+        probe: None,
         role: Role::Node(NodeSections {
             configuration,
             allocation_limit_bytes,

@@ -805,7 +805,19 @@ Process configuration owns every socket: `process.node.{peer, clientPort}`, `pro
 A `Deployment::Local` node names its developer listener in `process.node.local: {pgwire, grpc}`, loopback addresses only, and announces what it bound as `localPgwire` and `localGrpc` in its ready receipt.
 Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`.
 The engine binds no socket: its pgwire and gRPC services take connections from the client front, the peer relay, the cell ingress and the local listener.
-The engine keys `server` and `grpc` and every engine `host`, `port`, `readOnlyPort` and `ssl` field do not exist; `healthz` remains until the probe plane (stage 6).
+The retired engine keys include `server`, `grpc`, `healthz` and the listener fields `host`, `port`, `readOnlyPort` and `ssl`.
+
+### Probe listener
+
+Each process may name one IPv6 socket address in `probe` under its process section.
+Omission leaves the process without a probe socket.
+A combined local process names `process.local.probe` once and its node hosts the listener on loopback.
+Nested control and node probe addresses are refused.
+Assembly binds the socket before starting the role and the host driver starts serving probes when the role serves.
+The ready receipt reports the bound address in `probe`, or null.
+The driver shuts the listener down at the start of drain.
+The sealed `Probe` routes return fixed HTTP responses and have no access to the catalog or metrics.
+Stage 5 owns removal of the temporary authenticated loopback `POST /system/finish-block` handler on nodes and followers.
 
 ### Cutover
 
@@ -816,7 +828,7 @@ The engine keys `server` and `grpc` and every engine `host`, `port`, `readOnlyPo
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | done |
 | 4 | One edge port; `flightListen` goes | done |
 | 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | planned |
-| 6 | Probe plane: health keeps only the probes; `/metrics` and `finish-block` go | planned |
+| 6 | Process-owned probe listener and removal of `/metrics`. Stage 5 owns the `finish-block` cutover. | done |
 
 ## Deployment roots
 

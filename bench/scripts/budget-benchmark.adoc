@@ -23,7 +23,7 @@ python3 bench/scripts/query_matrix_benchmark.py \
 
 Both scripts verify:
 
-* Both binaries expose identical effective allocator limits (`rtdb_allocator_memory_limit_bytes`) before and after the run.
+* Both binaries expose identical effective allocator limits (`rtdb.allocator.memory.limit` from `xt.metrics_gauges`) before and after the run.
 * Seeded dataset digests and query results match exactly across both binaries.
 * External sort workloads (`E3`) observe non-empty spill files under the run's scratch directory and remain within `QUERY_BYTES`.
 * Every qualified case reports `candidate_to_baseline_latency_ratio` and checks `within_budget` against `--max-latency-ratio`.

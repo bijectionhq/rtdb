@@ -12,6 +12,7 @@ A multi-zone local deployment and every hosted deployment require at least three
 ----
 process:
   local:
+    probe: '[::1]:0'
     controlIdentity:
       certificate: /var/lib/rtdb/control.pem
       privateKey: /var/lib/rtdb/control.key
@@ -27,6 +28,11 @@ Bind the node's pool to the storage domain with `bind-pool-domain` and provision
 Pass `--ready-file /absolute/path/ready.json` to receive one readiness receipt after both hosts serve.
 The receipt includes the format version, Control's peer endpoint, and the node's member ID.
 The receipt's format is 2.
+Each process section (`node`, `worker`, `follower`, `ingress`, `control` or `local`) accepts an optional `probe` IPv6 socket address.
+For a combined local process, set it only on `process.local`.
+The receipt's `probe` gives the actual bound address, including the port selected for port zero, or null when omitted.
+The public GET paths are `/healthz/started`, `/healthz/alive` and `/healthz/ready`.
+The engine rejects `healthz` and exposes no metrics endpoint.
 The node's TLS client front is `client`.
 A local deployment's node serves developer clients in plaintext on the loopback addresses `process.node.local: {pgwire, grpc}` names, announced as `localPgwire` and `localGrpc`, each null when not named.
 The engine's `flightSql: null` unmounts Flight SQL from the gRPC services.

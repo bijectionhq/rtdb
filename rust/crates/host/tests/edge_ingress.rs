@@ -336,7 +336,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     let cert = params.signed_by(&key, &Issuer::new(ca_params, ca_key)).unwrap();
     let cell = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
     let clients = ClientPoolTrust::new(cell.clone(), std::slice::from_ref(ca.der())).unwrap();
-    let spec = ProcessSpec { role: Role::Ingress(IngressSections {
+    let spec = ProcessSpec { probe: None, role: Role::Ingress(IngressSections {
         cell: Cell::new(MEMORY_CELL), listen: "[::1]:0".parse().unwrap(), options: IngressOptions::default(),
     }) };
     let (edge, driver) = assemble(spec, media.ingress_providers(clients).await.unwrap()).await.unwrap();

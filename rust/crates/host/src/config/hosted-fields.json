@@ -32,7 +32,6 @@
     "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true
   },
   "garbageCollector": {"enabled": true},
-  "healthz": {"host": true, "port": true},
   "indexer": {
     "logLimit": true, "pageLimit": true, "flushDuration": true,
     "skipTxs": [true], "enabled": true

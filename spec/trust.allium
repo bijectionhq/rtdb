@@ -77,6 +77,9 @@ entity Principal {
     -- Qualification checks that each reachable Permit constructor is approved for the active deployment profile and entrypoint origin.
     -- Client paths cannot construct host maintenance authority.
     -- Public health and discovery paths reach only public release and facts from their public source.
+    -- The public probe surface admits only Started, Alive and Ready without credentials.
+    -- Those checks observe only listener lifecycle and can neither sample telemetry nor act on a database.
+    -- An authenticated caller has no additional access to probes or metrics.
     -- An answer release consumes an exact Read or ReadFootprint Permit, a family member or directory page Permit, an authenticated actor's enrollment Permit, a configured account's current read grant or the authenticated serving peer's proof for a relayed answer.
     -- Only a verified server connection in the requested data pool yields that proof.
     -- A placed Read may use a certified follower of the same pool, while ingress and writer relays require a member.

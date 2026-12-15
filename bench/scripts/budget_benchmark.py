@@ -2,13 +2,11 @@
 """Paired same-host budget benchmark comparing a baseline RTDB binary against a candidate RTDB binary."""
 
 import argparse
-import base64
 import datetime as dt
 import hashlib
 import json
 import os
 import platform
-import re
 import shutil
 import signal
 import socket
@@ -17,7 +15,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
@@ -32,7 +29,7 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 ROLES = ("baseline", "candidate")
 ENGINES = ROLES
 REPETITIONS = 2
-PORTS = (35432, 33000, 38080)
+PORTS = (35432, 33000)
 READY_SQL = "SELECT 1"
 DEFAULT_MAX_LATENCY_RATIO = 1.05
 
@@ -269,33 +266,27 @@ def seed(connection, process, scale):
     return checks
 
 
-def allocator_limits(role, receipt):
-    credentials = base64.b64encode(f"rtdb:{BENCHMARK_PASSWORD}".encode()).decode("ascii")
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{PORTS[2]}/metrics",
-        headers={"Authorization": f"Basic {credentials}"},
-    )
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=5) as response:
-        data = response.read(4 * 1024 * 1024 + 1)
-    if len(data) > 4 * 1024 * 1024:
-        raise ValueError("metrics response exceeds receipt bound")
-    receipt.write_bytes(data)
-    return parse_allocator_limits(role, data.decode())
+def allocator_limits(connection, process, receipt):
+    with deadline(connection, process, 5) as expired:
+        gauges = connection.execute(
+            "SELECT tags, value FROM xt.metrics_gauges WHERE name = 'rtdb.allocator.memory.limit'",
+            prepare=False,
+        ).fetchall()
+    if expired.is_set():
+        raise TimeoutError("allocator limit query timed out")
+    receipt.write_text(json.dumps(gauges, allow_nan=False) + "\n")
+    return parse_allocator_limits(gauges)
 
 
-def parse_allocator_limits(_role, exposition):
+def parse_allocator_limits(gauges):
     selected = {}
-    for line in exposition.splitlines():
-        name = line.split("{", 1)[0].split(" ", 1)[0]
-        if name != "rtdb_allocator_memory_limit_bytes":
+    for tags, value in gauges:
+        key = tags.get("allocator")
+        if key not in ("query", "memory-cache"):
             continue
-        label = re.search(r'[{,]allocator="(query|memory-cache)"', line)
-        if not label:
-            continue
-        key = label[1]
         if key in selected:
             raise ValueError(f"multiple allocator limit metrics for {key}")
-        value = float(line.rsplit(None, 1)[1])
+        value = float(value)
         if not value.is_integer() or value <= 0:
             raise ValueError(f"invalid allocator limit for {key}")
         selected[key] = int(value)
@@ -427,7 +418,7 @@ def invocation(args, role, scale, cases, directory, config, *, seed_data=seed, e
             owner.arm()
             with start_ready(process) as connection:
                 stage = "allocator_before"
-                report[stage] = allocator_limits(role, directory / "allocator-before.prom")
+                report[stage] = allocator_limits(connection, process, directory / "allocator-before.json")
                 if report[stage] != expected_limits(role):
                     raise ValueError(f"effective allocator limit does not match: {report[stage]}")
                 stage = "setup"
@@ -442,7 +433,7 @@ def invocation(args, role, scale, cases, directory, config, *, seed_data=seed, e
                 stage = "queries"
                 execute(connection, process, role, cases, spill, report)
                 stage = "allocator_after"
-                report[stage] = allocator_limits(role, directory / "allocator-after.prom")
+                report[stage] = allocator_limits(connection, process, directory / "allocator-after.json")
                 if Path(f"/proc/{process.pid}/status").exists():
                     status = Path(f"/proc/{process.pid}/status").read_text()
                     (directory / "server-proc-status.txt").write_text(status)

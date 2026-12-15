@@ -41,8 +41,6 @@ impl Default for FlightSettings {
     fn default() -> Self { Self { transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60) } }
 }
 #[derive(Clone, Debug)]
-pub struct HealthSettings { pub host: String, pub port: i32 }
-#[derive(Clone, Debug)]
 pub struct MemoryCacheSettings { pub maximum_bytes: Option<usize>, pub maximum_ratio: f64 }
 impl Default for MemoryCacheSettings { fn default() -> Self { Self { maximum_bytes: None, maximum_ratio: 0.5 } } }
 #[derive(Clone, Debug)]
@@ -108,7 +106,6 @@ pub struct NodeConfiguration {
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
     pub(crate) cell_trust: Option<CellTrust>,
-    pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
@@ -197,7 +194,6 @@ impl NodeConfiguration {
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
         let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
-        let health = fields.take_nullable("healthz").map(health).transpose()?;
         let indexer = indexer(fields.take("indexer"), environment)?;
         let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::new_v4().to_string().split('-').next().unwrap_or("rtdb").into());
         // A value that is not a signed 64-bit integer keeps the default.
@@ -216,7 +212,7 @@ impl NodeConfiguration {
                 adapter_lifecycle: None,
                 adapter_heads: None,
                 cell_trust: None,
-                health, remotes, memory_cache, disk_cache, peer_cache,
+                remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
                 read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
@@ -248,7 +244,7 @@ impl NodeConfiguration {
                 adapter_lifecycle: None,
                 adapter_heads: None,
                 cell_trust: None,
-                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
+                remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
             }
@@ -338,13 +334,6 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
     Ok(config)
 }
 
-fn health(value: Yaml) -> Result<HealthSettings> {
-    let mut fields = YamlFields::new(value, "healthz")?;
-    let host = fields.nullable_string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into());
-    let settings = HealthSettings { host, port: decode_port(&mut fields, "port", 0)? };
-    fields.finish()?;
-    Ok(settings)
-}
 fn memory_cache(value: Yaml) -> Result<MemoryCacheSettings> {
     let mut fields = YamlFields::new(value, "memoryCache")?;
     let maximum_bytes = nullable_i64(&mut fields, "maxSizeBytes")?.map(|bytes| positive(bytes, "memoryCache.maxSizeBytes")).transpose()?;
@@ -435,14 +424,6 @@ fn module(value: Yaml) -> Result<ModuleSettings> {
     Ok(result)
 }
 fn empty() -> Yaml { Yaml::Mapping(Default::default()) }
-fn normalize_bind_host(host: String) -> String {
-    if host == "*" { "0.0.0.0".into() } else { host }
-}
-fn decode_port(fields: &mut YamlFields, key: &str, default: i32) -> Result<i32> {
-    let port = fields.integer(key)?.unwrap_or(default);
-    if !(-1..=65535).contains(&port) { return Err(Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("Port value out of range: {port}")).with_context("key", key.into())); }
-    Ok(port)
-}
 fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
 fn integer(fields: &mut YamlFields, key: &str, default: i64) -> Result<i64> { fields.string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose().map(|value| value.unwrap_or(default)) }
 fn nullable_i64(fields: &mut YamlFields, key: &str) -> Result<Option<i64>> { fields.nullable_string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose() }

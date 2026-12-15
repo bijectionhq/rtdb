@@ -709,7 +709,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | NEW | A nonempty database tag identifies a database series. The controls reject a different tag key and treating an empty tag as a database name. | `authz-deny-by-default` on `CatalogMetric::database_tag` |
 | NEW | SQL timers, gauges and counters filter out other databases' series before projecting a row. The controls reject filtering gauges alone and bypassing the filter. | `authz-deny-by-default` on the shared metrics relation scan |
-| NEW | Prometheus requires system-database Control to include process-wide rows. The controls reject unconditional inclusion, a Read grant, and Control for a different database. | `authz-deny-by-default` on the health scrape |
+| NEW | The probe listener has no scrape route or telemetry reader. | `authz-deny-by-default` and `public-health` |
 | NEW | The SQL authorization catalog refuses both role relations before binding and serves a fixed empty membership descriptor from the statement's catalog. The controls reject reopening either role relation or restoring membership rows. | `authz-deny-by-default` on `CatalogSnapshot::require_system_relation` and `catalog_pages` |
 | NEW | SQL batch parsing refuses grants and revocations before any statement reaches binding. The controls reject bypassing the syntax decision or skipping EXPLAIN. | `authz-deny-by-default` on `parse_statement_syntax` |
 

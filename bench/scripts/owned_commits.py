@@ -2,7 +2,6 @@
 """Measure distinct-key owned Flight commits against a standalone local RTDB."""
 
 import argparse
-import base64
 import concurrent.futures
 import contextlib
 import json
@@ -14,7 +13,6 @@ import subprocess
 import tempfile
 import threading
 import time
-import urllib.request
 
 import pyarrow as pa
 from pyarrow import flight
@@ -53,15 +51,10 @@ def free_port():
 
 @contextlib.contextmanager
 def server(binary, directory, stderr):
-    port, health = free_port(), free_port()
-    while health == port:
-        health = free_port()
+    port = free_port()
     config = directory / "node.yaml"
     config.write_text(f"""server:
   port: -1
-healthz:
-  host: 127.0.0.1
-  port: {health}
 flightSql:
   host: 127.0.0.1
   port: {port}
@@ -91,7 +84,7 @@ authn: !SingleRootUser
                     time.sleep(0.05)
             else:
                 raise RuntimeError(f"RTDB failed to listen. See {stderr}")
-            yield port, health, process.pid
+            yield port, process.pid
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -164,7 +157,7 @@ def verify(port, keys):
 def measure(args, clients):
     log = args.output / f"rtdb-{clients}.log"
     with tempfile.TemporaryDirectory(prefix=f"run-{clients}-", dir=args.output) as temporary:
-        with server(args.binary, pathlib.Path(temporary), log) as (port, health, pid):
+        with server(args.binary, pathlib.Path(temporary), log) as (port, pid):
             print(f"{clients} clients, RTDB pid {pid}", flush=True, file=sys.stderr)
             start, end = [0.0], [0.0]
             sample = None
@@ -188,13 +181,6 @@ def measure(args, clients):
                 results = [worker.result() for worker in workers]
             if sample is not None and sample.wait() != 0:
                 raise RuntimeError("Sampling RTDB failed")
-            credentials = base64.b64encode(b"rtdb:commit-bench").decode("ascii")
-            request = urllib.request.Request(
-                f"http://127.0.0.1:{health}/metrics",
-                headers={"Authorization": f"Basic {credentials}"},
-            )
-            with urllib.request.urlopen(request, timeout=10) as response:
-                (args.output / f"metrics-{clients}.prom").write_bytes(response.read())
             timings = sorted(t for _, times in results for t in times)
             if not timings:
                 raise RuntimeError("No measured commits")

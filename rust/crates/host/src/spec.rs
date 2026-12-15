@@ -20,6 +20,8 @@ use crate::config::NodeConfiguration;
 /// One process, as `assemble` builds it.
 pub struct ProcessSpec {
     pub role: Role,
+    /// The process's single optional public HTTP probe listener.
+    pub probe: Option<SocketAddr>,
 }
 
 /// A process's role and its own sections.

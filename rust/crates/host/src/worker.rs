@@ -40,8 +40,8 @@ struct Telemetry {
     registrations: Vec<MetricRegistration>,
 }
 
-/// Opens the worker's telemetry when a metric module is configured; a worker serves no `/metrics`, so without a module
-/// nothing would read its registry and none is built.
+/// Opens the worker's telemetry when a metric module is configured.
+/// Without a module nothing would read its registry and none is built.
 async fn telemetry(
     configuration: &NodeConfiguration, node_id: &str, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects,
@@ -201,7 +201,7 @@ mod tests {
 
     fn configuration() -> NodeConfiguration {
         NodeConfiguration::from_yaml_with_environment(
-            "healthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+            "compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
             &|_| None, false, std::time::UNIX_EPOCH,
         ).unwrap()
     }

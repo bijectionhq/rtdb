@@ -1,6 +1,6 @@
 //! The error codes `rtdb-host` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, UnavailableKind};
 
 pub(crate) const ADAPTER_STARTING: Code = Code::new("rtdb.multi/adapter-starting", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::Incorrect(IncorrectKind::Invalid));
@@ -12,20 +12,16 @@ pub(crate) const CLOUDWATCH_EXPORT: Code = Code::new("rtdb.metrics/cloudwatch-ex
 pub(crate) const CLOUDWATCH_NOT_COMPILED: Code = Code::new("rtdb.metrics/cloudwatch-not-compiled", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
-pub(crate) const CONNECTION_TASK: Code = Code::new("rtdb.health/connection-task", Kind::Fault(FaultKind::Internal));
 pub(crate) const INSTALLATION_ADMIN_PRINCIPAL: Code = Code::new("rtdb/installation-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 #[cfg(any(feature = "cloudwatch", test))]
-pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const HOST: Code = Code::new("rtdb.server/host", Kind::Incorrect(IncorrectKind::Invalid));
 #[allow(dead_code)]
 pub(crate) const HOST_INVALID_CONFIG: Code = Code::new("rtdb.host/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const HTTP: Code = Code::new("rtdb.health/http", Kind::Fault(FaultKind::Internal));
-pub(crate) const ILLEGAL_ARG: Code = Code::new("rtdb.host/illegal-arg", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const INSTALLED: Code = Code::new("rtdb.logging/installed", Kind::Fault(FaultKind::Internal));
 pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-memory-budget", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node's configuration cannot be applied.
@@ -44,8 +40,6 @@ pub(crate) const METRICS_EXPORT: Code = Code::new("rtdb.metrics/export", Kind::I
 /// The cell lets another node write the database.
 pub const NOT_SERVED: Code = Code::new("rtdb.multi/embedded-not-served", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const NOT_SERVING: Code = Code::new("rtdb.host/not-serving", Kind::Unavailable(UnavailableKind::Unavailable));
-pub(crate) const PORT: Code = Code::new("rtdb.server/port", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const RENDER_LIMIT: Code = Code::new("rtdb.metrics/render-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// The `Providers` variant does not match the `ProcessSpec`'s `Role`.
 pub const ROLE_MISMATCH: Code = Code::new("rtdb.host/role-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const SERVER_TASK: Code = Code::new("rtdb.server/task", Kind::Fault(FaultKind::Internal));

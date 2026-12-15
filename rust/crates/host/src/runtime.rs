@@ -1,18 +1,15 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
 use crate::metrics::Registry;
-use rtdb_net::{NetAddress, Network};
+use rtdb_net::Network;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    config::NodeConfiguration,
-    health::{HealthConfig, HealthDriver, HealthHandle},
-};
+use crate::config::NodeConfiguration;
 
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
@@ -29,17 +26,11 @@ pub struct HostedOptions {
     pub key_births: Option<Arc<dyn rtdb_native_api::grpc::KeyBirths>>,
 }
 
-/// The sockets the serving engine binds itself: only its health listener. Its pgwire and gRPC services bind none; the
-/// process's client front, peer relay, cell ingress and a local deployment's loopback listener hand them connections.
-#[derive(Clone, Debug, Default)]
-pub struct ListenerAddresses { pub health: Option<NetAddress> }
-
 #[derive(Clone)]
 pub struct ServerHandle {
     node: Node,
     auth: Arc<Authenticator>,
     metrics: Arc<Registry>,
-    addresses: ListenerAddresses,
     pgwire: Option<rtdb_pgwire::ServerHandle>,
     grpc: Option<rtdb_grpc::server::ServerHandle>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
@@ -53,7 +44,6 @@ impl ServerHandle {
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &impl rtdb_observe::CatalogMetrics { self.metrics.as_ref() }
     pub(crate) fn metric_registry(&self) -> &Arc<Registry> { &self.metrics }
-    pub fn addresses(&self) -> &ListenerAddresses { &self.addresses }
     /// The node's gRPC services, absent only for an ingest configuration.
     pub fn grpc(&self) -> Option<&rtdb_grpc::server::ServerHandle> { self.grpc.as_ref() }
     /// The Flight SQL service mounted beside the gRPC services, absent when `flightSql` is null.
@@ -69,13 +59,12 @@ pub struct ServerDriver {
     pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
-    health: Option<(HealthHandle, HealthDriver)>,
     registrations: Vec<crate::metrics::MetricRegistration>,
     tracing: Option<(crate::tracing::TraceExportHandle, crate::tracing::TraceExporter)>,
     metric_export: Option<(crate::metric_export::MetricExportHandle, crate::metric_export::MetricsExporter)>,
 }
 impl ServerDriver {
-    /// Opens the placed application engine and binds every listener before starting any driver.
+    /// Opens the placed application engine and its connection services.
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     /// Every frontend seals its portable session state under `session_state`, the keyring of the node's pool.
@@ -91,7 +80,7 @@ impl ServerDriver {
         Ok((handle, driver))
     }
 
-    /// Construct the placed ports with the application's cache and metrics before binding listeners.
+    /// Construct the placed ports with the application's cache and metrics before constructing services.
     pub(crate) async fn open_hosted_application_with<T>(
         mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
@@ -201,9 +190,8 @@ impl ServerDriver {
             registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
         }
         if let Some(home) = key_home {
-            registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
+            registrations.push(crate::metrics::register_key_home(&metrics, home)?);
         }
-        let mut addresses = ListenerAddresses::default();
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(session_state));
         let pgwire = match &config.pgwire {
             Some(settings) => {
@@ -283,19 +271,9 @@ impl ServerDriver {
             }
             grpc = Some((handle, driver, router));
         }
-        let health = match &config.health {
-            Some(settings) if settings.port >= 0 => {
-                let configuration = HealthConfig { address: address(network.as_ref(), &settings.host, settings.port).await?, ..Default::default() };
-                let (handle, driver) = HealthDriver::bind(configuration, network.as_ref(), node.clone(), metrics.clone(), auth.clone(), &cancellation).await?;
-                registrations.push(metrics.register_accept("health", Arc::clone(driver.accept_metrics()))?);
-                addresses.health = Some(handle.address().clone());
-                Some((handle, driver))
-            }
-            _ => None,
-        };
-        Ok::<_, Anomaly>((addresses, pgwire, grpc, flight, health))
+        Ok::<_, Anomaly>((pgwire, grpc, flight))
         }.await;
-        let (addresses, pgwire, grpc, flight, health) = match listeners {
+        let (pgwire, grpc, flight) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
                 let closed = driver.close_without_run().await;
@@ -306,15 +284,15 @@ impl ServerDriver {
         let handle = ServerHandle {
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
             pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
-            node, auth, metrics, addresses, cancellation, disk_cache,
+            node, auth, metrics, cancellation, disk_cache,
         };
-        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, health, registrations, tracing, metric_export }), placement))
+        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, registrations, tracing, metric_export }), placement))
     }
 
-    /// Releases bound listeners and drains an unstarted node's resources without starting its workers.
+    /// Releases services and drains an unstarted node's resources without starting its workers.
     pub async fn close_without_run(self) -> Result<()> {
         self.handle.shutdown();
-        drop(self.pgwire); drop(self.grpc); drop(self.flight); drop(self.health);
+        drop(self.pgwire); drop(self.grpc); drop(self.flight);
         if let Some((handle, _)) = &self.tracing { handle.close(); }
         if let Some((handle, _)) = &self.metric_export { handle.close(); }
         let closed = self.node.close_without_run().await;
@@ -333,7 +311,6 @@ impl ServerDriver {
         let pgwire = self.pgwire.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         let grpc = self.grpc.map(|(handle, driver, router)| { listeners.spawn(driver.run(router)); handle });
         let flight = self.flight.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
-        let health = self.health.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         enum Exit { Requested, Node(std::result::Result<Result<()>, JoinError>), Listener(Option<std::result::Result<Result<()>, JoinError>>) }
         let exit = tokio::select! {
             biased;
@@ -350,7 +327,6 @@ impl ServerDriver {
         if let Some(listener) = pgwire { listener.shutdown(); }
         if let Some(listener) = grpc { listener.shutdown(); }
         if let Some(service) = flight { service.shutdown(); }
-        if let Some(listener) = health { listener.shutdown(); }
         while let Some(result) = listeners.join_next().await { remember(&mut failure, joined(result)); }
         self.handle.node.shutdown();
         if !node_finished { remember(&mut failure, joined(node.await)); }
@@ -366,12 +342,6 @@ impl ServerDriver {
 struct ShutdownGuard { node: Node, cancellation: CancellationToken }
 impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); self.node.shutdown(); } }
 
-async fn address(network: &dyn Network, host: &str, port: i32) -> Result<NetAddress> {
-    let port = u16::try_from(port).map_err(|_| Anomaly::from_code(crate::errors::PORT, "Listener port is outside the unsigned 16-bit range"))?;
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() { return Ok(SocketAddr::new(ip, port).into()) }
-    network.resolve(host, port, Duration::from_secs(10)).await?.into_iter().next()
-        .ok_or_else(|| Anomaly::from_code(crate::errors::HOST, "Listener hostname resolved to no addresses"))
-}
 fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, error.to_string()))? }
 fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }

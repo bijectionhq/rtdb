@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v4() }
+    unsafe { &*rtdb_abi_v5() }
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -54,11 +54,11 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
 
 #[test]
-fn abi_v4_table_reports_major_size_and_non_null_entries() {
+fn abi_v5_table_reports_major_size_and_non_null_entries() {
     let table = abi();
-    assert_eq!(table.major, 4);
+    assert_eq!(table.major, 5);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v4(), table as *const RtdbAbi);
+    assert_eq!(rtdb_abi_v5(), table as *const RtdbAbi);
 }
 
 #[test]
@@ -78,15 +78,8 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
     assert!(std::net::TcpStream::connect((host, pgwire as u16)).is_ok());
     let flight = port(abi().database_flight_sql_port);
     assert!(flight == -1 || std::net::TcpStream::connect((host, flight as u16)).is_ok());
-    let health = port(abi().database_healthz_port);
-    if health != -1 {
-        let database = handles::database(native.database).unwrap();
-        let address = database.0.server.addresses().health.as_ref().unwrap().as_tcp().unwrap();
-        assert_eq!(address.port(), health as u16);
-        assert!(std::net::TcpStream::connect(address).is_ok());
-    }
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
-    let status = unsafe { (abi().database_healthz_port)(native.database, std::ptr::null_mut(), &mut error) };
+    let status = unsafe { (abi().database_pgwire_port)(native.database, std::ptr::null_mut(), &mut error) };
     incorrect(status, error, "rtdb.ffi/closed");
 }
 

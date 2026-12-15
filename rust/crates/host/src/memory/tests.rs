@@ -29,7 +29,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
     assert_eq!(node.cache_dir, cache_dir);
     assert!(node.configuration.pgwire.is_none());
     assert!(node.configuration.grpc.is_none());
-    assert!(node.configuration.health.is_none());
+    assert!(spec.probe.is_none());
     assert_eq!(node.peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
     assert_eq!(node.client, node.peer);
 }
@@ -138,6 +138,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let media = media();
     let signer = PoolSigner::new(1, &[19; 32]);
     let control = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
@@ -201,6 +202,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let signer = PoolSigner::new(1, &[19; 32]);
     let target_database = Db(uuid::Uuid::from_u128(11));
     let control = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -303,6 +305,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let signer = PoolSigner::new(1, &[19; 32]);
     let operator = PoolSigner::new(2, &[29; 32]);
     let control = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -593,6 +596,7 @@ async fn a_worker_assembled_over_memory_media_serves_with_shared_keys_and_drains
     let configuration = minimal_configuration();
     let memory = configuration.execution_memory(256 << 20).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
@@ -631,6 +635,7 @@ async fn a_follower_certificate_runs_only_a_follower() {
     let configuration = minimal_configuration();
     let memory = configuration.execution_memory(256 << 20).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
@@ -660,6 +665,7 @@ async fn a_worker_refuses_retiring_key_providers() {
     let configuration = minimal_configuration();
     let memory = configuration.execution_memory(256 << 20).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
@@ -682,7 +688,7 @@ fn ingress_trust(media: &MemoryMedia) -> rtdb_identity::ingress::ClientPoolTrust
 #[tokio::test]
 async fn an_ingress_refuses_a_node_identity_and_another_cells_identity_before_binding() {
     let media = media();
-    let spec = |cell: &str| ProcessSpec { role: Role::Ingress(IngressSections {
+    let spec = |cell: &str| ProcessSpec { probe: None, role: Role::Ingress(IngressSections {
         cell: Cell::new(cell), listen: "[::1]:0".parse().unwrap(), options: Default::default(),
     }) };
     let providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
@@ -697,11 +703,12 @@ async fn an_ingress_refuses_a_node_identity_and_another_cells_identity_before_bi
 }
 
 #[tokio::test]
-async fn an_ingress_assembled_over_memory_media_serves_and_drains() {
+async fn process_probe_is_announced_served_and_stopped_with_its_ingress() {
     let media = media();
     let providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
     assert!(matches!(providers, Providers::Ingress(_)));
     let spec = ProcessSpec {
+        probe: Some("127.0.0.1:0".parse().unwrap()),
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
             listen: "127.0.0.1:0".parse().unwrap(),
@@ -714,9 +721,19 @@ async fn an_ingress_assembled_over_memory_media_serves_and_drains() {
     let addresses = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
     assert!(addresses.listen.is_some());
     assert!(addresses.node.is_none());
+    use rtdb_net::Network;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let probe = addresses.probe.unwrap();
+    assert_ne!(Some(&probe), addresses.listen.as_ref());
+    let mut stream = media.network().dial(&probe, Duration::from_secs(2)).await.unwrap();
+    stream.write_all(b"GET /healthz/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 200"));
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
     run.await.unwrap().unwrap();
+    assert!(media.network().dial(&probe, Duration::from_secs(2)).await.is_err());
 }
 
 #[tokio::test]
@@ -797,6 +814,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
     let media = media();
     let providers = media.control_providers().await.unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -828,6 +846,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         network: node.network,
     });
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -854,6 +873,7 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
         operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
     ).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -893,6 +913,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
         operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
     ).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
             genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
@@ -938,6 +959,7 @@ async fn control_operator_records_cell_accounts_over_cell_v1() {
         operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
     ).unwrap();
     let spec = ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -1014,6 +1036,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
     let mut genesis = None;
     for seed in [3, 4] {
         let spec = ProcessSpec {
+            probe: None,
             role: Role::Control(ControlSections {
                 listen: "127.0.0.1:0".parse().unwrap(),
                 advertise_host: None,
@@ -1058,6 +1081,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let id = Db(uuid::Uuid::from_u128(101));
     let initial_bound = 2_592_000_000_000;
     let control = |database_id| ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -1088,7 +1112,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let mut node = node_spec(&media, cache.path());
     let Role::Node(sections) = &mut node.role else { unreachable!() };
     sections.configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "healthz: null\ncompactor: {threads: 0}",
+        "compactor: {threads: 0}",
         &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
     ).unwrap();
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
@@ -1249,6 +1273,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
 async fn assemble_refuses_mismatched_role_and_providers() {
     let media = media();
     let control_spec = || ProcessSpec {
+        probe: None,
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
@@ -1259,6 +1284,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         }),
     };
     let ingress_spec = || ProcessSpec {
+        probe: None,
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
             listen: "127.0.0.1:0".parse().unwrap(),

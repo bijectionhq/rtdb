@@ -426,7 +426,7 @@ impl Cell {
         let operator = peer::Dialer::new(
             network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
-        let spec = ProcessSpec { role: Role::Control(ControlSections {
+        let spec = ProcessSpec { probe: None, role: Role::Control(ControlSections {
             listen: "[::1]:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
@@ -585,7 +585,7 @@ impl Cell {
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
-        let yaml = format!("healthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
+        let yaml = format!("compactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let keys = rcgen::generate_simple_self_signed(vec![PGWIRE_TLS_NAME.to_owned()]).expect("a pgwire fixture identity");
         let mut roots = rustls::RootCertStore::empty();

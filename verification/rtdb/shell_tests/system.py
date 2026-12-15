@@ -15,8 +15,8 @@ class SystemShellTests(ShellCase):
              "have no tenant fact and stay closed after upgrade.",
              "remain open after upgrade."),
             ("the release notes record the deny-by-default operator contract",
-             "`/metrics` and `/system/*` require authentication",
-             "`/metrics` and `/system/*` are accessible without credentials"),
+             "returns HTTP 404 for `/metrics`",
+             "serves `/metrics`"),
         ):
             self.check_rejected_replacements("authz-release-notes", law, original, (mutant,))
 

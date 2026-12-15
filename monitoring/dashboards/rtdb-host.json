@@ -23,7 +23,7 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Scrape availability",
+      "title": "Memory budget samples in the last five minutes",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -37,7 +37,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"rtdb\"}",
+          "expr": "count_over_time(rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\"}[5m])",
           "legendFormat": "{{instance}}"
         }
       ]
