@@ -626,7 +626,9 @@ async fn sql_text_scores_refuse_caller_supplied_corpus_statistics() {
         doc(3, [("body", text("public list archived")), ("admitted", Value::Bool(false))]),
         doc(4, [("body", text("invoice paid another secret")), ("admitted", Value::Bool(false))]),
     ]).await));
-    assert_eq!(rows(session.query_sql(ranked, vec![]).await.unwrap()).await, first);
+    let after = rows(session.query_sql(ranked, vec![]).await.unwrap()).await;
+    assert_eq!(after[0][0], first[0][0], "the filter still selects the same winning row");
+    assert_ne!(after[0][1], first[0][1], "visible rows outside the hit filter still contribute corpus statistics");
     drop(session);
     placed.stop().await;
 }
