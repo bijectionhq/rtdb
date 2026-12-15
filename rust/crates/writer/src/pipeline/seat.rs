@@ -868,6 +868,12 @@ impl SeatLifecycle<'_> {
                 // An interrupted append may have left this epoch recovering. Settle the durable prefix
                 // after the roll before reporting a serving writer that can cover the old segment.
                 self.database.writes().recover_writer().await?;
+                // The exact end is still the serving head. Publish its replay basis
+                // before a write to the new segment can move that head forward.
+                if let Err(error) = Box::pin(self.database.flush_writer().cover_rolled(writer_epoch)).await {
+                    tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                        "The roll's predecessor remains protected until its boundary can be covered");
+                }
                 Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
