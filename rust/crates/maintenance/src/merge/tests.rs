@@ -1139,7 +1139,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
     let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
     let decoded = read_page(&mut reader, 0, &memory).unwrap();
-    assert_ne!(decoded.as_record_batch().schema(), expected.schema());
+    assert_eq!(decoded.as_record_batch().schema(), expected.schema());
     let restored = rtdb_format::ipc::restore_spill_page_schema(decoded.as_record_batch(), expected.schema_ref()).unwrap().unwrap();
     let components = |batch: &arrow_array::RecordBatch| {
         use arrow_array::cast::AsArray;
