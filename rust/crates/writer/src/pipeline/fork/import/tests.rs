@@ -111,6 +111,7 @@ async fn image_objects(
     (CertificateBody {
         bucket, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(),
         through: at.position.0, through_version, through_time: at.recorded_time,
+        bucket_time: at.recorded_time,
         base: base_entry, base_marks: vec![], suffix: entries, certified,
     }, objects)
 }
@@ -436,7 +437,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         alternative: None, within: None,
     }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    let ledger = issuer.erasure_work().ledger();
+    let ledger = issuer.erasure().ledger();
     let position = Version(*ledger.listed().await.unwrap().last().unwrap());
     let recorded = entry(source_cell.store.as_ref(), domain, DATABASE, position.0).await.unwrap();
     let first = issuer.state().stream.lsn(position).unwrap().0;
