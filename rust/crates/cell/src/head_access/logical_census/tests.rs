@@ -31,7 +31,7 @@ impl Fixture {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
         cell.create(database).await;
         let log = cell.logs().observer(database);
-        let registers = Registers::in_memory();
+        let registers = DueStore::in_memory();
         let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, Cell::new("cell"));
         let inventory = FootprintInventory::new(cell.storage().clone());
         Self { cell, log, access, inventory }
@@ -391,7 +391,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let objects = Arc::clone(cell.store());
-    let registers = Registers::in_memory();
+    let registers = DueStore::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };

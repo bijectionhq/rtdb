@@ -203,7 +203,10 @@ async fn pool_retirement_retries_share_one_receipt_and_event() {
     );
     assert_eq!(first.unwrap(), expected);
     assert_eq!(retry.unwrap(), expected);
-    assert_eq!(records.route_tip(&cell, &pool).await.unwrap(), rtdb_cell_records::records::RoutePosition(1));
+    use rtdb_cell_records::records::{RouteChanges, RoutePosition};
+    let RouteChanges::Page(events) = records.route_changes(&cell, &pool, RoutePosition::ORIGIN, 8).await.unwrap()
+        else { panic!("expected the retirement event") };
+    assert_eq!(events.iter().map(|event| event.position).collect::<Vec<_>>(), vec![RoutePosition(1)]);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
@@ -781,7 +784,9 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     let MoveReservation::Selected(winner_admission) = records.reserve_route_move(
         &cell, &source, &winner, db, RouteGeneration::FIRST, &winning_intent, MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move"); };
-    assert_eq!(winner_admission.source, records.read_route(&cell, db).await.unwrap().unwrap().value.stamp());
+    use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
+    let authority = MoveAuthority::Route(winner_admission);
+    MoveGuard::new(&records, &cell, db, &source, &winner, &authority, MovePhase::Adopt).check().await.unwrap();
     assert_eq!(records.reserve_route_move(
         &cell, &source, &Pool::new("p3"), db, RouteGeneration::FIRST,
         &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: Some(name.as_str()) },

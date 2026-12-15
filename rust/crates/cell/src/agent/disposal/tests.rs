@@ -366,7 +366,7 @@ mod drop_record_tests {
         assert_eq!(expiry.at, 10 + rtdb_cell_records::timing::millis(RETRY_FOR) + 1);
 
         let restarted = DueStore::new(space);
-        let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();
+        let rebuilt = restarted.timers().due(&pool, &expiry.prefix(), expiry.at, 8).await.unwrap();
         assert_eq!(rebuilt.into_iter().map(|work| work.marker).collect::<Vec<_>>(), vec![expiry.clone()]);
         assert_eq!(restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap(), vec![expiry]);
         assert!(restarted.timers().markers_of(&other_pool, &db.to_string()).await.unwrap().is_empty());

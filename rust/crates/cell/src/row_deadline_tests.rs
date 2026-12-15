@@ -2,10 +2,10 @@ use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, ti
 
 use bytes::Bytes;
 use logkeeper::{Condition, LogConfig, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, CellId, Ending, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
+use logkeeper_contract::{BoxFuture, CellId, Ending, Head, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use {
-    rtdb_log::{deadline::RowDeadlineRoots, keeper::{LogTier, Placement}},
+    rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, keeper::{LogTier, Placement}},
     rtdb_history::row_deadline::{Edit, Slots},
 };
 use rtdb_value::id::TableRef;
@@ -18,11 +18,11 @@ use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
 
-use rtdb_cell_due::due_queue::DueMarker;
+use rtdb_cell_due::due_queue::{DueMarker, pacing_millis};
 use rtdb_cell_due::due_runner::row_deadlines::*;
 use rtdb_cell_due::due_store::DueStore;
 
-use rtdb_cell_due::fired_dues::{FiredSelection, FiredTables};
+use rtdb_cell_due::fired_dues::{FiredDue, FiredSelection, FiredTables};
 use rtdb_cell_records::feed_keys::BirthFeedKeys;
 use rtdb_blob::{
     BlobMeta, CreateOutcome, ListContinuation, ListPage, NamespaceId, ObjectKey, ReadContext, ReplaceOutcome, StagePayload,
