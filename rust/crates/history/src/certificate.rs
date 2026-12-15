@@ -127,13 +127,15 @@ impl SealedFrame {
     /// Authenticates the frame at its physical position under the Exact seal.
     pub fn authenticate(&self) -> Result<Lsn, Invalid> {
         let at = self.position()?;
-        authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::Standard)?;
+        let replication = crate::writer_evidence::segment_replication(&self.genesis)?;
+        authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, replication)?;
         Ok(at)
     }
 
     pub fn verified_opening(&self) -> Result<crate::frame_facts::VerifiedOpening, Invalid> {
+        let replication = crate::writer_evidence::segment_replication(&self.genesis)?;
         crate::frame_facts::VerifiedOpening::verify(self.position()?, self.opening.clone(), &self.genesis, &self.seal, &self.path,
-            logkeeper_contract::Replication::Standard)
+            replication)
     }
 
     fn position(&self) -> Result<Lsn, Invalid> {

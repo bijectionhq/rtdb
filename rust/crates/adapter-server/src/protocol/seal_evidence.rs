@@ -195,6 +195,13 @@ pub fn birth_evidence(
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
 ) -> Result<VerifiedOpening, SealRefused> {
+    verify_frame_with_replication(frame, sealed, position, logkeeper_contract::Replication::Standard)
+}
+
+pub fn verify_frame_with_replication(
+    frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
+    replication: logkeeper_contract::Replication,
+) -> Result<VerifiedOpening, SealRefused> {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::FrameProof, writer_seal::WriterSeal};
 
@@ -207,7 +214,7 @@ pub fn verify_frame(
     let proof = FrameProof::new(
         FrameOpening { header, record_leaf },
         logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
-        logkeeper_contract::Replication::Standard,
+        replication,
     );
     proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)
 }
@@ -240,18 +247,25 @@ pub fn exact_version_frame(
 pub fn verify_created_birth(
     evidence: &proto::CreatedBirthEvidence,
 ) -> Result<((DatabaseId, WriterEpoch), SegmentGenesis), SealRefused> {
+    verify_created_birth_with_replication(evidence, logkeeper_contract::Replication::Standard)
+}
+
+pub fn verify_created_birth_with_replication(
+    evidence: &proto::CreatedBirthEvidence,
+    replication: logkeeper_contract::Replication,
+) -> Result<((DatabaseId, WriterEpoch), SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        || !genesis.well_formed()
+        || !genesis.well_formed_with_replication(replication)
         || batch.last != genesis.base
         || batch.previous_last != genesis.predecessor_end()
     {
         return Err(SealRefused::Discontinuous);
     }
-    let header = verify_frame(frame, sealed, genesis.base)?;
+    let header = verify_frame_with_replication(frame, sealed, genesis.base, replication)?;
     let (database, writer_epoch) = header.opening().header.birth().and_then(Birth::created).ok_or(SealRefused::Malformed)?;
     if database.0 != genesis.db.db.0.to_be_bytes()
         || database == DatabaseId::default()

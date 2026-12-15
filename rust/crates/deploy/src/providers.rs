@@ -136,7 +136,7 @@ async fn node_providers(
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let domain = domain_media(bound, &key_home, &identity.scope()).await?;
-    let keeper_verifier = keepers::verifier(identity.trust());
+    let keeper_verifier = keepers::verifier(identity.trust(), replication);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     let region_recovery = recovery::node_ports(
@@ -200,7 +200,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     }
     let scope = identity.scope();
     let storage = worker_storage_media(bound, &key_home, &scope).await?;
-    let keeper_verifier = keepers::verifier(identity.trust());
+    let keeper_verifier = keepers::verifier(identity.trust(), replication);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     Ok(Providers::Follower(FollowerProviders {

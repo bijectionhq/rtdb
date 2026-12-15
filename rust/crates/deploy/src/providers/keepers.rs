@@ -61,8 +61,12 @@ pub(super) fn open(
 /// The verifier of keepers' fence replies over the cell's trust anchors, the anchors the node's own identity and its
 /// peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool, naming the
 /// replying keeper and certifying its zone, valid when the keeper signed it.
-pub(super) fn verifier(trust: &Trust) -> Arc<dyn IdentityVerifier> {
-    Arc::new(CaIdentityVerifier::new(trust.root_store()))
+pub(super) fn verifier(trust: &Trust, replication: Replication) -> Arc<dyn IdentityVerifier> {
+    let verifier: Arc<dyn IdentityVerifier> = Arc::new(CaIdentityVerifier::new(trust.root_store()));
+    match replication {
+        Replication::Standard => verifier,
+        Replication::LocalSingleKeeper => Arc::new(logkeeper_contract::LocalSingleKeeperVerifier::new(verifier)),
+    }
 }
 
 /// The keepers' transport identity for a node identity: its chain and key as they stand now, and the cell's trust

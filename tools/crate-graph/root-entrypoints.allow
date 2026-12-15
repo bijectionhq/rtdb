@@ -209,8 +209,10 @@ rtdb-host	rust/crates/host/src/handle.rs	impl Attachment > fn session	Controls a
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn attach	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn kill	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn lifecycle	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn pool	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn server	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shutdown	Controls a running hosted process and attaches a database on a node.
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn wait_for_pool_capacity	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct Attachment	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct HostHandle	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn bind	Configures, binds, or stops the host health listener.

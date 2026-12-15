@@ -164,6 +164,7 @@ async fn run_local(
     deployment: &Deployment, process: &LocalProcess, effects: rtdb_effects::Effects,
     ready: Option<&Path>, cancellation: CancellationToken,
 ) -> Result<()> {
+    let wall = std::sync::Arc::clone(effects.wall());
     let (control_spec, node_spec) = process.specs(deployment, now(&effects))?;
     let (control_providers, node_providers) = providers::local_providers(deployment, process, effects).await?;
     let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
@@ -183,11 +184,16 @@ async fn run_local(
     let mut node_lifecycle = node.lifecycle();
     let publish = async {
         if let Some(path) = ready {
-            let (control, node) = tokio::try_join!(control_lifecycle.serving(), node_lifecycle.serving())?;
-            let endpoint = control.peer.as_ref().ok_or_else(|| {
+            let (control_addrs, node_addrs) = tokio::try_join!(control_lifecycle.serving(), node_lifecycle.serving())?;
+            if process.node.pool_class.is_some()
+                && let Some(pool) = node.pool()
+            {
+                control.wait_for_pool_capacity(pool, wall.as_ref()).await;
+            }
+            let endpoint = control_addrs.peer.as_ref().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local control host reported no peer endpoint")
             })?;
-            publish_ready(path, &node_ready_payload(&node, Some(endpoint)))?;
+            publish_ready(path, &node_ready_payload(&node_addrs, Some(endpoint)))?;
         }
         std::future::pending::<Result<()>>().await
     };

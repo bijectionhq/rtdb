@@ -1371,7 +1371,7 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
             let feed_key = rtdb_log::feed_key::at_birth(&decoded.placement.feed_key, database);
             let result = backend.create(decoded).await;
             if let Ok(created) = &result {
-                lifecycle::created(created, database.as_bytes(), &feed_key).map_err(post)?;
+                lifecycle::created(created, database.as_bytes(), &feed_key, backend.replication()).map_err(post)?;
             }
             (database, result)
         }

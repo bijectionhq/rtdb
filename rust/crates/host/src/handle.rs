@@ -37,11 +37,42 @@ pub struct HostHandle {
     commands: mpsc::UnboundedSender<Command>,
     lifecycle: HostLifecycle,
     node: Option<NodeParts>,
+    control_membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,
 }
 
 impl HostHandle {
     pub(crate) fn new(commands: mpsc::UnboundedSender<Command>, lifecycle: HostLifecycle, node: Option<NodeParts>) -> Self {
-        Self { commands, lifecycle, node }
+        Self { commands, lifecycle, node, control_membership: None }
+    }
+
+    pub(crate) fn with_control_membership(
+        mut self,
+        membership: Arc<rtdb_cell_membership::membership::Membership>,
+    ) -> Self {
+        self.control_membership = Some(membership);
+        self
+    }
+
+    pub fn pool(&self) -> Option<&Pool> {
+        self.node.as_ref().map(|parts| parts.agent.pool())
+    }
+
+    /// Waits until this control host's membership view observes available placement capacity for `pool`.
+    pub async fn wait_for_pool_capacity(&self, pool: &Pool, wall: &dyn rtdb_effects::WallClock) {
+        let Some(membership) = &self.control_membership else { return; };
+        let mut changes = membership.changes();
+        loop {
+            let now = rtdb_cell_records::timing::wall_millis(wall);
+            if matches!(
+                membership.placement_capacity(pool, now),
+                rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_)
+            ) {
+                return;
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     pub fn lifecycle(&self) -> HostLifecycle {

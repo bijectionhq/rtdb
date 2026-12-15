@@ -87,7 +87,8 @@ impl LifecycleActs {
         } else {
             BirthAdmission::Replay
         };
-        let born = self.heads.birth(db, plan, admission).await?;
+        let is_created = matches!(plan, BirthPlan::Created { .. });
+        let mut born = self.heads.birth(db, plan, admission).await?;
         if claim != IdClaim::Genesis
             && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
         {
@@ -101,6 +102,20 @@ impl LifecycleActs {
         }
         if takes_name {
             self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
+        }
+        if is_created && born.birth_bytes.is_empty() {
+            let _permit = self.residency.admit_wake(db)?;
+            if matches!(
+                self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?,
+                Outcome::Writing { .. }
+            ) {
+                if let Some(birth_bytes) = self.heads.birth_evidence(db).await? {
+                    born.birth_bytes = birth_bytes;
+                }
+                if let Some(head) = self.heads.head_view(db).await? {
+                    born.writer_epoch = head.writer_epoch;
+                }
+            }
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
         self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;

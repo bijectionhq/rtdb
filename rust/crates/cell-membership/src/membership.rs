@@ -1177,7 +1177,7 @@ impl Membership {
         self.refresh_authority(registers, pool).await?;
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if current.as_ref().is_some_and(|view| view.is_fresh(now) && (
+        if current.as_ref().is_some_and(|view| view.is_fresh(now) && view.coverage().is_complete() && (
             view.refresh_by() > now.saturating_add(rtdb_cell_records::timing::millis(heartbeat))
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
@@ -1276,34 +1276,54 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
     let mut pools = BTreeSet::new();
     let mut ticks = interval(POLL_EVERY);
     let mut discovery = interval(DISCOVER_EVERY);
+    let mut bootstrap_discovery = interval(Duration::from_millis(100));
     cancellation.run_until_cancelled(async {
         loop {
-            tokio::select! {
+            let needs_bootstrap = pools.iter().all(|pool: &Pool| pool.as_str() == "control")
+                || pools.iter().any(|pool: &Pool| pool.as_str() != "control" && membership.pool(pool).is_none_or(|view| !view.coverage().is_complete()));
+            let discover = tokio::select! {
                 biased;
-                _ = discovery.tick() => {
-                    match registers.control_records().membership_pools().await {
-                        Ok(found) => {
-                            pools = found.into_iter().collect();
+                _ = discovery.tick() => true,
+                _ = bootstrap_discovery.tick(), if needs_bootstrap => true,
+                _ = ticks.tick() => false,
+            };
+            if discover {
+                match registers.control_records().membership_pools().await {
+                    Ok(found) => {
+                        let next: BTreeSet<_> = found.into_iter().collect();
+                        let added: Vec<_> = next.difference(&pools).cloned().collect();
+                        pools = next;
+                        let removed = {
                             let mut views = membership.pools.write();
                             let previous = views.len();
                             views.retain(|pool, _| pools.contains(pool));
-                            let removed = views.len() != previous;
-                            drop(views);
-                            if removed {
-                                membership.changed.send_replace(());
-                            }
+                            views.len() != previous
+                        };
+                        if removed {
+                            membership.changed.send_replace(());
                         }
-                        Err(error) => tracing::warn!(code = %error.code.name, "Could not discover cell pools"),
+                        let to_follow: Vec<_> = pools.iter()
+                            .filter(|pool| added.contains(*pool) || (pool.as_str() != "control" && membership.pool(pool).is_none_or(|view| !view.coverage().is_complete())))
+                            .cloned()
+                            .collect();
+                        if !to_follow.is_empty() {
+                            let reader = reader.as_str();
+                            stream::iter(&to_follow).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
+                                if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
+                                    tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+                                }
+                            }).await;
+                        }
                     }
+                    Err(error) => tracing::warn!(code = %error.code.name, "Could not discover cell pools"),
                 }
-                _ = ticks.tick() => {
-                    let reader = reader.as_str();
-                    stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
-                        if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
-                            tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
-                        }
-                    }).await;
-                }
+            } else {
+                let reader = reader.as_str();
+                stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
+                    if let Err(error) = membership.follow(registers, client, pool, reader, wall).await {
+                        tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+                    }
+                }).await;
             }
         }
     }).await;

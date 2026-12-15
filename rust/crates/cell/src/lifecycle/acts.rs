@@ -302,6 +302,7 @@ pub trait HeadAuthority: Send + Sync {
     async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
 
     async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>>;
+    async fn birth_evidence(&self, _db: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     /// The keepers' witnessed time, checked, as its lower and upper bounds in micros.
     async fn fork_time(&self) -> Result<(i64, i64)>;
     /// The exact cut `db` restores to as of `as_of_micros`, from a head this node may seal (a restore's

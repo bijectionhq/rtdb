@@ -45,6 +45,7 @@ pub(super) struct LifecycleApi {
     placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
 
     pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    pub(super) replication: logkeeper_contract::Replication,
 }
 
 impl LifecycleApi {
@@ -52,7 +53,15 @@ impl LifecycleApi {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall, placement, frame_facts })
+        Self::with_replication(desk, pool, wall, placement, frame_facts, logkeeper_contract::Replication::Standard)
+    }
+
+    pub(super) fn with_replication(
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        replication: logkeeper_contract::Replication,
+    ) -> Arc<Self> {
+        Arc::new(Self { desk, pool, wall, placement, frame_facts, replication })
     }
 
 
@@ -217,7 +226,7 @@ impl LifecycleApi {
                     };
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
-                            let birth = SealedBirth::decode(&bytes).map_err(|e| refusal(&e))?;
+                            let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| refusal(&e))?;
                             let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
@@ -421,7 +430,7 @@ impl LifecycleApi {
                 let birth = if birth_bytes.is_empty() {
                     None
                 } else {
-                    let sealed = SealedBirth::decode(birth_bytes)?;
+                    let sealed = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
                     Some(crate::protocol::seal_evidence::birth_evidence(&sealed)?)
                 };
                 Done::Created(proto::Created {
@@ -436,7 +445,7 @@ impl LifecycleApi {
                     pool: pool.clone(),
                     cell: cell.clone(),
                 };
-                let sealed_birth = SealedBirth::decode(birth_bytes)?;
+                let sealed_birth = SealedBirth::decode_with_replication(birth_bytes, self.replication)?;
                 let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
                 Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
@@ -453,7 +462,7 @@ impl LifecycleApi {
                     .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
                     Some(cut) => {
-                        let signed = rtdb_log::sealed_frame::SealedRestore::decode(&cut.sealed_restore, self.frame_facts)?;
+                        let signed = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&cut.sealed_restore, self.frame_facts, self.replication)?;
                         let mut exact = restore_cut_anchor(&cut.marker)?;
                         exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
                         let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
@@ -548,8 +557,8 @@ impl LifecycleApi {
                 certificate: None,
             })),
             RestoreCutProof::Exact(exact) => return Ok(Proof::Exact(restore_cut_anchor(&exact.seal)?)),
-            RestoreCutProof::ForkBirth(bytes) => SealedBirth::decode(bytes)?,
-            RestoreCutProof::DeclaredLoss => SealedBirth::decode(&self.desk.restore_loss_birth(receipt).await?)?,
+            RestoreCutProof::ForkBirth(bytes) => SealedBirth::decode_with_replication(bytes, self.replication)?,
+            RestoreCutProof::DeclaredLoss => SealedBirth::decode_with_replication(&self.desk.restore_loss_birth(receipt).await?, self.replication)?,
         };
         Ok(Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&birth)?))
     }
@@ -568,7 +577,7 @@ impl LifecycleApi {
             Ok(ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth }) => {
                 let birth = match birth {
                     DiscardedBirth::Sealed(bytes) => {
-                        let birth = SealedBirth::decode(&bytes)?;
+                        let birth = SealedBirth::decode_with_replication(&bytes, self.replication)?;
                         Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
                     }
                     DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),

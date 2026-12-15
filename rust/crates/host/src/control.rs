@@ -118,6 +118,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Ok(())
         });
     }
+    let handle_membership = Arc::clone(&membership);
     {
         let refresh_wall = Arc::clone(&peer_wall);
         let cancellation = cancellation.clone();
@@ -154,5 +155,5 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         }
         Ok(Addresses { peer: Some(bound), node: Some(node_id), ..Addresses::default() })
     }));
-    Ok((HostHandle::new(commands, lifecycle, None), driver))
+    Ok((HostHandle::new(commands, lifecycle, None).with_control_membership(handle_membership), driver))
 }

@@ -205,6 +205,7 @@ pub struct SegmentLog {
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
+    replication: logkeeper_contract::Replication,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -397,7 +398,12 @@ impl SegmentLog {
     pub fn new(database: Uuid) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None,
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
-            record_facts: &rtdb_format::log_record::AlignedRecordFacts, fork_birth: None }
+            record_facts: &rtdb_format::log_record::AlignedRecordFacts, fork_birth: None,
+            replication: logkeeper_contract::Replication::Standard }
+    }
+
+    pub fn with_replication(self, replication: logkeeper_contract::Replication) -> Self {
+        Self { replication, ..self }
     }
 
     pub fn with_frame_facts(self, frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
@@ -465,13 +471,14 @@ impl SegmentLog {
 
     /// This log with its appends going to `seat`'s segment.
     pub fn seated(&self, seat: SeatedLog) -> Self {
-        Self { seat: Some(seat), ..self.clone() }
+        let replication = seat.log.verifier.replication();
+        Self { seat: Some(seat), replication, ..self.clone() }
     }
 
     pub fn seat(&self) -> Option<&SeatedLog> { self.seat.as_ref() }
 
     pub fn replication(&self) -> logkeeper_contract::Replication {
-        self.seat.as_ref().map_or(logkeeper_contract::Replication::Standard, |seat| seat.log.verifier.replication())
+        self.seat.as_ref().map_or(self.replication, |seat| seat.log.verifier.replication())
     }
 
     /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.

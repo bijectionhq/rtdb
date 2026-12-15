@@ -683,8 +683,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
-    let lifecycle = Arc::new(PoolLifecycle::new(
+    let lifecycle = Arc::new(PoolLifecycle::with_replication(
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
+        settings.own_log.verifier.replication(),
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
@@ -839,12 +840,20 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());
+        let require_summary = settings.pool_class.is_some();
         driver.ready_with(Box::pin(async move {
             let peer = addr;
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
                 if record.is_some_and(|record| record.addr() == peer && !record.draining()) {
-                    return Ok(addresses);
+                    if !require_summary
+                        || matches!(
+                            registers.control_records().read_membership_summary(&pool, None).await?,
+                            rtdb_store::register::RegisterRead::Changed(_)
+                        )
+                    {
+                        return Ok(addresses);
+                    }
                 }
                 monotonic.sleep(MEMBERSHIP_POLL).await;
             }

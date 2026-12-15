@@ -97,6 +97,11 @@ impl Seats {
         self.born(db, born).await
     }
 
+    pub async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> {
+        let Some(observed) = self.observe(db).await? else { return Ok(None) };
+        self.log(db).birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
+    }
+
     pub(super) async fn born(&self, db: Db, observed: HeadObservation) -> Result<crate::lifecycle::acts::Born> {
         let log = self.log(db);
         if matches!(&observed.head.value, Head::Cold(image) if matches!(image.basis, RootBasis::Fork { .. }))

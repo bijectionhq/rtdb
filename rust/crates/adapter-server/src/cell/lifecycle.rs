@@ -91,7 +91,7 @@ impl Request {
 pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
-    capability: AdmittedCapability,
+    capability: Option<AdmittedCapability>,
     creator: rtdb_domain::tenant::TenantSelector,
     wall: Arc<dyn WallClock>,
 }
@@ -100,6 +100,10 @@ impl BoundLifecycle {
 
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.api.frame_facts
+    }
+
+    pub fn replication(&self) -> logkeeper_contract::Replication {
+        self.api.replication
     }
 
     fn admit(&self, verb: Verb) -> Reply<()> {
@@ -113,7 +117,10 @@ impl BoundLifecycle {
                 return Err(Reason::Forbidden(Empty {}));
             }
         };
-        match self.capability.admits_lifecycle(needed, self.wall.now()) {
+        let Some(capability) = &self.capability else {
+            return Ok(());
+        };
+        match capability.admits_lifecycle(needed, self.wall.now()) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Reason::Forbidden(Empty {})),
             Err(error) => Err(refusal(&error)),
@@ -122,20 +129,22 @@ impl BoundLifecycle {
 
     async fn run(&self, request: Request) -> Reply<Done> {
         self.admit(request.verb())?;
-        if matches!(&request, Request::Attach(_))
-            && (!self.capability.rights().contains(rtdb_auth::Right::Read)
-                || self.capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted)
-        {
-            return Err(Reason::Forbidden(Empty {}));
+        if let Some(capability) = &self.capability {
+            if matches!(&request, Request::Attach(_))
+                && (!capability.rights().contains(rtdb_auth::Right::Read)
+                    || capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted)
+            {
+                return Err(Reason::Forbidden(Empty {}));
+            }
+            if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
+                // Control decides a birth-gated Export at the exact source birth.
+                && (!capability.held_rights().contains(rtdb_auth::Right::Export)
+                    || !capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))
+            {
+                return Err(Reason::Forbidden(Empty {}));
+            }
         }
-        if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
-            // Control decides a birth-gated Export at the exact source birth.
-            && (!self.capability.held_rights().contains(rtdb_auth::Right::Export)
-                || !self.capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))
-        {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        self.api.dispatch(&self.caller, Some(&self.creator), Some(&self.capability), request).await
+        self.api.dispatch(&self.caller, Some(&self.creator), self.capability.as_ref(), request).await
     }
 }
 
@@ -231,7 +240,15 @@ impl PoolLifecycle {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Self {
-        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts), pool, wall }
+        Self::with_replication(desk, pool, wall, placement, frame_facts, logkeeper_contract::Replication::Standard)
+    }
+
+    pub fn with_replication(
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        replication: logkeeper_contract::Replication,
+    ) -> Self {
+        Self { api: LifecycleApi::with_replication(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts, replication), pool, wall }
     }
 }
 
@@ -242,21 +259,35 @@ impl std::fmt::Debug for PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    /// Binds the capability admitted on this listener.
+    /// Binds the capability or configured control operator admitted on this listener.
     pub fn bind(&self, principal: &rtdb_auth::Principal) -> Option<BoundLifecycle> {
-        let capability = principal.capability()?;
-        if capability.pool().as_str() != self.pool.as_str() {
-            return None;
+        if let Some(capability) = principal.capability() {
+            if capability.pool().as_str() != self.pool.as_str() {
+                return None;
+            }
+            let creator = principal.stable_actor(capability.cell())?;
+            let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
+            return Some(BoundLifecycle {
+                api: Arc::clone(&self.api),
+                caller: CallerScope::Pool { principal, pool: self.pool.clone() },
+                capability: Some(capability.clone()),
+                creator,
+                wall: Arc::clone(&self.wall),
+            });
         }
-        let creator = principal.stable_actor(capability.cell())?;
-        let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
-        Some(BoundLifecycle {
-            api: Arc::clone(&self.api),
-            caller: CallerScope::Pool { principal, pool: self.pool.clone() },
-            capability: capability.clone(),
-            creator,
-            wall: Arc::clone(&self.wall),
-        })
+        if principal.authorize_control("*").is_ok() {
+            let realm = self.api.installation_realm().ok()?;
+            let creator = principal.stable_actor(&realm)?;
+            let principal = rtdb_trust::actor::installation_principal(&creator);
+            return Some(BoundLifecycle {
+                api: Arc::clone(&self.api),
+                caller: CallerScope::Pool { principal, pool: self.pool.clone() },
+                capability: None,
+                creator,
+                wall: Arc::clone(&self.wall),
+            });
+        }
+        None
     }
 }
 

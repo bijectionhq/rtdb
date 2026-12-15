@@ -224,6 +224,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.fork_birth(child).await
     }
 
+    async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> {
+        self.seats.birth_evidence(db).await
+    }
+
     async fn fork_time(&self) -> Result<(i64, i64)> {
         self.seats.fork_time().await
     }

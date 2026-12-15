@@ -136,7 +136,17 @@ impl BatchEnd {
 
 /// A segment genesis bound to a database and segment identifier supplied by the caller.
 /// The caller admits the genesis as the first segment or establishes its continuity separately.
-pub struct WriterSegment(SegmentGenesis);
+pub(crate) fn segment_replication(genesis: &SegmentGenesis) -> Result<Replication, Invalid> {
+    if genesis.well_formed_with_replication(Replication::Standard) {
+        Ok(Replication::Standard)
+    } else if genesis.well_formed_with_replication(Replication::LocalSingleKeeper) {
+        Ok(Replication::LocalSingleKeeper)
+    } else {
+        Err(Invalid::Malformed)
+    }
+}
+
+pub struct WriterSegment(SegmentGenesis, Replication);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VerifiedBatch {
@@ -155,13 +165,11 @@ pub enum BatchRelation {
 impl WriterSegment {
     pub fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
-        if !genesis.well_formed() {
-            return Err(Invalid::Malformed);
-        }
+        let replication = segment_replication(&genesis)?;
         if genesis.id().0.to_be_bytes() != segment || genesis.db.db.0.to_be_bytes() != database {
             return Err(Invalid::Identity);
         }
-        Ok(Self(genesis))
+        Ok(Self(genesis, replication))
     }
 
     pub fn cell(&self) -> &str {
@@ -249,7 +257,7 @@ impl WriterSegment {
             index,
             siblings: siblings.to_vec(),
         };
-        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;
+        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), self.1)?;
         let version = opening
             .header
             .coordinates()

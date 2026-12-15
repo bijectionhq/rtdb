@@ -247,9 +247,15 @@ impl NodePresence {
     async fn run_membership(&self, client: &MembershipClient, cancellation: CancellationToken) {
         let heartbeat = self.heartbeat();
         let mut ticks = membership::interval(heartbeat.min(membership::POLL_EVERY));
+        let mut bootstrap = membership::interval(Duration::from_millis(200));
         cancellation.run_until_cancelled(async {
             loop {
-                ticks.tick().await;
+                let needs_summary = self.membership.pool(&self.pool).is_none_or(|view| !view.coverage().is_complete());
+                tokio::select! {
+                    biased;
+                    _ = ticks.tick() => {}
+                    _ = bootstrap.tick(), if needs_summary => {}
+                }
                 if let Err(error) = self.membership.refresh_node(
                     self.registers.directory(), client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
                 ).await {

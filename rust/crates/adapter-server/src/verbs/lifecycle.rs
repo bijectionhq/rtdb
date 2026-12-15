@@ -18,7 +18,10 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 
-pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8]) -> Result<(), Status> {
+pub(crate) fn created(
+    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8],
+    replication: logkeeper_contract::Replication,
+) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
         return Err(internal("adapter create answered another database"));
     }
@@ -27,7 +30,7 @@ pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_fee
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
-    let ((database, writer_epoch), genesis) = seal_evidence::verify_created_birth(evidence)
+    let ((database, writer_epoch), genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
         .map_err(|_| internal("adapter create has invalid birth evidence"))?;
     if database.0.as_slice() != database_id
         || writer_epoch.0 == 0
