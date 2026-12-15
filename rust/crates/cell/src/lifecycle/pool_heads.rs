@@ -761,11 +761,18 @@ mod tests {
             let fence = MoveFence {
                 database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
                 authority: MoveAuthority::Route(admission),
-                predecessor: before.head.version.0,
+                predecessor_head_version: before.head.version.0,
                 cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
                 standing: Standing::default(),
             };
-            source_db.fence_parked_for_move(&before, id, fence.encode().unwrap()).await.unwrap();
+            let encoded = fence.encode().unwrap();
+            let fields: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+            assert_eq!(fields["predecessor"], before.head.version.0);
+            assert!(fields.get("predecessor_head_version").is_none());
+            let mut different = fence.clone();
+            different.predecessor_head_version += 1;
+            assert!(!different.same_selection(&fence));
+            source_db.fence_parked_for_move(&before, id, encoded).await.unwrap();
             let fenced = source_db.observe_head().await.unwrap();
             let incident = QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
             let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };

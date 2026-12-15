@@ -174,7 +174,7 @@ impl Seats {
                 let version = observed.head.version.0;
                 let fence = MoveFence {
                     database: db, source: self.pool.clone(), destination: to.clone(), authority,
-                    predecessor: version,
+                    predecessor_head_version: version,
                     cut: SuspensionCut {
                         head_version: version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?,
                         head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,

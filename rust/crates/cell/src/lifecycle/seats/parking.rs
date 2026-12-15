@@ -156,7 +156,7 @@ impl Seats {
                     ).check().await?;
                     let fence = MoveFence {
                         database: db, source: self.pool.clone(), destination, authority,
-                        predecessor: current.head.version.0, cut, standing, original_digest: None,
+                        predecessor_head_version: current.head.version.0, cut, standing, original_digest: None,
                     };
                     Ok(Some(rtdb_writer::ParkControl::Move {
                         expected: current.head.version, id: fence.id()?, envelope: fence.encode()?,

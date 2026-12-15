@@ -19,7 +19,8 @@ pub(crate) struct MoveFence {
     pub source: Pool,
     pub destination: Pool,
     pub authority: MoveAuthority,
-    pub predecessor: u64,
+    #[serde(rename = "predecessor")]
+    pub predecessor_head_version: u64,
     pub cut: SuspensionCut,
     pub standing: Standing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,7 +63,7 @@ impl MoveFence {
 
     pub fn same_selection(&self, other: &Self) -> bool {
         self.database == other.database && self.source == other.source && self.destination == other.destination
-            && self.authority == other.authority && self.predecessor == other.predecessor && self.cut == other.cut
+            && self.authority == other.authority && self.predecessor_head_version == other.predecessor_head_version && self.cut == other.cut
     }
 
     pub fn selected_digest(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<[u8; 32]> {
@@ -78,7 +79,7 @@ impl MoveFence {
         let fence: Self = serde_json::from_slice(&bytes).map_err(codec)?;
         let head = &observed.head;
         if fence.id()? != id || fence.database.0 != log.database() || fence.source == fence.destination
-            || fence.predecessor.checked_add(1) != Some(fence.cut.head_version)
+            || fence.predecessor_head_version.checked_add(1) != Some(fence.cut.head_version)
             || fence.cut.head_position != head.value.recorded().0
             || fence.cut.time_micros != observed.cut.time_micros
             || fence.cut.frame_digest != observed.cut.frame_digest
