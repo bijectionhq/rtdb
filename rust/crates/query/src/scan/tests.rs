@@ -6,6 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_blob::key::ObjectKey;
+use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::{Column, gather::{GatherCustody, gather_rows}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, repr::PointCell as AsOfResolver};
 use rtdb_fold_persisted::persisted::{PageReader, arrow_footer_length, read_point_directory};
@@ -16,10 +17,10 @@ use rtdb_format::{
     trie::PageSummary,
 };
 use rtdb_query_scan::basis::bounds;
-use rtdb_query_scan::{Head, MetadataVisit, Page, PageRange, PageSource, ScanObservation, ScanTaskPlan, file_iid_range, visit_buffered_pages};
+use rtdb_query_scan::{Head, IidScope, MetadataVisit, Page, PageRange, PageSource, PointRead as PointEventRead, ScanObservation, ScanTaskPlan, file_iid_range, visit_buffered_pages};
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 
-use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer};
+use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer, primary_point_events};
 
 mod basis;
 mod erased_under_view;
@@ -99,7 +100,7 @@ use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};

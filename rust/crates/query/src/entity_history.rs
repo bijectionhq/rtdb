@@ -8,7 +8,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
-use crate::point_read::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest};
+use crate::point_read::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
 
 pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,
@@ -82,7 +82,7 @@ async fn read_history(
                     Ok(true)
                 };
                 let Some((record, object)) = record else {
-                    crate::scan::primary_point_events(request, &table.slug, trie, Some(IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
+                    primary_point_events(request, &table.slug, trie, Some(IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
                     return Ok::<_, Anomaly>((rows, reservation, key_bytes));
                 };
                 let root = HistoryRoot::decode(record.stats(), record.file_size())?;

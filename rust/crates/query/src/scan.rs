@@ -2,15 +2,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
-use rtdb_fold_persisted::{persisted::point_cancelled, snapshot::Snapshot};
-use rtdb_format::table_keys::TableSlug;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp, access::IdentityParameters};
 use rtdb_query_operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{
-    IidProbe, IidScope, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan,
-    PointPages, PointRead as PointEventRead, ScanEvaluator, ScanFragment, ScanParts, ScanPolicy,
+    IidProbe, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan,
+    ScanEvaluator, ScanFragment, ScanParts, ScanPolicy,
     basis::ScanBasis,
 };
 use rtdb_unit_store::cache::BufferPool;
@@ -26,21 +24,6 @@ pub(crate) mod open;
 
 #[cfg(test)]
 use rtdb_query_scan::ScanPart;
-
-pub(crate) async fn primary_point_events(
-    request: &crate::point_read::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
-    read_ahead: bool, reuse: Option<&PointPages>,
-    mut visit: impl FnMut(crate::point_read::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
-) -> Result<Option<usize>> {
-    let source = request.read.source_for(request.storage);
-    source.point_events(PointEventRead {
-        slug, trie, keys, max_rows, read_ahead, reuse, memory: request.memory,
-        check_cancelled: &|| if request.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
-    }, &mut |event, key| visit(crate::point_read::LocatedHistoryEvent {
-        header: event.header, origin: event.origin, witness: None,
-        location: crate::point_read::PointRowLocation::Persisted { trie: trie.key.clone(), page: event.page, row: event.row },
-    }, key)).await
-}
 
 pub(crate) struct ScanFilter {
     schema: Schema,

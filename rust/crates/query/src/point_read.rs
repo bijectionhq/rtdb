@@ -6,11 +6,12 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::ColumnBatch;
-use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::{live::RowSource, snapshot::Snapshot};
+use rtdb_format::table_keys::{TableSlug, TrieKey};
+use rtdb_fold_persisted::{live::RowSource, persisted::point_cancelled, snapshot::Snapshot};
 use rtdb_plan::{Expr, Scan, Schema};
-use rtdb_query_scan::PointPages;
+use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{BusyKind, Kind, Result},
@@ -76,6 +77,21 @@ pub(crate) struct LocatedHistoryEvent<W> {
     pub(crate) origin: Option<EventOrigin>,
     pub(crate) location: PointRowLocation,
     pub(crate) witness: Option<W>,
+}
+
+pub(crate) async fn primary_point_events(
+    request: &ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
+    read_ahead: bool, reuse: Option<&PointPages>,
+    mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
+) -> Result<Option<usize>> {
+    let source = request.read.source_for(request.storage);
+    source.point_events(PointEventRead {
+        slug, trie, keys, max_rows, read_ahead, reuse, memory: request.memory,
+        check_cancelled: &|| if request.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
+    }, &mut |event, key| visit(LocatedHistoryEvent {
+        header: event.header, origin: event.origin, witness: None,
+        location: PointRowLocation::Persisted { trie: trie.key.clone(), page: event.page, row: event.row },
+    }, key)).await
 }
 
 pub(crate) struct PointRead<'a> {
