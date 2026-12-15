@@ -3622,24 +3622,31 @@ async fn run_profile(running: &Running, args: &[&str]) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "fixed-table pgwire profile with Python and psycopg"]
 async fn profile_fixed_table() {
-    fixed_table_profile(ServerConfig::default(), &["1", "2", "4", "8", "16", "32"]).await;
+    fixed_table_profile(ServerConfig::default(), "4", "192", &["1", "2", "4", "8", "16", "32"]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "fixed-table pgwire profile with the connection limit raised to 64"]
 async fn profile_fixed_table_64() {
     let config = ServerConfig { maximum_connections: 64, ..ServerConfig::default() };
-    fixed_table_profile(config, &["1", "2", "4", "8", "16", "32", "64"]).await;
+    fixed_table_profile(config, "4", "192", &["1", "2", "4", "8", "16", "32", "64"]).await;
 }
 
-async fn fixed_table_profile(config: ServerConfig, clients: &[&str]) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "sustained fixed-table pgwire profile in ascending and descending client order"]
+async fn profile_fixed_table_sustained() {
+    let config = ServerConfig { maximum_connections: 64, ..ServerConfig::default() };
+    fixed_table_profile(config, "1", "1024", &["8", "16", "32", "64", "64", "32", "16", "8"]).await;
+}
+
+async fn fixed_table_profile(config: ServerConfig, rounds: &str, writes: &str, clients: &[&str]) {
     let clock = rtdb_effects::system::wall();
     let cell = fixtures::hosted_cell::HostedCell::placed(Arc::clone(&clock));
     let running = Running::start_on(
         clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
     ).await;
     let mut args = vec![
-        "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", "4", "--writes", "192", "--samples", "24", "--clients",
+        "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", rounds, "--writes", writes, "--samples", "24", "--clients",
     ];
     args.extend_from_slice(clients);
     run_profile(&running, &args).await;

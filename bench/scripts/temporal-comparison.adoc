@@ -163,18 +163,22 @@ These measurements alone cannot apportion the slowdown among them.
 === Fixed-table loopback profile
 
 From the repository root, put Python 3.11 or later with `psycopg[binary]>=3.2,<4` on PATH as `python3`.
-Run either ignored test individually.
+Run each ignored profile individually.
 
 [source,shell]
 ----
 cd rust
 cargo test --locked --release -p rtdb-host --test wire profile_fixed_table -- --exact --ignored --nocapture
 cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_64 -- --exact --ignored --nocapture
+RTDB_PROFILE_PHASES=1 cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_sustained -- --exact --ignored --nocapture
 ----
 
 The first profile uses the default pgwire limit of 42 connections and measures 1, 2, 4, 8, 16 and 32 clients.
 The second raises only the connection limit to 64 and adds a 64-client case.
-Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+The sustained profile uses 1,024 single-row autocommits per case, ascending through 8, 16, 32 and 64 clients and then descending through the same counts on the same table.
+Each client at the highest concurrency submits 16 transactions per case.
+It runs one round with the same batch and delay cases at the end for 9,248 verified rows.
+All three use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
 The fixed-table fixture shares one adaptive append controller using the in-process Logkeeper configuration and the writer monotonic clock.
 The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The test cell raises its per-database keeper quota from 64 MiB to cover the placed 256 MiB unpublished bound.
