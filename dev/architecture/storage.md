@@ -197,6 +197,10 @@ The filtered-fork projection (`Forks::filtered_root`) reuses the parent's lineag
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
+`KeyHomeRecoveryKeys` (`rtdb-keys` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
+It opens only its own domain's buckets and only the regional generation of its own region, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.
+A regional replacement inherits the source lineage, so `RecoveryKeys::source_lineage` also opens the source fork family's lineage key from the recovery-region key replica for the replacement to re-wrap under its own key home; `WitnessRecoveryAuthority::source_lineage` hands it out only behind a settled writer fence with a live reader grant and a live bucket.
+
 ### Recovery witness
 
 Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_keys::family_head::recovery::witness::RecoveryWitness`.

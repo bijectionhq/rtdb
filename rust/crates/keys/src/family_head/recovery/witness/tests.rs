@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use rtdb_effects::manual::SharedWall;
 
 use super::{
-    authority::{CommittedEvidence, RecoveryKeys, WitnessRecoveryAuthority},
+    authority::{CommittedEvidence, KeyHomeRecoveryKeys, RecoveryKeys, WitnessRecoveryAuthority},
     memory::{MemoryWitnessTable, WriteFault},
     *,
 };
@@ -181,6 +181,10 @@ impl RecoveryKeys for NoKeys {
     async fn open(&self, _: &Bucket, _: Generation) -> Result<DataKey> {
         Err(fault("No key home in this test"))
     }
+
+    async fn source_lineage(&self, _: &Bucket) -> Result<keyhome::Key32> {
+        Ok(keyhome::Key32::new([6; 32]))
+    }
 }
 
 #[async_trait]
@@ -304,4 +308,57 @@ async fn the_fence_admits_controls_loss_decision_once_and_refuses_another_reader
     let expired = JournalWriterAuthority::new(Arc::new(activation_for_test()), source.clone());
     assert!(expired.fence(&declared).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
     assert!(matches!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Serving { admitted_loss: None, .. }));
+}
+
+async fn recovery_keys(region: &str) -> (KeyHomeRecoveryKeys, Arc<crate::BucketKeyService>, Arc<crate::keyrings::LineageSecrets>) {
+    let generations = Arc::new(crate::BucketKeyService::memory(StorageDomain::new("domain").unwrap()).await.unwrap());
+    let home = Arc::new(crate::keyrings::PublicationKeyHome::open(
+        "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), Arc::new(keyhome::MemoryKeyBucket::new("b")),
+    ).await.unwrap());
+    let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32])))));
+    let keys = KeyHomeRecoveryKeys::new(region.into(), Arc::clone(&generations), Arc::clone(&lineages)).unwrap();
+    (keys, generations, lineages)
+}
+
+#[tokio::test]
+async fn recovery_keys_derive_one_bucket_key_per_regional_generation_and_open_only_their_own() {
+    use crate::{KeyService, names::KeyName};
+    let (keys, generations, _) = recovery_keys(RECOVERY).await;
+    let certified = bucket(1);
+    let regional = certified.regional_keys[1].generation;
+    let name = KeyName {
+        space: rtdb_value::coord::SpaceId::catalog(rtdb_value::coord::DatabaseId(regional.database.into_bytes())),
+        generation: regional.number,
+    };
+    assert!(keys.open(&certified, regional).await.is_err(), "an absent generation derives nothing");
+    generations.create(name).await.unwrap();
+    let first = keys.open(&certified, regional).await.unwrap();
+    assert_eq!(*keys.open(&certified, regional).await.unwrap(), *first);
+
+    assert!(keys.open(&certified, certified.regional_keys[0].generation).await.unwrap_err().code == crate::errors::KEY_HOME_FAULT,
+        "the other region's generation is not opened here");
+    let longer = Bucket { expires_at: Timestamp(2_100), ..certified.clone() };
+    assert_ne!(*keys.open(&longer, regional).await.unwrap(), *first, "the key binds the exact bucket");
+    let foreign = Bucket { domain: "other".into(), ..certified };
+    assert!(keys.open(&foreign, regional).await.is_err());
+}
+
+#[tokio::test]
+async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket() {
+    let (keys, _, lineages) = recovery_keys(RECOVERY).await;
+    let founder = crate::names::LineageId(bucket(1).founder.into_bytes());
+    lineages.create(founder).await.unwrap();
+    assert_eq!(keys.source_lineage(&bucket(1)).await.unwrap(), lineages.key(founder).await.unwrap());
+
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let serving = enrolled(&table, &clock).await;
+    let authority = WitnessRecoveryAuthority::new(serving.clone(), CELL.into(), RECOVERY.into(), Arc::new(keys), Arc::new(NoKeys));
+    assert!(authority.source_lineage(&bucket(1)).await.is_err(), "a serving source never hands out its lineage");
+
+    let declared = admitted(loss("replacement"));
+    JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
+    assert_eq!(authority.source_lineage(&bucket(1)).await.unwrap(), lineages.key(founder).await.unwrap());
+    clock.set(500);
+    assert!(authority.source_lineage(&bucket(1)).await.is_err(), "an expired reader grant opens nothing");
 }

@@ -389,6 +389,18 @@ impl BucketKeyService {
         Ok(master)
     }
 
+    /// A key derived from `generation`'s master for one `purpose` and exact `binding`, never the master itself.
+    /// It reads this service's primary bucket (the recovery-region bucket in a service opened there), so a destroyed
+    /// generation derives nothing, and the derivation leaves no copy beyond the master's own lease.
+    pub async fn derived_key(
+        &self, generation: ServiceGeneration, purpose: &'static [u8], binding: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        let master = self.master(generation).await?;
+        rtdb_crypto::symmetric::hkdf_sha256::<32>(purpose, master.as_slice(), &[binding]).map_err(|_| {
+            KeyFailure::InvalidEnvelope(Anomaly::from_code(crate::errors::KEY_OBJECT, "A generation key does not derive"))
+        })
+    }
+
     /// Binds `bytes` in the replica, or confirms it already holds them.
     async fn mirror(&self, name: &str, bytes: &[u8]) -> Result<()> {
         if self.replica.bucket.create(name, bytes).await? {

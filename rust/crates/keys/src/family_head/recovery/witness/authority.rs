@@ -10,22 +10,81 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{ExposureRecord, RecoveryWitness};
+use keyhome::Key32;
+use rtdb_value::coord::{DatabaseId, SpaceId};
+
 use crate::{
-    DataKey, StorageDomain,
+    BucketKeyService, DataKey, StorageDomain,
+    keyrings::LineageSecrets,
+    names::{KeyName, LineageId},
     errors::KEY_HOME,
     family_head::{
         FamilyAddress, FamilyHeader, FamilyWitnessRead,
         recovery::{
             Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
-            RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, check_live_bucket, fault, invalid_bucket,
+            RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
+            invalid_bucket,
         },
     },
 };
 
-/// Opens one regional generation of a bucket key from the key home, after the witness admitted the live bucket.
+/// Opens recovery key material from the key home of the bucket's storage domain in this process's region, after the
+/// witness admitted the live bucket.
 #[async_trait]
 pub trait RecoveryKeys: Send + Sync {
+    /// The bucket key derived from one regional generation.
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey>;
+
+    /// The source fork family's lineage key (the family `bucket.founder` founded), read from this region's key replica
+    /// bucket and unwrapped through the domain key's regional replica, for the replacement to re-wrap under its own
+    /// key home: a regional replacement inherits the source lineage.
+    async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32>;
+}
+
+const BUCKET_KEY: &[u8] = b"rtdb.recovery-bucket-key/v1";
+
+/// The production [`RecoveryKeys`]: the domain's generation service and lineage keys as opened in one region, whose
+/// primary medium is that region's key bucket under the domain key's regional replica.
+pub struct KeyHomeRecoveryKeys {
+    region: String,
+    generations: Arc<BucketKeyService>,
+    lineages: Arc<LineageSecrets>,
+}
+
+impl KeyHomeRecoveryKeys {
+    pub fn new(region: String, generations: Arc<BucketKeyService>, lineages: Arc<LineageSecrets>) -> Result<Self> {
+        if region.is_empty() {
+            return Err(fault("Recovery keys need their region"));
+        }
+        Ok(Self { region, generations, lineages })
+    }
+
+    fn require_domain(&self, bucket: &Bucket) -> Result<()> {
+        if bucket.domain != self.generations.domain().as_str() {
+            return Err(fault("Recovery keys open only their own storage domain's buckets"));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RecoveryKeys for KeyHomeRecoveryKeys {
+    async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
+        self.require_domain(bucket)?;
+        if !bucket.regional_keys.iter().any(|key| key.region == self.region && key.generation == generation) {
+            return Err(invalid_bucket());
+        }
+        let name = KeyName { space: SpaceId::catalog(DatabaseId(generation.database.into_bytes())), generation: generation.number };
+        let binding = canonical(BUCKET_KEY, bucket)?;
+        Ok(self.generations.derived_key(name, BUCKET_KEY, &binding).await?)
+    }
+
+    async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
+        self.require_domain(bucket)?;
+        self.lineages.key(LineageId(bucket.founder.into_bytes())).await.map_err(|error| Anomaly::from_code(
+            KEY_HOME, format!("The recovery region gives no source lineage key: {error}"),
+        ))
+    }
 }
 
 /// Committed writer tenure, family state and closure intervals, read from their own authenticated authorities.
@@ -63,6 +122,17 @@ impl WitnessRecoveryAuthority {
             signed_restorable_floor: live.restorable_floor,
             key,
         })
+    }
+
+    /// The source lineage key, only while the witness holds the settled fence of an admitted loss and the bucket is
+    /// still live: a serving source never hands its lineage to a partner.
+    pub async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
+        let view = self.witness.view(&self.cell).await?;
+        let fence = view.fence.as_ref()
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source lineage opens only behind a settled writer fence"))?;
+        fence.admit_reader(view.now)?;
+        self.witness.live_bucket(&self.cell, bucket).await?;
+        self.keys.source_lineage(bucket).await
     }
 
     async fn family_tip(&self, bucket: &Bucket) -> Result<Option<crate::family_head::HeadIdentity>> {
