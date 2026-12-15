@@ -134,7 +134,10 @@ python3 tools/xtdb_history.py --as-of 2025-01-02T03:04:05Z orders public.custome
 The tool streams visible SQL history in one source transaction and stages replay statements and comparison data in a temporary SQLite database.
 Use a trusted machine with private temporary storage sized for the expanded history, indexes and replay SQL.
 SQLite closes the temporary database at the end of the run.
-Memory usage still depends on the number of source transaction timestamps and the largest individual document.
+The importer streams the source timestamps, target timeline and catalog, and uses a disk-backed timestamp index for verification.
+Client memory depends on the requested table set, the SQLite cache and the largest individual document or statement.
+The temporary storage requirement grows with the total number of versions and transaction timestamps.
+The target server must admit each source transaction as one atomic batch.
 It groups interval endings and beginnings by system time across tables, applies deletions before insertions, and checks every resulting interval and document.
 The RTDB writer assigns new system times.
 The tool writes a row in a dedicated timeline table in the same transaction as each set of changes.
@@ -153,7 +156,8 @@ python3 tools/xtdb_history.py --resume orders public.customers
 ----
 
 The importer rereads the source and verifies the entire committed prefix across the requested tables before writing.
-It checks the sequence of timeline markers, every document and interval, and the multiplicity of identical versions.
+It checks the contiguous marker IDs, strict ordering of both timelines, every document and interval, and the multiplicity of identical versions.
+Snapshot translation validates the complete marker sequence even when the requested instant precedes the final marker.
 A later source closure is treated as open at the checkpoint.
 If verification fails, investigate changes to the source or target before starting over on a fresh isolated database.
 A completed import can be resumed without duplicating any commits.

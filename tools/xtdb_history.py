@@ -106,6 +106,7 @@ def replay_plan(db, rows, target):
         CREATE TABLE events (tick TEXT NOT NULL, phase INTEGER, statement TEXT);
         CREATE INDEX event_order ON events(tick, phase);
         CREATE TABLE history (document TEXT, recorded TEXT NOT NULL, closed TEXT);
+        CREATE TABLE mapping (target TEXT PRIMARY KEY, source TEXT NOT NULL) WITHOUT ROWID;
         CREATE TABLE balance (document TEXT, recorded TEXT, closed TEXT, count INTEGER,
                               PRIMARY KEY(document, recorded, closed)) WITHOUT ROWID;
     """)
@@ -116,7 +117,13 @@ def replay_plan(db, rows, target):
             db.execute("INSERT INTO events VALUES (?,?,?)", (tick, phase, statement.as_string(target)))
         db.execute("INSERT INTO history VALUES (?,?,?)", (row_key(row), stamp(row[4]), stamp(row[5])))
     db.commit()
-    return [datetime.fromisoformat(t) for t, in db.execute("SELECT DISTINCT tick FROM events ORDER BY tick")], populated
+    return populated
+
+
+def source_ticks(db, offset=0):
+    query = "SELECT DISTINCT tick FROM events ORDER BY tick LIMIT -1 OFFSET ?"
+    for tick, in db.execute(query, (offset,)):
+        yield tick
 
 
 def timeline(tables):
@@ -127,29 +134,48 @@ def timeline(tables):
     return "xtdb_import_" + digest
 
 
-def time_mapping(ticks, expected):
-    ticks = sorted(ticks)
-    if [source for target, source in ticks] != expected or len(dict(ticks)) != len(ticks):
-        raise ValueError("timeline is incomplete, duplicated or out of order")
-    return dict(ticks)
-
-
 def checkpoints(target, clock):
     query = sql.SQL("SELECT _id, _system_from, source_time, _system_to FROM {} "
                     "FOR ALL VALID_TIME FOR ALL SYSTEM_TIME ORDER BY _system_from")
-    ticks = []
-    for index, (key, recorded, source, closed) in enumerate(target.execute(query.format(identifier(clock)))):
-        if key != index or closed is not None:
-            raise ValueError("import timeline has been edited")
-        ticks.append((recorded, source))
-    return ticks
+    previous_target = previous_source = None
+    with target.cursor() as cursor, closing(cursor.stream(query.format(identifier(clock)))) as records:
+        for index, (key, recorded, source, closed) in enumerate(records):
+            if type(key) is not int or key != index or closed is not None:
+                raise ValueError("import timeline has been edited")
+            target_at, source_at = stamp(recorded), stamp(source)
+            if target_at is None or source_at is None:
+                raise ValueError("missing import timestamp")
+            if index and (target_at <= previous_target or source_at <= previous_source):
+                raise ValueError("import timeline is duplicated or out of order")
+            yield target_at, source_at
+            previous_target, previous_source = target_at, source_at
 
 
-def verify_prefix(db, actual, ticks, times):
+def stage_mapping(db, ticks, *, complete):
+    db.execute("DELETE FROM mapping")
+    expected = source_ticks(db)
+    n, cutoff = 0, None
+    for target_at, source_at in ticks:
+        if next(expected, None) != source_at:
+            raise ValueError("timeline differs from the source")
+        db.execute("INSERT INTO mapping VALUES (?,?)", (target_at, source_at))
+        n += 1
+        cutoff = source_at
+    if complete and next(expected, None) is not None:
+        raise ValueError("incomplete import timeline")
+    return n, cutoff
+
+
+def mapped_time(db, instant):
+    row = db.execute("SELECT source FROM mapping WHERE target=?", (stamp(instant),)).fetchone()
+    if row is None:
+        raise ValueError("target has a version outside the imported timeline")
+    return row[0]
+
+
+def verify_prefix(db, actual, ticks, *, complete=False):
     """Balance each typed interval against the committed prefix, including duplicates."""
-    n = len(ticks)
-    mapping = time_mapping(ticks, times[:n])
-    cutoff = stamp(times[n - 1]) if n else None
+    n, cutoff = stage_mapping(db, ticks, complete=complete)
     db.execute("DELETE FROM balance")
     db.execute("""
         INSERT INTO balance
@@ -157,11 +183,8 @@ def verify_prefix(db, actual, ticks, times):
         FROM history WHERE recorded <= ? GROUP BY document, recorded, until
     """, (cutoff, cutoff))
     for row in actual:
-        try:
-            recorded = stamp(mapping[row[4]])
-            closed = stamp(mapping[row[5]]) if row[5] is not None else ""
-        except KeyError as error:
-            raise ValueError("target has a version outside the imported timeline") from error
+        recorded = mapped_time(db, row[4])
+        closed = mapped_time(db, row[5]) if row[5] is not None else ""
         updated = db.execute("UPDATE balance SET count=count-1 WHERE document=? AND recorded=? AND closed=? AND count>0",
                              (row_key(row), recorded, closed))
         if not updated.rowcount:
@@ -172,11 +195,26 @@ def verify_prefix(db, actual, ticks, times):
 
 
 def target_time(target, tables, source_time):
-    stamp(source_time)
-    ticks = checkpoints(target, timeline(tables))
-    times = sorted({source for _, source in ticks})
-    time_mapping(ticks, times)
-    return next((target_at for target_at, source_at in reversed(ticks) if source_at <= source_time), None)
+    cutoff = stamp(source_time)
+    selected = None
+    for target_at, source_at in checkpoints(target, timeline(tables)):
+        if source_at <= cutoff:
+            selected = datetime.fromisoformat(target_at)
+    return selected
+
+
+def present_tables(target, tables, clock):
+    names = {tuple(("public." + name if "." not in name else name).split(".")): name for name in tables}
+    query = "SELECT table_schema, table_name FROM information_schema.tables"
+    with target.cursor() as cursor, closing(cursor.stream(query)) as records:
+        existing = {key for key in records if key in names or key == ("public", clock)}
+    return [names[key] for key in existing if key in names], ("public", clock) in existing
+
+
+def verify(db, target, tables, clock, has_clock, *, complete):
+    # A connection can hold only one active pgwire stream. Consume markers before reading documents.
+    with closing(checkpoints(target, clock)) as ticks, closing(read(target, tables)) as actual:
+        return verify_prefix(db, actual, ticks if has_clock else (), complete=complete)
 
 
 def migrate(source, target, tables, verify_only, *, resume=False):
@@ -191,41 +229,32 @@ def replay(db, source, target, tables, verify_only, resume):
     with source.transaction():
         source.execute("SET TRANSACTION READ ONLY")
         with closing(read(source, tables)) as rows:
-            times, populated = replay_plan(db, rows, target)
-    existing = set(target.execute("SELECT table_schema, table_name FROM information_schema.tables").fetchall())
-    present = [table for table in tables if tuple(("public." + table if "." not in table else table).split(".")) in existing]
-    has_clock = ("public", clock) in existing
+            populated = replay_plan(db, rows, target)
+    present, has_clock = present_tables(target, tables, clock)
     offset = 0
     if not verify_only:
         if resume:
-            ticks = checkpoints(target, clock) if has_clock else []
-            with closing(read(target, present)) as actual:
-                offset = verify_prefix(db, actual, ticks, times)
+            offset = verify(db, target, present, clock, has_clock, complete=False)
         else:
             with closing(read(target, present)) as actual:
                 if has_clock or any(actual):
                     raise ValueError("target tables and import timeline must be empty")
         marker = sql.SQL("INSERT INTO {} (_id, source_time) VALUES ({}, {})")
-        for index in range(offset, len(times)):
-            timestamp = times[index]
+        for index, tick in enumerate(source_ticks(db, offset), start=offset):
             target.execute("BEGIN READ WRITE")
             try:
-                target.execute(marker.format(identifier(clock), sql.Literal(index), instant(timestamp)))
+                target.execute(marker.format(identifier(clock), sql.Literal(index), instant(datetime.fromisoformat(tick))))
                 for statement, in db.execute("SELECT statement FROM events WHERE tick=? ORDER BY phase, rowid",
-                                             (stamp(timestamp),)):
+                                             (tick,)):
                     target.execute(statement)
                 target.execute("COMMIT")
             except Exception:
                 target.execute("ROLLBACK")
                 raise
-    ticks = checkpoints(target, clock) if times or has_clock else []
-    if len(ticks) != len(times):
-        raise ValueError("incomplete import timeline")
-    with closing(read(target, sorted(populated.union(present)))) as actual:
-        verify_prefix(db, actual, ticks, times)
+    verify(db, target, sorted(populated.union(present)), clock, has_clock or bool(populated), complete=True)
     count, = db.execute("SELECT COUNT(*) FROM history").fetchone()
     print(f"Verified {count} intervals across {len(tables)} tables")
-    if times:
+    if populated:
         print(f"Source timestamps are mapped to writer-assigned system times in public.{clock}")
 
 
