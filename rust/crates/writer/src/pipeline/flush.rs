@@ -525,8 +525,8 @@ impl FlushWriter<'_> {
         Ok(())
     }
 
-    /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
-    async fn publish_root_once(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<Lsn>> {
+    /// Stages the catalog, retirement and checkpoint object before the publication append.
+    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(RootPublish, bool)> {
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -565,6 +565,12 @@ impl FlushWriter<'_> {
         let retires = self.database.flush_read().record_retirement(writer_epoch, &since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
+        Ok((root_publish, retires))
+    }
+
+    /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
+    async fn publish_root_once(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<Lsn>> {
+        let (root_publish, retires) = self.stage_root(writer_epoch, cut).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty() {
             return Ok(None);
