@@ -115,7 +115,7 @@ impl Visit for Observation<'_> {
             Sample::Landing if matches!(name, "group_size" | "batches_in_flight" | "pipeline_depth") => {}
             Sample::Phase | Sample::Landing => {
                 if !name.ends_with("_us") && !name.starts_with("decide_us_")
-                    && !matches!(name, "resident_tables" | "drained_batch_size") { return; }
+                    && !matches!(name, "resident_tables" | "drained_batch_size" | "prepared_witnesses" | "consumed_witnesses") { return; }
             }
         }
         self.fields.add(name, value);

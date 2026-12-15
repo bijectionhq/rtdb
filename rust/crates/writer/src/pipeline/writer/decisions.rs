@@ -12,30 +12,50 @@ pub(super) struct DecisionInput<'a> {
     pub claims: &'a VerifiedClaims,
 }
 
-/// A closed intake can join one fresh stamp round. No later arrival can inherit it.
+/// Only an ordered challenge issued after intake closed may cover later members.
+/// A prepared challenge belongs exclusively to the request that joined it.
 #[derive(Clone, Copy)]
 struct GroupTime {
     epoch: WriterEpoch,
-    witnessed: rtdb_log::Witnessed,
+    ordered: Option<rtdb_log::Witnessed>,
     census_moment: Timestamp,
 }
 
 impl GroupTime {
     async fn acquire(
         sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
-    ) -> Result<Self> {
+        prepared: Option<&mut Prefetched>,
+    ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
         if let Some(time) = *sample {
-            return if time.epoch == epoch { Ok(time) } else { Err(no_writer()) };
+            if time.epoch != epoch { return Err(no_writer()); }
+            if let Some(witnessed) = time.ordered {
+                return Ok((witnessed, time.census_moment));
+            }
         }
-        let clock = database.monotonic();
-        let start = clock.now();
-        let witnessed = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
-        tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
-        let census_moment = database.census_moment_at(witnessed.upper()).await?;
+        let writer = database.seat.phase.serving().ok_or_else(no_writer)?;
+        let evidence = prepared.filter(|reads| reads.mark.generation == writer.pipeline.generation())
+            .and_then(|reads| reads.witness.take())
+            .and_then(|stamp| writer.keeper_time.consume(stamp));
+        let (witnessed, ordered) = match evidence {
+            Some(witnessed) => {
+                tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
+                (witnessed, None)
+            }
+            None => {
+                let clock = database.monotonic();
+                let start = clock.now();
+                let witnessed = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
+                tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
+                (witnessed, Some(witnessed))
+            }
+        };
+        let census_moment = match *sample {
+            Some(time) => time.census_moment.max(witnessed.upper()),
+            None => database.census_moment_at(witnessed.upper()).await?,
+        };
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
-        let time = Self { epoch, witnessed, census_moment };
-        *sample = Some(time);
-        Ok(time)
+        *sample = Some(Self { epoch, ordered, census_moment });
+        Ok((witnessed, census_moment))
     }
 }
 
@@ -316,7 +336,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_time = None;
-        for DecisionInput { request, prefetched, order, basis, preparation, claims } in requests {
+        for DecisionInput { request, mut prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -339,8 +359,8 @@ impl Writes<'_> {
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
-                let GroupTime { witnessed, census_moment, .. } =
-                    GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch).await?;
+                let (witnessed, census_moment) =
+                    GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
                 let now = witnessed.lower();
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
                 let stream = self.database.state().stream;
@@ -431,7 +451,7 @@ fn first_reads(
     admission: &mut Admission,
 ) -> Result<ReadRound> {
     let cut = head.cut();
-    let Some(Prefetched { mark, mut reads, durable, admission: snapshot_admission }) = prefetched else {
+    let Some(Prefetched { mark, mut reads, durable, admission: snapshot_admission, .. }) = prefetched else {
         return Ok(ReadRound::missing(head, keys));
     };
     let Some((written, staged)) = pipeline.staged_since(mark) else {
@@ -826,13 +846,51 @@ mod tests {
         let epoch = writer.authority().unwrap().epoch;
         let mut group = None;
         cell.at(10_000);
-        let first = GroupTime::acquire(&mut group, &writer, &put(1, 1, "first"), epoch).await.unwrap();
+        let first = GroupTime::acquire(&mut group, &writer, &put(1, 1, "first"), epoch, None).await.unwrap();
         cell.at(20_000);
-        let second = GroupTime::acquire(&mut group, &writer, &put(2, 2, "second"), epoch).await.unwrap();
-        assert_eq!(first.witnessed, second.witnessed);
-        assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1)).await.is_err());
-        let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch).await.unwrap();
-        assert!(next.witnessed.lower() > first.witnessed.upper());
+        let second = GroupTime::acquire(&mut group, &writer, &put(2, 2, "second"), epoch, None).await.unwrap();
+        assert_eq!(first.0, second.0);
+        assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1), None).await.is_err());
+        let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch, None).await.unwrap();
+        assert!(next.0.lower() > first.0.upper());
+    }
+
+    #[tokio::test]
+    async fn prepared_time_expires_on_a_new_seat_or_a_newer_lower_bound() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let seat = writer.db_log.seat().unwrap();
+        cell.at(10_000);
+        let foreign = seat.prepare_witness().await.unwrap();
+        let stale = seat.prepare_witness().await.unwrap();
+        let other = Cell::new();
+        other.create(DATABASE).await;
+        let second = other.writer(DATABASE, 1).await;
+        assert!(second.seat.phase.serving().unwrap().keeper_time.consume(foreign).is_none());
+        let keeper = &writer.seat.phase.serving().unwrap().keeper_time;
+        cell.at(20_000);
+        keeper.witness().await.unwrap();
+        assert!(keeper.consume(stale).is_none());
+    }
+
+    #[tokio::test]
+    async fn prepared_time_belongs_to_one_request_and_cannot_seed_a_later_arrival() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap().epoch;
+        let request = put(1, 1, "prepared");
+        let mut reads = writer.writes().prefetch_at_snapshot(&request, &VerifiedClaims::default()).await.unwrap();
+        cell.at(10_000);
+        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+        cell.at(20_000);
+        let mut group = None;
+        let (first, _) = GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
+        assert!(reads.witness.is_none());
+        assert_eq!(first.upper(), Timestamp(10_000));
+        let (later, _) = GroupTime::acquire(&mut group, &writer, &put(2, 2, "later"), epoch, None).await.unwrap();
+        assert_eq!(later.lower(), Timestamp(20_000));
     }
 
     #[tokio::test]
@@ -851,6 +909,7 @@ mod tests {
         };
         let request = &work.request;
         let prepared = handle.prefetch(&work).await.unwrap().unwrap();
+        assert!(prepared.witness.is_some());
         for reads in [&prepared.durable, &prepared.reads] {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
             assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));

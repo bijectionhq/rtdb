@@ -1052,6 +1052,17 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
+    def test_prepared_time_is_private_and_bound_to_the_live_stand(self):
+        for law, original, replacement in (
+            ("one closed group shares a fresh witness only in its writer epoch",
+             "(witnessed, None)", "(witnessed, Some(witnessed))"),
+            ("one closed group shares a fresh witness only in its writer epoch",
+             "reads.mark.generation == writer.pipeline.generation()", "true"),
+            ("prepared time is checked against its live stand and retained clock",
+             "!Arc::ptr_eq(&stand, &sample.stand.upgrade()?)", "false"),
+        ):
+            self.check_rejected_replacements("window-pending", law, original, (replacement,))
+
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
             ("caller and refresh use the same authority and read budget",

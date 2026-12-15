@@ -110,6 +110,24 @@ pub enum Due {
     By(WitnessedDeadline),
 }
 
+/// A single-use stamp round for a request already present when the round began.
+/// An old segment cannot keep a writer alive or authorize its successor.
+pub struct PreparedWitness {
+    stand: std::sync::Weak<crate::seat::Stand>,
+    lo: i64,
+    hi: i64,
+}
+
+impl crate::segment_log::SeatedLog {
+    /// Collect evidence without changing the ordered clock on a preparation task.
+    pub async fn prepare_witness(&self) -> Result<PreparedWitness> {
+        let stand = self.stand();
+        let stamps = self.log.fresh_stamps(&stand.segment).await?;
+        let time = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
+        Ok(PreparedWitness { stand: Arc::downgrade(&stand), lo: time.lo, hi: time.hi })
+    }
+}
+
 /// Passive producer of keeper-witnessed [`Witnessed`] intervals for one database's log.
 /// Constructed infallibly from a [`DatabaseLog`] — a `KeeperTime` exists wherever a `DatabaseLog` does and only
 /// there. Clones share the monotone retained lower bound.
@@ -130,6 +148,16 @@ impl KeeperTime {
     }
 
     pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
+
+    /// Consume evidence only on its original live seat and segment.
+    /// A concurrent lower bound beyond the interval requires another fresh round.
+    pub fn consume(&self, sample: PreparedWitness) -> Option<Witnessed> {
+        let stand = self.seat.as_ref()?.stand();
+        if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?) || stand.fence_seen() || stand.unknown_seen() {
+            return None;
+        }
+        self.advance(sample.lo, sample.hi).ok()
+    }
 
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {

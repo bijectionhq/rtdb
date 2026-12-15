@@ -315,6 +315,7 @@ struct Work {
 /// A write's reads as its caller prefetched them on its own task at a [`DecisionSnapshot`] of the speculative head, and
 /// the read admission they are charged to until the writer decides the write.
 pub(super) struct Prefetched {
+    witness: Option<rtdb_log::time::PreparedWitness>,
     mark: SnapshotMark,
     /// Receipt comparison is always against the acknowledged ledger, even with a staged suffix.
     durable: ReadSet,
@@ -323,16 +324,39 @@ pub(super) struct Prefetched {
 }
 
 impl Work {
+    fn can_prepare_time(&self, durable: &ReadSet) -> bool {
+        use rtdb_tx::time_window::TimeWindow;
+        let order = self.origin.transaction();
+        if !matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
+            | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. })
+            || self.request.publication_live_until().is_some() || self.request.fence_read_count().is_some()
+            || self.request.window.not_before.is_some() || TimeWindow::of(&self.request) != TimeWindow::OPEN
+        {
+            return false;
+        }
+        let namespace = self.request.receipt_namespace(order.authority().map(|authority| authority.receipt_namespace));
+        matches!(durable.receipt(self.request.anchor, namespace.as_ref(), &self.request.key), Ok(None))
+    }
+
     async fn prepare(
-        &self, snapshot: &DecisionSnapshot, features: &'static [&'static str],
+        &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>, features: &'static [&'static str],
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
-        let reads = snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission).await?;
-        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission })
+        let stamp = async {
+            let seat = seat.filter(|_| self.can_prepare_time(&durable))?;
+            let witness = seat.prepare_witness().await.ok();
+            tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
+            witness
+        };
+        let (reads, witness) = tokio::join!(
+            snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission),
+            stamp,
+        );
+        Ok(Prefetched { mark: snapshot.mark, durable, reads: reads?, admission, witness })
     }
 
     fn observe_queue(&mut self, now: Tick) {
@@ -832,7 +856,7 @@ impl WriterHandle {
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
     async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        work.prepare(&snapshot.decision, self.write_features, &self.buffers, &self.memory).await.map(Some)
+        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.write_features, &self.buffers, &self.memory).await.map(Some)
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -2588,7 +2612,7 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let durable = snapshot.receipt_reads(request, None, &self.database.buffers, &mut admission).await?;
         let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission).await?;
-        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission })
+        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission, witness: None })
     }
 }
 

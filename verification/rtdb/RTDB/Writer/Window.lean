@@ -1,4 +1,5 @@
 import Std
+import RTDB.Core.History.Time
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -537,3 +538,196 @@ theorem an_unreceipted_refusal_takes_a_second_record :
 end Controls
 
 end RTDB.Writer.Window
+
+namespace RTDB.Writer.Window.ClosedIntake
+
+/-!
+Event numbers identify occurrences in the writer trace, independently of keeper timestamps.
+An arrival identifies one submission, including a retry of the same key.
+A closure identifies one pass, including a refresh of exactly the same members.
+The pass owns one Stamp subscription while reads prepare independently.
+-/
+
+structure Seat where
+  epoch : Nat
+  segment : Nat
+  deriving DecidableEq
+
+structure Intake where
+  seat : Seat
+  members : List Nat
+  closed : Nat
+  round : Nat
+  sealedBefore : ∀ a ∈ members, a < closed
+
+/-- The subscription retains its original closure even if its completion races a refresh.
+The send event identifies the fresh challenge of the shared round. -/
+structure Flight where
+  seat : Seat
+  closed : Nat
+  joined : Nat
+  sent : Nat
+  completed : Nat
+  packet : Nat
+
+/-- The log boundary checks a distinct signed quorum against the segment and the
+nonzero nonce of the send event, returning the interval derived from that packet.
+Signature verification and challenge uniqueness are environmental premises. -/
+abbrev Verify := Nat → Nat → Nat → Option Witness
+
+structure Decision where
+  current : Seat
+  arrival : Nat
+  prepared : Nat
+  ordered : Nat
+
+/-- Only the fresh path after a receipt miss needs evidence.
+Neither completion has to wait for the other. -/
+def consume (verify : Verify) (group : Intake) (f : Flight) (d : Decision) : Option Witness :=
+  if d.arrival ∈ group.members ∧ f.closed = group.closed ∧
+      f.seat = group.seat ∧ d.current = f.seat ∧
+      group.closed < f.joined ∧ f.joined < f.sent ∧ f.sent < f.completed ∧
+      f.completed ≤ d.ordered ∧ d.prepared ≤ d.ordered ∧ f.sent = group.round then
+    verify f.seat.segment f.sent f.packet
+  else none
+
+variable {verify : Verify} {group : Intake} {f : Flight} {d : Decision} {w : Witness}
+
+structure Consumed (verify : Verify) (group : Intake) (f : Flight) (d : Decision) (w : Witness) : Prop where
+  member : d.arrival ∈ group.members
+  fresh : d.arrival < f.joined
+  unsent : f.joined < f.sent
+  responded : f.sent < f.completed
+  complete : f.completed ≤ d.ordered
+  prepared : d.prepared ≤ d.ordered
+  origin : f.closed = group.closed
+  closed : group.closed < f.joined
+  subscribed : f.seat = group.seat
+  current : d.current = group.seat
+  round : f.sent = group.round
+  verified : verify d.current.segment f.sent f.packet = some w
+
+theorem consumed_is_fresh (used : consume verify group f d = some w) :
+    Consumed verify group f d w := by
+  unfold consume at used
+  split at used
+  · rename_i valid
+    obtain ⟨member, same, seat, current, closed, unsent, sent, done, ready, round⟩ := valid
+    exact ⟨member, Nat.lt_trans (group.sealedBefore _ member) closed, unsent, sent, done,
+      ready, same, closed, seat, current.trans seat, round, by simpa only [current] using used⟩
+  · contradiction
+
+/-- Every member of the sealed queue arrived before this round started.
+This also covers the unprepared tail when the first ready prefix decides. -/
+theorem round_covers_intake (used : consume verify group f d = some w) :
+    ∀ a ∈ group.members, a < f.sent := by
+  have evidence := consumed_is_fresh used
+  intro a member
+  exact Nat.lt_trans (Nat.lt_trans (group.sealedBefore a member) evidence.closed) evidence.unsent
+
+theorem one_round_per_pass {g : Flight} {other : Decision} {v : Witness}
+    (first : consume verify group f d = some w) (second : consume verify group g other = some v) :
+    f.sent = g.sent := by
+  exact (consumed_is_fresh first).round.trans (consumed_is_fresh second).round.symm
+
+/-- Even an outstanding subscription whose send has yet to happen cannot be
+transferred to the next pass. -/
+theorem refresh_discards_flight {next : Intake} (origin : f.closed = group.closed)
+    (refresh : group.closed < next.closed) :
+    consume verify next f d = none := by
+  have different : f.closed ≠ next.closed := by omega
+  simp [consume, different]
+
+/-- A new subscription after a previous decision cannot accept the same send. -/
+theorem refresh_requires_new_round {next : Intake} {g : Flight} {later : Decision} {v : Witness}
+    (first : consume verify group f d = some w) (refresh : d.ordered < next.closed)
+    (second : consume verify next g later = some v) : f.sent < g.sent := by
+  have earlier := consumed_is_fresh first
+  have renewed := consumed_is_fresh second
+  exact Nat.lt_trans (Nat.lt_of_lt_of_le earlier.responded earlier.complete)
+    (Nat.lt_trans refresh (Nat.lt_trans renewed.closed renewed.unsent))
+
+/-- Recompute the floor per member, including any census advance during preparation.
+Only the upper input to the existing window model is raised. -/
+def funded (sample : Witness) (census : Int) : Witness :=
+  ⟨sample.lo, max (max census sample.hi) sample.lo⟩
+
+/-- Connect the window model to the sequencer's checked observed assignment. -/
+theorem checked_assignment (previous : Option Int) (floor : Int) :
+    RTDB.Core.History.Time.assign none previous (.observed floor) =
+      RTDB.Core.History.Time.finish (assign previous floor) := by
+  cases previous with
+  | none => rfl
+  | some p =>
+    change RTDB.Core.History.Time.finish (max floor (p + 1)) =
+      RTDB.Core.History.Time.finish (if p < floor then floor else p + 1)
+    congr 1
+    split <;> omega
+
+/-- A staged decision carries the time of its own grant.
+As in `decidedReceipt`, the state supplies the latest speculative predecessor. -/
+theorem fresh_decision {K B : Type} [DecidableEq B] {s : State K B} (requests : Nat → Request K B)
+    {receipt : Receipt B} {census : Int}
+    (used : consume verify group f d = some w)
+    (decided : decideRequest s (requests d.arrival) (funded w census) = .decided receipt) :
+    verify d.current.segment f.sent f.packet = some w ∧
+    (∀ p, s.predecessor = some p → p < receipt.time) ∧
+    w.hi ≤ receipt.time ∧ census ≤ receipt.time ∧
+    (receipt.committed = true → ∀ n, (requests d.arrival).window.notBefore = some n → n ≤ w.lo) := by
+  have shape := (decided_shape decided).2.2.2
+  have floor := assign_ge_hi s.predecessor (funded w census).hi
+  refine ⟨(consumed_is_fresh used).verified, ?_, ?_, ?_, a_commit_requires_the_lower_bound_at_not_before
+    s (requests d.arrival) (funded w census) receipt decided⟩
+  · intro p previous
+    simp only [shape, decidedReceipt, previous, assign]
+    split <;> omega
+  · simp only [shape, decidedReceipt, funded] at floor ⊢
+    omega
+  · simp only [shape, decidedReceipt, funded] at floor ⊢
+    omega
+
+namespace Controls
+
+def intake : Intake := ⟨⟨1, 2⟩, [1, 2], 3, 5, by simp <;> omega⟩
+def flight : Flight := ⟨intake.seat, 3, 4, 5, 7, 42⟩
+def order : Decision := ⟨intake.seat, 2, 6, 9⟩
+
+def check : Verify := fun segment sent packet =>
+  if segment = 2 ∧ sent = 5 ∧ packet = 42 then some ⟨0, 8⟩ else none
+
+theorem either_completion_order :
+    consume check intake flight order = some ⟨0, 8⟩ ∧
+    consume check intake flight { order with prepared := 8 } = some ⟨0, 8⟩ :=
+  ⟨rfl, rfl⟩
+
+theorem reject_stale_or_incomplete :
+    consume check intake { flight with joined := 5 } order = none ∧
+    consume check intake { flight with packet := 43 } order = none ∧
+    consume check intake { flight with completed := 10 } order = none ∧
+    consume check intake flight { order with prepared := 10 } = none ∧
+    consume check intake flight { order with arrival := 4 } = none ∧
+    consume check intake flight { order with current := ⟨2, 2⟩ } = none ∧
+    consume check intake flight { order with current := ⟨1, 3⟩ } = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Dropping the closure check lets a completion from the old pass through
+even when all original arrivals precede the send. -/
+theorem late_response_does_not_survive_refresh :
+    consume check intake flight order = some ⟨0, 8⟩ ∧
+    consume check intake { flight with closed := 2 } order = none :=
+  ⟨rfl, rfl⟩
+
+theorem ignoring_the_challenge_accepts_a_different_packet :
+    consume (fun _ _ _ => some ⟨0, 8⟩) intake { flight with packet := 43 } order = some ⟨0, 8⟩ ∧
+    consume check intake { flight with packet := 43 } order = none :=
+  ⟨rfl, rfl⟩
+
+theorem census_never_opens_the_lower_window :
+    decideRequest RTDB.Writer.Window.Controls.emptyState RTDB.Writer.Window.Controls.early (funded ⟨0, 8⟩ 12) = .notYet 5 ∧
+    assign (some 2) (funded ⟨0, 8⟩ 4).hi = 8 ∧
+    assign (some 3) (funded ⟨0, 8⟩ 12).hi = 12 ∧
+    assign (some 12) (funded ⟨0, 8⟩ 12).hi = 13 :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+end Controls
+end RTDB.Writer.Window.ClosedIntake

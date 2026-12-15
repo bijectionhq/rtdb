@@ -78,9 +78,12 @@
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
 -- A Beacon's time is checkpointed before an owner reader can advertise it.
--- A closed group joins a single fresh Stamp round after intake and before its first fresh decision.
--- The sample is scoped to one writer epoch and one decision pass.
--- A deferred suffix or later arrival joins a new round, and a receipt-only group requires no stamp.
+-- A caller may close intake for one eligible request and join an unsent Stamp round while preparing reads.
+-- Only this request may consume its prepared evidence.
+-- On missing or invalid evidence the ordered writer may share a fresh round started after group intake closes.
+-- A fresh decision waits for its own preparation and the verified response, in either completion order.
+-- A receipt-only group requires no stamp and may discard speculative evidence.
+-- A deferred suffix, refresh or later intake gets a new subscription and cannot inherit an outstanding or completed response.
 -- Every member retains its own time window, authority check, predecessor and grant.
 -- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.
 
@@ -637,6 +640,40 @@ rule AdmitDerivationWork {
     requires: writer.derivation_in_flight < writer.max_derivation_work
     ensures:
         writer.derivation_in_flight = writer.derivation_in_flight + 1
+}
+
+entity ClosedIntakeGrant {
+    -- One fresh grant for a member of the closed intake.
+    -- Event numbers identify occurrences in writer order independently of keeper timestamps.
+    arrived: Integer
+    intake_closed: Integer
+    subscription_closed_for: Integer
+    joined: Integer
+    sent: Integer
+    intake_round_sent: Integer
+    verified: Integer
+    prepared: Integer
+    ordered: Integer
+    same_writer_epoch: Boolean
+    same_segment: Boolean
+    signed_quorum_matches_challenge: Boolean
+    predecessor_micros: Integer
+    upper_micros: Integer
+    census_floor_micros: Integer
+    assigned_micros: Integer
+
+    invariant FreshStampAfterIntake {
+        arrived < intake_closed and subscription_closed_for == intake_closed
+            and intake_closed < joined and joined < sent and sent == intake_round_sent
+            and sent < verified and verified <= ordered and prepared <= ordered
+            and same_writer_epoch and same_segment and signed_quorum_matches_challenge
+    }
+
+    invariant GrantCoversCurrentFloors {
+        -- The independent not_before check in AdmitGuardedWrite still uses the original lower bound.
+        assigned_micros > predecessor_micros and assigned_micros >= upper_micros
+            and assigned_micros >= census_floor_micros
+    }
 }
 
 entity FenceClaimAdmission {

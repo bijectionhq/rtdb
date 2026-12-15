@@ -75,7 +75,10 @@ The client waits for a reset before each timed workload and requests its snapsho
 The subscriber swaps a bounded set of numeric summaries under one lock, keeping landing and burst depth samples separate.
 The host merges case counts, sums and maxima before computing round ratios.
 It integrates available slot time at the depth of each burst, so a change in depth does not distort occupancy.
-The count and duration of successful group witness acquisitions appear under `fields.group_witness_us`.
+The count and duration of successful ordered group witness acquisitions appear under `fields.group_witness_us`.
+The sums of `fields.prepared_witnesses` and `fields.consumed_witnesses` count successful speculative samples and samples used in ordered decisions.
+Several samples can come from the same unsent round.
+These counts measure request coverage independently of physical quorum rounds and successful commits.
 A pass that stops for missing evidence can acquire time without sending a group, and a group can include more than one decision pass.
 Physical WAL sync accounting belongs to the keeper that flushes the pending changes.
 
@@ -127,9 +130,17 @@ The hosted Submit adapter retains the admitted first frame when it classifies a 
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 `pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
-Once the intake closes, the first admitted receipt miss obtains fresh keeper time for that group and epoch.
-Fresh arrivals and deferred requests acquire their own group sample.
-Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
+An eligible caller closes intake for its own request after a receipt miss and joins an unsent Stamp round alongside speculative reads.
+Only that request may consume the result.
+Without usable evidence the ordered writer obtains a fresh sample after closing group intake and may share that sample with the remaining members.
+Time windows, explicit grants and publication checks stay on the ordered path.
+Preparation and the Stamp response can finish in either order.
+Only a fresh decision after receipt lookup consumes the interval, once its reads are ready and the log has verified a distinct signed quorum for that segment and the round's nonzero challenge.
+The writer checks that the epoch and segment still match at consumption.
+A refresh, deferred suffix or later intake drops the old subscription and its result, even if a response arrives late under the same seat.
+Each member gets its own grant strictly after the latest predecessor, including staged writes and the folded HeadWitness.
+The grant covers both the verified upper bound and the current census floor.
+A plain write still checks `not_before` against the original lower bound, even if the census advanced during preparation.
 A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
 The caller and refresh worker share `Work::prepare`, including scoped features, request-local claims, visibility and the separate anchored receipt read at the acknowledged cut.
 An acknowledgement can advance a prepared receipt through the retained interval from its durable basis to the current durable position.

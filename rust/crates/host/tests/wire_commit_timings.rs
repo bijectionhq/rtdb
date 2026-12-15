@@ -43,6 +43,8 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
             capacity_wait_us = 1u64, peak_in_flight = 1u64, pipeline_depth = 2u64, blocked_us = 4u64,
             groups_sent = 1u64, writes_sent = 4u64, flight_us = 6u64, admitted = 5u64, secret = 99u64);
         tracing::debug!(target: "rtdb::writer::commit", refresh_block_us = 17u64);
+        tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = 1u64);
+        tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
         let first = metrics.take();
         round.merge(&first);
         assert_eq!(first.report()["writer"]["writes_per_group"], 4.0);
@@ -58,6 +60,8 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
     assert_eq!(fields["pipeline_depth"]["count"], 1);
     assert_eq!(fields["burst_pipeline_depth"]["count"], 2);
     assert_eq!(fields["admitted"]["sum"], 12.0);
+    assert_eq!(fields["prepared_witnesses"]["sum"], 1.0);
+    assert_eq!(fields["consumed_witnesses"]["sum"], 1.0);
     assert!(fields.get("secret").is_none());
     assert_eq!(report["writer"], serde_json::json!({
         "writes_per_group": 2.5, "mean_in_flight": 1.75, "pipeline_occupancy": 0.5,

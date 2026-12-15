@@ -574,16 +574,17 @@ fn defer_reads(database: &WriterCore, barrier: &mut Option<Submission>, mut defe
     let buffers = Arc::clone(&database.buffers);
     let memory = Arc::clone(&database.options.memory);
     let features = database.write_view().write_features();
+    let seat = database.db_log.seat().cloned();
     let remaining = deferred.len();
     let (send, batches) = mpsc::channel(remaining);
     let task = AbortOnDropHandle::new(tokio::spawn(async move {
         use futures::StreamExt;
         let mut prepared = futures::stream::iter(deferred.into_iter().map(|mut work| {
-            let (snapshot, buffers, memory) = (&snapshot, &buffers, &memory);
+            let (snapshot, seat, buffers, memory) = (&snapshot, seat.as_ref(), &buffers, &memory);
             async move {
                 if work.preparation != Preparation::Pinned {
                     drop(work.prefetched.take());
-                    work.prefetched = work.prepare(snapshot, features, buffers, memory).await.ok();
+                    work.prefetched = work.prepare(snapshot, seat, features, buffers, memory).await.ok();
                     work.preparation = match (work.preparation, work.prefetched.is_some()) {
                         (Preparation::Initial, true) => Preparation::Refreshed,
                         _ => Preparation::Pinned,

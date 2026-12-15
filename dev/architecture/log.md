@@ -4,6 +4,11 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 
 ## Scope and invariants
 
+A seated log can prepare a verified interval without advancing the shared keeper clock.
+The interval holds a weak reference to its issuing stand and can be consumed only once.
+Consumption checks stand identity, fencing and uncertainty before advancing the monotone lower bound.
+An interval that no longer covers the lower bound is discarded.
+
 `rtdb-log` owns ordered database segment operations, witnessed keeper time (`KeeperTime`), sealed frame headers, evidence verification, head feeds, declared loss (`lost_end`), restorable floor publication, and terminal records over the `LogContract` premise.
 `rtdb-history` shares writer signature, span and chain checks between native log operations and clients.
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.

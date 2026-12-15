@@ -33,6 +33,9 @@
 -- On Busy the suffix observes its oldest pending outcome before retrying and waits for the capability only with no pending sends.
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
 -- Failure after any committed prefix leaves the batch outcome unknown.
+-- A prepared interval is single-use and bound to the exact live writer stand that requested it.
+-- Preparation leaves the retained lower bound unchanged until ordered consumption.
+-- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
 -- A waiter for a record past its applied position shares one tail poll with the log's other waiters.
 -- A caught-up tail poll rereads the log with bounded exponential backoff until a record follows or the waiter's deadline passes, and never returns early without one.
