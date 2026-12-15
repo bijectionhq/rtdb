@@ -192,7 +192,7 @@ pub(super) enum AfterCutControl {
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
-    AcceptJob { request: JobRequest, reply_job: JobReply, reply: Reply<Option<Decision>> },
+    AcceptJob { prepared: Option<rtdb_catalog::PublicationRequest>, reply: Reply<Option<Decision>> },
 }
 
 fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
@@ -629,8 +629,12 @@ impl AfterCutControl {
                 let result = db.forks().restore_to(time, keep_undone).await;
                 finish(db, status, reply, result);
             }
-            Self::AcceptJob { request, reply_job, reply } => {
-                let result = db.flush_writer().accept_job(&request, reply_job).await;
+            Self::AcceptJob { prepared, reply } => {
+                let clock = db.monotonic();
+                let start = clock.now();
+                let result = db.flush_writer().accept_prepared_job(prepared).await;
+                tracing::debug!(target: "rtdb::writer::commit",
+                    accept_job_us = clock.now().saturating_duration_since(start).as_micros() as u64);
                 finish(db, status, reply, result);
             }
         }
@@ -1015,7 +1019,9 @@ impl WriterHandle {
     }
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
-        self.call_after_cut(|reply| AfterCutControl::AcceptJob { request, reply_job, reply }).await
+        let prepared = super::super::flush::prepare_job(&request, reply_job)?;
+        let _pin = self.prefetch_publication(prepared.as_ref()).await;
+        self.call_after_cut(|reply| AfterCutControl::AcceptJob { prepared, reply }).await
     }
 
     pub async fn open_writer(&self, won: Won) -> Result<Version> {

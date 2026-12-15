@@ -1,4 +1,6 @@
 -- allium: 3
+-- A prepared publication binds each derived object to the builder's ledger mark once.
+-- Adding the writer's erase witness preserves that mark.
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
 -- Catalog pages and roots are named in the database's catalog space.
 -- A checkpoint may write immutable pages before its RootPublish commits.

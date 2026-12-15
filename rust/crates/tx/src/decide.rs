@@ -251,7 +251,6 @@ pub(crate) fn dispatch(
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {
-            let planned = publication.planned_record()?;
             let last_restore = view
                 .meta()
                 .restores()
@@ -262,7 +261,7 @@ pub(crate) fn dispatch(
                 compaction_horizon: context.compaction_horizon,
                 last_restore,
             }
-            .decide(context.frame.position, &planned)
+            .decide(context.frame.position, publication.record())
             .map(DispatchOutcome::Publication)
         }
     }
@@ -407,7 +406,7 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        let pub_req = Request::Publication(PublicationRequest::new(above_horizon, LedgerMark::empty()));
+        let pub_req = Request::Publication(PublicationRequest::prepare(above_horizon, LedgerMark::empty()).unwrap());
         assert_eq!(pub_req.kind(), RequestKind::Publication);
         let frame2 = Frame::at(Version(2)).granted(crate::transact::GrantedTime { predecessor: None, request: crate::system_time::TimeReq::Observed(30), lead: None }).with_census_moment(Timestamp(30));
         let Err(horizon_err) = decide_all(&state, &buffers, &memory, &pub_req, DecisionContext::for_kernel(frame2, Timestamp(30), Timestamp(50), &claims)).await

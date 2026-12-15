@@ -894,7 +894,21 @@ impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
-        self.request(|reply| Submission::Publication(Box::new(PublicationRequest::new(record, planned)), reply)).await
+        let prepared = PublicationRequest::prepare(record, planned)?;
+        let _pin = self.prefetch_publication(Some(&prepared)).await;
+        self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await
+    }
+
+    /// Keep a clean table page available to the ordered fold. The writer always resolves the current page and
+    /// rereads on a miss, including when a cut replaced the table between preparation and ordering.
+    async fn prefetch_publication(&self, prepared: Option<&PublicationRequest>) -> Option<impl Send + use<>> {
+        let request = prepared?;
+        let (head, _, _) = self.speculative_head().ok()?;
+        let started = self.monotonic.now();
+        let page = head.catalog().hold_publication_table(request.record()).await;
+        tracing::debug!(target: "rtdb::writer::commit", prefetch_ok = page.is_ok(),
+            publication_prefetch_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64);
+        page.ok()
     }
 
     /// Publishes an owned root and serves a plan of inherited-file rewrites against it.

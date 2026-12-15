@@ -1090,7 +1090,12 @@ mod tests {
         assert!(!next.catalog().is_resident(&docs()));
 
         let publish = flush(docs(), 2, 10);
+        let CatalogEvent::Publish(record) = &publish else { unreachable!() };
+        let pin = head.catalog().hold_publication_table(record).await.unwrap();
+        assert!(head.catalog().is_resident(&docs()));
+        assert!(!head.catalog().is_resident(&other()));
         let prepared = head.make_event_resident(&publish).await.unwrap();
+        drop(pin);
         assert!(prepared.catalog().is_resident(&docs()));
         assert!(!prepared.catalog().is_resident(&other()));
         assert!(matches!(prepared.catalog().step(Version(8), &publish),

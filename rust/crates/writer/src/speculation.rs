@@ -883,7 +883,7 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        let pub_req = Request::Publication(PublicationRequest::new(record, LedgerMark::empty()));
+        let pub_req = Request::Publication(PublicationRequest::prepare(record, LedgerMark::empty()).unwrap());
         let pub_ctx = DecisionContext::for_kernel(Frame::at(Version(2)), Timestamp::MIN, Timestamp::MIN, &NoClaims);
         let pub_decision = head_state
             .decide_kernel(&pub_req, &ReadSet::empty(head_state.durable().cut()), pub_ctx, None, u64::MAX)

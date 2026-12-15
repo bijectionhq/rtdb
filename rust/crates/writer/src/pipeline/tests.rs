@@ -2260,10 +2260,10 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     use rtdb_catalog::PublicationRequest;
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record.clone(), request.ledger.clone())).await.unwrap_err().code.name, "rtdb/cut-in-progress");
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::prepare(record.clone(), request.ledger.clone()).unwrap()).await.unwrap_err().code.name, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record, request.ledger.clone())).await.unwrap(), rtdb_catalog::Decision::Applied);
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::prepare(record, request.ledger.clone()).unwrap()).await.unwrap(), rtdb_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());

@@ -967,6 +967,23 @@ mod tests {
     }
 
     #[test]
+    fn prepared_backfill_keeps_the_builders_ledger_when_the_writer_witnesses_an_erase() {
+        let runs = publication::index_backfill::Outcome::Runs(publication::IndexRuns {
+            objects: vec![derived_file(40).object.unwrap()],
+        });
+        let record = index_backfill(7, Version(6), name(7), [5; 32], 1, runs).unwrap();
+        let mark = rtdb_fold_core::erasure::LedgerMark(vec![([3; 16], Some(5))]);
+        let request = crate::PublicationRequest::prepare(record, mark.clone()).unwrap();
+        request.record().check_planned().unwrap();
+        let (witnessed, held) = request.witnessing_erase(Version(4)).unwrap().into_parts();
+        assert_eq!(held, mark);
+        assert_eq!(witnessed.publication().absorbs_erase, Some(Version(4)));
+        let (_, backfill) = witnessed.derivations()[0].backfill().unwrap();
+        assert!(!backfill.planned_before([3; 16], 5));
+        assert!(backfill.planned_before([3; 16], 6));
+    }
+
+    #[test]
     fn an_index_backfill_round_trips_and_requires_a_complete_typed_outcome() {
         use publication::index_backfill::Outcome;
         let object = derived_file(40).object.unwrap();

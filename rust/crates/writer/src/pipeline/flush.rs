@@ -271,9 +271,14 @@ impl FlushWriter<'_> {
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
     /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
-        match reply {
-            JobReply::Built(record) => {
-                let decision = match self.publish_derived(PublicationRequest::new(record, request.ledger.clone())).await {
+        let prepared = prepare_job(request, reply)?;
+        self.accept_prepared_job(prepared).await
+    }
+
+    pub(super) async fn accept_prepared_job(&mut self, job: Option<PublicationRequest>) -> Result<Option<Decision>> {
+        match job {
+            Some(prepared) => {
+                let decision = match self.publish_derived(prepared).await {
                     Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
                     decided => decided?,
                 };
@@ -286,7 +291,7 @@ impl FlushWriter<'_> {
                 }
                 Ok(Some(decision))
             }
-            JobReply::NotOffered => Ok(None),
+            None => Ok(None),
         }
     }
 
@@ -696,7 +701,6 @@ impl FlushWriter<'_> {
     /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
     /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
     pub(super) async fn publish_derived(&mut self, request: PublicationRequest) -> Result<Decision> {
-        let (record, planned) = request.into_planned()?;
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -706,7 +710,8 @@ impl FlushWriter<'_> {
         if self.database.state().cut.is_some() {
             return Err(cut_in_progress());
         }
-        let record = self.witnessing_masked_erase(record).await?;
+        let request = self.witnessing_masked_erase(request).await?;
+        let (record, planned) = request.clone().into_parts();
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, &self.database.buffers, &record).await?;
@@ -716,7 +721,7 @@ impl FlushWriter<'_> {
             state.stream.version(next(state.head)?)?
         };
         let compaction_horizon = self.database.flush_read().compaction_horizon();
-        let kernel = rtdb_tx::request::Request::Publication(PublicationRequest::new(record.clone(), planned.clone()));
+        let kernel = rtdb_tx::request::Request::Publication(request);
         let cut = resident.cut();
         let decision = {
             let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
@@ -757,18 +762,19 @@ impl FlushWriter<'_> {
     /// once a ledger holds an entry newer than that mark. Every erase the catalog folded is listed by then unless its
     /// owed ledger entry is still unwritten, so with it listed the mark names the table's latest erase and the build
     /// masked it.
-    async fn witnessing_masked_erase(&self, record: PublishRecord) -> Result<PublishRecord> {
-        if !record.is_derived() { return Ok(record); }
+    async fn witnessing_masked_erase(&self, request: PublicationRequest) -> Result<PublicationRequest> {
+        let record = request.record();
+        if !record.is_derived() { return Ok(request); }
         let owed = self.database.state().transactions.owed_notice().map(|owed| owed.at().0);
         if let Some(position) = owed && !self.database.erase_ledger().listed().await?.contains(&position) {
-            return Ok(record);
+            return Ok(request);
         }
         let state = self.database.state();
         let catalog = state.transactions.head().catalog();
-        let Ok(table) = catalog.published_table(&record) else { return Ok(record) };
+        let Ok(table) = catalog.published_table(record) else { return Ok(request) };
         match catalog.last_erase(table) {
-            Some(erase) => record.witnessing_erase(erase),
-            None => Ok(record),
+            Some(erase) => request.witnessing_erase(erase),
+            None => Ok(request),
         }
     }
 
@@ -1245,6 +1251,13 @@ pub fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
 
 pub(crate) fn cut_in_progress() -> Anomaly {
     Anomaly::from_code(crate::errors::CUT_IN_PROGRESS, "The catalog waits for the flush cut in progress to be published")
+}
+
+pub(super) fn prepare_job(request: &JobRequest, reply: JobReply) -> Result<Option<PublicationRequest>> {
+    match reply {
+        JobReply::Built(record) => PublicationRequest::prepare(record, request.ledger.clone()).map(Some),
+        JobReply::NotOffered => Ok(None),
+    }
 }
 
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.

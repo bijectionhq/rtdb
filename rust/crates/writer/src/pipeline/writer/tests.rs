@@ -1257,7 +1257,7 @@ fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Tim
 
 fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
     let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/unknown-deadline", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "unknown")), rewrite);
-    assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_ok());
+    assert!(waiting.offer(class, Box::new(PublicationRequest::prepare(*record, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()), oneshot::channel().0).is_ok());
 }
 
 #[tokio::test]
@@ -1342,5 +1342,5 @@ fn a_full_slot_hands_the_publication_back() {
     for _ in 0..WAITING_CAPACITY {
         offer(&mut waiting, record(2, None), None);
     }
-    assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::new(*record(2, None), rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_err());
+    assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::prepare(*record(2, None), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()), oneshot::channel().0).is_err());
 }

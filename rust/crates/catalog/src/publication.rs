@@ -36,25 +36,22 @@ pub enum Decision {
 
 
 /// A publication planned against the erase ledgers the builder read.
+#[derive(Clone)]
 pub struct PublicationRequest {
     record: PublishRecord,
     planned: LedgerMark,
 }
 
 impl PublicationRequest {
-    pub fn new(record: PublishRecord, planned: LedgerMark) -> Self {
-        Self { record, planned }
+    pub fn prepare(record: PublishRecord, planned: LedgerMark) -> Result<Self> {
+        Ok(Self { record: record.planned_under(&planned.0)?, planned })
     }
 
     pub fn record(&self) -> &PublishRecord { &self.record }
 
-    pub fn planned(&self) -> &LedgerMark { &self.planned }
-
-    pub fn planned_record(&self) -> Result<PublishRecord> {
-        self.record.clone().planned_under(&self.planned.0)
+    pub fn witnessing_erase(self, erase: Version) -> Result<Self> {
+        Ok(Self { record: self.record.witnessing_erase(erase)?, planned: self.planned })
     }
 
-    pub fn into_planned(self) -> Result<(PublishRecord, LedgerMark)> {
-        Ok((self.record.planned_under(&self.planned.0)?, self.planned))
-    }
+    pub fn into_parts(self) -> (PublishRecord, LedgerMark) { (self.record, self.planned) }
 }

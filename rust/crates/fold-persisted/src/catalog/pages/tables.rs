@@ -289,6 +289,13 @@ impl BoundedCatalog {
         self.tables.slots.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
     }
 
+    /// A caller may warm and hold a publication's clean table page while it waits for ordering.
+    /// The returned handle gives no authority to fold against the observed catalog.
+    pub async fn hold_publication_table(&self, record: &rtdb_catalog::PublishRecord) -> Result<impl Send + use<>> {
+        let Ok(table) = self.published_table(record) else { return Ok(None) };
+        self.load_resident(table).await
+    }
+
     pub(crate) async fn prepare_tables(&self, tables: &[TableRef]) -> Result<Self> {
         let mut next = self.clone();
         next.tables.clear_prepared();
