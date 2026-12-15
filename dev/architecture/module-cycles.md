@@ -25,3 +25,9 @@ A cut requires a node composition boundary that owns authenticated request admis
 Request encoding and publication share the admitted operations and fence evidence, the retry ledger reads the receipt from the transaction's predecessor, and window admission projects the concrete guarded write.
 The same settlement derives typed and SQL index updates against one predecessor, including the text epochs it advances or retires.
 A cut would require independently constructible request and receipt values with their canonical encoding, plus a shared index settlement that composes typed and SQL derivation at the same predecessor.
+
+## `rtdb-fold-persisted`
+
+`catalog`, `census`, `durable_roots`, `head`, `head_extension`, `history`, `index`, `meta`, `persisted`, `read`, and `snapshot` cooperate to open, advance, and read an authenticated database head.
+Catalog opening constructs the head from a durable root and the schema inventory, while the head and its history registers apply catalog changes and rebuild census from the same persisted rows that support reads.
+A cut would require root and checkpoint admission to produce an independently opened catalog and register image, and census reconstruction and index repair to consume captured row sources independently of the assembled head.
