@@ -25,7 +25,7 @@ fn rejection(sql: &str) -> Anomaly {
 
 #[test]
 fn numbered_parameter_values_are_checked_after_sql_grammar() {
-    let memory = MemoryBudget::new(0);
+    let memory = MemoryBudget::new(1 << 20);
     let error = rtdb_sql::parse_syntax_in("SELECT $0; SELEC 7", &memory).unwrap_err();
     assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert!(error.message.as_deref().unwrap().contains("SELEC"));

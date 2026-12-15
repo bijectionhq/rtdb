@@ -441,7 +441,7 @@ mod tests {
             ordered_bytes(&version.iid, &mut key);
             version.encode(&mut key);
             ValidSlice { from: 0, to: 50 }.append(&mut key);
-            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: i64::MAX.to_be_bytes().to_vec(), summary: Summary::default() }
         };
         let sections = [Section::new(vec![
             posting(b"east", 1, Some(i64::MIN)),

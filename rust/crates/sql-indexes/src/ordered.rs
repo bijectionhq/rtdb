@@ -357,7 +357,7 @@ mod tests {
             KeyCodec::encode_atom(Atom::Integer(score).borrowed(), &mut key);
             version.encode(&mut key);
             ValidSlice { from: 0, to: 50 }.append(&mut key);
-            SignedEntry { key, version, at: 1, time: system_from, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+            SignedEntry { key, version, at: 1, time: system_from, sign: Sign::Plus, payload: i64::MAX.to_be_bytes().to_vec(), summary: Summary::default() }
         };
         let sections = [Section::new(vec![posting(1, 10, 10), posting(1, 20, 30), posting(2, 20, 20)])];
         let mask = EraseMask::default();
