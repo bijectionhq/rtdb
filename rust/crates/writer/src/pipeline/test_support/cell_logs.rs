@@ -249,14 +249,9 @@ impl CellLogs {
         self.observer(db).db
     }
 
-    /// What `db_id`'s history has committed: its segment's committed end while it is awake, what its head records
-    /// otherwise.
+    /// What `db_id`'s history has committed, after a fresh quorum has published its target.
     pub async fn committed(&self, db_id: Uuid) -> Result<Lsn> {
-        let head = self.head(db_id).await?;
-        match head.value.segment() {
-            Some(segment) => Ok(self.handle(OBSERVER).query(&segment).await.map_err(log_anomaly)?.commit),
-            None => Ok(head.value.recorded()),
-        }
+        Ok(rtdb_log::FreshProbe::new(self.observer(db_id)).cut().await?.position())
     }
 
     /// Node `node`'s writer of `db_id`. A parked database wakes from its root. An awake one is failed over: the keepers

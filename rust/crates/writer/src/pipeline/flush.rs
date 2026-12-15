@@ -1203,6 +1203,16 @@ impl FlushRead<'_> {
             }
             None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
         };
+        if from > target {
+            return Ok(chain);
+        }
+        // The applied prefix already holds the authenticated digest of each acknowledged frame.
+        // A keeper read can still lag that prefix while the commit beacon is in flight.
+        if let Some(digests) = state.frame_digests(from, target) {
+            let (digests, remainder) = digests.as_chunks::<32>();
+            debug_assert!(remainder.is_empty());
+            return Ok(digests.iter().copied().fold(chain, chain_link));
+        }
         let mut records = self.database.db_log.records(from..=target);
         while let Some(record) = records.next().await {
             let (_, bytes) = record.map_err(flush_chain_scan_error)?;

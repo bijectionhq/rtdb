@@ -1170,6 +1170,24 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
 }
 
 #[tokio::test]
+async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let receipt = writer.apply_transaction(&put(1, 1, "unpublished")).await.unwrap();
+    let through = receipt.basis.version();
+    cell.committed(DATABASE).await;
+    let expected = writer.flush_read().chain_at(through).await.unwrap();
+
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    assert_eq!(writer.flush_read().chain_at(through).await.unwrap(), expected);
+}
+
+#[tokio::test]
 async fn a_compaction_planned_right_after_a_restore_publishes() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let cell = Cell::new();
