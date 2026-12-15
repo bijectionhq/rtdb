@@ -1178,12 +1178,25 @@ impl ForkHistory<'_> {
         Ok(match start {
             rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
             rtdb_history::lineage::LossStart::At(point) => {
-                let inherited = self.database.state().transactions.head().meta.inherited_birth_version();
+                let inherited = self.birth_version().await?;
                 if inherited != Some(point.cut.basis.version()) {
                     return Err(invalid_restore());
                 }
                 RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
             }
+        })
+    }
+
+    /// The version this database's own history begins at: the cut its fork parent's history was selected at, or a
+    /// regional replacement's certified cut, which its `Imported` birth root names in place of an ancestor.
+    async fn birth_version(&self) -> Result<Option<Version>> {
+        if let Some(inherited) = self.database.state().transactions.head().meta.inherited_birth_version() {
+            return Ok(Some(inherited));
+        }
+        let birth = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?;
+        Ok(match birth.map(|image| image.decode()).transpose()? {
+            Some(ColdRoot::Imported(imported)) => Some(imported.birth_version()),
+            _ => None,
         })
     }
 
@@ -1234,7 +1247,7 @@ impl ForkHistory<'_> {
             BasisHead::Applied(frontier)
         };
         let floor_time = floor.time_micros.map(Timestamp);
-        let inherited = head.meta.inherited_birth_version().filter(|version| version.0 == floor.position)
+        let inherited = self.birth_version().await?.filter(|version| version.0 == floor.position)
             .map(|version| (version, floor_time));
         open_basis(head, &self.database.buffers, basis, request, Version(floor.position),
             floor_time.unwrap_or(Timestamp::MIN), inherited, ()).await
@@ -1272,7 +1285,7 @@ impl ForkHistory<'_> {
         rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
         ).await?;
-        let at_birth = head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited);
+        let at_birth = self.birth_version().await?.is_some_and(|inherited| target <= inherited);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = opened.recorded_time();
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {

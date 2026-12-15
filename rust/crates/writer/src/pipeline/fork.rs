@@ -30,6 +30,86 @@ use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, Filter
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod census;
+mod import;
+
+/// Which rows of a head a projected birth image holds.
+enum Selection<'a> {
+    /// A filtered fork's selected rows, whose census the child is born with.
+    Filter(&'a ForkFilter, &'a mut census::MaterializedCensus),
+    /// Every row: a regional replacement's imported image, whose census its fold already carries.
+    Whole,
+}
+
+/// Where a projected birth image's files are read from and written to: `buffers` reads the head's files, and the
+/// files are sealed in `units` under the birth's upload `tag`.
+struct Projection<'a> {
+    buffers: &'a Arc<rtdb_unit_store::cache::BufferPool>,
+    memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
+    units: &'a LineageStore,
+    tag: &'a UploadTag,
+}
+
+impl Projection<'_> {
+    /// The empty catalog a birth image starts from and the catalog holding every selected row of `head` at `cut` in
+    /// files of its own at `birth_version`, under `head`'s catalog id and fold, before its fold metadata is checkpointed.
+    async fn files(
+        &self, head: &rtdb_fold_persisted::head::HeadState, mut selection: Selection<'_>, birth_version: Version, cut: Cut,
+    ) -> Result<(rtdb_fold_persisted::catalog::BoundedCatalog, rtdb_fold_persisted::catalog::BoundedCatalog)> {
+        use rtdb_catalog::CatalogEvent;
+
+        let empty = head.catalog().empty_fork_image();
+        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
+            .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
+        let memory = self.memory;
+        let filter = match &selection {
+            Selection::Filter(filter, _) => Some(*filter),
+            Selection::Whole => None,
+        };
+        // The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
+        let registry = rtdb_tx::typed::cells::definitions();
+        let definitions = if head.catalog().tables().any(|table| *table == registry) {
+            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, cut).await?)?
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        for table in head.catalog().tables() {
+            // A fork's receipts are its parent's; a replacement continues its source's, so it keeps them.
+            if *table == rtdb_fold_core::temporal::time_map::receipts_table() && filter.is_some() {
+                continue;
+            }
+            let rows = self.rows(head, table, filter, cut).await?;
+            if rows.row_count() == 0 { continue; }
+            if let Selection::Filter(_, census) = &mut selection {
+                census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
+            }
+            let (keys, output) = self.units.publication(self.tag.clone());
+            let mut names = crate::flush_cut::FreshNames::new();
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
+            if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
+                let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
+                let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;
+                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
+                file.sections = crate::flush_cut::write_sections(sections, &output, &mut names).await?;
+            }
+            keys.publish().await?;
+            catalog = catalog.with_fork_file(table, file, rows.row_count())?;
+        }
+        Ok((empty, catalog))
+    }
+
+    /// One table's rows at `cut`: those `filter` selects, or every row.
+    async fn rows(
+        &self, head: &rtdb_fold_persisted::head::HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, cut: Cut,
+    ) -> Result<rtdb_fold_persisted::live::LiveTable> {
+        use rtdb_fold_persisted::persisted::{filtered_fork_rows, whole_rows_at_cut};
+
+        let (position, time) = (cut.basis.position(), cut.system_time);
+        match filter {
+            Some(filter) => filtered_fork_rows(head, self.buffers, self.memory, table, filter, position, time).await,
+            None => whole_rows_at_cut(head, self.buffers, self.memory, table, position, time).await,
+        }
+    }
+}
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -142,50 +222,17 @@ impl Forks<'_> {
         filter: &ForkFilter, cut: Cut, staging: Option<&WritingForkStaging>,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::write_root;
-        use rtdb_catalog::CatalogEvent;
 
         let head = self.database.erasure().masked(&head);
         // The freshly materialized files belong to the child's aligned birth line.
         let birth_version = Version(fork.at);
-        let empty = head.catalog().empty_fork_image();
-        let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(birth_version, &CatalogEvent::Advance)
-            .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         let (units, tag) = self.birth_uploads(child, staging);
         let memory = &self.database.catalogs.memory;
         let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
         let meta = head.meta.materialized_through(last_cap.max(birth_version.0)).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
-        // The typed definitions the child is born with, whose indexes' sections each birth file carries (wave 46 I1).
-        let registry = rtdb_tx::typed::cells::definitions();
-        let definitions = if head.catalog().tables().any(|table| *table == registry) {
-            let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(
-                &head, &self.database.buffers, memory, &registry, filter, cut.basis.position(), cut.system_time,
-            ).await?;
-            rtdb_tx::typed::derive::registry_live_definitions(&rows)?
-        } else {
-            std::collections::BTreeMap::new()
-        };
-        for table in head.catalog().tables() {
-            if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
-                continue;
-            }
-            let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(
-                &head, &self.database.buffers, memory, table, filter, cut.basis.position(), cut.system_time,
-            ).await?;
-            if rows.row_count() == 0 { continue; }
-            birth_census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
-            let (keys, output) = units.publication(tag.clone());
-            let mut names = crate::flush_cut::FreshNames::new();
-            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), birth_version, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
-            if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
-                let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
-                let sections = rtdb_tx::typed::derive::derive_fork_rows(defined, generation, cut.system_time, &rows)?;
-                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
-                file.sections = crate::flush_cut::write_sections(sections, &output, &mut names).await?;
-            }
-            keys.publish().await?;
-            catalog = catalog.with_fork_file(table, file, rows.row_count())?;
-        }
+        let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
+        let (empty, catalog) = projection.files(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
         let (census, birth_census) = birth_census.finish(fork.birth_time)?;
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = self.database.catalogs().checkpoint(&catalog, &meta)?;

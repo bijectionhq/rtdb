@@ -507,11 +507,30 @@ impl WriterCore {
                 })?;
                 self.db_log.set_fork_birth(birth, None);
             }
+            ColdRoot::Imported(imported) => {
+                // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
+                // version space; an in-Cell successor of a replacement that never flushed succeeds that replacement.
+                use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+                use rtdb_value::coord::{Cut, TimedCut};
+                let predecessor = imported.predecessor();
+                let point = ForkPoint {
+                    cut: TimedCut {
+                        basis: Cut::new(predecessor.into_bytes(), imported.birth_version().0),
+                        system_time: imported.root_publish.t_through,
+                    },
+                    filter: None,
+                };
+                let birth = ForkedBirth::new(self.options.database.into(), ForkOrigin::SucceedsLoss {
+                    lost: predecessor.into(), start: LossStart::At(point),
+                })?;
+                self.db_log.set_fork_birth(birth, None);
+            }
             _ => {}
         }
         Ok(match cold {
             ColdRoot::Empty { lost: None, .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Created),
             ColdRoot::Empty { lost: Some(_), .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss),
+            ColdRoot::Imported(_) if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Imported),
             ColdRoot::Fork(fork) if unwritten => {
                 let child = self.options.database;
                 let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;

@@ -49,6 +49,7 @@ impl FootprintInventory {
                 (image.through, Some(catalog))
             }
             ColdRoot::Fork(fork) => (Lsn(0), Some(fork.catalog_root())),
+            ColdRoot::Imported(imported) => (Lsn(0), Some(imported.catalog_root())),
             ColdRoot::Empty { .. } => (Lsn(0), None),
         };
         let mut bytes = root_bytes(store.as_ref(), database, root_position, image).await?;

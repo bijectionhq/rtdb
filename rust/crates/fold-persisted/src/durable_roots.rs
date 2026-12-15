@@ -15,6 +15,9 @@
 //! ever held have to be found by listing.
 //! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
 //! child's positions are its parent's up to the cap and its own after it.
+//! A regional replacement's birth root, `Imported`, is on `Empty` at position zero: it names the certified image binding
+//! it was born under in place of a source checkpoint, which the replacement Cell never holds, and the replacement's own
+//! catalog at the certified cut, which its aligned stream continues ([`ImportedRoot`]).
 
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
@@ -36,6 +39,7 @@ use logkeeper_contract::{
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
+use rtdb_keys::family_head::recovery::image::ImageBinding;
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
@@ -45,6 +49,7 @@ use uuid::Uuid;
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots; format 17 omitted the independent fork birth timestamp.
 /// Format 18 carried the retired application history label on empty roots.
+/// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 const FORMAT: u8 = 19;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
@@ -55,6 +60,7 @@ const ROOT: u8 = 1;
 const FORK: u8 = 2;
 // Tag 3 (COVERED_BIRTH) is retired.
 const STAMPED_BIRTH: u8 = 4;
+const IMPORTED: u8 = 5;
 
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
@@ -170,6 +176,111 @@ impl ForkRoot {
     }
 }
 
+/// A regional replacement's birth root, on `RootBasis::Empty` at position zero (IDEAL §0.2, Ruling 4: only `Empty`
+/// names no checkpoint).
+/// `root_publish` names the catalog the certified image was projected into at the certified cut: its `through` is
+/// position zero, its `frontier` the cut's version and its `t_through` the cut's time, so the replacement's aligned
+/// stream (`FrameCoordinates::aligned_at(0, frontier)`) keeps the source's versions and times.
+/// `binding` is what the birth is bound to in place of a source keeper checkpoint: the source, its fork family, the
+/// database certificate, the inventoried base object and the certified cut.
+/// `owner` is the database whose id names the catalog: the replacement, or the never-flushed replacement whose declared
+/// loss `lost` an in-Cell successor inherits it from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedRoot {
+    pub owner: Uuid,
+    pub lost: Option<Uuid>,
+    pub binding: ImageBinding,
+    pub root_publish: RootPublish,
+    pub custody_edep: Option<u64>,
+}
+
+impl ImportedRoot {
+    /// The top page of the imported catalog, named for its owner at position zero.
+    pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
+        crate::catalog::roots::root(self.owner, &self.root_publish)
+    }
+
+    /// The version the database's history begins at: the certified cut's, in the source's version space.
+    pub fn birth_version(&self) -> Version {
+        self.root_publish.frontier
+    }
+
+    /// The database whose declared loss the database born on this root succeeds: the in-Cell predecessor, or the
+    /// regional source.
+    pub fn predecessor(&self) -> Uuid {
+        self.lost.unwrap_or(self.binding.source)
+    }
+
+    fn check(&self) -> Result<()> {
+        let publish = &self.root_publish;
+        if self.owner.is_nil() || self.owner == self.binding.source || self.lost.is_some_and(|lost| lost.is_nil())
+            || publish.through.0 != 0 || publish.frontier != self.binding.cut.basis.version()
+            || publish.t_through != self.binding.cut.system_time
+            || self.binding.cut.basis.database_id() != *self.binding.source.as_bytes()
+        {
+            return Err(malformed("an imported root disagrees with its certified cut"));
+        }
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        self.check()?;
+        let binding = &self.binding;
+        let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
+        let mut bytes = Vec::with_capacity(16 * 4 + 32 * 2 + 8 * 3 + 1 + root_publish.len());
+        bytes.extend_from_slice(self.owner.as_bytes());
+        match self.lost {
+            None => bytes.push(0),
+            Some(lost) => {
+                bytes.push(1);
+                bytes.extend_from_slice(lost.as_bytes());
+            }
+        }
+        bytes.extend_from_slice(binding.source.as_bytes());
+        bytes.extend_from_slice(binding.lineage.as_bytes());
+        bytes.extend_from_slice(&binding.certificate_digest);
+        bytes.extend_from_slice(&binding.base_digest);
+        bytes.extend_from_slice(&binding.position.to_be_bytes());
+        bytes.extend_from_slice(&binding.cut.basis.version().0.to_be_bytes());
+        bytes.extend_from_slice(&binding.cut.system_time.0.to_be_bytes());
+        bytes.extend_from_slice(&root_publish);
+        Ok(bytes)
+    }
+
+    fn decode_body(mut bytes: &[u8]) -> Result<Self> {
+        if bytes.remaining() < 17 {
+            return Err(malformed("an imported root is truncated"));
+        }
+        let owner = take_uuid(&mut bytes);
+        let lost = match take_u8(&mut bytes)? {
+            0 => None,
+            1 if bytes.remaining() >= 16 => Some(take_uuid(&mut bytes)),
+            _ => return Err(malformed("an imported root's loss predecessor is malformed")),
+        };
+        if bytes.remaining() < 16 * 2 + 32 * 2 + 8 * 3 {
+            return Err(malformed("an imported root's binding is truncated"));
+        }
+        let source = take_uuid(&mut bytes);
+        let lineage = take_uuid(&mut bytes);
+        let mut certificate_digest = [0; 32];
+        bytes.copy_to_slice(&mut certificate_digest);
+        let mut base_digest = [0; 32];
+        bytes.copy_to_slice(&mut base_digest);
+        let position = bytes.get_u64();
+        let version = bytes.get_u64();
+        let system_time = Timestamp(bytes.get_i64());
+        let root_publish = crate::sections::RootPublish::try_decode(bytes)
+            .map_err(|_| malformed("an imported root names no publication"))?.0;
+        let binding = ImageBinding {
+            source, lineage, certificate_digest, base_digest, position,
+            cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
+        };
+        let root = Self { owner, lost, binding, root_publish, custody_edep: None };
+        root.check()?;
+        Ok(root)
+    }
+}
+
 /// What a `Cold` head's root bytes decode to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColdRoot {
@@ -178,6 +289,8 @@ pub enum ColdRoot {
     Empty { window: Duration, lost: Option<Uuid>, census: CensusRegister, custody_edep: Option<u64> },
     Root(RootRef),
     Fork(ForkRoot),
+    /// A regional replacement's birth root, or an in-Cell loss successor's of a replacement that never flushed.
+    Imported(ImportedRoot),
 }
 
 /// Decodes a `Cold` head's root bytes through [`ColdRoot::decode`] and returns its committed system time,
@@ -186,6 +299,7 @@ pub fn cold_root_time(bytes: &[u8]) -> Result<Option<i64>> {
     let time = match ColdRoot::decode(bytes)? {
         ColdRoot::Root(root) => Some(root.root_publish.t_through),
         ColdRoot::Fork(root) => root.as_of(),
+        ColdRoot::Imported(root) => Some(root.root_publish.t_through),
         ColdRoot::Empty { .. } => None,
     };
     Ok(time.filter(|time| *time != Timestamp::MIN).map(|time| time.0))
@@ -281,7 +395,7 @@ impl ColdImage {
         if matches!(basis, RootBasis::Reroot { .. }) { return Err(unwritten_root()); }
         let (through, last_masking) = match (root, &basis) {
             (ColdRoot::Root(root), _) => (root.through, root.last_masking),
-            (ColdRoot::Empty { .. }, RootBasis::Empty) => (Lsn(0), Lsn(0)),
+            (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty) => (Lsn(0), Lsn(0)),
             (ColdRoot::Fork(_), RootBasis::Fork { parent, cap }) => {
                 let logkeeper_contract::Cut { through, last_masking, .. } = fork_child(parent, *cap);
                 (through, last_masking)
@@ -364,35 +478,47 @@ impl ColdRoot {
     /// anything else of the database.
     fn object_position(&self) -> Lsn {
         match self {
-            Self::Empty { .. } | Self::Fork(_) => Lsn(0),
+            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => Lsn(0),
             Self::Root(root) => root.through,
         }
     }
 
+    /// An imported root's catalog is projected into its owner's own files, so it is no fork deep.
     pub fn depth(&self) -> u32 {
         match self {
-            Self::Empty { .. } | Self::Fork(ForkRoot { filtered: Some(_), .. }) => 0,
+            Self::Empty { .. } | Self::Imported(_) | Self::Fork(ForkRoot { filtered: Some(_), .. }) => 0,
             Self::Root(root) => root.depth,
             Self::Fork(fork) => fork.depth,
         }
     }
 
-    /// The database whose declared loss this root's database succeeds: it serves only once that database's checked
-    /// `End` names it as its lost successor.
+    /// The database whose declared loss this root's database succeeds in this Cell: it serves only once that
+    /// database's checked `End` names it as its lost successor.
+    /// A regional replacement names none: its source's loss was declared in another Cell, and the replacement serves
+    /// once this Cell's Control records its signed receipt.
     pub fn lost(&self) -> Option<Uuid> {
         match self {
             Self::Empty { lost, .. } => *lost,
             Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, .. }) => Some(*lost),
+            Self::Imported(imported) => imported.lost,
             Self::Fork(_) | Self::Root(_) => None,
         }
     }
 
-    /// The window a database born on this root keeps from its first cut.
+    /// The window a database born on this root keeps from its first cut; `None` for a root whose catalog carries its
+    /// fold, as an imported root's carries the source's window.
     pub fn birth_window(&self) -> Option<Duration> {
         match self {
             Self::Empty { window, .. } => Some(*window),
             Self::Fork(fork) => Some(fork.window),
-            Self::Root(_) => None,
+            Self::Root(_) | Self::Imported(_) => None,
+        }
+    }
+
+    pub fn imported(&self) -> Option<&ImportedRoot> {
+        match self {
+            Self::Imported(imported) => Some(imported),
+            Self::Empty { .. } | Self::Root(_) | Self::Fork(_) => None,
         }
     }
 
@@ -400,6 +526,7 @@ impl ColdRoot {
         match self {
             Self::Empty { custody_edep, .. } => *custody_edep = Some(cover),
             Self::Fork(fork) => fork.custody_edep = Some(cover),
+            Self::Imported(imported) => imported.custody_edep = Some(cover),
             Self::Root(_) => return Err(malformed("Only a birth root carries a custody dependency")),
         }
         Ok(())
@@ -410,6 +537,7 @@ impl ColdRoot {
         let dependency = match self {
             Self::Empty { custody_edep, .. } => *custody_edep,
             Self::Fork(fork) => fork.custody_edep,
+            Self::Imported(imported) => imported.custody_edep,
             Self::Root(_) => None,
         };
         let Some(dependency) = dependency else { return Ok(bytes) };
@@ -443,6 +571,10 @@ impl ColdRoot {
             Self::Root(root) => {
                 bytes.put_u8(ROOT);
                 bytes.put_slice(&root.encode()?);
+            }
+            Self::Imported(imported) => {
+                bytes.put_u8(IMPORTED);
+                bytes.put_slice(&imported.encode()?);
             }
             Self::Fork(fork) => {
                 fork.check_catalog()?;
@@ -503,7 +635,7 @@ impl ColdRoot {
             3 => Err(malformed("The covered birth root tag is retired")),
             STAMPED_BIRTH if bytes.remaining() >= 8 => {
                 let dependency = bytes.get_u64();
-                if !matches!(bytes, [FORMAT, EMPTY | FORK, ..]) {
+                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED, ..]) {
                     return Err(malformed("A stamped root requires one bare birth root"));
                 }
                 let mut root = Self::decode(bytes)?;
@@ -526,6 +658,7 @@ impl ColdRoot {
                 Ok(Self::Empty { window, lost, census, custody_edep: None })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
+            IMPORTED => ImportedRoot::decode_body(bytes).map(Self::Imported),
             FORK => {
                 if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 8 + 1 {
                     return Err(malformed("a fork root is truncated"));
@@ -709,7 +842,7 @@ pub async fn newest_cold(store: &UnitStore, db: Uuid) -> Result<Option<ColdRoot>
 pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>> {
     Ok(match newest_cold(store, db).await? {
         Some(ColdRoot::Root(root)) => Some(root),
-        Some(ColdRoot::Empty { .. } | ColdRoot::Fork(_)) | None => None,
+        Some(ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_)) | None => None,
     })
 }
 
@@ -754,7 +887,7 @@ pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<
     Ok(Some(match RootObject::decode(&bytes)?.image()?.decode()? {
         ColdRoot::Root(root) => root.root_publish.through.0,
         ColdRoot::Fork(fork) => fork.at,
-        ColdRoot::Empty { .. } => 0,
+        ColdRoot::Empty { .. } | ColdRoot::Imported(_) => 0,
     }))
 }
 
@@ -827,6 +960,10 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// stay whether or not the parent's fork edge remains.
 /// The child is recorded in both lineage manifests first, so a pass over the parent's lineage finds it from the moment
 /// its birth root can name anything.
+/// A regional replacement's `Imported` root joins the fork family its binding names, which was founded in another Cell;
+/// it names no parent in this storage domain, so no lineage manifest records it, and its catalog is its own.
+/// An in-Cell successor of a replacement that never flushed reads that replacement's imported catalog, which its birth
+/// root reference keeps.
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
@@ -836,6 +973,7 @@ pub async fn put_birth_root(
     let source = match &root {
         ColdRoot::Fork(fork) => Some(registered_fork_version(store, child, cold, fork).await?),
         ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
+        ColdRoot::Imported(imported) => imported.lost.map(|_| imported.birth_version()),
         ColdRoot::Root(_) => return Err(Anomaly::from_code(
             crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
         )),
@@ -864,6 +1002,9 @@ pub async fn put_birth_root(
         rtdb_lineage::lineage::reference_birth_root(
             store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,
         ).await?;
+    }
+    if let ColdRoot::Imported(imported) = &root && imported.owner != child {
+        rtdb_lineage::lineage::reference_birth_root(store, imported.owner, child, 0, imported.root_publish.root).await?;
     }
     root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
@@ -923,7 +1064,8 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss` naming `lost`, on the same
 /// `Fork { parent, cap }`, with the fork edge in that parent's manifest; one created empty is created empty again,
 /// naming `lost` too.
-/// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
+/// A regional replacement's successor inherits its imported root, naming `lost` and reading `lost`'s imported catalog.
+/// Each is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
     store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, custody_edep: Option<u64>,
 ) -> Result<(ColdImage, RootBasis)> {
@@ -941,6 +1083,10 @@ pub async fn put_unflushed_loss_successor(
             fork.custody_edep = fork.custody_edep.max(custody_edep);
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
+        (ColdRoot::Imported(imported), RootBasis::Empty) => {
+            let custody_edep = imported.custody_edep.max(custody_edep);
+            ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), custody_edep, ..imported }), RootBasis::Empty)?
+        }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
     put_birth_root(store, successor, &cold, Some(witnessed)).await?;
@@ -949,11 +1095,21 @@ pub async fn put_unflushed_loss_successor(
 }
 
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
-/// written: a fork child's parent, or `database` itself for one created empty. A repeat is a completed retry.
+/// written: a fork child's parent, `database` itself for one created empty, or the founder in another Cell a regional
+/// replacement inherits. A repeat is a completed retry.
 async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Result<()> {
     let parent = match root {
         ColdRoot::Empty { lost: None, .. } => database,
         ColdRoot::Empty { lost: Some(lost), .. } => *lost,
+        ColdRoot::Imported(ImportedRoot { lost: None, binding, .. }) => {
+            return rtdb_lineage::lineage_secrets::inherit_birth(store, database, binding.lineage).await;
+        }
+        ColdRoot::Imported(ImportedRoot { lost: Some(lost), binding, .. }) => {
+            if rtdb_lineage::lineage_secrets::lineage_of(store, *lost).await? != binding.lineage {
+                return Err(malformed("an imported loss successor names another fork family than its predecessor"));
+            }
+            *lost
+        }
         ColdRoot::Fork(fork) => fork.parent,
         ColdRoot::Root(_) => {
             return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root"));
@@ -1205,5 +1361,63 @@ mod tests {
             let fresh = Uuid::from_u128(4);
             assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
         }
+    }
+
+    const SOURCE: Uuid = Uuid::from_u128(0x51);
+    const FOUNDER: Uuid = Uuid::from_u128(0x52);
+    const REPLACEMENT: Uuid = Uuid::from_u128(0x53);
+
+    /// A regional replacement's imported birth root at the certified cut version 9, time 17.
+    fn imported() -> ImportedRoot {
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(17) };
+        let binding = ImageBinding {
+            source: SOURCE, lineage: FOUNDER, certificate_digest: [6; 32], base_digest: [7; 32], position: 12, cut,
+        };
+        let root_publish = RootPublish { frontier: Version(9), through: rtdb_value::coord::Lsn(0), ..root_publish(0) };
+        ImportedRoot { owner: REPLACEMENT, lost: None, binding, root_publish, custody_edep: None }
+    }
+
+    #[test]
+    fn an_imported_root_round_trips_and_names_its_own_catalog_at_position_zero() {
+        let root = ColdRoot::Imported(imported());
+        assert_eq!(ColdRoot::decode(&root.encode().unwrap()).unwrap(), root);
+        let successor = ColdRoot::Imported(ImportedRoot { lost: Some(REPLACEMENT), owner: REPLACEMENT, ..imported() });
+        assert_eq!(ColdRoot::decode(&successor.encode().unwrap()).unwrap(), successor);
+        let image = ColdImage::of(&root, RootBasis::Empty).unwrap();
+        assert_eq!((image.through, image.last_masking), (Lsn(0), Lsn(0)));
+        assert_eq!((root.object_position(), root.depth(), root.lost(), root.birth_window()), (Lsn(0), 0, None, None));
+        assert_eq!(successor.lost(), Some(REPLACEMENT));
+        assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
+        let ColdRoot::Imported(imported) = root else { unreachable!() };
+        assert_eq!(imported.catalog_root(), crate::catalog::roots::root(REPLACEMENT, &imported.root_publish));
+        assert_eq!((imported.birth_version(), imported.predecessor()), (Version(9), SOURCE));
+        let stamped = image.with_birth_custody_edep(Some(4)).unwrap();
+        assert!(matches!(stamped.decode().unwrap(), ColdRoot::Imported(ImportedRoot { custody_edep: Some(4), .. })));
+    }
+
+    #[test]
+    fn an_imported_root_off_its_certified_cut_is_refused() {
+        let off_version = ImportedRoot { root_publish: RootPublish { frontier: Version(10), ..imported().root_publish }, ..imported() };
+        let off_time = ImportedRoot { root_publish: RootPublish { t_through: Timestamp(18), ..imported().root_publish }, ..imported() };
+        let off_position = ImportedRoot { root_publish: RootPublish { through: rtdb_value::coord::Lsn(1), ..imported().root_publish }, ..imported() };
+        let own_source = ImportedRoot { owner: SOURCE, ..imported() };
+        for refused in [off_version, off_time, off_position, own_source] {
+            assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_imported_birth_joins_the_inherited_family_and_a_repeat_is_a_retry() {
+        let store = rtdb_unit_store::memory::units();
+        let cold = ColdImage::of(&ColdRoot::Imported(imported()), RootBasis::Empty).unwrap();
+        put_birth_root(&store, REPLACEMENT, &cold, None).await.unwrap();
+        put_birth_root(&store, REPLACEMENT, &cold, None).await.unwrap();
+        assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&store, REPLACEMENT).await.unwrap(), FOUNDER);
+        assert_eq!(birth_object(&store, REPLACEMENT).await.unwrap(), Some(cold.clone()));
+        // No lineage manifest names a source that was never born in this storage domain.
+        assert!(rtdb_lineage::lineage::lineage(&store, REPLACEMENT).await.unwrap().born_of.is_none());
+        let other = ImportedRoot { binding: ImageBinding { base_digest: [8; 32], ..imported().binding }, ..imported() };
+        let other = ColdImage::of(&ColdRoot::Imported(other), RootBasis::Empty).unwrap();
+        assert!(put_birth_root(&store, REPLACEMENT, &other, None).await.is_err(), "another import's root is refused");
     }
 }

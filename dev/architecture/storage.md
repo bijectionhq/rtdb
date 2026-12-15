@@ -200,11 +200,22 @@ The born replacement has no Control birth record, so no route, attachment or cap
 `ImportedHistory` refuses a birth whose binding disagrees with its checked image before the storage plane writes anything, and records the binding's digest with the birth, so a retry from another base or certificate is fenced.
 The birth root names that binding in place of a source keeper checkpoint, which the replacement Cell never holds.
 
-`ReplacementRoot` has no production implementation yet.
-Its decided shape: Logkeeper admits exactly five root bases (IDEAL §0.2, Ruling 4), and only `Empty` names no checkpoint, at position zero, so the replacement begins an `Empty`-based log of its own at position zero with an aligned offset stream (`FrameCoordinates::aligned_at(through, frontier)`) that keeps the source's versions and system times; its keeper positions are its own.
-Its RTDB birth root, opaque to Logkeeper, carries the `ImageBinding` and the sealed image: the base closure, re-sealed under the inherited lineage, with the suffix folded in so each event keeps its version and system time, and the `SucceedsLoss { At(point) }` genesis frame first.
-Because the lineage is inherited, the base closure's names and lineage-keyed derivations stay valid, and the projection reuses the filtered-fork owner (`Forks::filtered_root`, `write_root`) rather than re-deriving anything.
-A birth root of that kind is a new `ColdRoot` variant, which every cold-root consumer must handle (catalog opening, `tx` replay, erasure and collection reachability, retained roots, cut evidence and restore), so it lands as one change.
+`ImportedRoots` (`region_recovery/root.rs`) is the production `ReplacementRoot`, and `Seats::replacement_root` builds it over the pool's storage domain and log for a host to pass to `ImportedHistory::new`.
+Logkeeper admits exactly five root bases (IDEAL §0.2, Ruling 4), and only `Empty` names no checkpoint, at position zero, so the replacement begins an `Empty`-based log of its own at position zero.
+Its stream is aligned at the certified cut (`FrameCoordinates::aligned_at(0, frontier)`), so it keeps the source's versions and system times while its keeper positions are its own.
+Its birth root is `ColdRoot::Imported` (`ImportedRoot`), opaque to Logkeeper: it names the `ImageBinding` and the replacement's own catalog at position zero, whose `RootPublish` has the cut's version as its frontier and the cut's time as its `t_through`.
+`DatabaseOpener::import_image` builds that catalog.
+It stages the base closure's plaintext in memory under the inherited lineage, so the source's pages and files read back by name and digest and no source object reaches this Cell's store.
+It opens the source's catalog from the base publication and applies the committed suffix at its own positions, checking each record's version and time against the image.
+It re-identifies the fold as the replacement's (`DbHead::imported_birth`): same lineage id, no fork edge, ancestors or caps, succeeding the source's loss.
+Then it projects every row and version at the cut into new files sealed under the replacement's own publication and genesis upload tag, through the filtered fork's projection (`Projection::files` with `Selection::Whole`) and `write_root`.
+An image carrying applied closure effects is refused: those effects have no production format yet.
+The root object goes first and joins the inherited family (`inherit_birth`); the parked `Cold` head is then created on it, and its first writer appends the `SucceedsLoss { lost: source, start: At(point) }` genesis (`GenesisAppend::Imported`) at position one, a forked birth that names no fork catalog.
+The committed birth digest is the digest of the birth root's bytes, which the head names, and an exact retry finds the same root and head.
+Replay opens an `Imported` birth with `roots::open_imported_birth` and continues at position one on the aligned stream.
+Collection walks the imported catalog as the replacement's current root, and erasure reaches every imported object through it, until a root of the replacement's own supersedes it.
+An in-Cell loss successor of a replacement that never flushed inherits its imported root, naming the replacement as `lost` and reading its catalog through a birth root reference.
+Exporting a replacement's image before its first root of its own stays refused, as for any database.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 

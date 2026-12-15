@@ -334,6 +334,48 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     Ok(catalogs.following(head))
 }
 
+/// A regional replacement's head, opened from its `Imported` birth root: the catalog the certified image was projected
+/// into at the certified cut, checked against the root's publication.
+/// It names the root's owner at the cut's version, with no fork edge and no fork depth, succeeding the source's
+/// declared loss; an in-Cell successor of an owner that never flushed re-identifies it as its own, succeeding the owner.
+/// The aligned stream continues it at position one with the version after the cut's.
+pub async fn open_imported_birth(
+    database: Uuid, imported: &crate::durable_roots::ImportedRoot, catalogs: &Catalogs,
+) -> Result<HeadState> {
+    let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
+    let publish = &imported.root_publish;
+    let version = imported.birth_version();
+    let tx_id = i64::try_from(version.0).map(TxId).map_err(|_| refused(&"the imported cut exceeds the transaction id range"))?;
+    let mut catalog = BoundedCatalog::install(
+        imported.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
+    ).await?;
+    if catalog.top_digest(publish.through).map_err(|error| refused(&error))? != publish.root
+        || catalog.fold_digest(publish.through).map_err(|error| refused(&error))? != publish.fold
+    {
+        return Err(refused(&"the imported catalog does not match its publication"));
+    }
+    let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the imported root records no head"))?;
+    let lineage = meta.lineage();
+    if lineage.birth_edge().is_some() || lineage.fork_depth() != 0
+        || lineage.succeeds_loss() != Some(*imported.binding.source.as_bytes())
+        || lineage.id().0 != *imported.binding.lineage.as_bytes()
+        || meta.head().basis != Basis::new(*imported.owner.as_bytes(), version.0)
+        || meta.head().system_time != publish.t_through
+        || catalog.at() != version
+    {
+        return Err(refused(&"the imported catalog does not match the cut it was certified at"));
+    }
+    if imported.owner != database {
+        let lost = imported.lost.filter(|lost| *lost == imported.owner)
+            .ok_or_else(|| refused(&"an imported catalog belongs to another database"))?;
+        meta = meta.imported_birth(*database.as_bytes(), *lost.as_bytes())?;
+        catalog = catalog.reincarnate(database_id(database), version);
+    }
+    let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: publish.t_through }), TrieConfig::default());
+    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
+    Ok(catalogs.following(head))
+}
+
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
 

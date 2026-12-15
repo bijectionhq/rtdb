@@ -53,6 +53,22 @@ impl DbHead {
         next.with_inherited_fence_floors([])
     }
 
+    /// A regional replacement's fold metadata at its imported birth cut, from the fold the certified image replayed to:
+    /// the same database continued under `database`'s id, succeeding `predecessor`'s declared loss.
+    /// It keeps its fork family's lineage id, so the inherited lineage keys still derive its iids, and everything the
+    /// image's history defines at the cut: definitions, admitted schemas, census, erasure, window and pins.
+    /// It drops what names the source Cell's fork family members and writers: the fork edge and ancestors, whose files
+    /// the projection rewrote as `database`'s own, their caps, the source's fork pins, in-place restores and scoped
+    /// holds, and the fence admissions the source's writers held.
+    pub fn imported_birth(&self, database: [u8; 16], predecessor: [u8; 16]) -> Result<Self> {
+        let mut next = self.rebase_fork_birth(database)?;
+        let index = next.index_mut();
+        let id = index.lineage.id;
+        index.lineage = Lineage { id, succeeds_loss: Some(predecessor), ..Lineage::genesis(database) };
+        index.retention.scoped = Map::new();
+        Ok(next)
+    }
+
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.

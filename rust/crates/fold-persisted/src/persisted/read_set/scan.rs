@@ -142,10 +142,26 @@ pub async fn filtered_fork_rows(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
 ) -> Result<crate::live::LiveTable> {
+    filter.check()?;
+    rows_at_cut(head, storage, memory, table, Some(filter), position, time).await
+}
+
+/// Rebuilds every event of one table at the exact cut, as [`filtered_fork_rows`] rebuilds a filter's selection: a
+/// regional replacement's imported birth image holds its source's whole history at the certified cut.
+pub async fn whole_rows_at_cut(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, position: u64, time: Timestamp,
+) -> Result<crate::live::LiveTable> {
+    rows_at_cut(head, storage, memory, table, None, position, time).await
+}
+
+async fn rows_at_cut(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, filter: Option<&ForkFilter>, position: u64, time: Timestamp,
+) -> Result<crate::live::LiveTable> {
     use crate::live::{IndexBatch, LiveTable, TableWrite};
     use rtdb_format::trie::TrieConfig;
 
-    filter.check()?;
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);
@@ -156,7 +172,7 @@ pub async fn filtered_fork_rows(
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
-    if !batch_times {
+    if !batch_times && let Some(filter) = filter {
         use crate::typed_definition::{DEFINITION_CELL, decode_definition, definitions};
 
         let registry = *table == definitions();
@@ -185,7 +201,7 @@ pub async fn filtered_fork_rows(
 
     grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
     let iids = iids.into_iter().collect::<Vec<_>>();
-    let selected = if batch_times { span } else { EventSelection::Selected(&iids) };
+    let selected = if batch_times || filter.is_none() { span } else { EventSelection::Selected(&iids) };
     let mut events = Vec::new();
     reader.visit_selected(table, selected, None, &mut |mut event| {
         if at_cut(&event) {

@@ -317,6 +317,24 @@ impl PendingCut {
 }
 
 
+/// The publication an imported birth root stands for: its catalog, published at position zero.
+fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) -> RootPublished {
+    RootPublished { at: Lsn(0), root_publish: imported.root_publish.clone(), root: imported.catalog_root() }
+}
+
+/// The imported birth root of a database whose retained log starts at its first position with no root of its own.
+async fn imported_birth(
+    database: Uuid, catalogs: &Catalogs, floor: Lsn,
+) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdRoot>> {
+    if floor != Lsn(1) {
+        return Ok(None);
+    }
+    let Some(birth) = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), database).await? else {
+        return Ok(None);
+    };
+    Ok(Some(birth.decode()?).filter(|cold| cold.imported().is_some()))
+}
+
 /// A single-owner publication records its history readers, including the durable lane hold, at this root.
 fn root_reader_pin(
     head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
@@ -444,13 +462,15 @@ impl Committed {
                 let object = rtdb_fold_persisted::catalog::roots::root(database, &root.root_publish);
                 let head = rtdb_fold_persisted::catalog::roots::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
-                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published)).await?;
-                // As `open` folds the `RootPublish` it opened from.
-                let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
-                state.transactions.rebase(head.with_catalog(catalog))?;
+                let mut state = Self::over_published(head, catalogs, receipt_retention, root_published).await?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
+                Ok(state)
+            }
+            ColdRoot::Imported(imported) => {
+                let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
+                let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
+                state.require_depth(cold)?;
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -487,6 +507,21 @@ impl Committed {
                 Ok(state)
             }
         }
+    }
+
+    /// A state over `head`, opened from the published root `root`, with the root's publication folded as the writer
+    /// folded it on applying it: replay continues at the position after the root's, on the stream the root fixes.
+    /// A certified recovery image's base opens this way, and its suffix applies above it ([`Self::apply_at`]).
+    pub async fn over_published(
+        head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, root: RootPublished,
+    ) -> Result<Self> {
+        let first = next(root.at)?;
+        let publish = root.root_publish.clone();
+        let mut state = Self::over(head, catalogs, receipt_retention, first, Some(root)).await?;
+        let head = state.transactions.head().clone();
+        let catalog = Arc::new(head.catalog().with_published(publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &publish)));
+        state.transactions.rebase(head.with_catalog(catalog))?;
+        Ok(state)
     }
 
     /// Folds the window a database is born with, ahead of its first record, so its first cut's floor trails by it.
@@ -651,6 +686,12 @@ impl Committed {
             }
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
+        // A regional replacement with no root of its own opens from its imported birth root at position zero, which
+        // fixes its stream at the certified cut's version.
+        let imported = match (&root, forked) {
+            (None, None) => imported_birth(db_log.database, catalogs, floor).await.map_err(|error| ReplayError::failed(error, None))?,
+            _ => None,
+        };
         let (head, expected_fork_filter_digest, expected_composed_birth) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None, None),
@@ -666,8 +707,13 @@ impl Committed {
                     .map_err(|error| ReplayError::failed(error, None))?;
                 (birth.transactions.head().clone(), birth.expected_fork_filter_digest, birth.expected_composed_birth)
             }
-            (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None, None),
+            (None, None) => match imported.as_ref().and_then(|cold| cold.imported()) {
+                Some(imported) => (rtdb_fold_persisted::catalog::roots::open_imported_birth(db_log.database, imported, catalogs).await
+                    .map_err(|error| ReplayError::failed(error, None))?, None, None),
+                None => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None, None),
+            },
         };
+        let opened_root = imported.as_ref().and_then(|cold| cold.imported()).map(imported_root);
         let exact_basis = publications.iter().rev().find(|publication| publication.root_publish.through.0 == predecessor.0);
         let mut covered = match (&root, exact_basis) {
             (Some(root), Some(basis)) => {
@@ -693,7 +739,7 @@ impl Committed {
         {
             admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
         }
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
         state.expected_fork_filter_digest = expected_fork_filter_digest;

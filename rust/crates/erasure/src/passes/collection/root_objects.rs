@@ -75,7 +75,7 @@ pub(super) async fn retire_root_objects(
                 system_time_through: Some(root.root_publish.t_through),
                 is_birth_or_empty: false,
             },
-            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => RootObjectInfo {
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => RootObjectInfo {
                 key: key.clone(),
                 through: Lsn(0),
                 published_through: None,
@@ -98,7 +98,7 @@ pub(super) async fn retire_root_objects(
             .signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()
     {
         let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
-            objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_)).then(|| key.clone()))
+            objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_) | ColdRoot::Imported(_)).then(|| key.clone()))
         } else {
             None
         };

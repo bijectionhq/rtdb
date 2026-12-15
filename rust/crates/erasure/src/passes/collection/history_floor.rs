@@ -88,7 +88,8 @@ impl Reclamation<'_> {
                     }
                 }
                 ColdRoot::Empty { .. } => {}
-                ColdRoot::Fork(_) => return Ok(true),
+                // A birth root that names a catalog holds history below any floor a root of its own could serve.
+                ColdRoot::Fork(_) | ColdRoot::Imported(_) => return Ok(true),
             }
         }
         let now = self.time.witness_scope().await?;

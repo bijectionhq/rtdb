@@ -410,6 +410,16 @@ impl DatabaseOpener {
         Ok(database)
     }
 
+    /// Projects the certified recovery `image` into `replacement`'s own files and catalog, returning the `Imported` birth
+    /// root on `RootBasis::Empty` its parked head is created with (RG-833).
+    /// `replacement` must already have inherited the image's fork family, so its units seal under the source lineage.
+    pub async fn import_image(
+        &self, replacement: Uuid, image: &rtdb_keys::family_head::recovery::image::CertifiedImage,
+        binding: &rtdb_keys::family_head::recovery::image::ImageBinding,
+    ) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
+        self.open(replacement).await?.import_image(image, binding).await
+    }
+
     /// The record protection `db_id`'s frames are sealed under, which the databases of its shards are sealed under as well.
     pub async fn record_protection(&self, db_id: Uuid) -> Result<crate::record_protection::LogRecordProtection> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;

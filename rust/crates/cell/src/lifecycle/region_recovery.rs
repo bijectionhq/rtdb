@@ -31,6 +31,7 @@ pub mod barrier;
 pub mod buckets;
 pub mod history;
 pub mod installer;
+pub mod root;
 pub mod shipping;
 pub mod source;
 

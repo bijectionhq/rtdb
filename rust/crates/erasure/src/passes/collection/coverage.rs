@@ -33,7 +33,7 @@ impl StoredGenerations {
         let rooted = match durable_roots::newest_cold(store, database).await? {
             Some(ColdRoot::Root(root)) => Some(root.through.0),
             Some(ColdRoot::Fork(fork)) => Some(fork.at),
-            Some(ColdRoot::Empty { .. }) => Some(0),
+            Some(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) => Some(0),
             None => None,
         };
         let (retired_through, packs) = Archive::new(store, domain, database, logkeeper_contract::Replication::Standard).certified_ranges().await?;

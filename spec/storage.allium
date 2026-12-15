@@ -250,6 +250,12 @@ entity PublicationReceipt {
 -- A replacement birth is bound to the exact database certificate, the inventoried base object digest and the certified cut, never to a source keeper checkpoint, which the replacement Cell does not hold.
 -- Every certified database cut carries the source's logical version beside its keeper position, and the signed birth binds both; a version cut is compared with the version, never with the position.
 -- A birth whose binding disagrees with its checked image is refused before the storage plane writes anything, and a retry from another base or certificate is fenced.
+-- A replacement is born on an imported birth root on the Empty basis at position zero, which names its binding and a catalog of its own at the certified cut.
+-- Its stream is aligned at the certified cut, so every imported event keeps the version and system time the source committed it at.
+-- The imported catalog holds every row and version of the image at the cut in objects sealed under the replacement's own publication, and no source object is stored in the replacement Cell.
+-- An image carrying applied closure effects is refused until those effects have a production format.
+-- Collection keeps every object the imported catalog reaches while it is the replacement's current root, and erasure of the replacement reaches each of them.
+-- An exact retry of a replacement birth finds the same root and head; another import's root for the same replacement is refused.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 
 -- A registered checkpoint reaches the recovery bucket only after its verified catalog closure has been copied.

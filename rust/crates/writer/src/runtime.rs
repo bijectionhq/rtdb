@@ -378,6 +378,9 @@ async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoor
         return match ColdRoot::decode(root)? {
             ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)
                 .map_err(|_| unreadable_stream()),
+            // A regional replacement's stream is aligned at its certified cut from its birth.
+            ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())
+                .map_err(|_| unreadable_stream()),
             ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
         };
     }

@@ -2635,7 +2635,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     let rooted = match durable_roots::newest_cold(store, DATABASE).await.unwrap() {
         Some(ColdRoot::Root(root)) => root.through.0,
         Some(ColdRoot::Fork(fork)) => fork.at,
-        Some(ColdRoot::Empty { .. }) | None => 0,
+        Some(ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | None => 0,
     };
     assert!(rooted < end, "the newest root left folds generations only through {rooted}, short of the end {end}");
     let manifest = rtdb_blob::key::ObjectKey::new(format!(

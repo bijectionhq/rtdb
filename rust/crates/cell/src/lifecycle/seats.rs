@@ -250,6 +250,12 @@ impl Seats {
 
     pub(crate) fn opener(&self) -> &rtdb_writer::DatabaseOpener { self.databases.opener() }
 
+    /// The replacement storage plane over this pool's storage domain and log, which a host wires as
+    /// [`crate::lifecycle::region_recovery::history::ImportedHistory`]'s root (RG-833).
+    pub fn replacement_root(&self) -> Arc<dyn crate::lifecycle::region_recovery::history::ReplacementRoot> {
+        Arc::new(crate::lifecycle::region_recovery::root::ImportedRoots::new(Arc::clone(&self.databases), self.own.clone()))
+    }
+
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
         rtdb_cell_due::due_runner::CellDueReporter::new(self.registers.clone(), self.pool.clone(), self.node.as_str())
             .report(db.0, position, set).await
@@ -397,6 +403,8 @@ fn loss_predecessor(image: &logkeeper_contract::ColdImage) -> Result<Option<Data
             ForkCut::DeclaredLoss { lost } => Some(lost),
             _ => None,
         },
+        // A regional replacement's source was lost in another Cell; only an in-Cell successor names a predecessor here.
+        ColdRoot::Imported(imported) => imported.lost,
         ColdRoot::Root(_) => None,
     };
     Ok(lost.map(DatabaseId::from))

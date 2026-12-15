@@ -628,6 +628,11 @@ async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Resul
             Some(rtdb_fold_persisted::durable_roots::ColdRoot::Root(root)) => {
                 roots.insert((member, root.root_publish.through.0, root.root_publish.root));
             }
+            // A regional replacement's imported catalog at position zero holds every file its image was projected
+            // into, until a root of its own supersedes it.
+            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Imported(imported)) => {
+                roots.insert((imported.owner, 0, imported.root_publish.root));
+            }
             Some(rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }) | None => {}
         }
     }
@@ -1231,7 +1236,8 @@ impl Reclamation<'_> {
         };
         Ok(match rtdb_fold_persisted::durable_roots::RootObject::decode(&bytes)?.image()?.decode()? {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
-            rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. } => true,
+            rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
+            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => true,
         })
     }
 

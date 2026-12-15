@@ -101,10 +101,12 @@ impl Seats {
         rtdb_cell_records::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
-        Ok(MoveMembership {
-            read,
-            inherited_version: folded.meta.inherited_birth_version(),
-        })
+        // A regional replacement's history begins at its certified cut, which its imported birth root names.
+        let inherited_version = match folded.meta.inherited_birth_version() {
+            Some(inherited) => Some(inherited),
+            None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),
+        };
+        Ok(MoveMembership { read, inherited_version })
     }
 
     /// §2.10-H.19 U7 (HC7): no fence instance outlives its issuer's End. An End of `db` is refused, retryable `hold-draining`, while

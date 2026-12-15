@@ -9,10 +9,25 @@ impl Seats {
 
         let buffers = self.databases.opener().buffers();
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
-        Ok(manifest.born_of.map(|parent| match parent.birth {
-            Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
-            Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
-        }))
+        if let Some(parent) = manifest.born_of {
+            return Ok(Some(match parent.birth {
+                Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
+                Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
+            }));
+        }
+        // A regional replacement's source was never born in this storage domain, so no manifest names it: its imported
+        // birth root does.
+        Ok(self.imported_birth(db.0).await?.map(|imported| BirthOrigin::DeclaredLoss(imported.predecessor())))
+    }
+
+    /// `db`'s imported birth root, when it was born a regional replacement or an in-Cell successor of one.
+    pub(super) async fn imported_birth(&self, db: uuid::Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ImportedRoot>> {
+        let store = self.databases.opener().store();
+        let Some(birth) = rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), db).await? else { return Ok(None) };
+        Ok(match birth.decode()? {
+            ColdRoot::Imported(imported) => Some(imported),
+            _ => None,
+        })
     }
 
     /// Rejects a disposal tombstone or an existing birth root during a fresh claim.

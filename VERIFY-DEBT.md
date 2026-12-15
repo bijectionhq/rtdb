@@ -929,14 +929,26 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Written and unrun: `cargo test --locked -p rtdb-writer --lib image_export` (an uncommitted cut and a cut at another recorded time refused, a cut below the first root refused, an export equal to what a reader at that cut sees).
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (exact retry of bear idempotent and a later cut fenced, nothing served before admit, the source's explicit ceilings and erase grant kept, a ledger refused) and `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (updated image fixture).
 - `WriterImageSource` has no unit test: its `CaptureBinding` port is the witness lane's, and no production binding exists.
-- `ReplacementRoot` has no production implementation, so `ImportedHistory` cannot bear a real replacement yet; deploy stays `OperatorRecovery::Disabled`.
+- `ReplacementRoot` now has its production implementation (see "RG-833 production replacement root"); deploy stays `OperatorRecovery::Disabled`.
 ## RG-833 replacement image binding
 
 - Built: no. Run `cargo check --locked -p rtdb-keys -p rtdb-cell --tests` (`ImageBinding`, `CertifiedImage::check_certified` returning it, `ReplacementBirth::binding`, `BornReplacement::binding`).
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::image` (`the_certified_image_binds_its_certificate_inventoried_base_and_cut`: the binding names the inventoried base digest, and each field changes its digest).
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (`a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_storage_plane`, `a_retry_from_another_base_or_certificate_is_fenced`) and `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (the installer passes the checked binding).
-- Production `ReplacementRoot` is still owed (decided shape in `dev/architecture/storage.md`, Regional recovery): an `Empty`-based replacement log with an aligned offset stream, an imported `ColdRoot` birth root carrying the binding and the inherited-lineage re-seal of the base with the suffix folded in, handled by every cold-root consumer in one change.
-  - Owed regression cases once it exists: sealed replacement reads equal the image at the cut; no source bucket key generation or credential appears in the replacement; exact retry idempotent; folded suffix events keep their versions and system times.
+- Production `ReplacementRoot` landed (see "RG-833 production replacement root").
+
+## RG-833 production replacement root
+
+- Built: no. Nothing was compiled, run, generated or planned. Run `cargo check --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer -p rtdb-erasure -p rtdb-cell --tests` (`ColdRoot::Imported` and `ImportedRoot` at root tag 5, `roots::open_imported_birth`, `DbHead::imported_birth`, `whole_rows_at_cut`, `Committed::over_published`, `GenesisAppend::Imported` and `OpenedBody::Imported`, `Projection`/`Selection` in `writer::pipeline::fork`, `DatabaseOpener::import_image`, `region_recovery::root::ImportedRoots`, `Seats::replacement_root`, every cold-root consumer's new arm).
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib durable_roots` (`an_imported_root_round_trips_and_names_its_own_catalog_at_position_zero`, `an_imported_root_off_its_certified_cut_is_refused`, `an_imported_birth_joins_the_inherited_family_and_a_repeat_is_a_retry`).
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib log_entry` (`a_replacements_imported_genesis_sits_above_its_certified_cut`).
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib pipeline::fork::import` (`a_sealed_replacement_reads_equal_the_image_at_the_cut`, `the_suffix_fold_preserves_versions_and_times`, `an_exact_retry_of_a_birth_root_is_idempotent`, `a_base_digest_mismatch_is_refused`, `erasure_of_the_replacement_reaches_every_imported_object`, `collection_never_collects_imported_objects_while_they_are_reachable`), then `cargo test --locked -p rtdb-writer --test erasure_suite` for the widened newest-root match.
+  These cases import into a member of the source's own family in the same storage domain; a partner-domain case needs the adopted lineage key under a second key home.
+- Owed: a cell-level case driving `ImportedRoots::bear` through `ImportedHistory` (exact retry returns the same digest, a head on another root is fenced), which needs a `WriterDatabases` fixture over the writer test Cell.
+- Owed: Logkeeper's acceptance of a `SucceedsLoss { At(point) }` genesis on an `Empty` basis at position one with a non-zero aligned offset is not verified; the in-memory testkit cases above exercise it first.
+- Owed: an image suffix holding a pending flush's catalog publications above the base names files outside the base closure; the import then fails reading them. The export should either cut the suffix at a published root or ship those files with the closure.
+- Owed: applied closure effects have no production format, so `import_image` refuses an image that carries any.
+- Owed: no host or deploy code constructs `ImportedHistory`; `Seats::replacement_root` is the constructor a host passes it, behind the closed `RecoveryActivation`.
 
 ## RG-833 replacement lineage inheritance
 
