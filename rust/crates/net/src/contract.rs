@@ -213,6 +213,8 @@ mod tests {
             let server = async {
                 let mut stream = listener.accept().await.unwrap()
                     .secure_server(&Acceptance::Tls(server_cfg), WITHIN).await.unwrap();
+                stream.write_u8(0).await.unwrap();
+                stream.flush().await.unwrap();
                 assert!(stream.read_u8().await.is_err());
             };
             let client = async {
@@ -222,6 +224,8 @@ mod tests {
                 let (mut stream, ()) = network.dial(&address, WITHIN).await.unwrap()
                     .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN).await.unwrap()
                     .admit_peer_lifetime(wall, |_, _| Ok(((), endpoint.to_system_time().unwrap()))).unwrap();
+                // The server received the client's final handshake before the expiry is observed.
+                assert_eq!(stream.read_u8().await.unwrap(), 0);
                 let expires = stream.peer_deadline().unwrap();
                 wall_sample.store(endpoint.as_micros(), Ordering::SeqCst);
                 assert_eq!(stream.flush().await.unwrap_err().kind(), std::io::ErrorKind::ConnectionAborted);
