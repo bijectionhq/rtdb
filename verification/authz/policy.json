@@ -152,6 +152,13 @@
             "release"
           ]
         },
+        "rtdb_auth::FenceEnrollmentRead::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_auth::FenceEnrollmentRead",
+          "allows": [
+            "release"
+          ]
+        },
         "rtdb_auth::ConfiguredRead::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_auth::ConfiguredRead",
@@ -224,6 +231,13 @@
             "stage"
           ]
         },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DirectoryPageTarget>::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DirectoryPageTarget>",
+          "allows": [
+            "release"
+          ]
+        },
         "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::FootprintTarget>::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::FootprintTarget>",
@@ -253,6 +267,12 @@
             "relayed"
           ]
         },
+        "rtdb_auth::FenceEnrollmentRead": {
+          "rtdb_auth::Principal::fence_enrollment_read": [
+            "client",
+            "relayed"
+          ]
+        },
         "rtdb_auth::ConfiguredRead": {
           "rtdb_auth::Principal::configured_read": [
             "client",
@@ -276,6 +296,10 @@
             "relayed"
           ],
           "rtdb_trust::authorization::authorize": [
+            "client",
+            "relayed"
+          ],
+          "rtdb_trust::authorization::authorize_directory_page": [
             "client",
             "relayed"
           ],

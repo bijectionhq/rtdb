@@ -1760,7 +1760,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         auth, None, local.node.memory(), Arc::clone(wall), local.node.cancellation().child_token(), 8,
     );
     let service = rtdb_adapter_server::cell::service::CellService::new(
-        CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(wall),
+        CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(effects.monotonic()), Arc::clone(wall),
     );
     let mut router = rtdb_grpc::router::GrpcPathRouter::default();
     router.register_admitted(admission.admit(service));

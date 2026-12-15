@@ -319,10 +319,27 @@
     },
     {
       "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "a directory page admits the requested selection at current roots": "fn\\s+authorize_directory_page\\([\\s\\S]*?authorization::authorize_directory_page\\(self\\.observed_roots\\(now\\)\\?,\\s+cell,\\s+page\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/delivery.rs"
       ],
       "require": {
         "remote cutoffs keep every authority window": "pub fn bounded_by\\(&self, release: &AnswerRelease\\) \\-> Option<Self> \\{[\\s\\S]*?release\\.windows\\(\\)\\.iter\\(\\)\\.try_fold\\(self\\.clone\\(\\), \\|cutoff, window\\| \\{[\\s\\S]*?cutoff\\.0\\.limited_to\\(window\\.sampled, window\\.wall, window\\.allowance\\)\\.map\\(Self\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
+      "require": {
+        "the directory permit releases by value under both observation and chain deadlines": "impl\\s+Authorized<DirectoryPageTarget>\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+let\\s+DirectoryPageTarget\\s+\\{\\s+fresh_until,\\s+expires_at\\s+\\}\\s+=\\s+self\\.target;\\s+bounded_release\\(fresh_until,\\s+expires_at,\\s+sampled,\\s+wall\\)[\\s\\S]*?if\\s+cell\\s+!=\\s+capability\\.cell\\(\\)\\.as_str\\(\\)\\s+\\|\\|\\s+!admitted\\s+\\{\\s+return\\s+Err\\(invalid_grant\\(\\)\\);\\s+\\}\\s+Ok\\(Authorized\\s+\\{\\s+target:\\s+DirectoryPageTarget\\s+\\{\\s+fresh_until:\\s+observation\\.fresh_until\\(\\),\\s+expires_at:\\s+capability\\.expires_at\\(\\),",
+        "directory coverage checks feed intervals, every disclosed deadline birth, the routed pool or the whole cell": "let\\s+reads\\s+=\\s+\\|target\\|\\s+observation\\.rights_on\\(target\\)\\.contains\\(Right::Read\\);[\\s\\S]*?DirectoryRead::Feed\\s+\\{\\s+pool,\\s+ranges\\s+\\}\\s+=>\\s+\\{\\s+pool\\s+==\\s+capability\\.pool\\(\\)\\.as_str\\(\\)\\s+\\&\\&\\s+!ranges\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Feed\\(ranges\\)\\)\\s+\\}[\\s\\S]*?DirectoryRead::Deadlines\\s+\\{\\s+pool,\\s+births\\s+\\}\\s+=>\\s+\\{\\s+pool\\s+==\\s+capability\\.pool\\(\\)\\.as_str\\(\\)\\s+\\&\\&\\s+capability\\.reader_scope\\(\\)\\s+==\\s+ReaderScope::Unrestricted\\s+\\&\\&\\s+capability\\.rights\\(\\)\\.contains\\(Right::Read\\)\\s+\\&\\&\\s+births\\.iter\\(\\)\\.all\\(\\|\\(id,\\s+key\\)\\|\\s+!key\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::FeedOf\\s+\\{\\s+id:\\s+\\*id,\\s+birth_key:\\s+key\\s+\\}\\)\\)\\s+\\}[\\s\\S]*?DirectoryRead::Route\\s+\\{\\s+pool,\\s+id,\\s+birth_key\\s+\\}\\s+=>\\s+\\{\\s+capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(pool\\)\\s+\\&\\&\\s+!birth_key\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Database\\s+\\{\\s+id,\\s+birth_key,\\s+labels:\\s+\\&LabelCoverage::All\\s+\\}\\)\\s+\\}[\\s\\S]*?DirectoryRead::Journal\\s+=>\\s+\\{\\s+matches!\\(capability\\.leaf\\(\\)\\.pool_ceiling,\\s+PoolCeiling::CellWide\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Cell\\)\\s+\\}"
       }
     },
     {
@@ -337,10 +354,29 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/release.rs"
+      ],
+      "require": {
+        "unary rendering and ordered batches retain every successful release": "Ok\\(\\(page,\\s+release\\)\\)\\s+=>\\s+Self::released\\(render\\(Ok\\(page\\)\\),\\s+release\\),\\s+Err\\(reason\\)\\s+=>\\s+Self::refused\\(render\\(Err\\(reason\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/ingress/family.rs"
       ],
       "require": {
         "family steps and member exchanges spend the answering pool proof before forwarding": "let deadline = self\\.fence_family_answer\\(&channel\\.peer, &fence, deadline\\)\\?;[\\s\\S]*?if let Some\\(deadline\\) = finished\\.answer_deadline_nanos \\{[\\s\\S]*?let deadline = self\\.fence_family_answer\\(&channel\\.peer, &fence, deadline\\)\\?;[\\s\\S]*?self\\.forward_member_answer\\(reply, &channel\\.peer, &fence, report_deadline\\)[\\s\\S]*?self\\.forward_member_answer\\(reply, &channel\\.peer, &fence, report_deadline\\)[\\s\\S]*?let deadline = self\\.fence_family_answer\\(\\s*            peer, fence,[\\s\\S]*?let deadline = self\\.fence_family_answer\\(&channel\\.peer, fence, deadline\\)\\?;[\\s\\S]*?answer_deadline_nanos: deadline,[\\s\\S]*?RelayAnswer::new\\(peer, deadline, self\\.effects\\.monotonic\\(\\), self\\.effects\\.wall\\(\\)\\)[\\s\\S]*?answer\\.admit\\(fence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "each confirmed head contributes its whole configured read to the batch": "Ok\\(\\(evidence,\\s+release\\)\\)\\s+=>\\s+UnaryAnswer::released\\(evidence,\\s+release\\),[\\s\\S]*?UnaryAnswer::batch\\(entries\\)[\\s\\S]*?let\\s+mut\\s+reply\\s+=\\s+super::confirmed\\([\\s\\S]*?let\\s+release\\s+=\\s+configured_whole_release\\(principal,\\s+name\\.or\\(published\\.as_deref\\(\\)\\)\\)\\?;\\s+Ok\\(\\(reply,\\s+release\\)\\)[\\s\\S]*?let\\s+read\\s+=\\s+principal\\.configured_read\\(name\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+rtdb_auth::require_unrestricted_read\\(read\\.reader_scope\\(\\)\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+Ok\\(read\\.into_answer_release\\(\\)\\)",
+        "directory reads recheck the same pool and current database authority": "async\\s+fn\\s+directory_release\\([\\s\\S]*?if\\s+pool\\s+!=\\s+watch\\.serving_pool\\(\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+return\\s+watch\\.release_sealed_page\\(\\&self\\.heads,\\s+\\&self\\.principal,\\s+db\\)\\.await[\\s\\S]*?let\\s+current\\s+=\\s+self\\.heads\\.resolve_database\\(\\&self\\.principal,\\s+db\\)\\.await[\\s\\S]*?if\\s+current\\.pool\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+configured_whole_release\\(\\&self\\.principal,\\s+current\\.name\\.as_deref\\(\\)\\)",
+        "fork openings release under the child after the pool check": "if\\s+self\\.fork_filter_pool\\(id\\)\\.await\\?\\s+!=\\s+pool[\\s\\S]*?watch\\.release_fork_page\\(\\&self\\.heads,\\s+\\&self\\.principal,\\s+id\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?\\s+\\}\\s+else\\s+\\{\\s+self\\.directory_release\\(id,\\s+\\&pool\\)\\.await\\?\\s+\\};\\s+Ok\\(\\(proto::ForkFilterOpening[\\s\\S]*?\\},\\s+release\\)\\)",
+        "both route authorities release after confirming the resolved placement": "self\\.heads\\.access\\.confirm_database_route\\(db,\\s+\\&route\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+let\\s+release\\s+=\\s+watch\\.release_directory\\(\\&self\\.heads,\\s+capability,\\s+DirectoryRead::Route\\s+\\{\\s+pool:\\s+\\&pool,\\s+id:\\s+database\\.0,\\s+birth_key:\\s+\\&birth_key,\\s+\\}\\)\\?;[\\s\\S]*?self\\.heads\\.access\\.confirm_database_route\\(db,\\s+\\&route\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+let\\s+release\\s+=\\s+self\\.directory_release\\(db,\\s+route\\.pool\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(proto::DatabaseRoute\\s+\\{\\s+pool:\\s+route\\.pool\\.to_string\\(\\),\\s+route_generation:\\s+route\\.generation\\.0\\s+\\},\\s+release\\)\\)"
       }
     },
     {
@@ -353,10 +389,143 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs"
+      ],
+      "require": {
+        "journal changes, cursor floors and snapshots release under the whole cell": "watch\\.release_directory\\(\\&self\\.heads,\\s+capability,\\s+DirectoryRead::Journal\\)[\\s\\S]*?RouteChanges::Expired\\s+\\{\\s+floor\\s+\\}[\\s\\S]*?Ok\\(\\(outcome,\\s+self\\.journal_release\\(\\)\\?\\)\\)[\\s\\S]*?let\\s+answer\\s+=\\s+proto::RouteSnapshotPage[\\s\\S]*?Ok\\(\\(answer,\\s+self\\.journal_release\\(\\)\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
         "a remote descendant probe uses its own serving member": "let session = peer\\.relay_member\\(self\\.ingress\\.pool\\(\\)\\)\\.map_err\\(member_error\\)\\?;[\\s\\S]*?let mut peer = relay_to_peer\\(peer\\)\\.await[\\s\\S]*?let response = peer\\.descendant_binding_probe\\(request\\)\\.await\\?;[\\s\\S]*?let delivery = self\\.member_delivery\\(&session, response\\.metadata\\(\\)\\)\\?;[\\s\\S]*?return Ok\\(MemberPage \\{ reply: response\\.into_inner\\(\\), delivery \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
+      ],
+      "require": {
+        "seal and restore pages release after reading history": "let\\s+result\\s+=\\s+log\\.page\\([\\s\\S]*?let\\s+release\\s+=\\s+self\\.directory_release\\(id,\\s+\\&pool\\)\\.await\\?;\\s+Ok\\(\\(proto::SealsAfterPage\\s+\\{\\s+entries,\\s+continuation\\s+\\},\\s+release\\)\\)[\\s\\S]*?\\.restore_chain\\(\\&pool,\\s+db,\\s+self\\.writer_epoch,\\s+history,\\s+from_marker,\\s+PAGE_RESTORES\\)[\\s\\S]*?let\\s+release\\s+=\\s+self\\.directory_release\\(db,\\s+\\&pool\\)\\.await\\?;\\s+Ok\\(\\(proto::RestoreChainPage\\s+\\{\\s+entries,\\s+end:\\s+Some\\(end\\)\\s+\\},\\s+release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "reaction debt and both pending dues answers release after the post-read scope checks": "if\\s+self\\.sealed_read_scope\\(database\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+cut\\s+=\\s+read\\.through;\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(database\\)\\.await\\?;\\s+Ok\\(\\(proto::ReactionDebtObservation[\\s\\S]*?Err\\(PendingRowDuesError::Restored\\(mark\\)\\)\\s+=>\\s+\\{\\s+capture\\.check_delivery\\(\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s+if\\s+self\\.sealed_read_scope\\(database\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+reader_scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(database\\)\\.await\\?;\\s+return\\s+Ok\\(\\(PendingRowDuesResponse::Restored[\\s\\S]*?capture\\.check_delivery\\(\\)\\.await\\.map_err\\(capture_error\\)\\?;\\s+if\\s+self\\.sealed_read_scope\\(database\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+reader_scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(database\\)\\.await\\?;\\s+Ok\\(\\(PendingRowDuesResponse::Page",
+        "discovery rechecks member births for every armed and fired database before release": "for\\s+database\\s+in\\s+databases\\s+\\{\\s+let\\s+key\\s+=\\s+self\\.heads\\.access\\.admitted_birth_feed_key\\(database,\\s+self\\.principal\\.tenant_member\\(\\)\\)[\\s\\S]*?births\\.push\\(\\(\\*database\\.as_bytes\\(\\),\\s+key\\)\\);\\s+\\}\\s+let\\s+\\(watch,\\s+capability\\)\\s+=\\s+self\\.admit_deadline_discovery\\(pool\\)\\?;\\s+watch\\.release_directory\\(\\&self\\.heads,\\s+capability,\\s+DirectoryRead::Deadlines\\s+\\{\\s+pool:\\s+pool\\.as_str\\(\\),\\s+births:\\s+\\&births\\s+\\}\\)[\\s\\S]*?disclosed\\.insert\\(database\\);\\s+deadlines\\.push\\([\\s\\S]*?let\\s+release\\s+=\\s+self\\.deadline_release\\(\\&request\\.pool,\\s+disclosed\\)\\.await\\?;\\s+Ok\\(\\(proto::ArmedDeadlinesPage\\s+\\{\\s+deadlines,\\s+remainder:\\s+Some\\(remainder\\)\\s+\\},\\s+release\\)\\)[\\s\\S]*?dues\\.push\\(watch\\.wire_row_due\\([\\s\\S]*?let\\s+release\\s+=\\s+self\\.deadline_release\\(\\&request\\.pool,\\s+lineages\\.into_keys\\(\\)\\.map\\(\\|db\\|\\s+db\\.0\\)\\)\\.await\\?;\\s+Ok\\(\\(proto::FiredDeadlinesPage\\s+\\{\\s+dues,\\s+remainder:\\s+Some\\(remainder\\)\\s+\\},\\s+release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs"
+      ],
+      "require": {
+        "owner counter recovery releases after checking the epoch and sealed scope again": "let\\s+current\\s+=\\s+self\\.serving_scope\\(database\\)\\.await\\?;\\s+if\\s+current\\s+!=\\s+serving[\\s\\S]*?if\\s+self\\.sealed_read_scope\\(id\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s+\\{\\}\\)\\);\\s+\\}\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(id\\)\\.await\\?;\\s+Ok\\(\\(proto::PendingOwnerCounterWakesPage\\s+\\{\\s+wakes,\\s+continuation\\s+\\},\\s+release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+      ],
+      "require": {
+        "the pool watch consumes a directory permit at a single clock sample": "let\\s+\\(sampled,\\s+now\\)\\s+=\\s+\\(self\\.monotonic\\.now\\(\\),\\s+self\\.wall\\.now\\(\\)\\);\\s+capability\\.authorize_directory_page\\(node\\.access\\.cell\\(\\),\\s+page,\\s+now\\)\\s+\\.and_then\\(\\|permit\\|\\s+permit\\.into_answer_release\\(sampled,\\s+now\\)\\)[\\s\\S]*?self\\.release_directory\\(node,\\s+capability,\\s+DirectoryRead::Feed\\s+\\{\\s+pool:\\s+\\&self\\.pool,\\s+ranges\\s+\\}\\)",
+        "feed positions, polls and replays release the requested ranges after reading": "let\\s+feed_pos\\s+=\\s+feed\\.lookup\\(\\&request\\.intervals\\)\\.await[\\s\\S]*?let\\s+release\\s+=\\s+self\\.release_feed\\(node,\\s+\\&capability,\\s+\\&target_ranges\\)\\?;\\s+Ok\\(\\(position,\\s+release\\)\\)[\\s\\S]*?let\\s+read\\s+=\\s+self\\.poll_interval\\(node,\\s+principal,\\s+request\\.feed,\\s+None,\\s+\\&cursors,\\s+request\\.owner_counters\\)\\.await\\?;\\s+let\\s+release\\s+=\\s+self\\.release_feed\\(node,\\s+capability,\\s+\\&ranges\\)\\?;\\s+Ok\\(\\(read\\.page,\\s+release\\)\\)[\\s\\S]*?changes\\.check_transport\\(prost::encoding::message::encoded_len\\(1,\\s+\\&reply\\)\\)\\?;\\s+let\\s+release\\s+=\\s+self\\.release_feed\\(node,\\s+\\&capability,\\s+\\&target_ranges\\)\\?;\\s+Ok\\(\\(reply,\\s+release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+      ],
+      "require": {
+        "each queued pool feed page carries its own release after dues and owner counters": "let\\s+row_dues\\s+=\\s+match\\s+watch\\.row_dues\\(node,\\s+principal,\\s+\\&changes\\)\\.await[\\s\\S]*?Some\\(owner_counters::watch_wakes\\(node,\\s+principal,\\s+pool,\\s+changes\\.counter_scopes\\(\\)\\)\\.await\\)[\\s\\S]*?let\\s+release\\s+=\\s+match\\s+watch\\.release_feed\\(node,\\s+capability,\\s+target_ranges\\)\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+release,\\s+Err\\(reason\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+tx\\.send\\(Err\\(reason\\)\\)\\.await;\\s+return\\s+false;\\s+\\}\\s+\\};[\\s\\S]*?tx\\.send\\(Ok\\(\\(page,\\s+release\\)\\)\\)\\.await\\.is_ok\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
+      ],
+      "require": {
+        "each pending subscription event releases on the subscribed database after its read check": "if\\s+!capability\\.rights_on\\(target,\\s+watch\\.wall\\.now\\(\\)\\)\\.map_err\\(\\|error\\|\\s+watch_subscription_refusal\\(\\&error\\)\\)\\?\\.contains\\(Right::Read\\)[\\s\\S]*?if\\s+let\\s+Some\\(event\\)\\s+=\\s+self\\.pending\\.pop_front\\(\\)\\s+\\{\\s+let\\s+release\\s+=\\s+watch\\.release_sealed_page\\(\\&node,\\s+\\&self\\.principal,\\s+self\\.database\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+watch_subscription_refusal\\(\\&error\\)\\)\\?;\\s+return\\s+Ok\\(Some\\(\\(event,\\s+release\\)\\)\\);",
+        "sealed and fork reads use the admitted member and immutable child births respectively": "let\\s+key\\s+=\\s+self\\.member_birth_key\\(node,\\s+principal,\\s+db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;\\s+self\\.release_birth\\(node,\\s+principal,\\s+db,\\s+key\\)[\\s\\S]*?fn\\s+release_fork_page\\([\\s\\S]*?let\\s+key\\s+=\\s+node\\.access\\.birth_feed_key\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\|\\s+denied\\(\"The\\s+child\\s+has\\s+no\\s+birth\"\\)\\)\\?;\\s+self\\.release_birth\\(node,\\s+principal,\\s+db,\\s+key\\)[\\s\\S]*?fn\\s+release_birth\\([\\s\\S]*?capability\\.authorize_database\\(\\&self\\.pool,\\s+\\*db\\.as_bytes\\(\\),\\s+\\&key,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs.rs"
+      ],
+      "require": {
+        "the watch multiplexer keeps the release of each subscription answer": "Ok\\(WatchFrame::Event\\(event,\\s+release\\)\\)[\\s\\S]*?Ok\\(\\(page,\\s+release\\)\\)\\s+=>\\s+WatchFrame::Page\\(page,\\s+release\\),[\\s\\S]*?yield\\s+\\(id,\\s+reply\\);",
+        "scope releases include the recovery coverage read and join every successful scope": "directory::attach_recovery_coverage\\(coverage,\\s+std::slice::from_mut\\(\\&mut\\s+reply\\)\\)\\.await;\\s+directory::release_scope\\(backend,\\s+reply,\\s+Verb::ServingScope\\)\\.await[\\s\\S]*?directory::attach_recovery_coverage\\(coverage,\\s+\\&mut\\s+scopes\\)\\.await;\\s+let\\s+entries\\s+=\\s+futures::stream::iter\\(scopes\\)\\s+\\.map\\(\\|scope\\|\\s+directory::release_scope\\(backend,\\s+scope,\\s+Verb::ConfirmScopes\\)\\)[\\s\\S]*?Ok\\(UnaryAnswer::batch\\(entries\\)\\.map\\(\\|scopes\\|\\s+proto::ConfirmScopesReply\\s+\\{\\s+scopes\\s+\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs"
+      ],
+      "require": {
+        "watch session spends a release on each database event and pool page": "while\\s+let\\s+Some\\(\\(id,\\s+frame\\)\\)\\s+=\\s+next\\(\\&admitted,\\s+\\&mut\\s+replies\\)\\.await\\?\\s+\\{\\s+let\\s+reply\\s+=\\s+watch_reply\\(id,\\s+frame,\\s+Arc::clone\\(\\&monotonic\\),\\s+Arc::clone\\(\\&wall\\)\\)\\?;[\\s\\S]*?yield\\s+reply;[\\s\\S]*?WatchFrame::Event\\(event,\\s+release\\)\\s+=>\\s+\\(Outcome::Event\\(event\\),\\s+release\\),\\s+WatchFrame::Page\\(page,\\s+release\\)\\s+=>\\s+\\(Outcome::PoolFeed\\(verbs::pool_watch_reply\\(Ok\\(page\\)\\)\\),\\s+release\\),\\s+\\};\\s+released_reply\\(UnaryAnswer::released\\(wire\\(outcome\\),\\s+release\\),\\s+monotonic,\\s+wall\\)",
+        "every cell directory answer reaches the shared unary spend": "fn\\s+released<T>\\(\\&self,\\s+answer:\\s+UnaryAnswer<T>\\)[\\s\\S]*?Ok\\(Response::new\\(released_reply\\(answer,\\s+Arc::clone\\(\\&self\\.0\\.monotonic\\),\\s+Arc::clone\\(\\&self\\.0\\.wall\\)\\)\\?\\)\\)[\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::heads\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::seals_after\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::restore_chain\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fork_filter_opening\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::feed_position\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::pool_watch\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::pool_head_replay\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::armed_deadlines\\([\\s\\S]*?let\\s+\\(page,\\s+release\\)\\s+=\\s+run\\(\\&admitted,\\s+backend\\.pending_owner_counter_wakes\\(body\\)[\\s\\S]*?self\\.released\\(UnaryAnswer::released\\(page,\\s+release\\)\\)[\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fired_deadlines\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::serving_scope\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::database_route\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_changes\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_snapshot\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::confirm_scopes\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs/directory.rs"
+      ],
+      "require": {
+        "a failed scope recheck removes its recovery coverage and returns only a refusal": "match\\s+backend\\.release_scope\\(database,\\s+scope\\)\\.await\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+Ok\\(UnaryAnswer::released\\(reply,\\s+release\\)\\),\\s+Err\\(reason\\)\\s+=>\\s+Ok\\(UnaryAnswer::refused\\(proto::ServingScopeReply\\s+\\{\\s+database_id:\\s+reply\\.database_id,\\s+recovery_coverage:\\s+None,\\s+outcome:\\s+Some\\(Outcome::Refusal\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/directory.rs"
+      ],
+      "require": {
+        "both data directory reads spend their unary release": "let\\s+answer\\s+=\\s+UnaryAnswer::from_read\\(heads\\.pending_row_dues\\(decoded\\)\\.await,\\s+\\|result\\|\\s+pending_row_dues_reply\\(database_id,\\s+result\\)\\);\\s+released_reply\\(answer,\\s+Arc::clone\\(\\&self\\.0\\.monotonic\\),\\s+Arc::clone\\(\\&self\\.0\\.wall\\)\\)[\\s\\S]*?let\\s+answer\\s+=\\s+UnaryAnswer::from_read\\(heads\\.reaction_debt\\(decoded\\)\\.await,\\s+\\|result\\|\\s+\\{[\\s\\S]*?proto::ReactionDebtReply\\s+\\{\\s+outcome:\\s+Some\\(outcome\\)\\s+\\}\\s+\\}\\);\\s+released_reply\\(answer,\\s+Arc::clone\\(\\&self\\.0\\.monotonic\\),\\s+Arc::clone\\(\\&self\\.0\\.wall\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "only the authenticated actor admits its own enrollment page": "if\\s+self\\.fence_actor\\(realm\\)\\?\\s+!=\\s+actor\\s+\\{\\s+return\\s+Err\\(authentication_required\\(\\)\\);\\s+\\}\\s+Ok\\(FenceEnrollmentRead\\s+\\{\\s+capability:\\s+self\\.capability\\(\\)\\.cloned\\(\\)\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "only a configured fence actor can release without a chain window": "impl\\s+FenceEnrollmentRead\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+rtdb_effects::Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+match\\s+self\\.capability\\s+\\{\\s+Some\\(chain\\)\\s+=>\\s+AnswerRelease::for_fence_enrollments\\(chain\\.observed_roots\\(wall\\)\\?,\\s+sampled,\\s+wall\\),\\s+None\\s+=>\\s+Ok\\(AnswerRelease::for_configured_read\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
+      "require": {
+        "the fence actor's capability bounds disposal observations": "pub\\s+fn\\s+for_fence_enrollments\\(\\s+observation:\\s+CapabilityRootObservation<'_>,\\s+sampled:\\s+Tick,\\s+wall:\\s+WallTime,\\s+\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+bounded_release\\(observation\\.fresh_until\\(\\),\\s+observation\\.capability\\(\\)\\.expires_at\\(\\),\\s+sampled,\\s+wall\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "enrollment status revalidates the actor after observing disposal": "let\\s+actor\\s+=\\s+self\\.fence_actor\\(\\)\\?;\\s+let\\s+entries\\s+=\\s+self\\.heads\\.access\\.fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?,\\s+after,\\s+limit\\)\\.await\\?;\\s+self\\.principal\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s+let\\s+realm\\s+=\\s+rtdb_domain::names::CellName::try_from\\(self\\.heads\\.access\\.cell\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+let\\s+permit\\s+=\\s+self\\.principal\\.fence_enrollment_read\\(\\&realm,\\s+actor\\.digest\\(\\)\\)\\?;\\s+let\\s+release\\s+=\\s+permit\\.into_answer_release\\(monotonic\\.now\\(\\),\\s+wall\\.now\\(\\)\\)\\?;\\s+Ok\\(\\(entries,\\s+release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/fences.rs"
+      ],
+      "require": {
+        "the listing spends the release of the authenticated enrollment page": "self\\.released_directory\\(Verb::ListFenceEnrollments,\\s+request,\\s+move\\s+\\|heads,\\s+_\\|\\s+async\\s+move\\s+\\{\\s+let\\s+actor\\s+=\\s+heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;\\s+let\\s+\\(entries,\\s+release\\)\\s+=\\s+heads\\.fence_enrollments\\(\\s+\\&lineage,\\s+after,\\s+limit\\s+\\+\\s+1,\\s+self\\.0\\.monotonic\\.as_ref\\(\\),\\s+self\\.0\\.wall\\.as_ref\\(\\),\\s+\\)\\.await\\.map_err\\(pre\\)\\?;\\s+Ok\\(UnaryAnswer::released\\(enrollment_page\\(entries,\\s+limit,\\s+actor\\),\\s+release\\)\\)"
       }
     }
   ]

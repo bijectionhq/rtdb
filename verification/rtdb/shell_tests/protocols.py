@@ -2151,13 +2151,13 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("typed-busy", law, original, mutants)
         self.check_forbidden_replacements(
             "typed-busy", "an upstream resource refusal becoming watch admission overload",
-            "Err(reason) => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),",
+            "Err(reason) => WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),",
             ("Err(reason) => {\n"
              "    let reason = match reason {\n"
              "        proto::refusal::Reason::Busy(ref busy) if busy.code == "
              "rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).name() => watch_bytes_refusal(),\n"
              "        reason => reason,\n"
              "    };\n"
-             "    WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))\n"
+             "    WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))\n"
              "}",),
         )

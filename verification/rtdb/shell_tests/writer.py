@@ -2045,10 +2045,7 @@ class WriterShellTests(ShellCase):
         for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening", "feed_position", "pool_watch",
                      "pool_head_replay", "serving_scope", "confirm_scopes"):
             dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
-                        f"        Ok(Response::new(run(&admitted, verbs::{verb}(")
-            if verb in ("serving_scope", "confirm_scopes"):
-                dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
-                            f"        let answer = async {{\n            let mut reply = verbs::{verb}(")
+                        f"        self.released(run(&admitted, verbs::{verb}(")
             self.check_rejected_replacements(
                 "suspension", "Directory reads go directly to their evidence route", dispatch,
                 ("self.lifecycle(&admitted)?;\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))

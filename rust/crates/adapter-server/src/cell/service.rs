@@ -17,10 +17,10 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::cell_paths;
-use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
+use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::WallClock;
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},
@@ -34,7 +34,8 @@ use tonic::{
 };
 use tonic_prost::ProstCodec;
 
-use crate::verbs::{self, WatchRequest, WatchSubscription};
+use crate::verbs::{self, WatchFrame, WatchRequest, WatchSubscription};
+use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto,
     status::{
@@ -67,6 +68,7 @@ struct Inner {
     routes: CellRoutes,
     /// Admits the capability chain a watch subscription presents of its own; absent, such a subscription is refused.
     chains: Option<ChainAdmission>,
+    monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
 }
 
@@ -77,8 +79,8 @@ pub struct CellService(Arc<Inner>);
 
 impl CellService {
     /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
-    pub fn new(routes: CellRoutes, chains: Option<ChainAdmission>, wall: Arc<dyn WallClock>) -> Self {
-        Self(Arc::new(Inner { routes, chains, wall }))
+    pub fn new(routes: CellRoutes, chains: Option<ChainAdmission>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Self {
+        Self(Arc::new(Inner { routes, chains, monotonic, wall }))
     }
 }
 
@@ -179,6 +181,10 @@ impl CellService {
         route.bind(admitted.principal()).ok_or_else(|| unauthorized_status("The cell lifecycle requires a capability"))
     }
 
+    fn released<T>(&self, answer: UnaryAnswer<T>) -> Result<Response<T>, Status> {
+        Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
+    }
+
     /// The heads of up to 1024 databases, read from their directory head registers.
     async fn heads(&self, request: Request<proto::HeadsRequest>) -> Result<Response<proto::HeadsReply>, Status> {
         let admitted = Admitted::of(&request)?;
@@ -186,7 +192,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::heads(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::heads(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The seals of one database after a cut.
@@ -196,7 +202,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::seals_after(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::seals_after(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One page of a database's authenticated restore chain.
@@ -206,7 +212,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::restore_chain(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::restore_chain(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The opening of a fork's filter.
@@ -216,7 +222,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::fork_filter_opening(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::fork_filter_opening(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The pool feed's current position over the requested intervals.
@@ -226,7 +232,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::feed_position(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::feed_position(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One poll of the pool feed.
@@ -236,7 +242,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::pool_watch(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One page of a replay of the pool's retained head transitions.
@@ -246,7 +252,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::pool_head_replay(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::pool_head_replay(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One page of the pool's armed row deadlines.
@@ -256,7 +262,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     async fn pending_owner_counter_wakes(
@@ -270,10 +276,10 @@ impl CellService {
         }
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
-        let page = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
+        let (page, release) = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
             .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
                 "Owner counter wake recovery refused"))?;
-        Ok(Response::new(page))
+        self.released(UnaryAnswer::released(page, release))
     }
 
     /// One page of the pool's fired, unclaimed row deadlines.
@@ -283,7 +289,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::fired_deadlines(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::fired_deadlines(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One database's serving scope.
@@ -293,12 +299,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        let answer = async {
-            let mut reply = verbs::serving_scope(&backend, body).await?;
-            self.attach_recovery_coverage(std::slice::from_mut(&mut reply)).await;
-            Ok::<_, Status>(reply)
-        };
-        Ok(Response::new(run(&admitted, answer, RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::serving_scope(&backend, body, self.0.routes.recovery_coverage.as_deref()), RefusalEffect::NotApplied).await??)
     }
 
     /// Where one database lives: its pool and route generation, from the cell's route register.
@@ -308,7 +309,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
@@ -390,7 +391,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// One page of routes in the selected pool, under Read on the cell.
@@ -400,7 +401,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::route_snapshot(&backend, body), RefusalEffect::NotApplied).await??))
+        self.released(run(&admitted, verbs::route_snapshot(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// Up to 1024 databases' serving scopes.
@@ -410,32 +411,7 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        let answer = async {
-            let mut reply = verbs::confirm_scopes(&backend, body).await?;
-            self.attach_recovery_coverage(&mut reply.scopes).await;
-            Ok::<_, Status>(reply)
-        };
-        Ok(Response::new(run(&admitted, answer, RefusalEffect::NotApplied).await??))
-    }
-
-    async fn attach_recovery_coverage(&self, replies: &mut [proto::ServingScopeReply]) {
-        use proto::serving_scope_reply::Outcome;
-
-        let Some(port) = &self.0.routes.recovery_coverage else { return };
-        let Some(cell) = replies.iter().find_map(|reply| match &reply.outcome {
-            Some(Outcome::Scope(scope)) => Some(scope.cell.clone()),
-            _ => None,
-        }) else { return };
-        let Ok(Some((certificate, view))) = port.latest(&cell).await else { return };
-        if view.fence().is_some() { return; }
-        let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) else { return };
-        for reply in replies {
-            if matches!(&reply.outcome, Some(Outcome::Scope(scope)) if scope.cell == cell)
-                && let Ok(database) = uuid::Uuid::from_slice(&reply.database_id)
-            {
-                reply.recovery_coverage = recovery_certificate::covered_cut(&cut, database).ok();
-            }
-        }
+        self.released(run(&admitted, verbs::confirm_scopes(&backend, body, self.0.routes.recovery_coverage.as_deref()), RefusalEffect::NotApplied).await??)
     }
 
     /// The node's public root set, for any client of the listener: public verification material, admitted on the
@@ -546,8 +522,10 @@ impl CellService {
                 }
             }
         });
+        let (monotonic, wall) = (Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
         let replies: Replies<proto::WatchSessionReply> = Box::pin(async_stream::try_stream! {
-            while let Some(reply) = next(&admitted, &mut replies).await? {
+            while let Some((id, frame)) = next(&admitted, &mut replies).await? {
+                let reply = watch_reply(id, frame, Arc::clone(&monotonic), Arc::clone(&wall))?;
                 let _charged = reply_memory.reserve(reply.encoded_len().saturating_add(512)).map_err(|_| status_from_refusal(
                     proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
                     "Watch-session reply memory limit reached",
@@ -568,6 +546,23 @@ impl CellService {
     lifecycle!(suspend, Suspend, proto::SuspendRequest, proto::SuspendReply);
     lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
+}
+
+/// Each watch event or pool page is one independently released batch, even when it waited in a queue.
+pub(crate) fn watch_reply(
+    subscription_id: u64, frame: WatchFrame, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+) -> Result<proto::WatchSessionReply, Status> {
+    use proto::watch_session_reply::Outcome;
+    let wire = |outcome| proto::WatchSessionReply { subscription_id, outcome: Some(outcome) };
+    let (outcome, release) = match frame {
+        WatchFrame::Subscribed => return Ok(wire(Outcome::Subscribed(proto::Empty {}))),
+        WatchFrame::Unsubscribed => return Ok(wire(Outcome::Unsubscribed(proto::Empty {}))),
+        WatchFrame::Refusal(reason) => return Ok(wire(Outcome::Refusal(reason))),
+        WatchFrame::PoolRefusal(reason) => return Ok(wire(Outcome::PoolFeed(verbs::pool_watch_reply(Err(reason))))),
+        WatchFrame::Event(event, release) => (Outcome::Event(event), release),
+        WatchFrame::Page(page, release) => (Outcome::PoolFeed(verbs::pool_watch_reply(Ok(page))), release),
+    };
+    released_reply(UnaryAnswer::released(wire(outcome), release), monotonic, wall)
 }
 
 /// The answer to a path this service does not serve.

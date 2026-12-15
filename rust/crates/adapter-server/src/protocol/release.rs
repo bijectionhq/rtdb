@@ -11,7 +11,7 @@ use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 
 /// A unary reply as its handler answers it: an answer with the release its read minted after re-checking the caller's
 /// authority, or a reply that carries no answer.
-/// Only the data service takes the reply by value, and only by spending its release.
+/// Only the serving transport takes the reply by value, and only by spending its release.
 pub struct UnaryAnswer<T> {
     reply: T,
     release: Option<AnswerRelease>,
@@ -25,6 +25,16 @@ impl<T> UnaryAnswer<T> {
     /// A reply that carries no answer: a refusal.
     pub(crate) fn refused(reply: T) -> Self {
         Self { reply, release: None }
+    }
+
+    /// Render a port outcome without separating the successful reply from its release.
+    pub(crate) fn from_read<R>(
+        result: super::Outcome<(R, AnswerRelease)>, render: impl FnOnce(super::Outcome<R>) -> T,
+    ) -> Self {
+        match result {
+            Ok((page, release)) => Self::released(render(Ok(page)), release),
+            Err(reason) => Self::refused(render(Err(reason))),
+        }
     }
 
     pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {

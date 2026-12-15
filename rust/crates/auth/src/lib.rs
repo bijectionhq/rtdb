@@ -56,6 +56,20 @@ impl ConfiguredRead {
     }
 }
 
+/// The authenticated actor's own enrollment listing, including each enrolled database's disposal status.
+pub struct FenceEnrollmentRead {
+    capability: Option<AdmittedCapability>,
+}
+
+impl FenceEnrollmentRead {
+    pub fn into_answer_release(self, sampled: rtdb_effects::Tick, wall: WallTime) -> Result<AnswerRelease> {
+        match self.capability {
+            Some(chain) => AnswerRelease::for_fence_enrollments(chain.observed_roots(wall)?, sampled, wall),
+            None => Ok(AnswerRelease::for_configured_read()),
+        }
+    }
+}
+
 /// One whole footprint admitted by a configured account's current grant.
 pub struct ConfiguredFootprint {
     _private: (),
@@ -1118,6 +1132,13 @@ impl Principal {
         fence_actor_digest(self.stable_actor(realm))
     }
 
+    pub fn fence_enrollment_read(
+        &self, realm: &rtdb_domain::names::CellName, actor: rtdb_value::hash::Digest,
+    ) -> Result<FenceEnrollmentRead> {
+        if self.fence_actor(realm)? != actor { return Err(authentication_required()); }
+        Ok(FenceEnrollmentRead { capability: self.capability().cloned() })
+    }
+
     pub fn configured_account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. } => Some(account),
@@ -1802,6 +1823,11 @@ mod tests {
         let stranger = grant(&other_service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
 
         let actor = ledger.fence_actor(&cell).unwrap();
+        let listing = data.fence_enrollment_read(&cell, actor).unwrap();
+        assert_eq!(listing.into_answer_release(TestMonotonic.now(), now).unwrap().windows().len(), 1);
+        assert!(stranger.fence_enrollment_read(&cell, actor).is_err());
+        let stale = ledger.fence_enrollment_read(&cell, actor).unwrap();
+        assert!(stale.into_answer_release(TestMonotonic.now(), WallTime::from_micros(expires_at.0)).is_err());
         let first_delegated = PublicKey::from_spki(service.slot().key().spki()).unwrap().digest();
         assert_eq!(actor, rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
             &rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated }));
@@ -1819,6 +1845,8 @@ mod tests {
         assert_eq!(alice.fence_actor(&cell).unwrap(), rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
             &rtdb_domain::tenant::TenantSelector::Local { realm: cell.clone(), subject: "alice".into() }));
         assert_ne!(alice.fence_actor(&cell).unwrap(), alice.fence_actor(&other_cell).unwrap());
+        let own = alice.fence_enrollment_read(&cell, alice.fence_actor(&cell).unwrap()).unwrap();
+        assert!(own.into_answer_release(TestMonotonic.now(), now).unwrap().windows().is_empty());
         let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap()
             .configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();

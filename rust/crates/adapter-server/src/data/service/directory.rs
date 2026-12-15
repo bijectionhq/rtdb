@@ -16,7 +16,8 @@ impl DataService {
         self.unary_directory(Verb::PendingRowDues, request, epoch, |heads, body, _| async move {
             let decoded = DecodedPendingRowDues::try_from(body)?;
             let database_id = Bytes::copy_from_slice(&decoded.database.0);
-            Ok(pending_row_dues_reply(database_id, heads.pending_row_dues(decoded).await))
+            let answer = UnaryAnswer::from_read(heads.pending_row_dues(decoded).await, |result| pending_row_dues_reply(database_id, result));
+            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
         }).await
     }
 
@@ -30,11 +31,14 @@ impl DataService {
             use proto::reaction_debt_reply::Outcome;
 
             let decoded = DecodedReactionDebt::try_from(body)?;
-            let outcome = match heads.reaction_debt(decoded).await {
-                Ok(observation) => Outcome::Observation(observation),
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReactionDebt, reason, true)),
-            };
-            Ok(proto::ReactionDebtReply { outcome: Some(outcome) })
+            let answer = UnaryAnswer::from_read(heads.reaction_debt(decoded).await, |result| {
+                let outcome = match result {
+                    Ok(observation) => Outcome::Observation(observation),
+                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReactionDebt, reason, true)),
+                };
+                proto::ReactionDebtReply { outcome: Some(outcome) }
+            });
+            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
         }).await
     }
 

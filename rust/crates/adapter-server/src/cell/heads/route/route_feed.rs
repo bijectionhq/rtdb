@@ -23,8 +23,14 @@ impl BoundHeads {
         Ok(())
     }
 
+    fn journal_release(&self) -> Reply<AnswerRelease> {
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
+        watch.release_directory(&self.heads, capability, DirectoryRead::Journal)
+    }
+
     /// The route changes after the request's exclusive cursor, or the floor a cursor below retention resumes from.
-    pub async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<proto::route_changes_reply::Outcome> {
+    pub async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<(proto::route_changes_reply::Outcome, AnswerRelease)> {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
         let pool = request.pool;
@@ -32,19 +38,20 @@ impl BoundHeads {
         let changes = self.heads.access.route_changes(&pool, request.after, request.limit, watch.monotonic.as_ref(), request.wait)
             .await.map_err(|error| refusal(&error))?;
         self.reads_the_cell()?;
-        match changes {
-            RouteChanges::Page(changes) => Ok(Outcome::Page(proto::RouteChangesPage {
+        let outcome = match changes {
+            RouteChanges::Page(changes) => Outcome::Page(proto::RouteChangesPage {
                 changes: changes.iter().map(wire_change).collect(), pool: pool.to_string(),
-            })),
-            RouteChanges::Expired { floor } => Ok(Outcome::CursorExpired(proto::RouteCursorExpired {
+            }),
+            RouteChanges::Expired { floor } => Outcome::CursorExpired(proto::RouteCursorExpired {
                 floor: floor.0, pool: pool.to_string(),
-            })),
-            RouteChanges::Ahead { .. } => Err(Reason::InvalidRequest(Empty {})),
-        }
+            }),
+            RouteChanges::Ahead { .. } => return Err(Reason::InvalidRequest(Empty {})),
+        };
+        Ok((outcome, self.journal_release()?))
     }
 
     /// One page of the route register; the first page reports the settled journal position to follow the feed from.
-    pub async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<proto::RouteSnapshotPage> {
+    pub async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {
         self.reads_the_cell()?;
         let cell = self.heads.access.cell();
         let pool = request.pool;
@@ -67,7 +74,7 @@ impl BoundHeads {
             ),
             None => proto::route_snapshot_page::Remainder::Complete(Empty {}),
         };
-        Ok(proto::RouteSnapshotPage {
+        let answer = proto::RouteSnapshotPage {
             position: page.position.0,
             pool: pool.to_string(),
             routes: page.routes.iter().map(wire_route).collect(),
@@ -78,7 +85,8 @@ impl BoundHeads {
                 pool: closed.pool.to_string(), position: closed.position.0,
             }).collect(),
             remainder: Some(remainder),
-        })
+        };
+        Ok((answer, self.journal_release()?))
     }
 }
 

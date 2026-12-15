@@ -66,12 +66,12 @@ impl DataService {
         if !(1..=MAX_ENROLLMENT_PAGE).contains(&limit) {
             return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
         }
-        self.unary_directory(Verb::ListFenceEnrollments, request, None, move |heads, _, admitted| async move {
+        self.released_directory(Verb::ListFenceEnrollments, request, move |heads, _| async move {
             let actor = heads.fence_actor().map_err(pre)?;
-            let entries = heads.fence_enrollments(&lineage, after, limit + 1).await.map_err(pre)?;
-            let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
-            admitted.principal().revalidate(now).await.map_err(pre)?;
-            Ok(enrollment_page(entries, limit, actor))
+            let (entries, release) = heads.fence_enrollments(
+                &lineage, after, limit + 1, self.0.monotonic.as_ref(), self.0.wall.as_ref(),
+            ).await.map_err(pre)?;
+            Ok(UnaryAnswer::released(enrollment_page(entries, limit, actor), release))
         }).await
     }
 

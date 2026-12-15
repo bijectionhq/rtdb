@@ -79,6 +79,21 @@ impl PoolWatch {
     ) -> Result<rtdb_auth::AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
         let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
+        self.release_birth(node, principal, db, key)
+    }
+
+    /// The child filter is admitted on the immutable birth, including for a feed reader.
+    pub(in crate::cell::heads::route) async fn release_fork_page(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
+    ) -> Result<AnswerRelease> {
+        let key = node.access.birth_feed_key(db).await?.ok_or_else(|| denied("The child has no birth"))?;
+        self.release_birth(node, principal, db, key)
+    }
+
+    fn release_birth(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, key: Vec<u8>,
+    ) -> Result<AnswerRelease> {
+        let forbidden = || denied("The capability does not admit this database");
         let capability = principal.capability().ok_or_else(forbidden)?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Err(forbidden());
@@ -158,7 +173,7 @@ pub(super) fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
 }
 
 impl Subscriber {
-    async fn next(&mut self) -> Outcome<Option<proto::SubscriptionEvent>> {
+    async fn next(&mut self) -> Outcome<Option<(proto::SubscriptionEvent, AnswerRelease)>> {
         let node = Arc::clone(&self.node);
         let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
@@ -172,7 +187,9 @@ impl Subscriber {
                 return Err(Reason::Forbidden(Empty {}));
             }
             if let Some(event) = self.pending.pop_front() {
-                return Ok(Some(event));
+                let release = watch.release_sealed_page(&node, &self.principal, self.database).await
+                    .map_err(|error| watch_subscription_refusal(&error))?;
+                return Ok(Some((event, release)));
             }
             if self.ended {
                 return Ok(None);

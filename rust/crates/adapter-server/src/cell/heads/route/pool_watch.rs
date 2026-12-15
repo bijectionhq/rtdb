@@ -184,12 +184,25 @@ impl PoolWatch {
         Ok(Bytes::from(ticket.into_bytes()))
     }
 
+    pub(super) fn release_directory(
+        &self, node: &NodeHeads, capability: &AdmittedCapability, page: DirectoryRead<'_>,
+    ) -> Reply<AnswerRelease> {
+        let (sampled, now) = (self.monotonic.now(), self.wall.now());
+        capability.authorize_directory_page(node.access.cell(), page, now)
+            .and_then(|permit| permit.into_answer_release(sampled, now))
+            .map_err(|error| refusal(&error))
+    }
+
+    fn release_feed(&self, node: &NodeHeads, capability: &AdmittedCapability, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
+        self.release_directory(node, capability, DirectoryRead::Feed { pool: &self.pool, ranges })
+    }
+
     pub(super) async fn position(
         &self,
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedFeedPosition,
-    ) -> Reply<proto::PoolWatchPosition> {
+    ) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
         let target_ranges = key_ranges(&request.intervals)?;
         let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = node
@@ -207,8 +220,8 @@ impl PoolWatch {
             root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
-        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
-        Ok(position)
+        let release = self.release_feed(node, &capability, &target_ranges)?;
+        Ok((position, release))
     }
 
     fn admit(
@@ -237,11 +250,13 @@ impl PoolWatch {
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedPoolWatch,
-    ) -> Reply<proto::PoolWatchPage> {
+    ) -> Reply<(proto::PoolWatchPage, AnswerRelease)> {
         let cursors = database_cursors(request.databases);
-        self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters)
-            .await
-            .map(|read| read.page)
+        let ranges = key_ranges(&request.feed.intervals)?;
+        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        let read = self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters).await?;
+        let release = self.release_feed(node, capability, &ranges)?;
+        Ok((read.page, release))
     }
 
     pub(in crate::cell::heads::route) async fn replay_heads(
@@ -249,7 +264,7 @@ impl PoolWatch {
         node: &NodeHeads,
         principal: &Principal,
         request: DecodedPoolHeadReplay,
-    ) -> Reply<proto::PoolHeadReplayPage> {
+    ) -> Reply<(proto::PoolHeadReplayPage, AnswerRelease)> {
         let range = request.interval;
         let ranges = std::slice::from_ref(&range);
         let target_ranges = key_ranges(ranges)?;
@@ -293,7 +308,6 @@ impl PoolWatch {
                 },
             ));
         }
-        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         let encoded = Bytes::from(page.position.encode().map_err(|error| refusal(&error))?);
         let remainder = match page.end {
             FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
@@ -320,7 +334,8 @@ impl PoolWatch {
             position: Some(position),
         };
         changes.check_transport(prost::encoding::message::encoded_len(1, &reply))?;
-        Ok(reply)
+        let release = self.release_feed(node, &capability, &target_ranges)?;
+        Ok((reply, release))
     }
 
     /// Reads one feed page from `start` and applies its changes. A page that fills before its

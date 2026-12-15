@@ -42,7 +42,7 @@ use crate::protocol::{
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
-    proto::{self, watch_session_reply::Outcome as WatchReply},
+    proto,
     status::{
         RefusalVerbExt as _, attach_read_evidence, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
@@ -1004,17 +1004,12 @@ where
     Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
 }
 
-pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
+pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<UnaryAnswer<proto::HeadsReply>, Status> {
     use proto::heads_reply::Outcome;
     let decoded = DecodedHeadsRequest::try_from(&request)?;
-    let outcome = match backend.heads(decoded.queries).await {
-        Ok(heads) => {
-            directory::head_evidence(&request, &heads, backend.frame_facts())?;
-            Outcome::Read(proto::HeadsRead { heads })
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
-    };
-    Ok(proto::HeadsReply { outcome: Some(outcome) })
+    let answer = backend.heads(decoded.queries).await;
+    directory::head_evidence(&request, answer.reply(), backend.frame_facts())?;
+    Ok(answer.map(|heads| proto::HeadsReply { outcome: Some(Outcome::Read(proto::HeadsRead { heads })) }))
 }
 
 pub async fn retained_floor(
@@ -1048,7 +1043,8 @@ pub async fn retained_footprint(
 pub async fn serving_scope(
     backend: &BoundHeads,
     request: proto::ServingScopeRequest,
-) -> Result<proto::ServingScopeReply, Status> {
+    coverage: Option<&dyn rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead>,
+) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
     use proto::serving_scope_reply::Outcome;
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
@@ -1059,22 +1055,26 @@ pub async fn serving_scope(
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
     };
-    Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None })
+    let mut reply = proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None };
+    directory::attach_recovery_coverage(coverage, std::slice::from_mut(&mut reply)).await;
+    directory::release_scope(backend, reply, Verb::ServingScope).await
 }
 
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
 pub async fn database_route(
     backend: &BoundHeads,
     request: proto::RouteRequest,
-) -> Result<proto::RouteReply, Status> {
+) -> Result<UnaryAnswer<proto::RouteReply>, Status> {
     use proto::route_reply::Outcome;
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
-    let outcome = match backend.database_route(database).await {
-        Ok(route) => Outcome::Route(route),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
-    };
-    Ok(proto::RouteReply { database_id, outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.database_route(database).await, |answer| {
+        let outcome = match answer {
+            Ok(route) => Outcome::Route(route),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
+        };
+        proto::RouteReply { database_id, outcome: Some(outcome) }
+    }))
 }
 
 /// The serving pool's limits and headroom (round 28 converged item 3).
@@ -1094,36 +1094,41 @@ pub async fn pool_envelope(
 /// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
 pub async fn route_changes(
     backend: &BoundHeads, request: proto::RouteChangesRequest,
-) -> Result<proto::RouteChangesReply, Status> {
+) -> Result<UnaryAnswer<proto::RouteChangesReply>, Status> {
     use proto::route_changes_reply::Outcome;
     let decoded = DecodedRouteChanges::try_from(request)?;
-    let outcome = match backend.route_changes(decoded).await {
-        Ok(outcome) => outcome,
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteChanges, reason, true)),
-    };
-    Ok(proto::RouteChangesReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.route_changes(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(outcome) => outcome,
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteChanges, reason, true)),
+        };
+        proto::RouteChangesReply { outcome: Some(outcome) }
+    }))
 }
 
 /// One page of routes in the selected pool (`rtdb.cell.v1` `RouteSnapshot`, wave 46 R14).
 pub async fn route_snapshot(
     backend: &BoundHeads, request: proto::RouteSnapshotRequest,
-) -> Result<proto::RouteSnapshotReply, Status> {
+) -> Result<UnaryAnswer<proto::RouteSnapshotReply>, Status> {
     use proto::route_snapshot_reply::Outcome;
     let decoded = DecodedRouteSnapshot::try_from(request)?;
-    let outcome = match backend.route_snapshot(decoded).await {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteSnapshot, reason, true)),
-    };
-    Ok(proto::RouteSnapshotReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.route_snapshot(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteSnapshot, reason, true)),
+        };
+        proto::RouteSnapshotReply { outcome: Some(outcome) }
+    }))
 }
 
 pub async fn confirm_scopes(
     backend: &BoundHeads, request: proto::ConfirmScopesRequest,
-) -> Result<proto::ConfirmScopesReply, Status> {
+    coverage: Option<&dyn rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead>,
+) -> Result<UnaryAnswer<proto::ConfirmScopesReply>, Status> {
     use proto::serving_scope_reply::Outcome;
 
     let DecodedConfirmScopes(databases) = DecodedConfirmScopes::try_from(request)?;
-    let scopes = futures::stream::iter(databases)
+    let mut scopes = futures::stream::iter(databases)
         .map(|database| async move {
             let database_id = Bytes::copy_from_slice(&database.0);
             let outcome = match backend.serving_scope(database).await {
@@ -1138,35 +1143,45 @@ pub async fn confirm_scopes(
         .buffered(32)
         .collect::<Vec<Result<_, Status>>>()
         .await
-        .into_iter().collect::<Result<_, _>>()?;
-    Ok(proto::ConfirmScopesReply { scopes })
+        .into_iter().collect::<Result<Vec<_>, _>>()?;
+    directory::attach_recovery_coverage(coverage, &mut scopes).await;
+    let entries = futures::stream::iter(scopes)
+        .map(|scope| directory::release_scope(backend, scope, Verb::ConfirmScopes))
+        .buffered(32)
+        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;
+    Ok(UnaryAnswer::batch(entries).map(|scopes| proto::ConfirmScopesReply { scopes }))
 }
 
 pub async fn seals_after(
     backend: &BoundHeads, request: proto::SealsAfterRequest,
-) -> Result<proto::SealsAfterReply, Status> {
+) -> Result<UnaryAnswer<proto::SealsAfterReply>, Status> {
     use proto::seals_after_reply::Outcome;
     let decoded = DecodedSealsAfter::try_from(request)?;
-    let outcome = match backend.seals_after(decoded).await {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
-    };
-    Ok(proto::SealsAfterReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.seals_after(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
+        };
+        proto::SealsAfterReply { outcome: Some(outcome) }
+    }))
 }
 
 pub async fn restore_chain(
     backend: &BoundHeads, request: proto::RestoreChainRequest,
-) -> Result<proto::RestoreChainReply, Status> {
+) -> Result<UnaryAnswer<proto::RestoreChainReply>, Status> {
     use proto::restore_chain_reply::Outcome;
     let decoded = DecodedRestoreChain::try_from(request)?;
-    let outcome = match backend.restore_chain(decoded).await {
-        Ok(page) => {
-            directory::restore_chain_reply(decoded, &page, backend.frame_facts())?;
-            Outcome::Page(page)
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
-    };
-    Ok(proto::RestoreChainReply { outcome: Some(outcome) })
+    let result = backend.restore_chain(decoded).await;
+    if let Ok((page, _)) = &result {
+        directory::restore_chain_reply(decoded, page, backend.frame_facts())?;
+    }
+    Ok(UnaryAnswer::from_read(result, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
+        };
+        proto::RestoreChainReply { outcome: Some(outcome) }
+    }))
 }
 
 pub async fn sealed_changes(
@@ -1260,26 +1275,30 @@ fn read_refusal_with_work(
 
 pub async fn fork_filter_opening(
     backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
-) -> Result<proto::ForkFilterOpeningReply, Status> {
+) -> Result<UnaryAnswer<proto::ForkFilterOpeningReply>, Status> {
     use proto::fork_filter_opening_reply::Outcome;
     let request = DecodedForkFilterOpeningRequest::try_from(request)?;
-    let outcome = match backend.fork_filter_opening(request.child_database_id).await {
-        Ok(opening) => Outcome::Opening(opening),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
-    };
-    Ok(proto::ForkFilterOpeningReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.fork_filter_opening(request.child_database_id).await, |answer| {
+        let outcome = match answer {
+            Ok(opening) => Outcome::Opening(opening),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
+        };
+        proto::ForkFilterOpeningReply { outcome: Some(outcome) }
+    }))
 }
 
 pub async fn feed_position(
     backend: &BoundHeads, request: proto::FeedPositionRequest,
-) -> Result<proto::FeedPositionReply, Status> {
+) -> Result<UnaryAnswer<proto::FeedPositionReply>, Status> {
     use proto::feed_position_reply::Outcome;
     let decoded = DecodedFeedPosition::try_from(request)?;
-    let outcome = match backend.feed_position(decoded).await {
-        Ok(position) => Outcome::Position(position),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
-    };
-    Ok(proto::FeedPositionReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.feed_position(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(position) => Outcome::Position(position),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
+        };
+        proto::FeedPositionReply { outcome: Some(outcome) }
+    }))
 }
 
 /// The node's public root set, for any caller.
@@ -1322,47 +1341,53 @@ pub fn capabilities() -> proto::Capabilities {
 pub async fn pool_watch(
     backend: &BoundHeads,
     request: proto::PoolWatchRequest,
-) -> Result<proto::PoolWatchReply, Status> {
+) -> Result<UnaryAnswer<proto::PoolWatchReply>, Status> {
     let decoded = DecodedPoolWatch::try_from(request)?;
-    Ok(pool_watch_reply(backend.pool_watch(decoded).await))
+    Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
 }
 
 pub async fn pool_head_replay(
     backend: &BoundHeads, request: proto::PoolHeadReplayRequest,
-) -> Result<proto::PoolHeadReplayReply, Status> {
+) -> Result<UnaryAnswer<proto::PoolHeadReplayReply>, Status> {
     use proto::pool_head_replay_reply::Outcome;
     let decoded = DecodedPoolHeadReplay::try_from(request)?;
-    let outcome = match backend.pool_head_replay(decoded).await {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
-    };
-    Ok(proto::PoolHeadReplayReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.pool_head_replay(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
+        };
+        proto::PoolHeadReplayReply { outcome: Some(outcome) }
+    }))
 }
 
 /// One page of the pool's armed row deadlines (`rtdb.cell.v1` `ArmedDeadlines`).
 pub async fn armed_deadlines(
     backend: &BoundHeads, request: proto::ArmedDeadlinesRequest,
-) -> Result<proto::ArmedDeadlinesReply, Status> {
+) -> Result<UnaryAnswer<proto::ArmedDeadlinesReply>, Status> {
     use proto::armed_deadlines_reply::Outcome;
     let decoded = DecodedArmedDeadlines::try_from(request)?;
-    let outcome = match backend.armed_deadlines(decoded).await {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
-    };
-    Ok(proto::ArmedDeadlinesReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.armed_deadlines(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
+        };
+        proto::ArmedDeadlinesReply { outcome: Some(outcome) }
+    }))
 }
 
 /// One page of the pool's fired, unclaimed row deadlines (`rtdb.cell.v1` `FiredDeadlines`).
 pub async fn fired_deadlines(
     backend: &BoundHeads, request: proto::FiredDeadlinesRequest,
-) -> Result<proto::FiredDeadlinesReply, Status> {
+) -> Result<UnaryAnswer<proto::FiredDeadlinesReply>, Status> {
     use proto::fired_deadlines_reply::Outcome;
     let decoded = DecodedFiredDeadlines::try_from(request)?;
-    let outcome = match backend.fired_deadlines(decoded).await {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),
-    };
-    Ok(proto::FiredDeadlinesReply { outcome: Some(outcome) })
+    Ok(UnaryAnswer::from_read(backend.fired_deadlines(decoded).await, |answer| {
+        let outcome = match answer {
+            Ok(page) => Outcome::Page(page),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),
+        };
+        proto::FiredDeadlinesReply { outcome: Some(outcome) }
+    }))
 }
 
 pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
@@ -1594,27 +1619,42 @@ pub enum WatchSubscription {
     PoolFeed(PoolFeedSubscription),
 }
 
+/// Only the two answer variants carry database state, each under its own subscription's release.
+pub(crate) enum WatchFrame {
+    Subscribed,
+    Unsubscribed,
+    Refusal(proto::Refusal),
+    PoolRefusal(proto::refusal::Reason),
+    Event(proto::SubscriptionEvent, AnswerRelease),
+    Page(proto::PoolWatchPage, AnswerRelease),
+}
+
 impl WatchSubscription {
-    fn replies(self) -> BoxStream<'static, Result<WatchReply, Status>> {
+    fn replies(self) -> BoxStream<'static, Result<WatchFrame, Status>> {
         match self {
             Self::Database { database_id, events } => events.map(move |event| match event {
-                Ok(event) if event.database_id == database_id && event.event.is_some() => Ok(WatchReply::Event(event)),
+                Ok((event, release)) if event.database_id == database_id && event.event.is_some() => {
+                    Ok(WatchFrame::Event(event, release))
+                }
                 Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
-                Err(reason) => Ok(WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
+                Err(reason) => Ok(WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
             }).boxed(),
-            Self::PoolFeed(events) => events.map(|page| Ok(WatchReply::PoolFeed(pool_watch_reply(page)))).boxed(),
+            Self::PoolFeed(events) => events.map(|page| Ok(match page {
+                Ok((page, release)) => WatchFrame::Page(page, release),
+                Err(reason) => WatchFrame::PoolRefusal(reason),
+            })).boxed(),
         }
     }
 }
 
 struct WatchRegistration {
     id: u64,
-    events: futures::future::Abortable<BoxStream<'static, Result<WatchReply, Status>>>,
+    events: futures::future::Abortable<BoxStream<'static, Result<WatchFrame, Status>>>,
     _memory: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 impl WatchRegistration {
-    async fn next(mut self) -> (Self, Option<Result<WatchReply, Status>>) {
+    async fn next(mut self) -> (Self, Option<Result<WatchFrame, Status>>) {
         let event = self.events.next().await;
         (self, event)
     }
@@ -1636,7 +1676,7 @@ pub(crate) fn watch_session<F, Admit>(
     commands: impl Stream<Item = Result<(proto::WatchSessionRequest, usize), Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     mut subscribe: Admit,
-) -> BoxStream<'static, Result<proto::WatchSessionReply, Status>>
+) -> BoxStream<'static, Result<(u64, WatchFrame), Status>>
 where
     F: Future<Output = Outcome<WatchSubscription>> + Send,
     Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
@@ -1720,14 +1760,14 @@ where
                                         id, events: futures::future::Abortable::new(subscription.replies(), registration), _memory: reservation,
                                     };
                                     events.push(registration.next());
-                                    WatchReply::Subscribed(proto::Empty {})
+                                    WatchFrame::Subscribed
                                 }
-                                Err(reason) => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),
+                                Err(reason) => WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),
                             },
-                            None => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_bytes_refusal(), false)),
+                            None => WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_bytes_refusal(), false)),
                         }
                     } else {
-                        WatchReply::Unsubscribed(proto::Empty {})
+                        WatchFrame::Unsubscribed
                     };
                     (id, reply)
                 }
@@ -1738,9 +1778,7 @@ where
                     match next {
                         Some(reply) => {
                             let reply = reply?;
-                            if matches!(reply, WatchReply::Refusal(_) | WatchReply::PoolFeed(proto::PoolWatchReply {
-                                outcome: Some(proto::pool_watch_reply::Outcome::Refusal(_)),
-                            })) {
+                            if matches!(reply, WatchFrame::Refusal(_) | WatchFrame::PoolRefusal(_)) {
                                 subscriptions.remove(&id);
                             } else {
                                 events.push(registration.next());
@@ -1754,7 +1792,7 @@ where
                     }
                 }
             };
-            yield proto::WatchSessionReply { subscription_id: id, outcome: Some(reply) };
+            yield (id, reply);
         }
     }.boxed()
 }

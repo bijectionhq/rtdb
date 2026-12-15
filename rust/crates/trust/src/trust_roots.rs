@@ -500,6 +500,13 @@ impl AdmittedCapability {
         authorization::authorize_footprint(self.observed_roots(now)?, pool, id, birth_key)
     }
 
+    /// Rechecks the entire selection of a directory answer at one current root observation.
+    pub fn authorize_directory_page(
+        &self, cell: &str, page: authorization::DirectoryRead<'_>, now: WallTime,
+    ) -> Result<Authorized<authorization::DirectoryPageTarget>> {
+        authorization::authorize_directory_page(self.observed_roots(now)?, cell, page)
+    }
+
     /// Admits one page of family `member`'s answer under this chain, observed current at `now`, once its caller has
     /// admitted the member under it.
     pub fn authorize_member_page(&self, member: [u8; 16], now: WallTime) -> Result<Authorized<MemberPageTarget>> {
@@ -699,6 +706,20 @@ mod tests {
         assert_eq!((window.sampled, window.wall), (sampled, now));
         assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
         assert!(window.allowance <= Duration::from_micros(9_999_999));
+
+        use crate::authorization::DirectoryRead;
+        let destination = pool();
+        let route = || DirectoryRead::Route { pool: &destination, id: [4; 16], birth_key: &[8] };
+        let page = capability.authorize_directory_page("cell", route(), now).unwrap();
+        let release = page.into_answer_release(sampled, now).unwrap();
+        assert_eq!(release.windows(), &[*window]);
+        assert!(capability.authorize_directory_page("other", route(), now).is_err());
+        assert!(capability.authorize_directory_page("cell", route(), capability.expires_at()).is_err());
+        assert!(capability.authorize_directory_page("cell", DirectoryRead::Journal, now).is_err());
+        assert!(capability.authorize_directory_page("cell", DirectoryRead::Route {
+            pool: &destination, id: [4; 16], birth_key: &[9],
+        }, now).is_err());
+        assert!(capability.authorize_directory_page("cell", DirectoryRead::Deadlines { pool: "pool", births: &[] }, now).is_err());
 
         let page = capability.authorize_member_page([4; 16], now).unwrap();
         assert_eq!(page.member(), [4; 16]);

@@ -31,7 +31,7 @@ impl BoundHeads {
     pub async fn pending_owner_counter_wakes(
         &self,
         request: proto::PendingOwnerCounterWakesRequest,
-    ) -> Reply<proto::PendingOwnerCounterWakesPage> {
+    ) -> Reply<(proto::PendingOwnerCounterWakesPage, AnswerRelease)> {
         let database = DatabaseId(
             request
                 .database_id
@@ -106,10 +106,11 @@ impl BoundHeads {
                 current_scope: Some(current),
             }));
         }
-        Ok(proto::PendingOwnerCounterWakesPage {
-            wakes,
-            continuation,
-        })
+        if self.sealed_read_scope(id).await? != (pool, scope) {
+            return Err(Reason::Unavailable(Empty {}));
+        }
+        let release = self.sealed_read_release(id).await?;
+        Ok((proto::PendingOwnerCounterWakesPage { wakes, continuation }, release))
     }
 }
 

@@ -240,6 +240,7 @@ impl ServerDriver {
                     recovery_coverage,
                 },
                 admission.chains().cloned(),
+                node.monotonic(),
                 Arc::clone(effects.wall()),
             );
             let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);

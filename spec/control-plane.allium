@@ -115,6 +115,7 @@
 -- A swap, forced or not, reads and changes only the lineage it names, and the lineages of the same actor under other names are unchanged.
 -- A swap reply carries the lineage namespace for fence ids and fence reads, and the fence actor digest that owns the lineage.
 -- An enrollment listing carries the authenticated caller's fence actor digest beside its page.
+-- The listing revalidates that actor after reading disposal status and consumes the actor's enrollment release before delivery.
 -- An authenticated caller can read its own fence actor digest with a request that names nothing, and a caller without a stable actor is refused no-stable-actor.
 -- The cell operator can read the fence actor digest of one named identity on the control listener for that cell, and an identity that is no member of that cell is refused no-stable-actor.
 -- Every reported fence actor digest comes from the one shared derivation over a stable actor, the operator read included, and no data-plane request field supplies one.

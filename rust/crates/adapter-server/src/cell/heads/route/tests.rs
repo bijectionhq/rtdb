@@ -31,6 +31,54 @@ use super::test_fixtures::{
 };
 
 #[tokio::test]
+async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
+    let fixture = Fixture::new();
+    let first = fixture.create("orders", 1).await;
+    let second = fixture.create("other", 2).await;
+    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let databases = vec![query(first), query(second)];
+    let scopes = crate::verbs::confirm_scopes(&bound, proto::ConfirmScopesRequest {
+        database_ids: databases.iter().map(|q| q.database_id.clone()).collect(), writer_epoch: None,
+    }, None).await.unwrap();
+    let (reply, release) = scopes.into_parts();
+    assert!(release.unwrap().windows().is_empty());
+    assert!(matches!(reply.scopes[0].outcome, Some(proto::serving_scope_reply::Outcome::Scope(_))));
+    assert!(matches!(reply.scopes[1].outcome, Some(proto::serving_scope_reply::Outcome::Refusal(_))));
+
+    let answer = crate::verbs::heads(&bound, proto::HeadsRequest { databases, writer_epoch: None }).await.unwrap();
+    let (reply, release) = answer.into_parts();
+    assert!(release.unwrap().windows().is_empty());
+    let Some(proto::heads_reply::Outcome::Read(read)) = reply.outcome else { panic!("expected head evidence") };
+    assert!(matches!(read.heads[0].head, Some(Kind::Parked(_))));
+    assert!(matches!(read.heads[1].head, Some(Kind::Refusal(_))));
+    let empty = bound.heads(Vec::new()).await;
+    assert!(empty.into_parts().1.is_none());
+}
+
+#[tokio::test]
+async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() {
+    use crate::{cell::service::watch_reply, verbs::WatchFrame};
+    use rtdb_trust::capability::Coverage;
+    use rtdb_value::key_range::KeyRange;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let ranges = vec![KeyRange::bounded(vec![1], vec![3]).unwrap()];
+    let principal = issue(Coverage::KeyRanges { ranges: ranges.clone() }, RightSet::only(Right::Read).with(Right::ReadProtected));
+    let watch = fixture.heads.pool_watch.as_ref().unwrap();
+    let capability = principal.capability().unwrap();
+    let deadline = |births| watch.release_directory(&fixture.heads, capability, DirectoryRead::Deadlines { pool: "pool", births });
+    assert!(deadline(&[]).is_ok());
+    assert!(deadline(&[([1; 16], vec![1]), ([2; 16], vec![3])]).is_err());
+    let release = watch.release_directory(&fixture.heads, capability, DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
+    let expired = rtdb_effects::manual::FixedWall::at_micros(capability.expires_at().as_micros());
+    let frame = WatchFrame::Page(proto::PoolWatchPage::default(), release);
+    assert!(watch_reply(1, frame, Arc::clone(&watch.monotonic), Arc::clone(&expired)).is_err());
+    assert!(watch_reply(1, WatchFrame::Unsubscribed, Arc::clone(&watch.monotonic), expired).is_ok());
+}
+
+#[tokio::test]
 async fn pool_feed_is_scoped_to_its_configured_pool() {
     let fixture = Fixture::new();
     let access = &fixture.heads.access;
@@ -50,9 +98,9 @@ async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_seale
     let absent = DatabaseId::from(Uuid::from_u128(2));
     let bound = fixture.heads.clone().bind(reader(&["orders", "other"]).await, None);
     let hidden = gone(GoneCause::Unspecified);
-    assert_eq!(bound.database_route(database).await.unwrap_err(), hidden);
-    assert_eq!(bound.database_route(absent).await.unwrap_err(), hidden);
-    assert_eq!(bound.database_route(denied).await.unwrap_err(), hidden);
+    assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(), hidden);
+    assert_eq!(bound.database_route(absent).await.map(|(page, _)| page).unwrap_err(), hidden);
+    assert_eq!(bound.database_route(denied).await.map(|(page, _)| page).unwrap_err(), hidden);
     assert_eq!(bound.sealed_read_scope(database.uuid()).await.unwrap_err(), hidden);
     assert_eq!(bound.sealed_read_scope(absent.uuid()).await.unwrap_err(), hidden);
     assert_eq!(bound.sealed_read_scope(denied.uuid()).await.unwrap_err(), hidden);
@@ -69,7 +117,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
         rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), labels),
     ] {
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
-        assert_eq!(bound.database_route(database).await.unwrap_err(),
+        assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
             Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
         assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().1, rtdb_value::labels::ReaderScope::Unrestricted);
     }
@@ -82,7 +130,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
     let child = DatabaseId(child.0.into_bytes());
-    assert_eq!(backend.fork_filter_opening(child).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(backend.fork_filter_opening(child).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
 }
 
 #[tokio::test]
@@ -164,7 +212,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
     let child_id = DatabaseId(child.into_bytes());
-    let opening = backend.fork_filter_opening(child_id).await.unwrap();
+    let opening = backend.fork_filter_opening(child_id).await.unwrap().0;
     assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
     let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
@@ -173,7 +221,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     );
     keys.puncture(rtdb_history::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
-    assert_eq!(backend.fork_filter_opening(child_id).await,
+    assert_eq!(backend.fork_filter_opening(child_id).await.map(|(page, _)| page),
         Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
 }
 
@@ -553,9 +601,9 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
     let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap();
+    let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap().0;
     assert_eq!(reply.entries.len(), 3);
     assert!(reply.continuation.is_none());
     for (at, entry) in (2..=4).zip(reply.entries.iter()) {
@@ -575,7 +623,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         ..request.clone()
     };
     for (genesis, first, len) in [(&anchor.genesis, Lsn(1), 4), (&second.genesis, Lsn(3), 2)] {
-        let page = reader.seals_after(from_genesis(genesis).try_into().unwrap()).await.unwrap();
+        let page = reader.seals_after(from_genesis(genesis).try_into().unwrap()).await.unwrap().0;
         assert_eq!(page.entries.len(), len);
         let (held, seal) = decode(page.entries[0].sealed.as_ref().unwrap(), None).unwrap();
         let seal = seal.unwrap();
@@ -589,18 +637,18 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let (other, _) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(foreign), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let foreign = other.value.segment().unwrap().genesis;
-    assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::IncompleteHistory(Empty {})));
     let mut wrong_base = from_genesis(&anchor.genesis);
     if let Some(Start::Genesis(genesis)) = &mut wrong_base.start {
         genesis.chain_base = Bytes::from_static(&[0; 32]);
     }
-    assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::IncompleteHistory(Empty {})));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }, logkeeper_contract::Lsn(2)).await.unwrap();
-    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
     })));
-    assert_eq!(reader.seals_after(request.try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(request.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id, position: 2, time_micros: None }),
     })));
 }
@@ -683,7 +731,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
     };
-    let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await;
+    let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await.map(|(page, _)| page);
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
     let replay = proto::PoolHeadReplayRequest {
         pool: selection.pool.clone(),
@@ -694,7 +742,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         }),
         ..Default::default()
     };
-    assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::Forbidden(Empty {})));
     assert!(matches!(backend.subscribe_feed(selection.try_into().unwrap(), MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
@@ -763,16 +811,18 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let position = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: intervals.clone(),
         writer_epoch: None,
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     let replay = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
     };
-    let initial = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
+    let initial = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap().0;
     assert_eq!(initial.interval, replay.interval);
     assert_eq!(initial.through, replay.through);
     assert_eq!(initial.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
-    let empty = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
+    let (empty, release) = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
+    let [window] = release.windows() else { panic!("empty replay must carry the selection window") };
+    assert!(window.allowance <= Duration::from_micros(DUE_TICKET_MICROS as u64));
     assert_eq!(empty.from, replay.after);
     assert!(empty.changes.is_empty());
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
@@ -968,14 +1018,14 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let initial = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
 
     let watch_req = |position| proto::PoolWatchRequest {
         owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
-    let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap();
+    let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().0;
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position, 4);
@@ -986,7 +1036,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     source.refuse_replay.store(true, Ordering::Relaxed);
     assert_eq!(
-        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await,
+        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await.map(|(page, _)| page),
         Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())),
     );
 }
@@ -1025,10 +1075,10 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     let route = Arc::clone(&fixture.heads);
 
     assert_eq!(
-        route.bind(reader(&["other"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await,
+        route.bind(reader(&["other"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.map(|(page, _)| page),
         Err(Reason::Unauthorized(Default::default())),
     );
-    let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap().0;
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
 
     let move_id = Uuid::from_u128(42);
@@ -1042,14 +1092,14 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     let bound = records.name(&source, "moving").await.unwrap().unwrap();
     records.put_name(&source, "moving", Some(&bound), &NameRecord::Moved { db, pool: dest.clone() }).await.unwrap();
     assert_eq!(
-        route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await,
+        route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.map(|(page, _)| page),
         Err(Reason::Unavailable(Empty {})),
     );
 
     records.move_route(&cell, "moving", &source, &dest, db).await.unwrap();
     let adopted = destination.observe_head().await.unwrap();
     destination.finish_move(&adopted, move_id, Bytes::new()).await.unwrap();
-    let after = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let after = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap().0;
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
 
@@ -1111,8 +1161,8 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let decode_snapshot = |request| DecodedRouteSnapshot::try_from(request).unwrap();
     for principal in refused {
         let backend = Arc::clone(&fixture.heads).bind(principal, None);
-        assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { pool: pool.clone(), ..Default::default() })).await, Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest { pool: pool.clone(), ..Default::default() })).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { pool: pool.clone(), ..Default::default() })).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest { pool: pool.clone(), ..Default::default() })).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
     }
 
     let backend = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
@@ -1120,9 +1170,10 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
         if status.code() == tonic::Code::InvalidArgument));
     assert!(matches!(DecodedRouteSnapshot::try_from(proto::RouteSnapshotRequest::default()), Err(status)
         if status.code() == tonic::Code::InvalidArgument));
-    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await else {
+    let Ok((proto::route_changes_reply::Outcome::Page(page), release)) = backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await else {
         panic!("Read on the cell reads the route feed");
     };
+    assert_eq!(release.windows().len(), 1);
     assert_eq!(page.pool, "pool");
     assert_eq!(page.changes.iter().map(|change| change.position).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(page.changes[0].database_id, Bytes::copy_from_slice(first.0.as_bytes()));
@@ -1131,25 +1182,25 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
 
     let snapshot = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), ..Default::default()
-    })).await.unwrap();
+    })).await.unwrap().0;
     assert_eq!(snapshot.pool, "pool");
     assert_eq!(snapshot.position, 2);
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await, Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
     let partial = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: None,
-    })).await.unwrap();
+    })).await.unwrap().0;
     let Some(proto::route_snapshot_page::Remainder::Continuation(continuation)) = partial.remainder else {
         panic!("one route fits on the first page");
     };
     assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: Some("other".into()), limit: 1, continuation: Some(continuation.clone()),
-    })).await, Err(Reason::InvalidRequest(Empty {})));
+    })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
     let resumed = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: Some(continuation),
-    })).await.unwrap();
+    })).await.unwrap().0;
     assert_eq!(resumed.position, partial.position);
 
     let records = fixture.registers.control_records();
@@ -1158,7 +1209,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let raised = rtdb_cell_records::records::RouteJournalBounds { floor: rtdb_cell_records::records::RoutePosition(2), ..bounds.value };
     records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     assert_eq!(
-        backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await,
+        backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page),
         Ok(proto::route_changes_reply::Outcome::CursorExpired(proto::RouteCursorExpired { floor: 2, pool: "pool".into() })),
     );
 }
@@ -1340,7 +1391,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
 
     let query = query(db);
     let route = fixture.heads.clone();
-    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.unwrap();
+    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
     let answer = &heads[0];
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
@@ -1795,9 +1846,9 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
-    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.unwrap();
+    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
-    let matching = route.bind(principal, Some(epoch)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.unwrap();
+    let matching = route.bind(principal, Some(epoch)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
     assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
 }
 
@@ -1826,14 +1877,14 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert_eq!(after, before);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
-    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.unwrap();
+    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
     let successor = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&database, rolled.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
-    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.unwrap();
+    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
     assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.r#ref.as_ref().unwrap().writer_epoch)));
 }
 
@@ -1942,15 +1993,15 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let route = fixture.heads.clone();
     let request = DatabaseId(moved.0.into_bytes());
     let configured = route.bind(reader(&["moved"]).await, None);
-    let covered_heads = configured.heads(vec![request.into()]).await.unwrap();
+    let covered_heads = configured.heads(vec![request.into()]).await.into_parts().0;
     let observed = destination.head().await.unwrap();
     let Head::Cold(cold) = observed.value else { panic!("expected a parked destination") };
     assert!(matches!(&covered_heads[0].head, Some(Kind::Parked(parked))
         if parked.through == cold.cut.through.0 && parked.root == cold.root));
-    assert_eq!(configured.database_route(request).await.unwrap(), proto::DatabaseRoute {
+    assert_eq!(configured.database_route(request).await.unwrap().0, proto::DatabaseRoute {
         pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1,
     });
-    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes()).into()]).await.unwrap();
+    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes()).into()]).await.into_parts().0;
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
 
@@ -2108,7 +2159,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await, Err(expected_undone.clone()));
+    assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_undone.clone()));
     let undone_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::Genesis(proto::GenesisStart {
@@ -2119,7 +2170,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await, Err(expected_undone));
+    assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_undone));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }, logkeeper_contract::Lsn(5)).await.unwrap();
     let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
@@ -2131,7 +2182,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await, Err(expected_retired.clone()));
+    assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired.clone()));
     let retired_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::Genesis(proto::GenesisStart {
@@ -2142,7 +2193,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await, Err(expected_retired));
+    assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired));
 }
 
 /// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live
@@ -2385,7 +2436,8 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
         purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
     };
-    let first = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
+    let (first, release) = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
+    assert_eq!(release.windows().len(), 1);
     let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
     assert_eq!(due.owner, Some(0));
@@ -2396,7 +2448,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
 
     let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
         continuation: Some(continuation), limit: 2, ..request
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
     assert_eq!(due.owner, Some(0));
@@ -2474,11 +2526,11 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     source.sampled_tail.store(5, Ordering::Relaxed);
     let through = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5u64.to_be_bytes())]).unwrap().await.unwrap();
     let (next, next_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 5).await;
     source.live.lock().unwrap().insert(5, next);
@@ -2490,16 +2542,16 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
 
     let equal = backend.pool_head_replay(proto::PoolHeadReplayRequest {
         after: Some(through.clone()), ..request.clone()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     assert!(equal.changes.is_empty());
     assert_eq!(equal.remainder, Some(Remainder::Complete(Empty {})));
     let inverted = backend.pool_head_replay(proto::PoolHeadReplayRequest {
         after: Some(through), through: Some(after.clone()), ..request.clone()
-    }.try_into().unwrap()).await;
+    }.try_into().unwrap()).await.map(|(page, _)| page);
     assert_eq!(inverted, Err(Reason::InvalidRequest(Empty {})));
     assert!(source.replays.lock().unwrap().is_empty());
 
-    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap();
+    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;
     assert_eq!(page.from, request.after);
     assert_eq!(page.remainder, Some(Remainder::Complete(Empty {})));
     assert_eq!(*source.replays.lock().unwrap(), vec![ScriptedRanges::at(&source.expiring, 1)]);
@@ -2523,7 +2575,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
         owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position),
         databases: vec![replayed_cursor], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
     let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };
     assert_eq!(change.committed.as_ref().unwrap().position, 5);
@@ -2556,18 +2608,18 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     source.sampled_tail.store(5, Ordering::Relaxed);
     let through = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }.try_into().unwrap()).await.unwrap();
+    }.try_into().unwrap()).await.unwrap().0;
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after), through: Some(through),
         continuation: None,
         writer_epoch: None,
     };
 
-    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap();
+    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;
     let [change] = page.changes.as_slice() else { panic!("expected the change before the gap: {:?}", page.changes) };
     assert_eq!(change.committed.as_ref().unwrap().position, 1);
     assert!(decode(change.cursor.as_ref().unwrap().last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&first_seal));
@@ -2580,7 +2632,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
         vec![ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.steady, 1)],
     );
 
-    let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }.try_into().unwrap()).await;
+    let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }.try_into().unwrap()).await.map(|(page, _)| page);
     assert_eq!(
         *source.replays.lock().unwrap(),
         vec![ScriptedRanges::at(&source.expiring, 1), ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],

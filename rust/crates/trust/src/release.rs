@@ -29,7 +29,7 @@ impl AnswerRelease {
         Self { bounds: vec![window] }
     }
 
-    /// Mints a configured release inside the reviewed `ConfiguredRead` and `ConfiguredFootprint` consumers.
+    /// Mints a configured release inside the reviewed account and fence enrollment consumers.
     /// A configured grant carries no window of its own, so the release is live for as long as the handoff's grant.
     /// The release-path checker treats this mint as a release effect, admitted only inside those reviewed consumers.
     pub fn for_configured_read() -> Self {

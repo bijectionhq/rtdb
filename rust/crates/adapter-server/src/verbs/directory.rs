@@ -2,6 +2,9 @@
 //! replay, sealed changes, pending row dues, the retained footprint and the logical census, and their answers.
 
 use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
+use crate::cell::heads::route::BoundHeads;
+use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_facts::FrameFacts;
@@ -12,6 +15,46 @@ use crate::protocol::{
     status::{internal_status, limit_exceeded_status},
 };
 use crate::protocol::fields::*;
+
+pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageRead>, replies: &mut [proto::ServingScopeReply]) {
+    use proto::serving_scope_reply::Outcome;
+
+    let Some(port) = coverage else { return };
+    let Some(cell) = replies.iter().find_map(|reply| match &reply.outcome {
+        Some(Outcome::Scope(scope)) => Some(scope.cell.clone()),
+        _ => None,
+    }) else { return };
+    let Ok(Some((certificate, view))) = port.latest(&cell).await else { return };
+    if view.fence().is_some() { return; }
+    let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) else { return };
+    for reply in replies {
+        if matches!(&reply.outcome, Some(Outcome::Scope(scope)) if scope.cell == cell)
+            && let Ok(database) = uuid::Uuid::from_slice(&reply.database_id)
+        {
+            reply.recovery_coverage = recovery_certificate::covered_cut(&cut, database).ok();
+        }
+    }
+}
+
+pub(super) async fn release_scope(
+    backend: &BoundHeads, reply: proto::ServingScopeReply, verb: Verb,
+) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
+    use proto::serving_scope_reply::Outcome;
+    let invalid = || crate::protocol::status::internal_status("Invalid directory scope reply", RefusalEffect::NotApplied);
+    match reply.outcome.as_ref().ok_or_else(invalid)? {
+        Outcome::Refusal(_) => Ok(UnaryAnswer::refused(reply)),
+        Outcome::Scope(scope) => {
+            let database = rtdb_value::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
+            match backend.release_scope(database, scope).await {
+                Ok(release) => Ok(UnaryAnswer::released(reply, release)),
+                Err(reason) => Ok(UnaryAnswer::refused(proto::ServingScopeReply {
+                    database_id: reply.database_id, recovery_coverage: None,
+                    outcome: Some(Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true))),
+                })),
+            }
+        }
+    }
+}
 
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.

@@ -1109,6 +1109,16 @@ entity FollowedRead {
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
     -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
+    -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
+    -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
+    -- Pending row dues, including restore results, reaction debt and pending owner counter wakes spend the caller's current database release.
+    -- An enrollment page includes database disposal status and consumes a release for the revalidated actor that owns the requested lineage.
+    -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
+    -- Feed positions, pool polls and head replay require current Read over the selected intervals.
+    -- A database route is released after confirming the destination under the caller's grant, and journal changes, cursor floors and snapshots require current whole-cell authority.
+    -- Every database watch event and every pool feed page carries its own release from observation through queuing to delivery, including each fragment of a split page.
+    -- A lapsed queued release ends the stream before the answer enters it.
+    -- Subscription acknowledgements, plain refusals, public grant roots, pool capacity and the caller's own fence actor digest carry no database answer.
     -- RetainedFloor, RestorableFloors, RetainedFootprint and LogicalCensus consume a whole-database ReadFootprint release minted after each observation.
     -- A capability requires a current Permit on the exact birth in its pool, and a configured principal requires its current whole grant on the bound name.
     -- A batch joins every answered entry's release, including unknown bounds and changed heads, and preserves refusal entries without giving them a release.

@@ -35,7 +35,7 @@ impl PoolWatch {
         let owner_counters = selection.owner_counters;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
-        let (tx, rx) = mpsc::channel::<Reply<proto::PoolWatchPage>>(4);
+        let (tx, rx) = mpsc::channel::<Reply<(proto::PoolWatchPage, AnswerRelease)>>(4);
         let cancellation = CancellationToken::new();
         let cancel_on_drop = cancellation.clone().drop_guard();
 
@@ -58,6 +58,7 @@ impl PoolWatch {
                     let node = Arc::clone(&node);
                     let principal = Arc::clone(&principal);
                     let ranges = ranges.clone();
+                    let target_ranges = target_ranges.clone();
                     let intervals_wire = intervals_wire.clone();
                     let pool = pool.clone();
                     let tx = tx.clone();
@@ -102,7 +103,7 @@ impl PoolWatch {
                                         let full = std::mem::take(&mut changes);
                                         let sent = deliver(Delivery {
                                             watch, node: &node, principal: &principal, capability: &capability,
-                                            pool: &pool, intervals: &intervals_wire,
+                                            pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
                                             shard_horizons: Vec::new(), owner_counters,
                                         }, full, delivered.as_ref()).await;
@@ -119,7 +120,7 @@ impl PoolWatch {
                         }
                         let sent = deliver(Delivery {
                             watch, node: &node, principal: &principal, capability: &capability,
-                            pool: &pool, intervals: &intervals_wire,
+                            pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, tx: &tx,
                             shard_horizons: wire_horizons(&feed_page.horizons), owner_counters,
                         }, changes, Some(&feed_page.position)).await;
@@ -172,10 +173,11 @@ struct Delivery<'a> {
     capability: &'a AdmittedCapability,
     pool: &'a str,
     intervals: &'a [proto::FeedKeyInterval],
+    target_ranges: &'a [KeyRange],
     memory: &'a Arc<MemoryBudget>,
     position_memory: &'a mut Option<Arc<MemoryReservation>>,
     cursors: &'a mut DatabaseCursors,
-    tx: &'a mpsc::Sender<Reply<proto::PoolWatchPage>>,
+    tx: &'a mpsc::Sender<Reply<(proto::PoolWatchPage, AnswerRelease)>>,
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
     owner_counters: bool,
 }
@@ -183,7 +185,7 @@ struct Delivery<'a> {
 /// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
 /// the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, principal, capability, pool, intervals, memory, position_memory, cursors, tx, shard_horizons, owner_counters } = to;
+    let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, tx, shard_horizons, owner_counters } = to;
     let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -216,10 +218,13 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
     } else {
         None
     };
-    if let Err(error) = capability.check(watch.wall.now()) {
-        let _ = tx.send(Err(refusal(&error))).await;
-        return false;
-    }
+    let release = match watch.release_feed(node, capability, target_ranges) {
+        Ok(release) => release,
+        Err(reason) => {
+            let _ = tx.send(Err(reason)).await;
+            return false;
+        }
+    };
     let mut changes = changes;
     let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
     let page = proto::PoolWatchPage {
@@ -249,5 +254,5 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
             HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
         );
     }
-    tx.send(Ok(page)).await.is_ok()
+    tx.send(Ok((page, release))).await.is_ok()
 }

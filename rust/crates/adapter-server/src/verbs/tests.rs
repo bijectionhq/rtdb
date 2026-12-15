@@ -3282,7 +3282,10 @@ where
         let bytes = command.encoded_len();
         (command, bytes)
     }));
-    verbs::watch_session(commands, memory, subscribe)
+    verbs::watch_session(commands, memory, subscribe).map(|result| {
+        let (id, frame) = result?;
+        crate::cell::service::watch_reply(id, frame, rtdb_effects::system::monotonic(), rtdb_effects::system::wall())
+    }).boxed()
 }
 
 fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
@@ -3345,7 +3348,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
                     };
                     WatchSubscription::Database {
                         database_id: request.database_id,
-                        events: stream::iter([Ok(event)]).chain(stream::pending()).boxed(),
+                        events: stream::iter([Ok((event, AnswerRelease::for_configured_read()))]).chain(stream::pending()).boxed(),
                     }
                 }
                 WatchRequest::PoolFeed { selection, capability_chain } => {
@@ -3385,7 +3388,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert!(poll!(output.next()).is_pending());
 
     let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
-    page_sender.unbounded_send(Ok(page.clone())).unwrap();
+    page_sender.unbounded_send(Ok((page.clone(), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
@@ -3528,7 +3531,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
-    events_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
+    events_tx.unbounded_send(Ok((changed_event(21, 12), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3547,7 +3550,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
 
     for position in [13, 14] {
-        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
+        events_tx.unbounded_send(Ok((changed_event(21, position), AnswerRelease::for_configured_read()))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3597,7 +3600,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     assert!(poll!(output.next()).is_pending());
     assert!(exhausted_tx.is_closed());
 
-    healthy_tx.unbounded_send(Ok(changed_event(21, 12))).unwrap();
+    healthy_tx.unbounded_send(Ok((changed_event(21, 12), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 12))));
@@ -3639,7 +3642,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
 
     for position in 12..76 {
-        events_tx.unbounded_send(Ok(changed_event(21, position))).unwrap();
+        events_tx.unbounded_send(Ok((changed_event(21, position), AnswerRelease::for_configured_read()))).unwrap();
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(reply.subscription_id, 1);
         assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, position))));
@@ -3647,7 +3650,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     }
     assert!(poll!(output.next()).is_pending());
 
-    events_tx.unbounded_send(Ok(changed_event(21, 76))).unwrap();
+    events_tx.unbounded_send(Ok((changed_event(21, 76), AnswerRelease::for_configured_read()))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert_eq!(reply.outcome, Some(Reply::Event(changed_event(21, 76))));

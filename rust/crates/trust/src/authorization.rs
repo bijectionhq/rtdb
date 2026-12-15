@@ -57,6 +57,59 @@ pub struct MemberPageTarget {
     expires_at: WallTime,
 }
 
+/// The coverage of one cell directory page. Deadline discovery filters individual births
+/// and may return an empty page with a continuation even under a single-database grant.
+pub enum DirectoryRead<'a> {
+    Feed { pool: &'a str, ranges: &'a [rtdb_value::key_range::KeyRange] },
+    Deadlines { pool: &'a str, births: &'a [([u8; 16], Vec<u8>)] },
+    Route { pool: &'a PoolName, id: [u8; 16], birth_key: &'a [u8] },
+    Journal,
+}
+
+pub struct DirectoryPageTarget {
+    fresh_until: Tick,
+    expires_at: WallTime,
+}
+
+impl Authorized<DirectoryPageTarget> {
+    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+        let DirectoryPageTarget { fresh_until, expires_at } = self.target;
+        bounded_release(fresh_until, expires_at, sampled, wall)
+    }
+}
+
+pub(crate) fn authorize_directory_page(
+    observation: CapabilityRootObservation<'_>, cell: &str, page: DirectoryRead<'_>,
+) -> Result<Authorized<DirectoryPageTarget>> {
+    use crate::capability::{LabelCoverage, PoolCeiling};
+
+    let capability = observation.capability();
+    let reads = |target| observation.rights_on(target).contains(Right::Read);
+    let admitted = match page {
+        DirectoryRead::Feed { pool, ranges } => {
+            pool == capability.pool().as_str() && !ranges.is_empty() && reads(AccessTarget::Feed(ranges))
+        }
+        DirectoryRead::Deadlines { pool, births } => {
+            pool == capability.pool().as_str() && capability.reader_scope() == ReaderScope::Unrestricted
+                && capability.rights().contains(Right::Read)
+                && births.iter().all(|(id, key)| !key.is_empty() && reads(AccessTarget::FeedOf { id: *id, birth_key: key }))
+        }
+        DirectoryRead::Route { pool, id, birth_key } => {
+            capability.leaf().pool_ceiling.admits(pool) && !birth_key.is_empty()
+                && reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All })
+        }
+        DirectoryRead::Journal => {
+            matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide) && reads(AccessTarget::Cell)
+        }
+    };
+    if cell != capability.cell().as_str() || !admitted {
+        return Err(invalid_grant());
+    }
+    Ok(Authorized { target: DirectoryPageTarget {
+        fresh_until: observation.fresh_until(), expires_at: capability.expires_at(),
+    } })
+}
+
 /// Complete source export with the actor selected at admission.
 pub struct CopyExportTarget {
     database: DatabaseTarget,
@@ -172,6 +225,15 @@ impl Authorized<MemberPageTarget> {
     /// freshness and its chain's expiry, from one clock sample.
     pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
         bounded_release(self.target.fresh_until, self.target.expires_at, sampled, wall)
+    }
+}
+
+impl AnswerRelease {
+    /// The release checker confines this bounded mint to the authenticated fence actor's enrollment permit.
+    pub fn for_fence_enrollments(
+        observation: CapabilityRootObservation<'_>, sampled: Tick, wall: WallTime,
+    ) -> Result<Self> {
+        bounded_release(observation.fresh_until(), observation.capability().expires_at(), sampled, wall)
     }
 }
 

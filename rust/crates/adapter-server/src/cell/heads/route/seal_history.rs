@@ -8,7 +8,7 @@ const PAGE_SEALS: usize = 32;
 const PAGE_RESTORES: usize = 32;
 
 impl BoundHeads {
-    pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
+    pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let (pool, key) = if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -63,10 +63,11 @@ impl BoundHeads {
                 .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
             Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(&entry.witness)), frames })
         }).collect::<std::result::Result<_, _>>()?;
-        Ok(proto::SealsAfterPage { entries, continuation })
+        let release = self.directory_release(id, &pool).await?;
+        Ok((proto::SealsAfterPage { entries, continuation }, release))
     }
 
-    pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
+    pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
         let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0))
             .await.map_err(|error| refusal(&error))??;
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
@@ -90,7 +91,8 @@ impl BoundHeads {
                 crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
             ),
         };
-        Ok(proto::RestoreChainPage { entries, end: Some(end) })
+        let release = self.directory_release(db, &pool).await?;
+        Ok((proto::RestoreChainPage { entries, end: Some(end) }, release))
     }
 }
 

@@ -97,7 +97,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "app".into(), name: "orders".into() };
-    let heads_reply = bound.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.unwrap();
+    let (heads_reply, release) = bound.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.into_parts();
+    assert!(release.is_none());
     assert!(matches!(
         heads_reply[0].head.as_ref(),
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
@@ -183,7 +184,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     }
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
-    assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
+    assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.into_parts().0[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
 #[tokio::test]
@@ -226,7 +227,8 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     };
     let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
     let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
-    let page = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
+    let (page, release) = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
+    assert_eq!(release.windows().len(), 1);
     let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
     assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());
     assert!(matches!(page.remainder, Some(proto::armed_deadlines_page::Remainder::Continuation(_))));
@@ -240,11 +242,11 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
             let armed_reply = verbs::armed_deadlines(&bound, proto::ArmedDeadlinesRequest {
                 continuation: continuation.clone(), ..armed.clone()
             }).await.unwrap();
-            assert_eq!(armed_reply.outcome, Some(armed_deadlines_reply::Outcome::Refusal(refusal.clone())));
+            assert_eq!(armed_reply.reply().outcome, Some(armed_deadlines_reply::Outcome::Refusal(refusal.clone())));
             let fired = verbs::fired_deadlines(&bound, proto::FiredDeadlinesRequest {
                 pool: "pool".into(), table: Some(table.clone()), purpose: "owner".into(), continuation, ..Default::default()
             }).await.unwrap();
-            assert_eq!(fired.outcome, Some(fired_deadlines_reply::Outcome::Refusal(refusal.clone())));
+            assert_eq!(fired.reply().outcome, Some(fired_deadlines_reply::Outcome::Refusal(refusal.clone())));
         }
     }
 
@@ -255,7 +257,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
         ..Default::default()
     };
     let watch = verbs::pool_watch(&bound, request.clone()).await.unwrap();
-    assert_eq!(watch.outcome, Some(pool_watch_reply::Outcome::Refusal(refusal.clone())));
+    assert_eq!(watch.reply().outcome, Some(pool_watch_reply::Outcome::Refusal(refusal.clone())));
     request.position = Some(proto::PoolWatchPosition {
         cell: "cell".into(), pool: "pool".into(), intervals: request.intervals.clone(), ..Default::default()
     });
@@ -274,7 +276,8 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
                 bound.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
             }
         });
-    let reply = replies.next().await.unwrap().unwrap();
+    let (id, frame) = replies.next().await.unwrap().unwrap();
+    let reply = crate::cell::service::watch_reply(id, frame, rtdb_effects::system::monotonic(), rtdb_effects::system::wall()).unwrap();
     assert_eq!(reply.outcome, Some(watch_session_reply::Outcome::Refusal(refusal)));
     assert!(replies.next().await.is_none());
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
@@ -378,7 +381,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     };
 
     // Before any restore, HeadEvidence.last_restore is absent.
-    let before_heads = route.heads(queries()).await.unwrap();
+    let before_heads = route.heads(queries()).await.into_parts().0;
     assert!(before_heads[0].last_restore.is_none());
     assert_eq!(generation(&before_heads[0]), 1 << 64);
     crate::verbs::directory::head_evidence(&request, &before_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
@@ -387,7 +390,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
-    let after_first_heads = route.heads(queries()).await.unwrap();
+    let after_first_heads = route.heads(queries()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_first_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_first_heads[0]), (1 << 64) | 5);
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
@@ -407,7 +410,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().0.entries.len(), 2, "positions at or below cap stay readable");
 
     let expected_first_undone = Reason::Undone(proto::refusal::Undone {
         restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
@@ -418,7 +421,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await, Err(expected_first_undone.clone()));
+    assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone.clone()));
     // `start` inside (2, 5) refuses Undone.
     let start_undone = proto::SealsAfterRequest {
         database_id: id.clone(),
@@ -426,7 +429,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await, Err(expected_first_undone));
+    assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone));
 
     // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
     writer.send(Lsn(6), vec![evidence_record(writer.segment().id, &6_u64.to_be_bytes())]).unwrap().await.unwrap();
@@ -448,7 +451,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
-    let after_second_heads = route.heads(queries()).await.unwrap();
+    let after_second_heads = route.heads(queries()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_second_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_second_heads[0]), (1 << 64) | 7);
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
@@ -460,18 +463,18 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap: Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }),
     });
     // Previously readable cap position 2 and old marker 5 now both refuse Undone under (1, 7).
-    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await, Err(expected_second_undone.clone()));
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone.clone()));
     let at_old_marker = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await, Err(expected_second_undone));
+    assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone));
     // Position 1 (at new cap) stays readable.
     let at_new_cap = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id, position: 1, time_micros: Some(1) }),
         ..from_genesis
     };
-    assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().entries.len(), 1);
+    assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().0.entries.len(), 1);
 }
 
 #[tokio::test]
@@ -552,7 +555,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
-        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await,
+        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await.map(|(page, _)| page),
         Err(Reason::Unauthorized(Default::default())),
     );
     let bad_marker = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None };
@@ -560,7 +563,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
-    let heads = route.heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.unwrap();
+    let heads = route.heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
     crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
@@ -575,7 +578,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // restore_chain returns both openings back to End::Birth and verifies end to end.
     let full_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).unwrap();
-    let page = route.restore_chain(full_req).await.unwrap();
+    let page = route.restore_chain(full_req).await.unwrap().0;
     crate::verbs::directory::restore_chain_reply(full_req, &page, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
@@ -590,7 +593,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
     let tail_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None }).unwrap();
-    let tail = route.restore_chain(tail_req).await.unwrap();
+    let tail = route.restore_chain(tail_req).await.unwrap().0;
     crate::verbs::directory::restore_chain_reply(tail_req, &tail, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
@@ -649,7 +652,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
-    let floored_page = route.restore_chain(full_req).await.unwrap();
+    let floored_page = route.restore_chain(full_req).await.unwrap().0;
     crate::verbs::directory::restore_chain_reply(full_req, &floored_page, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
     let Some(End::Floor(floor)) = &floored_page.end else {
@@ -762,7 +765,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
         writer_epoch: None,
     };
-    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
+    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let head = &heads[0];
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
@@ -774,7 +777,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(
         proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
     ).unwrap();
-    let chain = route.restore_chain(chain_request).await.unwrap();
+    let chain = route.restore_chain(chain_request).await.unwrap().0;
     crate::verbs::directory::restore_chain_reply(chain_request, &chain, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let chain_markers = |page: &proto::RestoreChainPage| page.entries.iter().map(|entry| {
         let opening = entry.opening.as_ref().unwrap();
@@ -791,7 +794,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         through: Some(proto::Cut { database_id: id.clone(), position: through, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().entries.len(), 7);
+    assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().0.entries.len(), 7);
     let Err(Reason::Undone(undone)) = route.seals_after(seals_request(6).try_into().unwrap()).await else {
         panic!("LSN 6 has version 7 inside the undone interval");
     };
@@ -825,7 +828,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 8, 1), Some(1))]);
-    let chain = route.restore_chain(chain_request).await.unwrap();
+    let chain = route.restore_chain(chain_request).await.unwrap().0;
     crate::verbs::directory::restore_chain_reply(chain_request, &chain, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(chain_markers(&chain), vec![(7, 8)]);
     let Some(proto::restore_chain_page::End::Floor(floor)) = chain.end else { panic!("the older restore is below the floor") };

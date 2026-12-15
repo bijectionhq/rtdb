@@ -353,11 +353,11 @@ class ControlPlaneShellTests(ShellCase):
             ("deadline discovery checks the shared disclosure admission",
              "admit_deadline_disclosure(capability)?;", ""),
             ("armed discovery admits before opening its cursor or index",
-             "Reply<proto::ArmedDeadlinesPage> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
-             "Reply<proto::ArmedDeadlinesPage> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
+             "Reply<(proto::ArmedDeadlinesPage, AnswerRelease)> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
+             "Reply<(proto::ArmedDeadlinesPage, AnswerRelease)> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
             ("fired discovery admits before opening its cursor or index",
-             "Reply<proto::FiredDeadlinesPage> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
-             "Reply<proto::FiredDeadlinesPage> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
+             "Reply<(proto::FiredDeadlinesPage, AnswerRelease)> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
+             "Reply<(proto::FiredDeadlinesPage, AnswerRelease)> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
             ("pool watch polls admit deadline disclosure before reading feed evidence",
              "if database.is_none() {\n                row_deadlines::admit_deadline_disclosure(&capability)?;\n            }", ""),
             ("per-database subscriptions never open or sign row dues",
@@ -1064,11 +1064,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "route-journal", "a held route read rechecks Read before returning the page",
-            "self.reads_the_cell()?;\n        match changes", ("match changes",),
+            "self.reads_the_cell()?;\n        let outcome = match changes", ("match changes",),
         )
         self.check_rejected_replacements(
             "route-journal", "every route listing page is authorised",
-            "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
+            "-> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {\n        self.reads_the_cell()?;", ("-> Reply<(proto::RouteSnapshotPage, AnswerRelease)> {",),
         )
 
     def test_route_journal_calls_dispatch_decoded_requests(self):
@@ -2355,6 +2355,12 @@ class ControlPlaneShellTests(ShellCase):
             shell, "confirm scopes uses decoded identities and preserves batch order",
             ".buffered(32)\n        .collect::<Vec<Result<_, Status>>>()",
             (".buffer_unordered(32)\n        .collect::<Vec<Result<_, Status>>>()",),
+        )
+
+        self.check_rejected_replacements(
+            shell, "confirm scopes uses decoded identities and preserves batch order",
+            ".buffered(32)\n        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;",
+            (".buffer_unordered(32)\n        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;",),
         )
 
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
@@ -4349,8 +4355,8 @@ class ControlPlaneShellTests(ShellCase):
              "fences::reply(actor, namespace, swap)",
              "fences::reply(FenceActor::new(namespace.0), namespace, swap)"),
             ("swap and enrollment replies report the authenticated actor that keys their lineage",
-             "Ok(enrollment_page(entries, limit, actor))",
-             "Ok(enrollment_page(entries, limit, FenceActor::new([0; 32])))"),
+             "Ok(UnaryAnswer::released(enrollment_page(entries, limit, actor), release))",
+             "Ok(UnaryAnswer::released(enrollment_page(entries, limit, FenceActor::new([0; 32])), release))"),
             ("the caller's fence actor read reports its own authenticated actor",
              "let actor = self.heads(&admitted, None)?.fence_actor()",
              "let actor = rtdb_auth::fence_actor_digest(None).map(FenceActor::new)"),

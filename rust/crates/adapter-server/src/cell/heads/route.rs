@@ -20,6 +20,9 @@ use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::protocol::lifecycle::refusal;
+use crate::protocol::release::UnaryAnswer;
+use rtdb_auth::AnswerRelease;
+use rtdb_trust::authorization::DirectoryRead;
 
 use super::basis_bytes;
 
@@ -114,21 +117,22 @@ impl NodeHeads {
         Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
-    async fn answer(&self, principal: &Principal, queries: Vec<HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
-        stream::iter(queries)
+    async fn answer(&self, principal: &Principal, queries: Vec<HeadQuery>, writer_epoch: Option<u64>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
+        let entries = stream::iter(queries)
             .map(|query| async move {
                 let database_id = Bytes::copy_from_slice(&query.database.0);
                 match self.answer_one(principal, query, database_id.clone(), writer_epoch).await {
-                    Ok(evidence) => evidence,
-                    Err(reason) => proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() },
+                    Ok((evidence, release)) => UnaryAnswer::released(evidence, release),
+                    Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() }),
                 }
             })
             .buffered(IN_FLIGHT)
             .collect()
-            .await
+            .await;
+        UnaryAnswer::batch(entries)
     }
 
-    async fn answer_one(&self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
+    async fn answer_one(&self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>) -> Reply<(proto::HeadEvidence, AnswerRelease)> {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         let binding = if let Some(name) = name {
@@ -141,7 +145,7 @@ impl NodeHeads {
         } else {
             self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
         };
-        let Binding { database: db, pool, .. } = binding;
+        let Binding { database: db, pool, name: published, .. } = binding;
         let dropped = || gone(GoneCause::Dropped);
         let birth = match name {
             Some(name) => Some(self.access.name_birth_generation(name, &pool, db).await
@@ -159,7 +163,8 @@ impl NodeHeads {
             let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
             reply.incarnation_generation = Some(Bytes::copy_from_slice(&generation.to_be_bytes()));
         }
-        Ok(reply)
+        let release = configured_whole_release(principal, name.or(published.as_deref()))?;
+        Ok((reply, release))
     }
 
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
@@ -170,6 +175,13 @@ impl NodeHeads {
             BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
         }))
     }
+}
+
+fn configured_whole_release(principal: &Principal, name: Option<&str>) -> Reply<AnswerRelease> {
+    let name = name.ok_or(Reason::Unauthorized(Default::default()))?;
+    let read = principal.configured_read(name).map_err(|error| refusal(&error))?;
+    rtdb_auth::require_unrestricted_read(read.reader_scope()).map_err(|error| refusal(&error))?;
+    Ok(read.into_answer_release())
 }
 
 fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right) -> Result<bool> {
@@ -219,8 +231,26 @@ impl BoundHeads {
 
     pub async fn fence_enrollments(
         &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
-    ) -> Result<Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>> {
-        self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await
+        monotonic: &dyn rtdb_effects::Monotonic, wall: &dyn rtdb_effects::WallClock,
+    ) -> Result<(Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>, AnswerRelease)> {
+        let actor = self.fence_actor()?;
+        let entries = self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await?;
+        self.principal.revalidate(rtdb_value::timestamp::Timestamp(wall.now().as_micros())).await?;
+        let realm = rtdb_domain::names::CellName::try_from(self.heads.access.cell().to_owned())?;
+        let permit = self.principal.fence_enrollment_read(&realm, actor.digest())?;
+        let release = permit.into_answer_release(monotonic.now(), wall.now())?;
+        Ok((entries, release))
+    }
+
+    async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<AnswerRelease> {
+        if self.principal.is_capability() {
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+            if pool != watch.serving_pool() { return Err(Reason::Unavailable(Empty {})); }
+            return watch.release_sealed_page(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error));
+        }
+        let current = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
+        if current.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+        configured_whole_release(&self.principal, current.name.as_deref())
     }
 
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
@@ -237,8 +267,8 @@ impl BoundHeads {
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
 impl BoundHeads {
-    pub async fn heads(&self, queries: Vec<HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
-        Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
+    pub async fn heads(&self, queries: Vec<HeadQuery>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
+        self.heads.answer(&self.principal, queries, self.writer_epoch).await
     }
 
     pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::RetainedFootprintEntry>> {
@@ -257,23 +287,23 @@ impl BoundHeads {
         self.censuses(queries).await
     }
 
-    pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
+    pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
         self.seal_history(request).await
     }
 
-    pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
+    pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
         self.restore_chain_page(request).await
     }
 
-    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<crate::protocol::PendingRowDuesResponse> {
+    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(crate::protocol::PendingRowDuesResponse, AnswerRelease)> {
         self.read_pending_row_dues(request).await
     }
 
-    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<proto::ArmedDeadlinesPage> {
+    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<(proto::ArmedDeadlinesPage, AnswerRelease)> {
         self.read_armed_deadlines(request).await
     }
 
-    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<proto::FiredDeadlinesPage> {
+    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<(proto::FiredDeadlinesPage, AnswerRelease)> {
         self.read_fired_deadlines(request).await
     }
 
@@ -287,7 +317,7 @@ impl BoundHeads {
         self.sealed_snapshot_read(request).await
     }
 
-    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
+    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<(proto::ForkFilterOpening, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(database_id.0);
         let pool = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
@@ -297,13 +327,19 @@ impl BoundHeads {
         }
         let opening = opening.map_err(|error| refusal(&error))?;
         let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None }))?;
-        Ok(proto::ForkFilterOpening {
+        let release = if self.principal.is_capability() {
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.release_fork_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?
+        } else {
+            self.directory_release(id, &pool).await?
+        };
+        Ok((proto::ForkFilterOpening {
             canonical_filter: opening.filter.split_bytes().map_err(|error| refusal(&error))?.into(),
             salt: Bytes::copy_from_slice(&opening.salt),
-        })
+        }, release))
     }
 
-    pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
+    pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -311,7 +347,7 @@ impl BoundHeads {
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<proto::PoolWatchPage> {
+    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(proto::PoolWatchPage, AnswerRelease)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -319,7 +355,7 @@ impl BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    pub async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<proto::PoolHeadReplayPage> {
+    pub async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<(proto::PoolHeadReplayPage, AnswerRelease)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -348,9 +384,9 @@ impl BoundHeads {
     /// Where a database lives (round 28 G3): its pool and RTDB's route generation, from the cell's route register,
     /// answered by any node of any pool. A capability of any pool of the cell admits it with Read on the database; a
     /// configured principal with Read on its name.
-    pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
+    pub async fn database_route(&self, database: DatabaseId) -> Reply<(proto::DatabaseRoute, AnswerRelease)> {
         let db = uuid::Uuid::from_bytes(database.0);
-        let route = if let Some(capability) = self.principal.capability() {
+        let (route, release) = if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
@@ -372,11 +408,15 @@ impl BoundHeads {
             if !capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            route
+            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
+            let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route {
+                pool: &pool, id: database.0, birth_key: &birth_key,
+            })?;
+            (route, release)
         } else {
             let principal = &self.principal;
             let user = principal.tenant_member();
-            match self.heads.access.route(db, |access| access.admits(user), |name| {
+            let route = match self.heads.access.route(db, |access| access.admits(user), |name| {
                 authorize_whole_name(principal, name, Right::Read)
             })
                 .await.map_err(|error| refusal(&error))?
@@ -384,13 +424,20 @@ impl BoundHeads {
                 Ok((_, route)) => route,
                 Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
                 Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
-            }
+            };
+            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
+            let release = self.directory_release(db, route.pool.as_str()).await?;
+            (route, release)
         };
-        self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
-        Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
+        Ok((proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 }, release))
     }
 
-    pub async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
+    /// Called only after attaching any recovery evidence for this scope.
+    pub(crate) async fn release_scope(&self, database: DatabaseId, scope: &proto::ServingScope) -> Reply<AnswerRelease> {
+        self.directory_release(database.uuid(), &scope.pool).await
+    }
+
+    pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
         let db = uuid::Uuid::from_bytes(database.0);
         let (db, pool) = if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
