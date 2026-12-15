@@ -2,14 +2,14 @@ pub mod errors;
 pub mod pem;
 pub mod validation;
 
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use rtdb_value::error::{Anomaly, Result};
 use rustls::{ClientConfig, ServerConfig, server::Acceptor};
 use rustls_pki_types::ServerName;
 use tokio_rustls::{LazyConfigAcceptor, TlsAcceptor, TlsConnector};
 
-use crate::{NetStream, TlsFacts, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
+use crate::{NetStream, TlsFacts, TransportStream, errors::{TLS_ACCEPT_FAILED, TLS_DIAL_FAILED}, timeout};
 
 pub enum Acceptance {
     Tls(Arc<ServerConfig>),
@@ -40,8 +40,8 @@ impl NetStream {
         if self.is_tls() {
             return Err(Anomaly::from_code(TLS_ACCEPT_FAILED, "Stream already uses TLS"));
         }
-        let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
-        let handshake = async {
+        let clock = Arc::clone(&self.monotonic);
+        let handshake = self.server_handshake(|inner| async move {
             let stream = match acceptance {
                 Acceptance::Tls(config) => TlsAcceptor::from(config.clone()).accept(inner).await,
                 Acceptance::ByHello(policy) => {
@@ -57,9 +57,17 @@ impl NetStream {
                 }
             };
             stream.map_err(tls_accept_failed)
-        };
-        let stream = timeout(monotonic.as_ref(), within, handshake).await
-            .ok_or_else(|| Anomaly::from_code(TLS_ACCEPT_FAILED, "TLS accept timed out"))??;
+        });
+        timeout(clock.as_ref(), within, handshake).await
+            .ok_or_else(|| Anomaly::from_code(TLS_ACCEPT_FAILED, "TLS accept timed out"))?
+    }
+
+    async fn server_handshake<F>(self, handshake: impl FnOnce(Box<dyn TransportStream>) -> F) -> Result<Self>
+    where
+        F: Future<Output = Result<tokio_rustls::server::TlsStream<Box<dyn TransportStream>>>>,
+    {
+        let Self { inner, peer, monotonic, permit, guards, tls: _, expiry } = self;
+        let stream = handshake(inner).await?;
         let conn = stream.get_ref().1;
         let tls = Some(TlsFacts {
             chain: conn.peer_certificates().map(<[_]>::to_vec),
