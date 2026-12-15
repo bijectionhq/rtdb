@@ -15,11 +15,6 @@
       "digest_base64url": "qTUaTbf8ADAoSqLEyd5ySxgoRcPJurWHbYBFukjEh0A",
       "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuZGF0YS52MS9yYWlzZWQtZmxvb3IvdjGgWC6EAWRjZWxsZHBvb2xYIKk1Gk23_AAwKEqixMnecksYKEXDybq1h22ARbpIxIdAWECNa0hpOLjyJNo_JBOmY0Rm3B2bt0UUQqf2p9rVjtH31gzK4jflnPcktaIfGx3J2PrVEfl_OBMe1EZjinYRdGYN"
     },
-    "raised_floor_shard_zero": {
-      "unsigned_proto_base64url": "CCgQHhoWChAHBwcHBwcHBwcHBwcHBwcHEB4YPCIGCAEQHhgA",
-      "digest_base64url": "Xixt_7f4Y0HJbEQmcN3ZVzNLeTcqvi5ByhxP4uWVDYQ",
-      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuZGF0YS52MS9yYWlzZWQtZmxvb3IvdjGgWC6EAWRjZWxsZHBvb2xYIF4sbf-3-GNByWxEJnDd2VczS3k3Kr4uQcocT-LllQ2EWEDYGksbMySI6ntIzstZww8CRNx_QsKiAYiWHSj_VbkyhbqHsqZjh5u7LPgiHBo-Hi4ULAecmuIdFzAickvMAvMH"
-    },
     "retained_floor": {
       "unsigned_proto_base64url": "ChYKEAcHBwcHBwcHBwcHBwcHBwcQGRgyEBE",
       "digest_base64url": "Rqn7mFLZ1GYvSa-7qWaKNExjyhf5yHLPjLOOZFOOUGg",
