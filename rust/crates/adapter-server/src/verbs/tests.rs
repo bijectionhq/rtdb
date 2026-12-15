@@ -1183,6 +1183,8 @@ struct FeedBackend {
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
     keyed_lane: Option<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>>,
+    /// The head at which every live witnessed interest is invalidated; none: the port admits no witness.
+    witness_invalidated_at: Option<u64>,
     /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
     floor: Arc<tokio::sync::watch::Sender<u64>>,
     floors: Arc<Mutex<Option<proto::RestorableFloors>>>,
@@ -1190,6 +1192,19 @@ struct FeedBackend {
 }
 
 impl FeedBackend {
+    /// Each live witnessed interest invalidated at `head` once it reaches the scripted position.
+    fn witness_advances(
+        &self, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>, head: u64,
+    ) -> change_feed::WitnessAdvances {
+        use crate::protocol::interests::Target;
+        let invalidated = self.witness_invalidated_at.filter(|at| head >= *at).into_iter()
+            .flat_map(|_| interests.active_authorities().flat_map(|(_, _, ids)| ids.iter().copied()))
+            .filter(|id| matches!(interests.target(*id), Some(Target::Witnessed(_))))
+            .map(|id| proto::WitnessInvalidated { id, observed: Some(cut(head)), edep_evidence: None })
+            .collect();
+        change_feed::WitnessAdvances { observed: Some(head), invalidated, stable: Vec::new() }
+    }
+
     fn at(head: u64) -> Self {
         Self {
             head: Arc::new(tokio::sync::watch::channel(head).0),
@@ -1201,6 +1216,7 @@ impl FeedBackend {
             restored: None,
             refused: None,
             keyed_lane: None,
+            witness_invalidated_at: None,
             floor: Arc::new(tokio::sync::watch::channel(0).0),
             floors: Default::default(),
             retained: Arc::new(tokio::sync::watch::channel(None).0),
@@ -1265,9 +1281,26 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Vec<u8>>, _: &[u8], _: bool, _: &ReadReport,
+        &self, _: &Admission<Vec<u8>>, _: &[u8], positioned: bool, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+        use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
+        use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, interest::WitnessInterest, model::TableName};
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+        if self.witness_invalidated_at.is_none() {
+            return Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}));
+        }
+        let selection = WitnessSelection {
+            table: TableName::new("app", "items").unwrap(),
+            places: std::collections::BTreeSet::from([b"home".to_vec()]),
+            families: std::collections::BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let cut = TimedCut { basis: Cut::new(DATABASE, 1), system_time: Timestamp(10) };
+        let evidence = WitnessEvidence::new(
+            cut, 0, &ReaderScope::Unrestricted, selection, DerivedFootprint::place_selection(), Timestamp(10),
+        );
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
+        Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), &keys))
     }
 
     async fn admit_keyed(
@@ -1342,7 +1375,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
-        }), Default::default()))
+        }), self.witness_advances(read.interests, head)))
     }
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
@@ -1716,6 +1749,30 @@ async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected the final page") };
     assert_eq!((page.after, page.through), (3, Some(cut(5))));
     assert_eq!(page.certificate.unwrap().version, 5);
+    assert!(matches!(poll!(replies.next()), std::task::Poll::Ready(None)));
+}
+
+#[tokio::test]
+async fn a_bounded_feed_delivers_a_witness_invalidation_observed_at_its_limit_before_closing() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend { witness_invalidated_at: Some(5), ..FeedBackend::at(3) };
+    let open = proto::ChangesOpen { through: Some(5), ..feed_open(3) };
+    let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
+    let registration = proto::RegisterInterest {
+        interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Witnessed(Bytes::from_static(b"sealed"))) }),
+        authority_handle: Some(0),
+    };
+    commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(registration)) })).unwrap();
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, .. })));
+    assert!(poll!(replies.next()).is_pending());
+    backend.head.send_replace(8);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected the final page") };
+    assert_eq!((page.after, page.through), (3, Some(cut(5))));
+    let Outcome::WitnessInvalidated(invalidated) = next_outcome(&mut replies).await else {
+        panic!("the invalidation observed at the limit is delivered")
+    };
+    assert_eq!((invalidated.id, invalidated.observed), (1, Some(cut(5))));
     assert!(matches!(poll!(replies.next()), std::task::Poll::Ready(None)));
 }
 

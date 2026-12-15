@@ -601,9 +601,6 @@ pub fn change_feed<P: ChangeFeedPort>(
                             position = through;
                             after_event = page.through_event.clone();
                             yield reply(Reply::Page(page));
-                            if open.through == Some(through) && after_event.is_none() {
-                                break;
-                            }
                         }
                         for (id, expiry) in advances.stable {
                             interests.witness_observed(id, expiry);
@@ -627,6 +624,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                             if interests.unregister(id) {
                                 yield reply(Reply::WitnessInvalidated(invalidated));
                             }
+                        }
+                        // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
+                        if progressed && open.through == Some(through) && after_event.is_none() {
+                            break;
                         }
                     }
                     Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
