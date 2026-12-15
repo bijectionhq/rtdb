@@ -652,6 +652,19 @@ This section records how release is gated, the endgame in which every release sp
 - `AnswerRelease::relayed` mints from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window, and the unauthenticated `restrict` goes away.
 - `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
 
+### Open decision: per-stream release on a multiplexed connection
+
+`ConnectionEgress` keeps one cutoff for the whole connection, and that cutoff only moves earlier.
+A bounded answer (a Read page stream, a Native or Flight SQL query) can admit its release windows there, because it ends within one answer window.
+A long-lived stream cannot: a `Data.Changes` feed served under a capability would admit a window of at most the root freshness on its first page, and the whole connection, with every other stream on it, would stop at that window although later pages carry fresh ones.
+So `Data.Changes`, and with it the `ReleasedBody` stage, waits on how a release is enforced per stream:
+
+- A per-stream body that consumes each page's release and refuses to hand a frame to HTTP/2 after that page's window keeps every stream independent, but bytes already framed and queued in the connection's send buffers are no longer fenced per stream.
+- Bounding each stream's queued bytes with the HTTP/2 send window keeps that residue to a fixed size, which together with the per-stream body bounds what a stream can emit after its window.
+- Serving each long-lived feed on its own connection keeps the socket fence exact, at the cost of a connection per feed.
+
+The recommendation is the per-stream body with a bounded send window, keeping the connection cutoff for bounded answers only; it is not yet decided.
+
 ### Authorization checker
 
 The release-path checker (`verification/authz`) knows `AnswerRelease` as an authority type that carries the `release` effect.
@@ -664,7 +677,7 @@ The type is constructed only by its reviewed constructors, and only where `relea
 | Stage | Change | Status |
 | --- | --- | --- |
 | 1 | `AnswerRelease` with its permit, member page and configured mints; every page that `DeliveryGrant::deliver` or `ConnectionEgress::admit` hands off consumes one; the checker's authority types | landed |
-| 2 | `ReleasedBody`; `Data.Changes`, `SealedRead`, `SealedChanges` and `Place` ported; unadmitted answer writes refused | planned |
+| 2 | `ReleasedBody`; `Data.Changes`, `SealedRead`, `SealedChanges` and `Place` ported; unadmitted answer writes refused | planned; waits on the per-stream decision |
 | 3 | Relays mint from the authenticated peer; `restrict` removed | planned |
 
 ## Protected rows
