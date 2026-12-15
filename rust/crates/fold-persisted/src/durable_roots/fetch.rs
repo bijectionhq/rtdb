@@ -289,7 +289,7 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
-        super::super::root_object(db, logkeeper_contract::Lsn(0), super::super::BIRTH_PUBLISHER).unwrap()
+        super::super::birth_object_path(db).unwrap()
             .write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
         roots.read_objects(store);
         match roots.fetch_root_async(&parent(), &root_digest(&image.root)).await {

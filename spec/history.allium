@@ -24,7 +24,11 @@
 -- The root register holds the boundary root before its RootPublish, and keeps every root at a current tail boundary.
 -- A boundary cut that froze nothing publishes its root before the claim returns; a failure leaves it pending for the flush loop and the claim still serves.
 -- A roll in place publishes its boundary root at once, uploading what the cut froze, since an idle writer starts no flush and the next forced roll would supersede it.
--- Root objects are named by position and publishing writer epoch, so two publishers' roots at one position coexist, and a by-position lookup resolves by the digest its Checkpoint or RootPublish names.
+-- A writer root is immutable at roots/<through>/<writer epoch>/<digest of the encoded root and basis>.
+-- A catalog-only publication interrupted before its append and the same writer's boundary publication can share the inner root but carry different checkpoint evidence.
+-- At equal position and publisher the sealed fence takes precedence over the earlier committed checkpoint.
+-- A by-position lookup still matches the digest its Checkpoint or RootPublish names.
+-- Birth remains single-assignment before any writer exists.
 -- Retirement only reads registered roots: no flush, cover, park or drop path cuts, publishes or rolls to produce a basis, and no root publication reseals the head.
 -- A drop needs the basis only at the new floor's predecessor, not at each earlier segment boundary.
 -- Segment drops retire an oldest-first prefix of the tail, and the first segment that does not drop stops the pass.

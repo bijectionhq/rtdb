@@ -154,6 +154,8 @@ rule CollectUnreachableObjects {
     -- A log-tail claim protects its object until a durable root covers the claim's position.
     -- A covered claim remains recorded until collection verifies protected reachability or removes its object, so a failed pass can retry.
     -- Ordinary and final retirement share the exact object order, with sealed successors visited before recorded objects.
+    -- A catalog retirement records its page delta independently of the checkpoint objects certifying that catalog.
+    -- Collection releases a writer's root upload claim on publication evidence only when the stored object's position and catalog digest match a landed root.
     -- An object named in a publication's added set is excluded from removal and puncture by that same retirement record.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)

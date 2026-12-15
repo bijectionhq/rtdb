@@ -4187,7 +4187,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0).unwrap();
+    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0, b"fixture").unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0), None, unlanded.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
@@ -4231,7 +4231,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.plant(&record, bytes::Bytes::from_static(b"not a record")).await;
-        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1), 1).unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1), 1, b"fixture").unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 

@@ -562,7 +562,7 @@ impl FlushWriter<'_> {
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
-        let retires = self.database.flush_read().record_retirement(writer_epoch, &since, &catalog, previous, &root_publish).await?;
+        let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         Ok((root_publish, retires))
@@ -925,7 +925,7 @@ impl FlushWriter<'_> {
                 writer_epoch, meta.head().system_time, meta.readable_window(),
             ).await?;
         }
-        self.database.flush_read().record_retirement(writer_epoch, &since, &catalog, previous, &root_publish).await?;
+        self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
@@ -1066,14 +1066,15 @@ impl FlushRead<'_> {
     /// Records what the root `publish` names retires relative to `since`, the image of `previous`, the root it
     /// supersedes, and what it adds, before the `RootPublish` (IDEAL §5 GC step 1). Answers whether it retires anything.
     pub(super) async fn record_retirement(
-        &self, writer_epoch: AppendAuthority, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>,
+        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>,
         root_publish: &RootPublish,
     ) -> Result<bool> {
         let root = rtdb_fold_persisted::catalog::roots::root(self.database.options.database, root_publish);
         let names = self.database.options.lineage_keys.object_names();
         let changes = rtdb_fold_persisted::catalog::retirement::root_changes(since, catalog, previous, &root, names, self.database.store.as_ref()).await?;
-        let (retired, mut added) = (changes.retired, changes.added);
-        added.insert(rtdb_fold_persisted::durable_roots::root_key(self.database.options.database, Lsn(root_publish.through.0), writer_epoch.epoch.0)?);
+        let (retired, added) = (changes.retired, changes.added);
+        // The catalog delta is shared by all checkpoint objects certifying this publication.
+        // Collection resolves their claims from the stored objects once the publication lands.
         let retires = !retired.is_empty();
         let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;
         CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, &retirement).await?;
@@ -1095,7 +1096,7 @@ impl FlushRead<'_> {
         reporter.report(self.database.options.database, position, &set).await
     }
 
-    /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>`, exact at its cut's tip, the record its
+    /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>/<object digest>`, exact at its cut's tip, the record its
     /// `FlushCut` follows, with the newest masking position at or below it and the fork depth the fold carries, before
     /// the `RootPublish` is appended. The root object carries the checkpoint at `through` as its basis: one checkpoint
     /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other

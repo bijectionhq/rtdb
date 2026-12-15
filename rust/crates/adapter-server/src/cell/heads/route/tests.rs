@@ -1809,7 +1809,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let image = ColdImage::of_cold_head(&parked.value).unwrap();
     let stored = image.object().encode().unwrap();
-    root_object(db.0, image.through, hot.version.0).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
+    root_object(db.0, image.through, hot.version.0, &stored).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
     fixture.take();
 
     let route = fixture.heads.clone();

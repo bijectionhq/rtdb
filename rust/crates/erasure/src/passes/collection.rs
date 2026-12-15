@@ -861,14 +861,30 @@ impl Reclamation<'_> {
         }
         let landed = self.landed_roots(db, &records).await?;
         let claims = if keep_upload_tags { BTreeMap::new() } else { collection.claims(db).await? };
-        for (_, record) in records.iter().filter(|(_, record)| landed.contains(&(record.at, record.root))) {
-            for key in record.added_keys() {
-                if let Some(claims) = claims.get(&key) {
-                    let writer_claims: Vec<Claim> = claims.iter()
-                        .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch(_)))
-                        .cloned().collect();
-                    collection.release_claims(&writer_claims).await?;
-                }
+        let published = records.iter()
+            .filter(|(_, record)| landed.contains(&(record.at, record.root)))
+            .flat_map(|(_, record)| record.added_keys());
+        let mut certifications = Vec::new();
+        // A catalog delta can precede its checkpoint and can have several certifications after a roll.
+        // Match each claimed object by the publication it actually carries, never by position alone.
+        for key in claims.keys().filter(|key| durable_roots::root_key_position(db, key).is_some()) {
+            let bytes = match store.read_object(key, ObjectRead::Fresh).await {
+                Ok(bytes) => bytes,
+                Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::decode(&bytes)?.image()?.decode()?
+                && landed.contains(&(root.root_publish.through.0, root.root_publish.root))
+            {
+                certifications.push(key.clone());
+            }
+        }
+        for key in published.chain(certifications) {
+            if let Some(claims) = claims.get(&key) {
+                let writer_claims: Vec<Claim> = claims.iter()
+                    .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch(_)))
+                    .cloned().collect();
+                collection.release_claims(&writer_claims).await?;
             }
         }
         let mut collected = Collected::default();

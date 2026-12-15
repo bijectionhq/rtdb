@@ -1462,7 +1462,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
         "the successor's manifest records its DeclaredLoss birth, and the lost database's lists it as a child");
     assert_eq!(super::visible_docs(&woken).await, 2, "the successor inherits the newest durable root, not the parked one");
 
-    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(successor, Lsn(0), rtdb_fold_persisted::durable_roots::BIRTH_PUBLISHER).unwrap()).await;
+    cell.lose(rtdb_fold_persisted::durable_roots::birth_object_path(successor).unwrap().key()).await;
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
         "the loss link outlives the successor's birth root, which retires like any other");
 }
@@ -3327,6 +3327,37 @@ async fn a_forced_roll_over_an_unpublished_own_cut_supersedes_it_with_its_bounda
     assert!(writer.state().cut.is_none(), "the boundary cut published");
     assert!(!log.holds_key(s1.id));
     assert_eq!(super::visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
+async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let s1 = segment(&handle).await;
+    let head = first.state().head;
+    let writer_epoch = first.authority().unwrap();
+    first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+    log.lose_member(s1.id);
+    assert!(matches!(first.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    assert_eq!(first.authority().unwrap().epoch, writer_epoch.epoch);
+    assert_eq!(segment(&handle).await.genesis.predecessor_end(), head);
+    let images: Vec<_> = rtdb_fold_persisted::durable_roots::root_images(cell.store.as_ref(), DATABASE).await.unwrap()
+        .into_iter().filter(|(_, image)| image.through == head).collect();
+    assert_eq!(images.len(), 2);
+    assert_eq!(images[0].1.root, images[1].1.root);
+    assert_ne!(images[0].1.basis, images[1].1.basis);
+    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert!(matches!(checkpoint.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. }));
+    let named = rtdb_fold_persisted::durable_roots::RootNamed::Object(checkpoint.root);
+    let selected = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, head, named).await.unwrap();
+    assert_eq!(selected.basis.checkpoint(), Some(&checkpoint));
+    assert!(first.state().cut.is_none());
+    assert!(!log.holds_key(s1.id));
+    assert_eq!(super::visible_docs(&first).await, 1);
 }
 
 /// C1: a predecessor's head root object written ahead of a `RootPublish` that never landed sits at the boundary a
