@@ -988,10 +988,9 @@ mod tests {
         let error = log.encode_genesis(Lsn(2), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, bad_birth.code, "an imported genesis past its first position");
         assert_eq!(error.message, bad_birth.message);
-        // At position one above the cut it passes the genesis checks and reaches sealing, which this unprotected log refuses.
+        // At position one above the cut the birth is valid, and sealing requires an active writer.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code, rtdb_unit_store::errors::PLAIN_COMMITMENT);
-        assert_ne!(error.message, bad_birth.message);
+        assert_eq!(error.code, rtdb_log::errors::NO_WRITER);
         Ok(())
     }
 
