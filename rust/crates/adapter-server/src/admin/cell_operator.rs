@@ -125,7 +125,7 @@ impl CellOperatorService {
                     certificate: Some(recovery_certificate::encode(&opened.certificate)),
                     view: Some(recovery_certificate::encode_view(&opened.view)),
                 }),
-                sealed_certificate: bytes::Bytes::copy_from_slice(opened.database.sealed_certificate()),
+                sealed_certificate: bytes::Bytes::copy_from_slice(opened.database.certificate()),
                 certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
                 checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head())),
                 witnessed_now_micros: opened.database.witnessed_now().0,

@@ -123,9 +123,12 @@ Each copied unit retains its original sealed bytes.
 Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
 
 The checkpoint and fenced-segment manifests authenticate their own contents.
-The E2 coverage journal commits a Cell manifest after both regions read back the exact sealed v2 database certificates and their signed inventories.
-The first region in the signed pair fixes the sealed certificate bytes by create-only publication.
-A retry authenticates that durable winner against the same certificate body and copies its exact bytes to the partner before reporting coverage.
+Each region's copy of a recovery object is sealed under that region's own bucket generation: the certificate binds two regional generations per bucket, and the source re-seals the same plaintext for each region instead of copying one region's ciphertext, so destroying one region's generation erases that region's copy alone.
+The signed inventory therefore names each object's plaintext digest and length, which each region's read-back must open to under its own generation.
+The E2 coverage journal commits a Cell manifest after both regions' seals of the v2 database certificates and their inventoried objects read back and open to the exact signed bytes.
+The first region in the signed pair fixes the signed certificate by create-only publication under its own generation.
+A retry authenticates that durable winner against the same certificate body, seals its exact signed bytes under the partner region's generation and reads them back there before reporting coverage.
+The Cell manifest records the digest of the signed certificate, which both regional seals open to.
 A witness barrier selects the complete database census and a dependency-closed vector of cuts.
 The Cell manifest binds that barrier, the region pair and a common grant prefix with one certificate locator and digest per database.
 The manifest link and its successor chain reach a fresh key-home issuer mark.
@@ -160,9 +163,9 @@ Enrolled writers read the same authority before sending and before returning an 
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
 
 `ReadSurvivingRecoveryCertificate` opens the selected manifest and settled loss fence on the replacement Cell's operator listener.
-It checks the named database's sealed certificate and image through the partner-region reader and live key-home, then reopens the Cell witness.
+It opens the named database's certificate and image from the partner region's own seals through the partner-region reader and the partner generation from the live key-home, then reopens the Cell witness.
 It can return this checked observation after the source writer is fenced.
-The response carries the sealed certificate and checked heads for that request on the authenticated operator connection.
+The response carries the signed certificate and checked heads for that request on the authenticated operator connection.
 Import independently reopens its evidence and registers exposure.
 The operator read answers unavailable while E2 is disabled.
 
@@ -201,7 +204,7 @@ An in-Cell loss succession authenticates its own birth with the existing signed 
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
 `KeyHomeRecoveryKeys` (`rtdb-keys` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
-It opens only its own domain's buckets and only the regional generation of its own region, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.
+It opens only its own domain's buckets and only their two regional generations, never the escrow, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.
 A regional replacement inherits the source lineage, so `RecoveryKeys::source_lineage` also opens the source fork family's lineage key from the recovery-region key replica for the replacement to re-wrap under its own key home; `WitnessRecoveryAuthority::source_lineage` hands it out only behind a settled writer fence with a live reader grant and a live bucket.
 
 ### Recovery witness
@@ -272,7 +275,7 @@ Preparation and opening check the same prefix before the objects can be copied o
 Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.
 The checked image supplies the logical history version independently of the keeper position.
 A retirement at any checked revision requires coverage in the original certified basis.
-Each listed object has exact create-only readback in both registered regions, and the certificate is written last.
+Each listed object has create-only readback in both registered regions, each opening under its own region's generation to the inventoried plaintext, and the certificate is written last.
 The signer reopens eligibility after the covered object readbacks.
 After the partner reads back the certificate, the publisher reopens the live bucket against the destruction journal, fixed expiry and signed restorable floor before reporting the cut.
 The writer key must match a keeper-authenticated tenure containing the certified cut.

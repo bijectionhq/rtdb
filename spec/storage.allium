@@ -20,10 +20,12 @@
 -- The live family transition and its provider wiring arrive in a separate activation.
 -- Bucketed recovery remains unavailable until the qualified family-witness, restore and destruction gates open.
 -- A bucket has a fixed expiry from its class policy and covers one half-open witnessed time interval.
--- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated with a Record under the bucket key.
--- Regional shipments are registered before copying and are certified only after exact create-only readback in both regions.
--- The first region in the signed pair fixes the certificate bytes by create-only publication after both inventories settle.
--- A retry authenticates that certificate against the exact cut and publishes those same bytes in the partner region before reporting coverage.
+-- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated with a Record under the bucket key of the region that holds the copy.
+-- A bucket binds one regional generation per region; each region's copy is sealed under that region's own generation, never copied as another region's ciphertext, so destroying one region's generation erases that region's copy alone.
+-- The signed inventory names each object's plaintext digest and length, which every regional seal must open to.
+-- Regional shipments are registered before copying and are certified only after create-only readback in both regions opens, under that region's generation, to exactly the inventoried plaintext.
+-- The first region in the signed pair fixes the signed certificate by create-only publication under its own generation after both inventories settle.
+-- A retry authenticates that signed certificate against the exact cut, seals those same signed bytes under the partner region's generation and reads them back there before reporting coverage.
 -- After the partner readback, publication reports coverage only if the live bucket still admits that cut under its destruction journal, expiry and signed restorable floor.
 -- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
 -- The certificate's parent prefix contains the entire signed object inventory for that database cut.
@@ -217,8 +219,8 @@ entity PublicationReceipt {
 -- The source Cell's shipper reserves a witness barrier, captures every database at exactly its barrier cut and writer tenure, and publishes the Cell manifest only when every database shipped.
 -- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
--- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and every exact sealed database certificate digest.
--- The coverage journal commits the manifest link only after both regions return every sealed certificate and covered object byte-for-byte.
+-- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and the digest of every exact signed database certificate.
+-- The coverage journal commits the manifest link only after both regions' seals of every certificate and covered object open to the exact signed certificate and inventoried plaintext.
 -- The witness compares the whole database vector with the barrier before selecting it as the latest coverage.
 -- Verification checks the manifest link and all successors against a fresh independent key-home issuer mark.
 -- The same observation supplies the live bucket generations, restorable floors and time for the whole manifest.
@@ -226,7 +228,7 @@ entity PublicationReceipt {
 -- A declared regional loss may bind one dedicated, expiring reader to this exact prefix in the partner region.
 -- The reader can open only object names under that prefix and holds no list, write, or key-home authority.
 -- The partner holds a read-only witness port and a read-only partner material port for opening the certified family chain.
--- It reopens the exact live regional generation before decrypting each object.
+-- It reopens the exact live generation of its own region before decrypting each object, and opens only that region's seals.
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
 -- Exposure checks the reader and settled loss fence and records the replacement's exact custody before the image can be installed.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.

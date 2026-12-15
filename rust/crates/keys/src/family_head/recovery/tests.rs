@@ -54,12 +54,13 @@ fn window() -> Window {
     Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() }
 }
 
-fn object(locator: &str, first: u64, last: u64, sealed: &[u8]) -> Object {
-    Object {
-        locator: locator.to_owned(), first, last,
-        sha256: Sha256::digest(sealed).into(),
-        size: NonZeroU64::new(sealed.len() as u64).unwrap(),
-    }
+fn object(locator: &str, first: u64, last: u64, plain: &[u8]) -> Object {
+    Object::describe(locator.to_owned(), first, last, plain).unwrap()
+}
+
+/// Each region's bucket generation derives its own key in these fixtures.
+fn regional_key(region: &str) -> DataKey {
+    DataKey::new(if region == "east" { [7; 32] } else { [8; 32] })
 }
 
 #[test]
@@ -178,7 +179,7 @@ fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
 }
 
 #[tokio::test]
-async fn certificate_retry_uses_the_first_regions_exact_envelope() {
+async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_partner_generation() {
     use parking_lot::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -220,13 +221,19 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
         opening: Arc<Mutex<(Timestamp, u64)>>,
     }
 
+    impl Authority {
+        fn opening(&self, bucket: &Bucket, region: &str) -> EligibleBucket {
+            let (witnessed_now, signed_restorable_floor) = *self.opening.lock();
+            EligibleBucket {
+                bucket: bucket.clone(), window: window(), witnessed_now, signed_restorable_floor, key: regional_key(region),
+            }
+        }
+    }
+
     #[async_trait]
     impl RecoveryAuthority for Authority {
         async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket> {
-            let (witnessed_now, signed_restorable_floor) = *self.opening.lock();
-            Ok(EligibleBucket {
-                bucket: bucket.clone(), window: window(), witnessed_now, signed_restorable_floor, key: DataKey::new([7; 32]),
-            })
+            Ok(self.opening(bucket, "east"))
         }
 
         async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
@@ -236,8 +243,9 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
             })
         }
 
-        async fn open_regional_bucket(&self, bucket: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> {
-            self.eligible_bucket(bucket).await
+        async fn open_regional_bucket(&self, bucket: &Bucket, region: &RegionalKey) -> Result<EligibleBucket> {
+            assert!(bucket.regional_keys.contains(region));
+            Ok(self.opening(bucket, &region.region))
         }
         async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> {
             Ok(CommittedRecoveryState { issuer_marks: BTreeMap::new(), retired_effects: vec![] })
@@ -258,23 +266,23 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     let bucket = bucket();
     let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str()).unwrap(), founder: bucket.founder };
     let header = FamilyHeader::successor(family.clone(), None, [3; 32], [4; 32]).unwrap();
-    let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &DataKey::new([7; 32]), b"base").unwrap();
+    let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &regional_key("east"), b"base").unwrap();
     let body = CertificateBody {
         bucket, writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(18),
-        base: object(PUBLISHED_BASE, 7, 7, &sealed_base), base_marks: vec![], suffix: vec![], certified: header.identity(),
+        base: object(PUBLISHED_BASE, 7, 7, b"base"), base_marks: vec![], suffix: vec![], certified: header.identity(),
     };
     let candidate = |body: CertificateBody| {
         let certificate = Signed::sign(&body, &writer).unwrap();
-        let sealed = seal_object(
-            &active, &body.bucket, PUBLISHED_CERTIFICATE, &DataKey::new([7; 32]), certificate.as_bytes(),
-        ).unwrap();
-        CertifiedShipment { body, locator: PUBLISHED_CERTIFICATE.into(), sealed }
+        CertifiedShipment { body, locator: PUBLISHED_CERTIFICATE.into(), signed: certificate.as_bytes().to_vec() }
     };
 
     let first = candidate(body.clone());
     assert!(first.publish(&active, &custody, &authority).await.is_err());
-    let first_bytes = first.sealed;
-    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone())]));
+    let east = custody.stored.lock().get("east").cloned().unwrap();
+    assert_eq!(custody.stored.lock().len(), 1);
+    let open_in = |region: &str, sealed: &[u8]| open_bucket_record(&body.bucket, PUBLISHED_CERTIFICATE, &regional_key(region), sealed);
+    assert_eq!(open_in("east", &east).unwrap().as_slice(), first.signed.as_slice());
+    assert!(open_in("west", &east).is_err(), "the first region seals under its own generation only");
 
     custody.partner_available.store(true, Ordering::SeqCst);
     let different = candidate(CertificateBody { through_time: Timestamp(19), ..body.clone() });
@@ -282,12 +290,27 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     assert!(!custody.stored.lock().contains_key("west"));
 
     let retry = candidate(body.clone());
-    assert_ne!(retry.sealed, first_bytes);
     let settled = retry.publish(&active, &custody, &authority).await.unwrap();
-    assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first_bytes)));
-    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone()), ("west".to_owned(), first_bytes.clone())]));
+    assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first.signed)));
+    let west = custody.stored.lock().get("west").cloned().unwrap();
+    assert_eq!(custody.stored.lock().get("east"), Some(&east), "the first region's durable winner is never replaced");
+    assert_ne!(west, east, "the partner holds its own seal, not a byte copy");
+    assert_eq!(open_in("west", &west).unwrap().as_slice(), first.signed.as_slice());
+    assert!(open_in("east", &west).is_err());
 
-    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, first_bytes, sealed_base).await;
+    let source_sealed_partner = Custody {
+        partner_available: AtomicBool::new(true),
+        stored: Mutex::new(BTreeMap::from([(
+            "west".to_owned(),
+            seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, &regional_key("east"), &first.signed).unwrap(),
+        )])),
+        opening: Arc::new(Mutex::new((Timestamp(25), 2))),
+        after_partner_read: None,
+    };
+    assert!(candidate(body.clone()).publish(&active, &source_sealed_partner, &authority).await.is_err(),
+        "a partner copy sealed under the source region's generation never counts as the partner's");
+
+    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, east, first.signed, sealed_base).await;
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
@@ -309,7 +332,7 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
 
 async fn check_read_of_shipped_certificate(
     active: &RecoveryActivation, authority: &dyn RecoveryAuthority, family: FamilyAddress, header: FamilyHeader,
-    cut: cell::DatabaseCut, sealed: Vec<u8>, sealed_base: Vec<u8>,
+    cut: cell::DatabaseCut, sealed: Vec<u8>, signed: Vec<u8>, sealed_base: Vec<u8>,
 ) {
     use parking_lot::Mutex;
     use std::{collections::VecDeque, sync::atomic::{AtomicUsize, Ordering}};
@@ -398,7 +421,7 @@ async fn check_read_of_shipped_certificate(
         CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
     assert_eq!(checked.cut(), image.0);
     assert_eq!(checked.covered_log_position(), Lsn(7));
-    assert_eq!(checked.sealed_certificate(), sealed.as_slice());
+    assert_eq!(checked.certificate(), signed.as_slice());
     assert_eq!(checked.checked_head(), regional.header.identity());
     assert_eq!(checked.bucket_end(), Timestamp(20));
     assert_eq!(regional.reads_with_quorum.load(Ordering::SeqCst), 0);
@@ -493,8 +516,11 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let seal = |signed: &[u8]| seal_object(&active, &bucket, CERTIFICATE_LOCATOR, &live.key, signed).unwrap();
     let signed = Signed::sign(&body, &writer).unwrap();
     let sealed = seal(signed.as_bytes());
-    let open = |tenure: &Tenure, sealed: &[u8]| open_certificate(&active, &bucket, &live, tenure, CERTIFICATE_LOCATOR, sealed);
+    let open = |tenure: &Tenure, sealed: &[u8]| {
+        open_certificate(&active, &bucket, &live, tenure, CERTIFICATE_LOCATOR, sealed).map(|(body, _)| body)
+    };
     assert_eq!(open(&tenure, &sealed).unwrap(), body);
+    assert_eq!(open_certificate(&active, &bucket, &live, &tenure, CERTIFICATE_LOCATOR, &sealed).unwrap().1, signed.as_bytes());
 
     tenure.end = body.through;
     assert!(open(&tenure, &sealed).is_err());
@@ -559,8 +585,16 @@ fn recovery_object_copies_are_bound_to_the_exact_bucket_and_locator() {
     let key = DataKey::new([7; 32]);
     let bucket = bucket();
     let sealed = seal_object(&active, &bucket, "base", &key, b"base image").unwrap();
-    let object = object("base", 2, 2, &sealed);
+    let object = object("base", 2, 2, b"base image");
     assert_eq!(&**open_object(&active, &bucket, &object, &key, &sealed).unwrap(), b"base image");
+    let resealed = seal_object(&active, &bucket, "base", &key, b"base image").unwrap();
+    assert_ne!(resealed, sealed);
+    assert_eq!(&**open_object(&active, &bucket, &object, &key, &resealed).unwrap(), b"base image",
+        "the inventory names the plaintext, so every seal of it opens");
+    let other_plain = seal_object(&active, &bucket, "base", &key, b"base imagf").unwrap();
+    assert!(open_object(&active, &bucket, &object, &key, &other_plain).is_err());
+    assert!(open_object(&active, &bucket, &object, &DataKey::new([8; 32]), &sealed).is_err(),
+        "another region's generation does not open this region's seal");
 
     let mut other_bucket = bucket.clone();
     other_bucket.regional_keys[0].generation.number += 10;

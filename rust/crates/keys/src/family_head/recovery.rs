@@ -154,11 +154,16 @@ pub fn verify_issuer_interval(base: IssuerMark, target: IssuerMark, interval: &[
     Ok(())
 }
 
+/// One inventoried recovery object.
+/// Each region holds its own seal of the object under that region's bucket generation, so the inventory names the
+/// plaintext every regional seal opens to, never one region's ciphertext.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Object {
     pub locator: String,
+    /// SHA-256 of the plaintext object.
     pub sha256: [u8; 32],
+    /// Length of the plaintext object.
     pub size: NonZeroU64,
     /// Inclusive position range. A base image covers its one applied position.
     pub first: u64,
@@ -166,12 +171,20 @@ pub struct Object {
 }
 
 impl Object {
-    pub fn verify(&self, sealed: &[u8]) -> Result<()> {
-        let digest: [u8; 32] = Sha256::digest(sealed).into();
-        if u64::try_from(sealed.len()).ok() != Some(self.size.get()) || digest != self.sha256 {
+    /// Check opened plaintext against the signed inventory.
+    pub fn verify(&self, plain: &[u8]) -> Result<()> {
+        let digest: [u8; 32] = Sha256::digest(plain).into();
+        if u64::try_from(plain.len()).ok() != Some(self.size.get()) || digest != self.sha256 {
             return Err(fault("Recovery object does not match the signed inventory"));
         }
         Ok(())
+    }
+
+    /// The inventory entry for `plain` at `locator` over the inclusive position range.
+    pub fn describe(locator: String, first: u64, last: u64, plain: &[u8]) -> Result<Self> {
+        let size = u64::try_from(plain.len()).ok().and_then(NonZeroU64::new)
+            .ok_or_else(|| fault("A recovery object is empty"))?;
+        Ok(Self { locator, sha256: Sha256::digest(plain).into(), size, first, last })
     }
 }
 
@@ -259,94 +272,108 @@ impl Tenure {
     }
 }
 
-/// The immutable sealed bytes for this certificate creation attempt.
+/// The signed certificate of this creation attempt, not yet sealed into either region.
 pub struct CertifiedShipment {
     body: CertificateBody,
     locator: String,
-    sealed: Vec<u8>,
+    signed: Vec<u8>,
 }
 
 impl CertifiedShipment {
     /// Publish the certificate after all covered objects read back from both regions.
+    ///
+    /// The first region of the signed pair fixes the signed certificate by create-only publication under its own
+    /// bucket generation. A retry authenticates that durable winner, seals its exact signed bytes under the partner
+    /// region's generation and reads them back there. The Cell manifest records the digest of the signed certificate,
+    /// which both regional seals open to.
     pub async fn publish(
         &self, active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
     ) -> Result<cell::ShippedDatabaseCut> {
         let bucket = &self.body.bucket;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;
+        let through = self.body.through;
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
         let [first, partner] = &bucket.regional_keys;
-        let put = custody.create(bucket, &first.region, &self.locator, &self.sealed).await;
-        let sealed = match custody.read_sealed(bucket, &first.region, &self.locator).await {
-            Ok(sealed) => sealed,
+        let live = authority.open_regional_bucket(bucket, first).await?;
+        live.check_cut(bucket, through)?;
+        let sealed = seal_object(active, bucket, &self.locator, &live.key, &self.signed)?;
+        drop(live);
+        let put = custody.create(bucket, &first.region, &self.locator, &sealed).await;
+        let stored = match custody.read_sealed(bucket, &first.region, &self.locator).await {
+            Ok(stored) => stored,
             Err(error) => { put?; return Err(error); }
         };
         let tenure = authority.tenure(bucket, self.body.writer_epoch).await?;
-        let live = authority.eligible_bucket(bucket).await?;
-        live.check_cut(bucket, self.body.through)?;
-        if open_certificate(active, bucket, &live, &tenure, &self.locator, &sealed)? != self.body {
+        let live = authority.open_regional_bucket(bucket, first).await?;
+        live.check_cut(bucket, through)?;
+        let (winner, signed) = open_certificate(active, bucket, &live, &tenure, &self.locator, &stored)?;
+        drop(live);
+        if winner != self.body {
             return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
-        drop(live);
-        ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;
+        ship_regional(active, custody, authority, bucket, partner, through, &self.locator, &signed).await?;
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
         Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
             bucket: self.body.bucket.clone(),
             writer_epoch: self.body.writer_epoch,
-            covered_position: self.body.through,
+            covered_position: through,
             covered_time: self.body.through_time,
             certificate_locator: self.locator.clone(),
-            certificate_digest: Sha256::digest(&sealed).into(),
+            certificate_digest: Sha256::digest(&signed).into(),
         }))
     }
 }
 
+/// Check the plaintext capture against its certificate body and the committed family chain, then seal every inventoried
+/// object into each region under that region's own bucket generation and read it back there, and sign the certificate.
+/// A region's copy counts only once it opens under that region's generation to exactly the inventoried plaintext.
 pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
     writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
-    sealed_objects: &BTreeMap<String, Vec<u8>>, builder: &B,
+    objects: &BTreeMap<String, Zeroizing<Vec<u8>>>, builder: &B,
 ) -> Result<CertifiedShipment> {
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
+    drop(live);
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
     let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
         .recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
     }
-    if sealed_objects.contains_key(locator) || sealed_objects.len() != body.suffix.len() + 1 {
+    if objects.contains_key(locator) || objects.len() != body.suffix.len() + 1 {
         return Err(fault("Recovery shipment has an invalid certificate locator or object count"));
     }
     let inventory = std::iter::once(&body.base).chain(&body.suffix).map(|object| {
-        let sealed = sealed_objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
-        Ok((object, sealed.as_slice()))
+        let plain = objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
+        object.verify(plain)?;
+        Ok((object, plain.as_slice()))
     }).collect::<Result<Vec<_>>>()?;
-    let opened = inventory.iter().map(|(object, sealed)| {
-        open_object(active, &body.bucket, object, &live.key, sealed)
-    }).collect::<Result<Vec<_>>>()?;
-    drop(live);
+    let opened = inventory.iter().map(|(_, plain)| Zeroizing::new(plain.to_vec())).collect();
     drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);
 
     authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, body.through)?;
     custody.register_shipment(&body, locator).await?;
-    for (object, sealed) in inventory {
-        for region in &body.bucket.regional_keys {
-            ship_exact(custody, &body.bucket, &region.region, &object.locator, sealed).await?;
+    for region in &body.bucket.regional_keys {
+        for (object, plain) in &inventory {
+            ship_regional(active, custody, authority, &body.bucket, region, body.through, &object.locator, plain).await?;
         }
     }
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
+    drop(live);
     let certificate = Signed::sign(&body, writer)?;
-    let sealed = seal_object(active, &body.bucket, locator, &live.key, certificate.as_bytes())?;
-    Ok(CertifiedShipment { body, locator: locator.to_owned(), sealed })
+    Ok(CertifiedShipment { body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
 }
 
-/// Read-only certificate access requires the live journal and its exact bucket key.
+/// Read-only certificate access requires the live journal and the exact bucket key of the region that sealed it.
+/// Returns the authenticated body and the exact signed certificate bytes the Cell manifest's digest names.
 fn open_certificate(
     _active: &RecoveryActivation, expected: &Bucket, live: &EligibleBucket, tenure: &Tenure,
     locator: &str, sealed: &[u8],
-) -> Result<CertificateBody> {
+) -> Result<(CertificateBody, Vec<u8>)> {
     let opened = open_bucket_record(expected, locator, &live.key, sealed)?;
     let body = Signed::<CertificateBody>::from_bytes(&opened)
         .and_then(|signed| signed.verify(&tenure.signer))
@@ -355,7 +382,7 @@ fn open_certificate(
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
     body.check(live.window, locator)?;
-    Ok(body)
+    Ok((body, opened.to_vec()))
 }
 
 #[async_trait]
@@ -375,13 +402,25 @@ pub trait RecoveryRead: Send + Sync {
     async fn get(&self, locator: &str) -> Result<Vec<u8>>;
 }
 
-async fn ship_exact(
-    custody: &dyn RecoveryCustody, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8],
+/// Seal `plain` under `regional`'s own bucket generation, create it in that region and read it back.
+/// The copy counts only once the stored bytes open under that same generation to exactly `plain`, so a create that
+/// met an earlier attempt's seal of the same plaintext counts as that attempt's copy, and any other bytes refuse.
+#[allow(clippy::too_many_arguments)]
+async fn ship_regional(
+    active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, bucket: &Bucket,
+    regional: &RegionalKey, through: u64, locator: &str, plain: &[u8],
 ) -> Result<()> {
-    let put = custody.create(bucket, region, locator, sealed).await;
-    if custody.read_sealed(bucket, region, locator).await? != sealed {
+    let live = authority.open_regional_bucket(bucket, regional).await?;
+    live.check_cut(bucket, through)?;
+    let sealed = seal_object(active, bucket, locator, &live.key, plain)?;
+    let put = custody.create(bucket, &regional.region, locator, &sealed).await;
+    let stored = match custody.read_sealed(bucket, &regional.region, locator).await {
+        Ok(stored) => stored,
+        Err(error) => { put?; return Err(error); }
+    };
+    if !open_bucket_record(bucket, locator, &live.key, &stored).is_ok_and(|opened| opened.as_slice() == plain) {
         put?;
-        return Err(fault("Regional recovery readback disagrees with the exact shipment bytes"));
+        return Err(fault("Regional recovery readback does not open to the exact shipped plaintext"));
     }
     Ok(())
 }
@@ -685,7 +724,8 @@ pub struct VerifiedCertificateRead {
 }
 
 impl VerifiedCertificateRead {
-    pub fn sealed_certificate(&self) -> &[u8] { &self.opening.sealed }
+    /// The signed database certificate whose digest the Cell manifest records, as the read region's seal opened it.
+    pub fn certificate(&self) -> &[u8] { &self.opening.certificate }
     pub fn certified_head(&self) -> HeadIdentity { self.opening.certified }
     pub fn checked_head(&self) -> HeadIdentity { self.opening.observed }
     pub fn cut(&self) -> TimedCut { self.cut }
@@ -828,7 +868,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
 }
 
 struct CertificateReadOpening {
-    sealed: Vec<u8>,
+    certificate: Vec<u8>,
     bucket: Bucket,
     writer_epoch: NonZeroU64,
     covered: Lsn,
@@ -849,11 +889,11 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let sealed = reader.get(&cut.certificate_locator).await?;
     let current = authority.open_regional_bucket(bucket, regional).await?;
     current.check_cut(bucket, through)?;
-    if <[u8; 32]>::from(Sha256::digest(&sealed)) != cut.certificate_digest {
+    let (body, certificate) = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
+    drop(current);
+    if <[u8; 32]>::from(Sha256::digest(&certificate)) != cut.certificate_digest {
         return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
     }
-    let body = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
-    drop(current);
     if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
         return Err(fault("Database cut disagrees with the Cell recovery manifest"));
     }
@@ -871,7 +911,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
     let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
     Ok((image, CertificateReadOpening {
-        sealed, bucket: body.bucket, writer_epoch: body.writer_epoch,
+        certificate, bucket: body.bucket, writer_epoch: body.writer_epoch,
         covered: Lsn(body.through), certified: body.certified, observed,
     }))
 }
@@ -936,11 +976,14 @@ pub fn seal_object(
         .into_bytes().to_vec())
 }
 
+/// Open one region's seal of an inventoried object under that region's generation key and check the plaintext against
+/// the signed inventory.
 pub fn open_object(
     _active: &RecoveryActivation, bucket: &Bucket, object: &Object, key: &DataKey, sealed: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>> {
-    object.verify(sealed)?;
-    open_bucket_record(bucket, &object.locator, key, sealed)
+    let plain = open_bucket_record(bucket, &object.locator, key, sealed)?;
+    object.verify(&plain)?;
+    Ok(plain)
 }
 
 fn open_bucket_record(bucket: &Bucket, locator: &str, key: &DataKey, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {

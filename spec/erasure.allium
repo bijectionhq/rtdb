@@ -887,7 +887,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
 -- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
 -- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
--- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the digest of the sealed certificate.
+-- A verified certificate projection has a current pool COSE seal binding the route and challenge, both family heads, witnessed time, bucket identity and generations, the logical and physical cuts, and the signed certificate whose digest the Cell manifest records.
 -- The evidence read checks the exact committed regional copy using the same image and closure checks as restore.
 -- It discards the reconstructed image, reopens the bucket and signed floor, and confirms that the witness still selects the checked family head before returning evidence.
 -- The evidence reader also reopens the newest eligible publication for that database and writer epoch after validating the regional copy.

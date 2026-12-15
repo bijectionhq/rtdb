@@ -26,11 +26,11 @@ pub struct DatabaseCut {
     pub covered_position: u64,
     pub covered_time: Timestamp,
     pub certificate_locator: String,
-    /// Digest of the exact sealed database certificate read back in both regions.
+    /// Digest of the exact signed database certificate, which each region's seal read back there opens to.
     pub certificate_digest: [u8; 32],
 }
 
-/// A certificate and its dependencies returned byte-for-byte from both regions.
+/// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
 pub struct ShippedDatabaseCut(pub(super) DatabaseCut);
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]

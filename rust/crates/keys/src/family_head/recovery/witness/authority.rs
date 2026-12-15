@@ -32,7 +32,9 @@ use crate::{
 /// witness admitted the live bucket.
 #[async_trait]
 pub trait RecoveryKeys: Send + Sync {
-    /// The bucket key derived from one regional generation.
+    /// The bucket key derived from one of the bucket's two regional generations, never its escrow.
+    /// Every generation is mirrored to both key buckets, so the source seals each region's copy under that region's
+    /// generation, and destroying one regional generation erases that region's copy alone.
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey>;
 
     /// The source fork family's lineage key (the family `bucket.founder` founded), read from this region's key replica
@@ -45,6 +47,8 @@ const BUCKET_KEY: &[u8] = b"rtdb.recovery-bucket-key/v1";
 
 /// The production [`RecoveryKeys`]: the domain's generation service and lineage keys as opened in one region, whose
 /// primary medium is that region's key bucket under the domain key's regional replica.
+/// It opens either regional generation of its own domain's buckets from that medium: the source Cell seals the partner
+/// region's copy under the partner's generation, and the partner opens its own.
 pub struct KeyHomeRecoveryKeys {
     region: String,
     generations: Arc<BucketKeyService>,
@@ -71,7 +75,7 @@ impl KeyHomeRecoveryKeys {
 impl RecoveryKeys for KeyHomeRecoveryKeys {
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
         self.require_domain(bucket)?;
-        if !bucket.regional_keys.iter().any(|key| key.region == self.region && key.generation == generation) {
+        if !bucket.regional_keys.iter().any(|key| key.generation == generation) {
             return Err(invalid_bucket());
         }
         let name = KeyName { space: SpaceId::catalog(DatabaseId(generation.database.into_bytes())), generation: generation.number };

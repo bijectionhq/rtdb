@@ -321,7 +321,7 @@ async fn recovery_keys(region: &str) -> (KeyHomeRecoveryKeys, Arc<crate::BucketK
 }
 
 #[tokio::test]
-async fn recovery_keys_derive_one_bucket_key_per_regional_generation_and_open_only_their_own() {
+async fn recovery_keys_derive_one_bucket_key_per_regional_generation_and_never_the_escrow() {
     use crate::{KeyService, names::KeyName};
     let (keys, generations, _) = recovery_keys(RECOVERY).await;
     let certified = bucket(1);
@@ -335,8 +335,12 @@ async fn recovery_keys_derive_one_bucket_key_per_regional_generation_and_open_on
     let first = keys.open(&certified, regional).await.unwrap();
     assert_eq!(*keys.open(&certified, regional).await.unwrap(), *first);
 
-    assert!(keys.open(&certified, certified.regional_keys[0].generation).await.unwrap_err().code == crate::errors::KEY_HOME_FAULT,
-        "the other region's generation is not opened here");
+    let other = certified.regional_keys[0].generation;
+    generations.create(KeyName { generation: other.number, ..name }).await.unwrap();
+    assert_ne!(*keys.open(&certified, other).await.unwrap(), *first, "each region's copy has its own generation key");
+    generations.create(KeyName { generation: certified.escrow.number, ..name }).await.unwrap();
+    assert!(keys.open(&certified, certified.escrow).await.unwrap_err().code == crate::errors::KEY_HOME_FAULT,
+        "the escrow generation never opens as a regional bucket key");
     let longer = Bucket { expires_at: Timestamp(2_100), ..certified.clone() };
     assert_ne!(*keys.open(&longer, regional).await.unwrap(), *first, "the key binds the exact bucket");
     let foreign = Bucket { domain: "other".into(), ..certified };

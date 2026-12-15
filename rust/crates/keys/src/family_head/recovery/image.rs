@@ -1,7 +1,9 @@
 //! The certified per-database recovery image: the one format of every object a database certificate inventories.
 //!
-//! A database certificate inventories one base object and a contiguous suffix of log objects, all under the bucket's
-//! outer AEAD and all under one attempt scope of the Cell's recovery prefix.
+//! A database certificate inventories one base object and a contiguous suffix of log objects by their plaintext digests,
+//! all under one attempt scope of the Cell's recovery prefix.
+//! Each region holds its own seal of every object under the bucket's outer AEAD with that region's bucket generation,
+//! so destroying one region's generation erases that region's copy alone.
 //! The base holds the database's plaintext catalog closure at one applied keeper position, with the logical cut, the
 //! issuer marks and the retirement effects that closure already reflects.
 //! Each suffix object holds the committed batches of a contiguous keeper position range above the base.
@@ -32,7 +34,7 @@ use super::{
     Bucket, CertificateBody, CertifiedShipment, HeadIdentity, IssuerMark, Object, RecoveryActivation, RecoveryAuthority,
     RecoveryCustody, RecoveryImage, RecoveryImageBuilder, cell::DatabaseCut,
     cose::{array, decode_mark, fixed, list, uuid},
-    fault, prepare_shipment, seal_object,
+    fault, prepare_shipment,
 };
 use crate::family_head::FamilyHead;
 
@@ -394,7 +396,7 @@ pub struct AppliedClosure {
 #[derive(Debug)]
 pub struct CertifiedImage {
     base: ImageBase,
-    /// The digest the signed inventory records for the base object.
+    /// The plaintext digest the signed inventory records for the base object, the same for either region's seal.
     base_digest: [u8; 32],
     /// The founder of the source's fork family, as the certified bucket names it.
     lineage: Uuid,
@@ -562,8 +564,10 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
     }
 }
 
-/// Object names of one shipment attempt. Every attempt has its own scope, so a fresh seal never meets the immutable
-/// bytes of an earlier attempt, and the Cell manifest's distinct-scope rule holds per database.
+/// Object names of one shipment attempt, the same in both regions: each region holds its own seal of the same
+/// plaintext under these names.
+/// Every attempt has its own scope, so a fresh seal never meets the immutable bytes of an earlier attempt, and the Cell
+/// manifest's distinct-scope rule holds per database.
 pub struct ImageLayout {
     scope: String,
 }
@@ -609,8 +613,10 @@ impl ImageCapture {
     }
 }
 
-/// Seal one capture under the live bucket key, then prepare its signed certificate through [`prepare_shipment`].
+/// Encode one capture and inventory its plaintext objects, then prepare its signed certificate through
+/// [`prepare_shipment`], which seals each object into each region under that region's own bucket generation.
 /// The returned shipment publishes the certificate only after every object reads back from both regions.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_image_shipment(
     active: &RecoveryActivation, family: &FamilyHead, capture: ImageCapture, prefix: &str, attempt: Uuid,
     writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
@@ -618,31 +624,20 @@ pub async fn prepare_image_shipment(
     let (through, through_time) = capture.through();
     let ImageCapture { bucket, writer_epoch, certified, base, suffix } = capture;
     let layout = ImageLayout::new(prefix, bucket.database, through, attempt)?;
-    let live = authority.eligible_bucket(&bucket).await?;
-    live.check_cut(&bucket, through)?;
-    let mut sealed_objects = BTreeMap::new();
-    let mut seal = |locator: String, first: u64, last: u64, plain: &[u8]| -> Result<Object> {
-        let sealed = seal_object(active, &bucket, &locator, &live.key, plain)?;
-        let object = Object {
-            locator: locator.clone(),
-            sha256: Sha256::digest(&sealed).into(),
-            size: NonZeroU64::new(sealed.len() as u64).ok_or_else(|| fault("A sealed recovery object is empty"))?,
-            first,
-            last,
-        };
-        sealed_objects.insert(locator, sealed);
+    let mut objects = BTreeMap::new();
+    let mut inventory = |locator: String, first: u64, last: u64, plain: Zeroizing<Vec<u8>>| -> Result<Object> {
+        let object = Object::describe(locator.clone(), first, last, &plain)?;
+        objects.insert(locator, plain);
         Ok(object)
     };
-    let base_object = seal(layout.base(), base.position, base.position, base.encode()?.as_slice())?;
+    let base_object = inventory(layout.base(), base.position, base.position, base.encode()?)?;
     let mut suffix_objects = Vec::with_capacity(suffix.len());
     for extent in &suffix {
         let (Some(first), Some(last)) = (extent.first(), extent.last()) else {
             return Err(fault("Recovery image suffix needs at least one batch"));
         };
-        suffix_objects.push(seal(layout.suffix(first), first, last, extent.encode()?.as_slice())?);
+        suffix_objects.push(inventory(layout.suffix(first), first, last, extent.encode()?)?);
     }
-    drop(seal);
-    drop(live);
     let body = CertificateBody {
         bucket,
         writer_epoch,
@@ -654,7 +649,7 @@ pub async fn prepare_image_shipment(
         certified,
     };
     prepare_shipment(
-        active, family, body, writer, custody, authority, &layout.certificate(), &sealed_objects, &CertifiedImageBuilder,
+        active, family, body, writer, custody, authority, &layout.certificate(), &objects, &CertifiedImageBuilder,
     )
     .await
 }
