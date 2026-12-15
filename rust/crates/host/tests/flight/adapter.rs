@@ -2922,7 +2922,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         });
         let status = client.client.publish(publish).await.unwrap_err();
         let refusal = decode_status_refusal(&status).unwrap();
-        assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "publication-erase"));
+        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "publication-erase"));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         assert_eq!(publication_count(&running.server, Some(commit_version)).await, 3);
         assert_eq!(publication_count(&running.server, None).await, 3);
