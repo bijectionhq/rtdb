@@ -190,30 +190,20 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
 //   write (the version does not move), no rebind (the database id's route and name entries are unchanged).
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Create, write, fresh read.
-// Setup: one cell, one node.
-// Actions and assertions:
-// 1. `cell.create("orders", &node)` -> database id D. Head: `Cold { through: 0, basis: Empty, chain: EMPTY_CHAIN }`, v=1.
-//    No K_S exists yet under `keys/e2e/db/<D>/seg/`: a parked database has no segment.
-// 2. `node.put(D, [(1,"one"),(2,"two")])`. The first session wakes D: head `Hot { segment: S1, writer: node }`, v=2.
-//    `keys/e2e/db/<D>/seg/<S1>` exists and was written before the v=2 CAS (the CAS waits for it). The genesis of S1 names
-//    the `Cold` head's root as its predecessor (a `Checkpoint`, here the birth root at `through` 0).
-// 3. The keepers hold only sealed records for S1: no stored payload equals the plaintext rows.
-// 4. A fresh session reads `{1:"one", 2:"two"}`. The fresh read answers only from a quorum response received after it
-//    was invoked, all unfenced, with `commit >= target`.
-// Must NOT happen: a second CAS between steps 2 and 4 (v stays 2); a K_S for any segment other than S1.
+// The create publishes the first writer with its birth proof. An acknowledged write
+// is visible to a fresh session without installing another writer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
-    assert!(matches!(head(&node, db).await, Head::Cold(..)), "a database is born parked");
+    let (birth, birth_epoch) = node.head_version(db).await.unwrap();
+    assert!(matches!(birth, Head::Hot { .. }), "create publishes its first writer");
 
     node.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
-    assert!(matches!(head(&node, db).await, Head::Hot { .. }), "the first session woke it");
-
     let reader = node.session(db).await.unwrap();
     assert_eq!(reader.docs(None).await.unwrap(), docs(&[(1, "one"), (2, "two")]));
+    assert_eq!(node.head_version(db).await.unwrap().1, birth_epoch);
     node.kill().await;
 }
 
