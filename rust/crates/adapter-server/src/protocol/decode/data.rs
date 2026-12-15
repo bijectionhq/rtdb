@@ -836,12 +836,28 @@ mod tests {
     }
 
     fn assert_retired_field_is_refused<M: Name + Default>(tags: &[u32]) {
-        let frame = nested_fields(tags, &[]);
+        assert_retired_frame_is_refused::<M>(nested_fields(tags, &[]));
+    }
+
+    fn assert_retired_frame_is_refused<M: Name + Default>(frame: Bytes) {
         assert!(M::decode(frame.clone()).is_ok());
         let status = decode_checked_request::<M>(frame).err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    #[test]
+    fn retired_operator_selectors_are_refused_before_prost() {
+        use rtdb_adapter_api::operator::v1 as operator;
+
+        assert_retired_frame_is_refused::<proto::SwapFenceLineageRequest>(Bytes::from_static(&[0x20, 1]));
+        assert_retired_frame_is_refused::<proto::SwapFenceLineageRequest>(nested_fields(&[5], &[7; 32]));
+        let pool = nested_fields(&[1], b"pool-a");
+        assert_retired_frame_is_refused::<operator::ReadGrantRootsRequest>(pool.clone());
+        assert_retired_frame_is_refused::<operator::RegisterGrantRootRequest>(pool.clone());
+        assert_retired_frame_is_refused::<operator::RemoveGrantRootRequest>(pool.clone());
+        assert_retired_frame_is_refused::<operator::WidenGrantRootRequest>(pool);
     }
 
     #[test]

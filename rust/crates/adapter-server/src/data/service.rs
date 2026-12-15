@@ -1631,7 +1631,7 @@ impl DataService {
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
-            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
+            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default()),
             data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
             data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             data_paths::SEALED_READ => {

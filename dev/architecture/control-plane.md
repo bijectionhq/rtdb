@@ -781,6 +781,7 @@ The local readiness receipt uses format 3 and publishes the operator endpoint se
 Each named operator authenticates on the operator listener and each RPC requires a live, unrevoked permit for its target, effect and request digest.
 The operator JSON command runs through `Operator.Admin` and retains its possession-backed creator and explicit tenant audience.
 Client lifecycle calls retain their own configured account or tenant capability checks.
+The client swap decoder rejects the retired `force` and `namespace` fields before decoding can reduce a forced request to an ordinary swap.
 
 For `Move`, `Drain` and `FinishBlock`, the target is a pool and a canonical node UUID.
 Control selects the live registration, verifies the dialed peer and rechecks the permit before sending the work.

@@ -47,6 +47,8 @@ For HTTP/2, supply a client certificate issued under `process.ingress.clientCaPe
 == Operator commands
 
 Pass Control's operator address as `--control` for `admin`, `grant-root`, `move` and `drain`.
+Grant roots apply to the entire cell.
+The `grant-root` commands reject a pool argument and refuse replies that carry the retired pool field.
 Supply the cell CA with `--trust` and a named operator certificate and PKCS#8 key with `--certificate` and `--private-key`.
 On AWS, assume `rtdb.<cell>.operator.<name>` and use `--identity-url` and `--identity-ca` to obtain the certificate for this invocation.
 For `move` and `drain`, identify the serving member by pool and node UUID.

@@ -1,7 +1,8 @@
 //! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s installation administration
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
-//! The services are tonic gRPC on one HTTP/2 connection per pool, routed by path.
+//! Pool services share an HTTP/2 connection per pool.
+//! [`OperatorClient`] uses a separate mutual TLS connection to Control for `rtdb.operator.v1`.
 //! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
 //! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
 //! or an in-process service in tests).
@@ -396,7 +397,7 @@ where
 
 client!(
     /// The operator plane client, authenticated by Control.
-    OperatorClient, ProstCodec, ProstCodec::new
+    OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
 impl<T> OperatorClient<T>

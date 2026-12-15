@@ -104,6 +104,30 @@
       "require": {
         "a block flush checks the grant before lookup and the current attachment before use": "(?s)principal\\.authorize_control\\(name\\).*?crate::handle::bound\\(self\\.seats\\.registers\\(\\), self\\.seats\\.pool\\(\\), name\\).*?catalog_name\\(id\\).*?database\\(&catalog\\).*?principal\\.revalidate\\(node\\.now\\(\\)\\)\\.await\\?;\\s*principal\\.authorize_control\\(name\\).*?check_attachment\\(&principal, &database, node, .*?database\\.serving\\(\\)\\.placed\\(\\)\\.health\\(\\)\\.finish_block\\(\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator.rs"
+      ],
+      "require": {
+        "operator requests check retired fields before dispatch": "\\}, CheckedRequestCodec::default\\(\\), limit, limit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "client swaps reject retired operator selectors": "data_paths::SWAP_FENCE_LINEAGE => unary_route!\\(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/client.rs"
+      ],
+      "require": {
+        "operator replies check retired fields before release": "OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new"
+      }
     }
   ]
 }

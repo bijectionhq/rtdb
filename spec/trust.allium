@@ -561,6 +561,7 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
 rule GrantRootEditsRequireNamedOperators {
     -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
     -- Operators read, register, widen and remove grant roots on Control via rtdb.operator.v1.
+    -- Grant-root requests and replies carrying the retired pool selector are refused.
     -- Each call requires a named operator of that cell with a live chain and no terminal revocation.
     -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
     -- After publishing, the control process wakes the live nodes of every data pool, and each node's follower reads the one cell set.

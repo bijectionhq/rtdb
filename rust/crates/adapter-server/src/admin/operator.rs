@@ -6,7 +6,7 @@ use rtdb_cell_records::records::{Db, ReservationLimitEdit};
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
-use tonic_prost::ProstCodec;
+use crate::protocol::decode::data::CheckedRequestCodec;
 
 use super::{cell_operator::{CellOperatorService, edit_refusal, not_applied}, grant_roots::{self, GrantRootAdmin},
     maintenance, root_admin::OperatorPeer};
@@ -57,7 +57,7 @@ impl OperatorService {
                     let $peer = operator(&$request)?;
                     let answer = $call?;
                     Ok(Response::new(answer))
-                }, ProstCodec::default(), limit, limit)
+                }, CheckedRequestCodec::default(), limit, limit)
             }};
         }
         macro_rules! authorized {

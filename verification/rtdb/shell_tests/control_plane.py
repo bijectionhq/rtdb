@@ -378,6 +378,8 @@ class ControlPlaneShellTests(ShellCase):
              'b.principal.as_slice().try_into()', ('unchecked',)),
             ("only operator dispatch admits a bounded terminal revocation",
              'path::REVOKE_PRINCIPAL { 1024 }', ('unchecked',)),
+            ("only operator dispatch admits a bounded terminal revocation",
+             'CheckedRequestCodec::default(), limit, limit', ('CheckedRequestCodec::default(), None, None',)),
             (
                 "conditional creation and exact conflict readback return the winning terminal row",
                 "CasOutcome::Conflict => read_revocation(&register, cell, &key).await,",
@@ -545,6 +547,12 @@ class ControlPlaneShellTests(ShellCase):
              'plane.advance_operator(permit).await', 'unchecked'),
             ("a block flush checks the grant before lookup and the current attachment before use",
              'check_attachment(&principal, &database, node,', 'unchecked'),
+            ("operator requests check retired fields before dispatch",
+             'CheckedRequestCodec::default()', 'ProstCodec::default()'),
+            ("client swaps reject retired operator selectors",
+             'proto::SwapFenceLineageReply, CheckedRequestCodec::default()', 'proto::SwapFenceLineageReply'),
+            ("operator replies check retired fields before release",
+             'OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient, ProstCodec, ProstCodec::new'),
             ("each typed RPC advances its permit before release",
              'advance_operator(&$p).await', 'unchecked'),
         ):

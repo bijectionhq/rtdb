@@ -275,6 +275,17 @@ mod tests {
     }
 
     #[test]
+    fn retired_operator_pool_is_refused_on_grant_root_replies() {
+        use crate::operator::v1::{GrantRootSet, GrantRootsEdited};
+
+        let mut reply = Vec::new();
+        encode(1, &b"pool-a".to_vec(), &mut reply);
+        for schema in [schema::<GrantRootSet>().unwrap(), schema::<GrantRootsEdited>().unwrap()] {
+            assert_eq!(check(&reply, schema, Check::Reply, PROTO_RECURSION_LIMIT).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+    }
+
+    #[test]
     fn retired_fields_cannot_turn_into_absence_on_relay() {
         let mut footprint = Vec::new();
         encode(10, &Vec::new(), &mut footprint);

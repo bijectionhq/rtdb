@@ -11,6 +11,9 @@ Issue a named operator certificate for each operator.
 Process certificates no longer authorize operator commands.
 
 Use `rtdb.operator.v1.Operator` on Control for administration, including grant-root edits, recovery and pool retirement.
+Remove the retired `pool` field from grant-root requests and replies.
+Send forced swaps through `Operator.SwapFenceLineage` with the actor digest in `fence_actor`.
+The client swap RPC rejects requests containing `force` or `namespace`.
 Point the CLI's `--control` at that listener.
 For node maintenance, pass the pool and node UUID.
 Replace `POST /system/finish-block` with `Operator.FinishBlock` and supply the configured account in authorization metadata.
