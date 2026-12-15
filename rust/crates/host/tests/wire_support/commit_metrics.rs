@@ -21,6 +21,8 @@ impl Visit for Observation<'_> {
     fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
     fn record_u64(&mut self, field: &Field, value: u64) { self.record_f64(field, value as f64); }
     fn record_f64(&mut self, field: &Field, value: f64) {
+        if !field.name().ends_with("_us") && !field.name().starts_with("decide_us_")
+            && !matches!(field.name(), "group_size" | "batches_in_flight" | "pipeline_depth" | "resident_tables" | "drained_batch_size") { return; }
         if matches!(field.name(), "group_size" | "batches_in_flight" | "pipeline_depth") && !self.landed { return; }
         let summary = self.fields.0.entry(field.name()).or_default();
         summary.count += 1;

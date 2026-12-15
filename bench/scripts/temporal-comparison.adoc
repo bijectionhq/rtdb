@@ -189,7 +189,8 @@ The last JSON line should report 8,832 visible rows for the default run or 9,600
 ==== Commit phase diagnostics
 
 Set RTDB_PROFILE_PHASES=1 when running one ignored profile in its own test process to collect debug events across the runtime.
-The test emits a JSON summary on stderr after each client process with count, sum, mean and maximum for each numeric field.
+The test emits a JSON summary on stderr at each client report with count, sum, mean and maximum for each numeric field.
+A report boundary is when the host receives a client line, so a concurrent maintenance event can fall in the adjacent round.
 The collector retains one aggregate per field and takes a lock per event, so measure headline rates separately with collection off.
 The same events are available through the rtdb::session::commit, rtdb::writer::commit and rtdb::writer::burst debug targets.
 
@@ -199,4 +200,7 @@ Queue wait includes channel backpressure.
 The head barrier can include a checkpoint that was ahead of the request.
 The duration of finishing a cut includes any inline retention projection.
 Phase durations ending in _us are microseconds and can overlap.
+The writer_head_us count measures callers waiting for linearizable heads.
+The head_barrier_us count measures individual confirmed heads, including other callers such as maintenance.
+Group size and flight depth are sampled once per landed append, with depth counting the remaining flights.
 Counts of groups, attempts and client commands can differ.

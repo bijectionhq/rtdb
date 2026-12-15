@@ -3572,6 +3572,7 @@ async fn profile_commits_with_compaction() {
 }
 
 async fn run_profile(running: &Running, args: &[&str]) {
+    use tokio::io::AsyncBufReadExt;
     let phases = commit_metrics::CommitMetrics::profile();
     let address = running.server.address().as_tcp().unwrap();
     let scripts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bench/scripts");
@@ -3579,17 +3580,31 @@ async fn run_profile(running: &Running, args: &[&str]) {
         .current_dir(&scripts)
         .args(args)
         .env("LOOPBACK", format!("postgresql://rtdb@{address}/rtdb?sslmode=disable"))
+        .stdout(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn().unwrap();
+    let mut output = tokio::io::BufReader::new(client.stdout.take().unwrap()).lines();
+    let reports = async {
+        while let Some(line) = output.next_line().await.unwrap() {
+            println!("{line}");
+            if let Some(metrics) = phases {
+                let report: serde_json::Value = serde_json::from_str(&line).unwrap();
+                eprintln!("commit phases {}", serde_json::json!({
+                    "client": args[0], "round": report["round"], "fields": metrics.take(),
+                }));
+            }
+        }
+        client.wait().await.unwrap()
+    };
+    tokio::pin!(reports);
     let status = tokio::time::timeout(Duration::from_secs(600), async {
         loop {
             tokio::select! {
-                result = client.wait() => break result.unwrap(),
+                result = &mut reports => break result,
                 _ = tokio::time::sleep(Duration::from_secs(1)) => running.compact_once().await,
             }
         }
     }).await.expect("loopback profile timed out");
-    if let Some(metrics) = phases { eprintln!("commit phases {}", metrics.take()); }
     assert!(status.success(), "profile client exited with {status}");
 }
 
