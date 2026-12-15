@@ -292,7 +292,7 @@ impl Predecessor for PredecessorView<'_> {
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
         let is_total = matches!(query.shape, Shape::Total { .. });
-        let ordered = answer.reads_ordered_candidates(&table.def.def, access);
+        let ordered = answer.reads_ordered_candidates(&table.def.def, access, label);
         let corpus = matches!(query.shape, Shape::Text { .. } | Shape::Fuse { .. });
         let membership_erased = !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
             let table = &membership.section.table;

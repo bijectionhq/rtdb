@@ -1001,8 +1001,8 @@ async fn answer_at<S: SectionSource>(
                             let mut erasure = AnswerErasure::default();
                             let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
-                                captured, &page_cut, defined, query, plan, &places, &mut erasure, admission, telemetry.as_deref_mut(),
-                                &mut work,
+                                captured, &page_cut, defined, query, plan, &places, access, &mut erasure, admission,
+                                telemetry.as_deref_mut(), &mut work,
                             ).await?;
                             row_erasures.insert(number, erasure);
                             answer
@@ -1233,7 +1233,7 @@ impl<'a> PageOperator<'a> {
 
     fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>) -> Option<OrderedQuery<'a>> {
         match &query.shape {
-            Shape::Rows { order, after, .. } if access == RowAccess::All =>
+            Shape::Rows { order, after, .. } if ordered_rows_admitted(&query.predicate, visibility, access) =>
                 ordered_row_plan(def, query, order, after.as_ref()).map(OrderedQuery::Rows),
             Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => {
                 let labels = match access {
@@ -1320,6 +1320,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
     let context = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
     let mut work = OrderedRowWork { limit: (limit.get() as usize).min(SECTION_PAGE_WORK), examined: 0, strict: true };
     let (answer, _) = ordered_answer(source, &context, defined, query, &plan, &query.predicate.places,
+        scope.for_table(source.visibility_column(&defined.def.table.table_ref()).is_some()),
         &mut AnswerErasure::default(), budget, None, &mut work).await?;
     let (rows, next) = match answer {
         Answer::Rows { rows, resume: None } => (rows, None),
@@ -1328,6 +1329,17 @@ pub async fn read_subject_candidates<S: SectionSource>(
         _ => unreachable!("a funded binding page resumes after its last candidate"),
     };
     Ok(SubjectCandidates { rows, next, examined: work.examined as u32 })
+}
+
+/// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
+pub(crate) fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
+    match access {
+        RowAccess::All => true,
+        RowAccess::Labels(labels) => visibility == Some(crate::model::PLACE)
+            && !predicate.places.is_empty() && predicate.families.is_empty() && !predicate.has_membership()
+            && predicate.places.iter().all(|place| labels.contains(place)),
+        RowAccess::Hidden => false,
+    }
 }
 
 pub(crate) fn ordered_row_plan(
@@ -1659,8 +1671,8 @@ impl PartialOrd for OrderedEntry<'_> {
 #[allow(clippy::too_many_arguments)]
 async fn ordered_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
-    places: &BTreeSet<Vec<u8>>, erasure: &mut AnswerErasure, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
-    row_work: &mut OrderedRowWork,
+    places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
+    mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
     let cut = at.cut;
@@ -1677,16 +1689,28 @@ async fn ordered_answer<S: SectionSource>(
     if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
         return Err(invalid_predicate("The section cursor names an aggregate page"));
     }
-    let Some(lo) = bounds.iter().map(|bound| &bound.range.0).min() else {
+    if bounds.is_empty() {
         let footprint = range_footprint(&query.predicate, section, Vec::new());
         return Ok((Answer::Rows { rows, resume: None }, footprint));
+    }
+    // An enclosing range across permitted places could charge sections from a place the reader cannot see.
+    let windows: Vec<_> = if matches!(access, RowAccess::Labels(_)) {
+        bounds.chunk_by(|left, right| left.place == right.place).collect()
+    } else {
+        vec![bounds.as_slice()]
     };
-    let hi = bounds.iter().map(|bound| &bound.range.1).max().expect("a range has both bounds");
-    let held = captured.sections(&section, &(lo.clone(), hi.clone()), &[], budget).await?;
-    let read = held.read();
+    let mut held = Vec::with_capacity(windows.len());
+    for window in &windows {
+        let lo = window.iter().map(|bound| &bound.range.0).min().expect("a window has a lower bound");
+        let hi = window.iter().map(|bound| &bound.range.1).max().expect("a window has an upper bound");
+        held.push(captured.sections(&section, &(lo.clone(), hi.clone()), &[], budget).await?);
+    }
+    let views: Vec<_> = held.iter().map(ReadSections::read).collect();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let temporal = ordered_slices(&defined.def).then_some((query.predicate.valid, cut.system_time.0));
-    let mut runs: Vec<_> = bounds.iter().map(|bound| ordered_keys(&read, &bound.range, direction, temporal.map(|(valid, now)| (valid.section_window(), now)))).collect();
+    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
+    let mut runs: Vec<_> = windows.into_iter().zip(&views).flat_map(|(window, read)| {
+        window.iter().map(move |bound| ordered_keys(read, &bound.range, direction, temporal))
+    }).collect();
     let mut heap = BinaryHeap::new();
     for (range, run) in runs.iter_mut().enumerate() {
         if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
@@ -2429,10 +2453,14 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
 ) -> Answer<(Row, R)> {
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     match &query.shape {
-        Shape::Rows { project, order, limit, after } => {
+        Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after } => {
             let limit = effective_limit(*limit);
             let mut first = BinaryHeap::new();
-            let primary = primary_order(query, order);
+            let (order, primary) = if let Shape::Rows { order, .. } = &query.shape {
+                (order.as_slice(), primary_order(query, order))
+            } else {
+                (&[][..], true)
+            };
             for (row, extra) in selected {
                 let key = if primary { primary::cursor(row, def.valid_time) }
                     else { Keyset::of_page(order, row, include_place, def.valid_time) };
@@ -2473,7 +2501,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             row.columns.get(column).filter(|value| !value.is_null()).cloned()
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
-        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_)
+        | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::EmptyRange { .. } | Shape::StrictScan { .. } => unreachable!(),
     }
 }

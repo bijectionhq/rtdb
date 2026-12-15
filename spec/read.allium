@@ -192,6 +192,7 @@ entity TypedRead {
     -- Total group addresses keep the ledger encoding because payload-free residues may outlive their source versions.
     -- An empty intersection seeks nothing.
     -- For unrestricted rows, a compatible order reads the unpinned index suffix and id in order across explicit places and family members.
+    -- A scope on the place label can use a compatible order over exact places it admits, opening the sections separately for each place.
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.

@@ -169,6 +169,7 @@ impl RecordedAnswer {
                 Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
+                Shape::PrimaryRows { .. } => query.section_after.is_none(),
                 Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
                     query.staged.is_empty() && query.section_after.is_none(),
                 Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
@@ -241,7 +242,7 @@ impl RecordedAnswer {
         if let Shape::Fuse { components, .. } = &mut query.shape {
             for component in components { component.predicate = query.predicate.clone(); }
         }
-        let erasure = if matches!(query.shape, Shape::Rows { .. }) {
+        let erasure = if matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };
             erasure
         } else {
@@ -265,7 +266,7 @@ impl RecordedAnswer {
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
-        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {
+        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let defined = &definitions[&predicate.table];
             let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
@@ -429,7 +430,7 @@ impl RecordedAnswer {
         if matches!(self.query.shape, Shape::Vector { .. }) {
             return self.agrees_exact_vector(def, rows, time, access, visibility);
         }
-        if let Some(plan) = self.ordered_rows(def, access) {
+        if let Some(plan) = self.ordered_rows(def, access, visibility) {
             return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
         }
         if self.query.section_after.is_some() { return Ok(false); }
@@ -438,15 +439,17 @@ impl RecordedAnswer {
         Ok(digest(&answer)? == Some(self.digest))
     }
 
-    fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>) -> Option<OrderedPage> {
+    fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> Option<OrderedPage> {
         let Shape::Rows { order, after, .. } = &self.query.shape else { return None; };
-        if access != RowAccess::All || !self.query.staged.is_empty() { return None; }
+        if !self.query.staged.is_empty() || !crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access) {
+            return None;
+        }
         ordered_row_plan(def, &self.query, order, after.as_ref())
     }
 
     /// Ordered section pages count candidates before the residual predicate.
-    pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>) -> bool {
-        self.ordered_rows(def, access).is_some()
+    pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        self.ordered_rows(def, access, visibility).is_some()
     }
 
     fn replay_ordered_rows<'a>(

@@ -282,6 +282,14 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
         &exact, subject, None, 2, None, &scoped, 1 << 20,
     )).unwrap();
     assert_eq!(exact_page.hits, first.hits);
+
+    let places = [own_place.to_vec(), inherited_place.to_vec()].into();
+    let scoped = ReaderScope::scoped(LabelScope { read: places, write: BTreeSet::new() });
+    let exact = Predicate { places: [own_place.to_vec(), inherited_place.to_vec()].into(), ..exact };
+    let exact_page = complete(child.family_subject_member_page(
+        &exact, subject, None, 3, None, &scoped, 1 << 20,
+    )).unwrap();
+    assert_eq!(exact_page.hits, [first.hits[0].clone(), rest.hits[0].clone()]);
 }
 
 #[test]
@@ -2466,7 +2474,12 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
         SubmitOrder::Deferred { until: Timestamp(9) }));
     assert_eq!(db.cut(), predecessor);
-    assert!(matches!(db.submit_ordered(&write(6), writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
+    assert!(matches!(db.submit_ordered(&write(6), writer, &visibility, Timestamp(6), &neither),
+        SubmitOrder::Deferred { until: Timestamp(9) }));
+    let mut disjoint = write(12);
+    let [Mutation::Put { row, .. }] = disjoint.ops.as_mut_slice() else { unreachable!() };
+    row.place = b"two".to_vec();
+    assert!(matches!(db.submit_ordered(&disjoint, writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
     let SubmitOrder::Settled(original) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield)
     else { panic!("the deferred submission settles after the earlier turn finishes"); };

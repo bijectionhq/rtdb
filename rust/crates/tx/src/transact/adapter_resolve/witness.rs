@@ -277,7 +277,7 @@ pub(super) fn answer_changed(
         return Ok(conflict(!agrees));
     }
     let mut selection = query.predicate.clone();
-    if answer.reads_ordered_candidates(&defined.def, access) {
+    if answer.reads_ordered_candidates(&defined.def, access, label) {
         selection.filter = None;
     }
     let rows = match &members {
