@@ -176,6 +176,23 @@ impl Admission {
         Ok(())
     }
 
+    /// Grows the reservation by `more` bytes of prefetched reads without the `U` check, refusing with nothing grown when its
+    /// budget has no room: a batch's admission refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does.
+    pub fn hold_prefetched(&mut self, more: usize) -> Result<()> {
+        let unpublished = matches!(self.scope, Scope::Unpublished(_));
+        let Some(target) = self.reservation.bytes().checked_add(more) else {
+            return Err(if unpublished {
+                WritePressure::UnpublishedBytes.into_anomaly()
+            } else {
+                Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory")
+            });
+        };
+        self.reservation.grow_to(target).map_err(|error| {
+            let exhausted = error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
+            if unpublished && exhausted { WritePressure::UnpublishedBytes.into_anomaly() } else { error }
+        })
+    }
+
     /// The bytes a decision's staged write may hold under this admission: what its reservation holds beyond the reads
     /// charged to it, and what `U` has left. A read's admission bounds nothing it stages.
     pub fn staging_room(&self) -> u64 {

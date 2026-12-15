@@ -11,11 +11,7 @@ impl Charge<'_> {
     }
 
     pub(super) fn hold(&mut self, more: usize) -> Result<()> {
-        let reservation = self.admission.reservation_mut();
-        let target = reservation.bytes().checked_add(more).ok_or_else(|| rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly())?;
-        reservation.grow_to(target).map_err(|error| {
-            if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) { rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
-        })?;
+        self.admission.hold_prefetched(more)?;
         self.bytes = self.bytes.saturating_add(more);
         Ok(())
     }

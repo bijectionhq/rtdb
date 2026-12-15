@@ -1,7 +1,7 @@
 use super::*;
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
-/// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
+/// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
