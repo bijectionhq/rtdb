@@ -4,6 +4,13 @@ use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::WriterMode;
 
+/// A durable decision can reserve a slot beyond the last log frame.
+fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
+    let decided = through.max(stream.version(head)?);
+    let next_lsn = next(head)?.max(next(stream.own_lsn(decided)?)?);
+    Ok((decided, next_lsn))
+}
+
 impl Writes<'_> {
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
@@ -59,9 +66,7 @@ impl Writes<'_> {
             writer.pipeline.withdraw();
             let resumed = stream.and_then(|stream| {
                 writer.pipeline.resume().ok()?;
-                let acknowledged = writer.acknowledged;
-                let decided = Version(writer.pipeline.decided_through()).max(stream.version(acknowledged).ok()?);
-                let next_lsn = next(acknowledged).ok()?.max(next(stream.own_lsn(decided).ok()?).ok()?);
+                let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through())).ok()?;
                 writer.sequencer.resume(decided);
                 writer.next = next_lsn;
                 Some(())
@@ -173,16 +178,28 @@ impl Writes<'_> {
             writer.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))?;
         }
         writer.pipeline.resume()?;
-        // A durable timed write keeps its terminal slot, which may lie past the log's end: the sequencer resumes after
-        // it, and the next log position follows the log's end and the slot's position.
-        let decided = Version(writer.pipeline.decided_through()).max(stream.version(head)?);
+        let (decided, next_lsn) = resume_position(stream, head, Version(writer.pipeline.decided_through()))?;
         writer.sequencer.resume(decided);
-        writer.next = next(head)?.max(next(stream.own_lsn(decided)?)?);
+        writer.next = next_lsn;
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
         self.database.seat.phase.set_mode(WriterMode::Serving);
         Ok(())
         }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_follows_both_the_log_and_decisions_in_the_aligned_stream() {
+        let stream = FrameCoordinates::aligned(20);
+        assert_eq!(resume_position(stream, Lsn(7), Version(25)).unwrap(), (Version(27), Lsn(8)));
+        assert_eq!(resume_position(stream, Lsn(7), Version(29)).unwrap(), (Version(29), Lsn(10)));
+        assert!(resume_position(stream, Lsn(u64::MAX), Version(29)).is_err());
+        assert!(resume_position(FrameCoordinates::default(), Lsn(7), Version(u64::MAX)).is_err());
     }
 }
