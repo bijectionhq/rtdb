@@ -524,8 +524,11 @@ impl<'a> ForkHistory<'a> {
         if let Some(raised) = head.meta.raised_floor() {
             position = position.max(raised.position);
         }
-        // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
-        if head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version) {
+        // The annex records a sealed frame from this database's own log. Imported history has an aligned birth
+        // offset even when it has no fork edge. Neither birth carries an Exact frame from this log.
+        if Version(position) <= state.version_at(Lsn(0))?
+            || head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version)
+        {
             return Ok(RestorableFloor::default());
         }
         let position = head.meta.first_surviving_version(Version(position)).0;

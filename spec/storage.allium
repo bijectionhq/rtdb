@@ -272,7 +272,8 @@ entity PublicationReceipt {
 -- An imported birth root carries the family erases its image applied above the base, and the replacement holds them from birth: reads admit them under the family mask, a write of one of their units is refused, and the writer resolves each in its own history before it serves and before its first root of its own, whose own ledger then keeps the units closed.
 -- The base closure also holds every file a catalog publication of the suffix names, so the suffix folds over the shipped units alone wherever the cut falls relative to a pending flush or compaction.
 -- Collection keeps every object the imported catalog reaches while it is the replacement's current root, and erasure of the replacement reaches each of them.
--- An exact retry of a replacement birth finds the same root and head; another import's root for the same replacement is refused.
+-- An exact retry of a replacement birth finds the same root with its certified binding and head; another import's root for the same replacement is refused.
+-- A replacement's inherited versions remain readable through its imported root and supply no local Exact seal for a keeper floor.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 
 -- A registered checkpoint reaches the recovery bucket only after its verified catalog closure has been copied.

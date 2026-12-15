@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::{
     catalog::{PageCache, database_id, roots::{self, Catalogs, FollowedSuccessors}},
-    durable_roots::{ColdImage, ColdRoot, ImportedRoot},
+    durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
@@ -51,8 +51,8 @@ impl WriterCore {
     /// Projects `image`, checked against `binding`, into this database's own files and catalog at position zero, and
     /// returns its `Imported` birth root on `RootBasis::Empty`.
     /// This database must already be a member of the image's fork family, so its units seal under the inherited lineage.
-    /// The projection writes only new objects under this database's genesis upload tag: a retry writes them again, and
-    /// collection retires whichever no birth root names.
+    /// The projection writes only new objects under this database's genesis upload tag. An exact retry after birth
+    /// returns that birth, and collection retires any projected files the birth does not name.
     pub(crate) async fn import_image(&self, image: &CertifiedImage, binding: &ImageBinding) -> Result<ColdImage> {
         let replacement = self.options.database;
         let source = binding.source;
@@ -72,6 +72,15 @@ impl WriterCore {
             return Err(mismatch("The image base disagrees with its catalog publication"));
         }
         let cut = binding.cut;
+
+        if let Some(birth) = birth_object(self.store.as_ref(), replacement).await? {
+            return match birth.decode()? {
+                ColdRoot::Imported(imported) if imported.owner == replacement && imported.lost.is_none()
+                    && imported.binding == *binding && matches!(birth.basis, RootBasis::Empty) => Ok(birth),
+                _ => Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
+                    "The replacement database already has another birth")),
+            };
+        }
 
         // Stage the base closure under the inherited lineage, as the source's own pages and files.
         // Its own memory key home seals the staged copy, so no staging keyring reaches this Cell's key home.

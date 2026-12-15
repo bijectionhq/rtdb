@@ -202,9 +202,11 @@ async fn an_exact_retry_of_a_birth_root_is_idempotent() {
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), REPLACEMENT, &cold, None).await.unwrap();
-    // A second projection of the same image writes new objects, so its root is another birth and is refused.
     let again = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
-    assert!(rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), REPLACEMENT, &again, None).await.is_err());
+    assert_eq!(again, cold);
+    let another = image.binding([8; 32]);
+    let refusal = cell.storage.import_image(REPLACEMENT, &image, &another).await.unwrap_err();
+    assert_eq!(refusal.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
     assert_eq!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap(), Some(cold));
 }
 
