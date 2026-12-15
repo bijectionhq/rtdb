@@ -588,7 +588,7 @@ impl DbHead {
 
     pub fn fork_edge(&self) -> Option<ForkEdge> { self.index.lineage.edge() }
 
-    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> {
+    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::history::restore::FeedBound> {
         self.index.lineage.feed_bound(after, upper)
     }
 

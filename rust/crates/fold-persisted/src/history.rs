@@ -32,7 +32,7 @@ mod reaction_retirement;
 pub use reaction_retirement::{KeyedRetirement, ReactionRetirements, RecordedRevision, RetirementObservation};
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod reservation;
-mod restore;
+pub mod restore;
 mod retention;
 mod schema;
 mod scoped_hold;
@@ -491,7 +491,7 @@ impl IndexHead {
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
 
-    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> { self.lineage.feed_bound(after, upper) }
+    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<restore::FeedBound> { self.lineage.feed_bound(after, upper) }
 
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.lineage.feed_restore(after, upper) }
 

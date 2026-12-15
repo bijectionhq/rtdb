@@ -43,7 +43,7 @@ impl<'a> FeedHistory<'a> {
         Self(head)
     }
 
-    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_fold_persisted::read::FeedBound> {
+    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_fold_persisted::history::restore::FeedBound> {
         self.0.fold().meta.feed_bound(after, upper)
     }
 

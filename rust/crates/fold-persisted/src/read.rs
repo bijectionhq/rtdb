@@ -24,20 +24,9 @@ use crate::HeadState;
 use crate::live::TransactionBuffer;
 use crate::snapshot::{Snapshot, history_window};
 use crate::live::StagedWrite;
-use rtdb_history::lineage::RestoreMark;
 use crate::{history::DbHead, meta::BranchTable};
 use crate::history::UNIT_UNREADABLE;
 use rtdb_fold_core::erasure::{LineageErasures, MissingPage};
-
-/// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any
-/// batch, and the position it reads through. A page stops at the next restore's `position`, recorded as `stop`, so
-/// that the next page from there reports that restore before reading past its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FeedBound {
-    pub restored: Option<RestoreMark>,
-    pub through: u64,
-    pub stop: Option<RestoreMark>,
-}
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
 #[derive(Clone, Copy)]
