@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format::{Addressability, SystemColumn, table_keys::TrieKey};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -929,6 +929,7 @@ fn ordered_columns<'a>(
     };
     let mut explicit = by_prefix(true).chain(by_prefix(false));
     let mut sorted = order.into_iter().flat_map(|order| order.rows().iter().copied());
+    let has_defaults = binding.source().is_stored();
     let mut fields = std::iter::from_fn(move || {
         if order.is_some() {
             sorted.next()
@@ -936,8 +937,12 @@ fn ordered_columns<'a>(
             explicit.next()
         }
     })
+    .filter(move |(name, _)| {
+        !has_defaults || SystemColumn::from_name(name).is_none_or(|column| {
+            column.addressability() != Addressability::Internal
+        })
+    })
     .peekable();
-    let has_defaults = binding.source().is_stored();
     let mut defaults = defaults
         .iter()
         .filter(move |(name, _)| has_defaults && !binding.columns.contains_key(*name))
