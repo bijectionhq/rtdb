@@ -2423,6 +2423,7 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
     cell.at(6_000);
     parent.transact(erase(6, 2)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
     child.refresh().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "within L_KEY the child may still read the row the parent erased");
 
