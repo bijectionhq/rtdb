@@ -15,12 +15,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 #[tokio::test]
 async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() {
     let running = Running::start(Some(PASSWORD), Default::default()).await;
-    let auth = Authenticator::open(auth_config(), running.node.memory().clone(), running.node.monotonic(), None)
-        .await.unwrap();
     let network = Arc::new(rtdb_net::TcpNetwork::new(running.node.monotonic()));
-    let (listener, mut driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
+    let (listener, driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
         running.node.memory().clone(), running.node.cancellation()).await.unwrap();
-    driver.attach_finish_block(running.node.clone(), auth);
     let task = tokio::spawn(driver.run());
     let base = format!("http://{}", listener.address());
     let endpoint = InfrastructureEndpoint::new(&base, None).unwrap();

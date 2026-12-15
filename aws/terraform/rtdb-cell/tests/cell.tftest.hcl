@@ -510,7 +510,7 @@ run "member_head_access_uses_the_cell_storage_domain" {
         (statement.Sid == "FollowerKeeperHeadsAndHints" ? toset(statement.Action) == toset(["s3:GetObject"]) :
           toset(statement.Action) == toset(["s3:PutObject"]) &&
           (statement.Sid == "NodeKeeperHeadCreate" ? try(statement.Condition.StringEquals["s3:if-none-match"] == "*", false) :
-            try(statement.Condition.Null["s3:if-match"] == "false", false)))
+        try(statement.Condition.Null["s3:if-match"] == "false", false)))
         if contains(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)
       ]) &&
       length(aws_s3_bucket_policy.registers.policy) <= 20480
@@ -869,7 +869,7 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
       one([
         for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
         if statement.Sid == "DenyHistoryOutsideNodeRoles"
-      ]).Condition.ArnNotLike["aws:PrincipalArn"] == [
+        ]).Condition.ArnNotLike["aws:PrincipalArn"] == [
         "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node", "arn:aws:iam::123456789012:role/rtdb-loss/cell-a",
       ] &&
       one([
@@ -1020,6 +1020,26 @@ run "the_edge_admits_the_trusted_ipv6_list_on_one_client_port" {
   }
 }
 
+run "operators_use_only_the_dedicated_port_and_issuance_role" {
+  command = plan
+  variables {
+    operator_principals = { alice = ["arn:aws:iam::123456789012:role/team"] }
+    control_tasks       = { operator_security_group_ids = ["sg-0123456789abcdef0"] }
+  }
+  assert {
+    condition = (
+      yamldecode(local.control_settings).process.control.operator == "[::]:3006" &&
+      yamldecode(local.control_settings).process.control.peer == "[::]:3001" &&
+      aws_vpc_security_group_ingress_rule.control["sg-0123456789abcdef0"].from_port == local.operator_port &&
+      aws_vpc_security_group_ingress_rule.control["sg-0123456789abcdef0"].to_port == local.operator_port &&
+      aws_iam_role.operator["alice"].name == "rtdb.cell-a.operator.alice" &&
+      length(jsondecode(aws_iam_role.control.assume_role_policy).Statement) == 1 &&
+      !strcontains(aws_iam_role.control.assume_role_policy, "role/team")
+    )
+    error_message = "Named operators must use separate roles and a separate listener."
+  }
+}
+
 run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   command = apply
   variables {
@@ -1054,7 +1074,7 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   }
   assert {
     condition     = length(jsondecode(aws_iam_role.control.assume_role_policy).Statement) == 1
-    error_message = "With no control principals, only the control service's tasks assume the control role."
+    error_message = "Only Control tasks assume the control role."
   }
 }
 
@@ -1479,7 +1499,7 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   command = apply
   variables {
     recovery_node = {
-      pool = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
       shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
     }
   }
@@ -1529,7 +1549,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   command = apply
   variables {
     recovery_node = {
-      pool = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
       shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
     }
     recovery_source = {
@@ -1600,9 +1620,9 @@ run "a_recovery_source_names_another_cell" {
   command = plan
   variables {
     recovery_source = {
-      cell = "cell-a", account = "111122223333", domain = "source", witness_table = "w", history_bucket = "h",
+      cell               = "cell-a", account = "111122223333", domain = "source", witness_table = "w", history_bucket = "h",
       replica_key_bucket = "k", replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1",
-      reader_role_arn = "arn:aws:iam::111122223333:role/rtdb-loss/x", trust_pem = "pem"
+      reader_role_arn    = "arn:aws:iam::111122223333:role/rtdb-loss/x", trust_pem = "pem"
     }
   }
   expect_failures = [var.recovery_source]

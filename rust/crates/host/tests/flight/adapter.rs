@@ -1722,10 +1722,9 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     }).await.unwrap();
     let cancellation = CancellationToken::new();
     let appender = tokio::spawn(appender.run(cancellation.clone()));
-    let (operator_http2, _operator_listener) = tokio::sync::mpsc::channel(1);
     let peer = tokio::spawn(peer::serve(
         control_listener, effects.monotonic().clone(), control, Arc::clone(wall),
-        Arc::new(ControlHandler { plane: Arc::clone(&plane), operator_http2 }), cancellation.clone(),
+        Arc::new(ControlHandler { plane: Arc::clone(&plane) }), cancellation.clone(),
     ));
 
     let local = Running::start(None, FlightTransport::default()).await;

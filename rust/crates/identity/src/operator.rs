@@ -69,6 +69,7 @@ impl CertifiedOperator {
 /// Client credentials for a single operator invocation.
 #[derive(Clone)]
 pub struct OperatorIdentity {
+    key: KeyDigest,
     config: Arc<ClientConfig>,
     trust: Trust,
     control: PoolAddress,
@@ -85,8 +86,10 @@ impl OperatorIdentity {
             .with_client_auth_cert(certificate.chain().to_vec(), key.private_key_der()).map_err(tls_error)?;
         config.resumption = rustls::client::Resumption::disabled();
         config.alpn_protocols = vec![b"h2".to_vec()];
-        Ok(Self { config: Arc::new(config), trust, control })
+        Ok(Self { key: operator.key, config: Arc::new(config), trust, control })
     }
+
+    pub fn key_digest(&self) -> KeyDigest { self.key }
 
     pub async fn connect(&self, network: &dyn Network, wall: Arc<dyn WallClock>, addr: &str, within: Duration) -> Result<NetStream> {
         let stream = dial_name(network, addr, within).await?;

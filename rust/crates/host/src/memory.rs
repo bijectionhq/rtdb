@@ -106,7 +106,7 @@ impl MemoryMedia {
         ProcessSpec {
             probe: None,
             role: Role::Control(ControlSections {
-                listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+                peer: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), operator: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
                 advertise_host: None,
                 home_account: None,
                 assignment_root: None,

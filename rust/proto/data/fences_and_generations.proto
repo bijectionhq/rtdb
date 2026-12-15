@@ -117,10 +117,8 @@ message SwapFenceLineageRequest {
   bytes next = 1;
   repeated bytes sealed_ids = 2;
   bytes sealed_below = 3;
-  bool force = 4;
-  // Required only on the control listener for an operator's forced swap: the 32-byte stable fence actor digest whose
-  // lineage it names, the same digest the actor's own swaps derive from its authenticated stable identity.
-  optional bytes namespace = 5;
+  reserved 4, 5;
+  reserved "force", "namespace";
   // The caller's stable lineage name, 1 to 64 bytes of [0-9A-Za-z._-], compared as exact bytes.
   // One actor holds one independent lineage per name; a swap, forced or not, touches only the named lineage.
   string lineage = 6;
@@ -138,7 +136,7 @@ message SwapFenceLineageReply {
   bytes namespace = 4;
   // The 32-byte stable fence actor digest that owns the lineage: the authenticated caller's on the data listener, the
   // operator-named one on the control listener. It is the value an operator's forced swap names in
-  // SwapFenceLineageRequest.namespace and that Cell.RebuildFenceRegisters names as its actor.
+  // Operator.SwapFenceLineageRequest.fence_actor and that Operator.RebuildFenceRegisters names as its actor.
   bytes fence_actor = 5;
 }
 

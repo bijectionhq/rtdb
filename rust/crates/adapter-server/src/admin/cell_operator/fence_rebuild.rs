@@ -1,33 +1,25 @@
 //! The operator's fence lineage rebuild, census read and member disposal on the same-cell control listener.
-//! Each call carries the control-pool member its admitted mTLS handshake proved; Control authorizes the exact lineage.
+//! Each call carries the named operator its admitted mTLS handshake proved; Control authorizes the exact lineage.
 
-use rtdb_adapter_api::{cell::v1 as proto, status::invalid_request_status, typed::fences};
-use rtdb_cell::control::ControlPlane;
+use rtdb_adapter_api::{operator::v1 as proto, status::invalid_request_status, typed::fences};
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, CensusState, DisposalKind, FenceRebuildIdentity, MAX_CENSUS_PAGE, MemberDisposal, MemberStanding,
 };
-use rtdb_trust::operator::FramedOperator;
+use rtdb_trust::operator::OperatorActor;
 use rtdb_typed::fence::{FenceActor, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
 use super::{CellOperatorService, edit_refusal, not_applied};
-use crate::protocol::status::{forbidden_status, unsupported_status};
 
 const MAX_CALLER_LABEL: usize = 256;
 
 impl CellOperatorService {
-    fn fence_plane(&self, method: &'static str) -> Result<&ControlPlane, Status> {
-        self.accounts.as_ref().map(|(plane, _)| plane.as_ref())
-            .ok_or_else(|| unsupported_status(method, "This listener hosts no control plane"))
-    }
-
-    pub(super) async fn rebuild_fence_registers(
-        &self, operator: Option<FramedOperator>, body: proto::RebuildFenceRegistersRequest,
+    pub(in crate::admin) async fn rebuild_fence_registers(
+        &self, operator: OperatorActor, body: proto::RebuildFenceRegistersRequest,
     ) -> Result<proto::FenceRebuildReply, Status> {
-        let plane = self.fence_plane("RebuildFenceRegisters")?;
-        let operator = operator.ok_or_else(unproved)?;
-        let actor = <[u8; 32]>::try_from(body.fence_actor.as_ref()).map(FenceActor::new)
+        let plane = &self.plane;
+        let actor = <[u8; 32]>::try_from(body.fence_actor.as_slice()).map(FenceActor::new)
             .map_err(|_| invalid_request_status("A fence rebuild names the 32-byte stable fence actor digest"))?;
         let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let identity = FenceRebuildIdentity { rebuild: rebuild_id(&body.rebuild_id)?, actor, lineage };
@@ -36,11 +28,10 @@ impl CellOperatorService {
         Ok(rebuild_reply(page, Some(&outcome.stamp)))
     }
 
-    pub(super) async fn read_fence_rebuild(
-        &self, operator: Option<FramedOperator>, body: proto::ReadFenceRebuildRequest,
+    pub(in crate::admin) async fn read_fence_rebuild(
+        &self, operator: OperatorActor, body: proto::ReadFenceRebuildRequest,
     ) -> Result<proto::FenceRebuildReply, Status> {
-        let plane = self.fence_plane("ReadFenceRebuild")?;
-        let operator = operator.ok_or_else(unproved)?;
+        let plane = &self.plane;
         let rebuild = rebuild_id(&body.rebuild_id)?;
         let after = (!body.after_database_id.is_empty()).then(|| database_id(&body.after_database_id)).transpose()?;
         let limit = page_limit(body.limit)?;
@@ -48,11 +39,10 @@ impl CellOperatorService {
         Ok(rebuild_reply(page, None))
     }
 
-    pub(super) async fn dispose_fence_rebuild_member(
-        &self, operator: Option<FramedOperator>, body: proto::DisposeFenceRebuildMemberRequest,
+    pub(in crate::admin) async fn dispose_fence_rebuild_member(
+        &self, operator: OperatorActor, body: proto::DisposeFenceRebuildMemberRequest,
     ) -> Result<proto::FenceRebuildDisposal, Status> {
-        let plane = self.fence_plane("DisposeFenceRebuildMember")?;
-        let operator = operator.ok_or_else(unproved)?;
+        let plane = &self.plane;
         let rebuild = rebuild_id(&body.rebuild_id)?;
         let database = database_id(&body.database_id)?;
         if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
@@ -64,9 +54,6 @@ impl CellOperatorService {
     }
 }
 
-fn unproved() -> Status {
-    forbidden_status("A fence rebuild call needs the control member its connection proved")
-}
 
 fn rebuild_id(wire: &[u8]) -> Result<uuid::Uuid, Status> {
     uuid::Uuid::from_slice(wire).ok().filter(|id| !id.is_nil())
@@ -92,16 +79,16 @@ fn rebuild_reply(page: CensusPage, stamp: Option<&LineageStamp>) -> proto::Fence
         CensusState::Frozen { members, taken_at_millis } => (proto::FenceCensusState::Frozen, members, taken_at_millis),
     };
     proto::FenceRebuildReply {
-        rebuild_id: bytes::Bytes::copy_from_slice(page.identity.rebuild.as_bytes()),
-        fence_actor: crate::protocol::fences::actor_to_wire(page.identity.actor),
+        rebuild_id: page.identity.rebuild.as_bytes().to_vec(),
+        fence_actor: crate::protocol::fences::actor_to_wire(page.identity.actor).to_vec(),
         lineage: page.identity.lineage.as_str().to_owned(),
-        namespace: bytes::Bytes::copy_from_slice(&page.identity.namespace().0),
+        namespace: page.identity.namespace().0.to_vec(),
         stamp: stamp.map(|stamp| fences::stamp_to_wire(stamp, true)),
         census_state: census_state as i32,
         member_count,
         frozen_at_millis,
         members: page.members.iter().map(census_member).collect(),
-        next_after_database_id: page.next_after.map_or_else(bytes::Bytes::new, |after| bytes::Bytes::copy_from_slice(&after.0)),
+        next_after_database_id: page.next_after.map_or_else(Vec::new, |after| after.0.to_vec()),
     }
 }
 
@@ -124,16 +111,16 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
                 DisposalKind::RetiredUnborn => proto::FenceDisposalKind::RetiredUnborn,
             } as i32,
             unreadable_by_micros: receipt.unreadable_by_micros,
-            caller_label: bytes::Bytes::copy_from_slice(&receipt.caller_label),
+            caller_label: receipt.caller_label.to_vec(),
             disposed_at_millis: receipt.disposed_at_millis,
         }), false),
     };
     proto::FenceCensusMember {
-        database_id: bytes::Bytes::copy_from_slice(&member.database.0),
+        database_id: member.database.0.to_vec(),
         standing: standing as i32,
         pool,
         writer_epoch,
-        ledger_ids: member.ledgers.iter().map(|ledger| bytes::Bytes::copy_from_slice(&ledger.0)).collect(),
+        ledger_ids: member.ledgers.iter().map(|ledger| ledger.0.to_vec()).collect(),
         disposal,
         disposal_pending,
     }
@@ -143,27 +130,11 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
     use rtdb_cell_records::fences::census::DisposalReceipt;
     use rtdb_store::register::Pool;
     use rtdb_typed::fence::FenceLineageName;
 
     use super::*;
-
-    fn service() -> CellOperatorService {
-        CellOperatorService { accounts: None, recovery: OperatorRecovery::Disabled }
-    }
-
-    #[tokio::test]
-    async fn the_fence_rebuild_calls_need_the_control_plane() {
-        let rebuild = service().rebuild_fence_registers(None, proto::RebuildFenceRegistersRequest::default()).await.unwrap_err();
-        let read = service().read_fence_rebuild(None, proto::ReadFenceRebuildRequest::default()).await.unwrap_err();
-        let dispose = service().dispose_fence_rebuild_member(None, proto::DisposeFenceRebuildMemberRequest::default()).await
-            .unwrap_err();
-        for refused in [rebuild, read, dispose] {
-            assert_eq!(refused.code(), tonic::Code::Unimplemented);
-        }
-    }
 
     #[test]
     fn rebuild_coordinates_are_validated_before_any_register_access() {
@@ -196,8 +167,8 @@ mod tests {
         let reply = rebuild_reply(page, None);
         assert_eq!(reply.census_state, proto::FenceCensusState::Frozen as i32);
         assert_eq!((reply.member_count, reply.frozen_at_millis), (3, 11));
-        assert_eq!(reply.namespace.as_ref(), &identity.namespace().0);
-        assert_eq!(reply.next_after_database_id.as_ref(), &[4; 16]);
+        assert_eq!(reply.namespace.as_slice(), &identity.namespace().0);
+        assert_eq!(reply.next_after_database_id.as_slice(), &[4; 16]);
         assert!(reply.stamp.is_none(), "a census read carries no register content");
         let [dropped, pending] = reply.members.as_slice() else { panic!("two members") };
         assert_eq!((dropped.standing, dropped.pool.as_str(), dropped.writer_epoch), (proto::FenceMemberStanding::Routed as i32, "blue", 3));

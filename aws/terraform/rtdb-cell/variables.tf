@@ -160,15 +160,15 @@ variable "keepers" {
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
   EOT
   type = object({
-    subnet_ids                 = list(string)
-    per_zone                   = optional(number, 2)
-    instance_type              = optional(string, "i8g.large")
-    ami_id                     = string
-    packages_prebaked          = optional(bool, false)
-    image_repository_name      = string
-    image_digest               = string
-    q_ms                       = optional(number, 10000)
-    segment_expiry_secs        = optional(number, 21600)
+    subnet_ids            = list(string)
+    per_zone              = optional(number, 2)
+    instance_type         = optional(string, "i8g.large")
+    ami_id                = string
+    packages_prebaked     = optional(bool, false)
+    image_repository_name = string
+    image_digest          = string
+    q_ms                  = optional(number, 10000)
+    segment_expiry_secs   = optional(number, 21600)
   })
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3
@@ -234,9 +234,9 @@ variable "configured_access" {
 variable "genesis_databases" {
   description = "One genesis data database per configured role and pool class. The control process creates it in that class's initial pool and grants attachment access to its creator."
   type = list(object({
-    role                   = string
-    pool_class             = string
-    creator                = optional(string, "rtdb")
+    role                    = string
+    pool_class              = string
+    creator                 = optional(string, "rtdb")
     stale_work_bound_micros = optional(number)
     tenant_grants = optional(list(object({
       kind       = string
@@ -263,7 +263,7 @@ variable "genesis_databases" {
         length(ceiling.rights) > 0 && length(distinct(ceiling.rights)) == length(ceiling.rights) &&
         alltrue([for right in ceiling.rights : contains(["erase", "export"], right)]) &&
         contains([for selector in coalesce(database.tenant_grants, []) : "${selector.kind}/${coalesce(selector.cell, "")}/${coalesce(selector.key_digest, "")}"],
-          "capability_key/${ceiling.cell}/${ceiling.key_digest}")
+        "capability_key/${ceiling.cell}/${ceiling.key_digest}")
     ])])
     error_message = "Each explicit_ceilings entry names a distinct capability_key of the database's tenant_grants and one or more of erase and export; no aggregate is accepted."
   }
@@ -317,8 +317,7 @@ variable "genesis_databases" {
 variable "control_tasks" {
   description = <<-EOT
     The control service: how many control replicas run (`count`), their task size, and the security groups whose
-    members may reach the control listener besides the cell's nodes (`operator_security_group_ids`), for an operator
-    running `rtdb grant-root` under the control role.
+    members may reach its operator listener (`operator_security_group_ids`).
   EOT
   type = object({
     count                       = optional(number, 2)
@@ -334,14 +333,18 @@ variable "control_tasks" {
   }
 }
 
-variable "control_principals" {
-  description = "IAM principal ARNs, besides the control service's tasks, that may assume the cell's `control` role: an operator who registers, widens or removes a root other than the genesis assignment root. A deployer such as Bijection lists none."
-  type        = list(string)
-  default     = []
+variable "operator_principals" {
+  description = "Named operators mapped to the IAM principals allowed to assume their issuance roles."
+  type        = map(set(string))
+  default     = {}
   nullable    = false
   validation {
-    condition     = alltrue([for principal in var.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))])
-    error_message = "Give IAM ARNs in control_principals."
+    condition = alltrue([for name, principals in var.operator_principals :
+      can(regex("^[a-z0-9_-]+$", name)) && !contains(["node", "worker", "follower"], name) &&
+      length("rtdb.${var.cell}.operator.${name}") <= 64 && length(principals) > 0 &&
+      alltrue([for principal in principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))])
+    ])
+    error_message = "Supply valid named operators with nonempty IAM principal sets and role names of at most 64 characters."
   }
 }
 
@@ -354,11 +357,11 @@ variable "storage" {
     job_interval        = optional(string, "PT30S")
     # The physical-erasure regime. Legal-regime choices, rendered as `domainStorage.<camelCase>`; ISO-8601 durations.
     # `legal_erasure_bound` has no default: the operator states it, so a cell never inherits a bound silently.
-    legal_erasure_bound      = string                      # how long after an erase's admission every version of its units may remain in data and derived files (e.g. P30D)
-    erase_rewrite_bound      = optional(string, "P28D")    # how long a rewrite may take; the removal job starts by the legal deadline less this
-    erase_window             = optional(string, "P1D")     # the deadline window the removal job runs once per
-    erase_inflight           = optional(string, "PT1H")    # T_INFLIGHT: how long past an erase's admission work opened before it is still served
-    erase_rewrite_throughput = optional(number, 67108864)  # bytes per second the removal job rewrites at, as its projection assumes
+    legal_erasure_bound      = string                     # how long after an erase's admission every version of its units may remain in data and derived files (e.g. P30D)
+    erase_rewrite_bound      = optional(string, "P28D")   # how long a rewrite may take; the removal job starts by the legal deadline less this
+    erase_window             = optional(string, "P1D")    # the deadline window the removal job runs once per
+    erase_inflight           = optional(string, "PT1H")   # T_INFLIGHT: how long past an erase's admission work opened before it is still served
+    erase_rewrite_throughput = optional(number, 67108864) # bytes per second the removal job rewrites at, as its projection assumes
   })
   validation {
     condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage.domain)) && (var.storage.prefix == null || can(regex("^[^\\s]+$", var.storage.prefix)))
@@ -377,9 +380,9 @@ variable "serving_network" {
     to the Cell account by a trusted member VPC and supplies its accepted Transit Gateway attachment.
   EOT
   type = object({
-    vpc_id                = string
-    subnet_ids            = list(string)
-    nlb_subnet_ids        = list(string)
+    vpc_id               = string
+    subnet_ids           = list(string)
+    nlb_subnet_ids       = list(string)
     member_attachment_id = optional(string)
   })
   nullable = false
@@ -390,7 +393,7 @@ variable "serving_network" {
       length(distinct(var.serving_network.nlb_subnet_ids)) >= 2 &&
       (var.member_transit == null ? (
         var.serving_network.vpc_id == var.vpc_id && var.serving_network.member_attachment_id == null
-      ) : (
+        ) : (
         var.serving_network.vpc_id != var.vpc_id && can(regex("^tgw-attach-[0-9a-f]+$", var.serving_network.member_attachment_id))
       ))
     )

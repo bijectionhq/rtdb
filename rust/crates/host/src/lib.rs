@@ -32,6 +32,7 @@ mod peer_cache_server;
 
 pub mod driver;
 pub mod health;
+mod maintenance;
 pub mod host_effects;
 pub mod logging;
 pub mod config;

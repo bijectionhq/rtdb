@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package rtdb.maintenance.v1;
+
+// Control dispatches one admitted effect to a certified live node over the peer listener.
+service Maintenance {
+  rpc Apply(Work) returns (Result);
+}
+
+message Work {
+  oneof action {
+    Transfer transfer = 1;
+    Quiesce quiesce = 2;
+    Flush flush = 3;
+  }
+}
+message Transfer {
+  bytes database_id = 1;
+  optional string successor = 2;
+}
+message Quiesce {}
+message Flush {
+  string database = 1;
+  optional string client_ip = 2;
+}
+message Result { bool flushed = 1; }

@@ -22,7 +22,7 @@
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
 -- Lifecycle receipt owners occupy one register key component each.
 -- Assigned members, installed administrators and pool retirement holders use distinct prefixes followed by a dot and the full hexadecimal digest.
--- An assigned owner binds the stable member and authenticated actor, while retirement binds the proved holder key.
+-- An assigned owner binds the stable member and authenticated actor, while retirement binds the stable named operator digest and admission separately checks the current holder key.
 -- The pool Admin endpoint authorizes the creator and sends installation Create to Control with the original receipt key and exact typed actor.
 -- Control admits installation Create in the authenticated live member's own pool.
 -- Control derives the restricted founder audience from the current actor whose canonical identity owns the supplied receipt key.
@@ -57,10 +57,10 @@
 -- A known fork or loss successor returns NotAFounder from a founder-only operation.
 -- Unauthenticated founder material and inconsistent register framing return FounderAuthorityIntegrity.
 -- FounderUndeclared, FounderAuthorityIntegrity and NotAFounder are definite, and register I/O and unknown writes keep their own outcomes.
--- The authenticated Control operator owns the retry key for the named cell founder.
--- The same-cell Control peer admits an operator read of the current bound and revision by founder identity.
--- An operator raise uses the authenticated Control principal and an exact 32-byte retry key with a nonnegative Unix millisecond issuance stamp.
--- The authenticated Control node identity owns the operator's key within its cell.
+-- The named operator owns the retry key for the named cell founder.
+-- Control admits an operator read of the current bound and revision by founder identity on its operator listener.
+-- An operator raise uses the named operator principal and an exact 32-byte retry key with a nonnegative Unix millisecond issuance stamp.
+-- The retry owner survives certificate renewal and changes of Control replica.
 -- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
 -- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.
 -- A matching retained key returns the original disposition before comparing the current revision or bound.
@@ -122,15 +122,15 @@
 -- A namespace rebuild can remove a namespace entry while retaining its disposal entry until terminal disposal.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
 -- An ordinary lineage swap is bound to the authenticated actor's named lineage and the proposed ledger's in-cell write authority.
--- An operator names the fence actor digest and the lineage name and forces a non-dominant swap only on the control listener for that cell.
+-- An operator names the fence actor digest and the lineage name and forces a non-dominant swap only on the operator listener for that cell.
 -- A swap, forced or not, reads and changes only the lineage it names, and the lineages of the same actor under other names are unchanged.
 -- A swap reply carries the lineage namespace for fence ids and fence reads, and the fence actor digest that owns the lineage.
 -- An enrollment listing carries the authenticated caller's fence actor digest beside its page.
 -- The listing revalidates that actor after reading disposal status and consumes the actor's enrollment release before delivery.
 -- An authenticated caller can read its own fence actor digest with a request that names nothing, and a caller without a stable actor is refused no-stable-actor.
--- The cell operator can read the fence actor digest of one named identity on the control listener for that cell, and an identity that is no member of that cell is refused no-stable-actor.
+-- The cell operator can read the fence actor digest of one named identity on the operator listener for that cell, and an identity that is no member of that cell is refused no-stable-actor.
 -- Every reported fence actor digest comes from the one shared derivation over a stable actor, the operator read included, and no data-plane request field supplies one.
--- Reading a fence actor digest grants no authority: only the operator's forced swap and register rebuild accept a named digest, and only on the control listener.
+-- Reading a fence actor digest grants no authority: only the operator's forced swap and register rebuild accept a named digest, and only on the operator listener.
 -- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
 -- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
@@ -140,7 +140,7 @@
 -- A declared loss names the fence actor digest, one lineage name and a rebuild identity, and fences only that lineage's reads behind a separate admission record before the recovery scan.
 -- The declaration, the census read and member disposal are served only on the authenticated same-Cell HTTP/2 operator listener, and the framed peer protocol carries no rebuild.
 -- Each call is authorized for the exact lineage it names, under the Cell's accepted terminal principal revocations, before any effect, and the same permit is advanced again before its answer is released.
--- The operator connection carries the certified control member its mTLS handshake proved, and each call authorizes that member.
+-- The operator connection carries the certified operator name and key proved by its mTLS handshake.
 -- Before any rebuild effect the rebuild identity is bound to exactly one fence actor and lineage name, and an identity already bound to another lineage is refused rebuild-conflict.
 -- Recovery has a thirty-minute deadline and reads up to thirty-two heads concurrently during its cell census.
 -- The census verifies each observed home against its registered pool binding.
@@ -155,7 +155,7 @@
 -- The census freezes before the directory is restored from it and before the recovered lineage is published, and a frozen census never takes again.
 -- Each take claims a fresh take number and writes its members under it, and only the take whose claim is still current freezes.
 -- It releases the admission only after the new lineage register exists.
--- The operator supplies a rebuild identity on the authenticated control listener, and a retry observes or resumes the same rebuild and answers the same census.
+-- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
 -- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the first issuance time.
 -- A routed or unrouted member, or an unborn member observed born, is dropped at its census writer epoch in the pool that routes it.
@@ -167,7 +167,7 @@
 -- The owning pool reads the committed fold at or beyond the drain frontier and pages the stamp contents at one edition.
 
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
--- The surviving operator listener authorizes the fence and import using Control mTLS.
+-- The surviving operator listener authorizes the fence and import using a same-cell operator certificate and a live permit.
 -- Whole-Cell recovery shares one qualified lifecycle and one independent coverage witness.
 -- With recovery activation closed, Control returns typed unavailability for those routes.
 -- The fence first records Control's admitted loss decision and its partner reader expiry against exactly the expected generation; another reader expiry for the same loss is fenced.
@@ -916,7 +916,7 @@ entity PoolFeedShardHorizon {
 
 -- Only the membership gossip ALPN on the peer listener is available without a client certificate.
 -- Every other peer channel verifies the full certificate chain at the cell's wall time before reading a request.
--- Operator HTTP/2 is served only between control identities of the same cell.
+-- Control serves operator HTTP/2 only on its separate operator listener under a named operator certificate of the same cell.
 
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
@@ -993,7 +993,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A remote idle response advances the archive only when its version exceeds the checked applied version.
 -- The caller resolves the current Home on every dial and retries a lost reply up to five total attempts under the same monotonic deadline.
 -- The peer refuses an opening that names a placed owner and refuses every request other than Mark in-band.
--- A control peer's Drain request starts the node's normal drain and acknowledges the request without waiting for that drain to finish.
+-- Control delivers Operator.Drain as Maintenance.Apply on the node's peer listener and acknowledges acceptance before shutdown completes.
 -- A verified current node can open an adapter relay to its own pool, and followers may receive relayed reads until they drain.
 -- A writer relay releases an adapter opening only after the selected writer authenticates and the selected membership evidence remains fresh.
 -- A claimed scope job uses the same exact Home writer evidence before sending its existing framed request.
@@ -1074,7 +1074,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- On process shutdown a hosted node has 80 seconds to release its writers, and a local node has 5 seconds.
 -- A local deployment can run Control and a node under separate identities of the same cell in one OS process.
 -- The combined process publishes one ready receipt after Control and the node are both serving.
--- The receipt carries the format version, Control's peer endpoint, the node's member ID and the SQL endpoints that serve.
+-- The format 3 receipt carries Control's peer and operator endpoints, the node's member ID and the SQL endpoints that serve.
 -- Each member contract binds its private IPv6-enabled subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
 -- Gateways peer within the cell region using static routes to other gateways' IPv6 aggregates.
 -- The network owner installs a static IPv6 route for each VPC attachment on its gateway and disables propagation.
@@ -1107,7 +1107,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 ---- Rules
 
 rule SetCellAccount {
-    -- The lifecycle desk admits this operation only on a same-cell control mTLS connection.
+    -- Control requires a live permit from a same-cell operator mTLS connection before dispatch to the lifecycle desk.
     -- The home account is outside the member family.
     -- One permanent register per account carries its positive revision and Open or Closed state.
     -- A state change compares the observed revision and advances it once, using zero only for an absent record.
@@ -1116,7 +1116,7 @@ rule SetCellAccount {
 }
 
 rule GetCellAccount {
-    -- The lifecycle desk requires the same control mTLS authority as SetCellAccount.
+    -- Control requires the same operator authority as SetCellAccount.
     -- The request identifies one member by its twelve-digit account id.
     -- The desk refuses the home account and reads the member's current permanent register directly.
     -- The reply carries the current positive revision and Open or Closed state, or absence if no register exists.
@@ -1124,7 +1124,7 @@ rule GetCellAccount {
 }
 
 rule ListCellAccounts {
-    -- The lifecycle desk requires the same control mTLS authority as SetCellAccount.
+    -- Control requires the same operator authority as SetCellAccount.
     -- The page contains both Open and Closed accounts in ascending account-id order, strictly after the requested id when one is supplied.
     -- The page defaults to 100 and admits at most 256 records.
     -- Each entry carries the current state and revision of its account's permanent register.
@@ -1726,11 +1726,11 @@ entity RoutePool {
 }
 
 rule RetirePoolAtTheSettledRouteTip {
-    -- Hosted Cell.RetirePool runs through a live node in any data pool of the same cell.
+    -- Operator.RetirePool requires an unrevoked operator of the same cell.
     -- Both modes require a current TLS-key-bound cell-covering retire-pool capability, plus Recover when the leaf is assigned.
     -- Both modes refuse any writer_epoch.
-    -- The node forwards the admitted chain and the proved key for control to verify against current roots.
-    -- Control refuses an unauthorized request before looking up the forwarding member and rechecks the grant after member admission.
+    -- Control verifies the admitted chain against the key proved on the operator connection and current roots.
+    -- Control advances the same operator permit before dispatch.
     -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
     -- A populated pool refuses PoolNotEmpty without a closure entry.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
@@ -2762,3 +2762,15 @@ entity ScopeDueAdvance {
 -- A terminal source witnessed before adoption settles the Move's original keyed loser before releasing its destination admission.
 -- Due recovery walks durable route slots and releases an admitted Move only when its original source receipt records a Move conflict for that database.
 -- Recovery retains the keyed outcome across expiry and answers no fresh order on the caller's behalf.
+
+-- Only Control serves rtdb.operator.v1, on process.control.operator and separately from process.control.peer.
+-- A package belongs to exactly one plane.
+-- Tenant lifecycle under configured account or capability authority stays on the client plane, including installation creation and deletion.
+-- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement and reservation limits require operator authority.
+-- Move, Drain and FinishBlock require a live operator permit naming the target node and pool.
+-- Control resolves the current registration and verifies the peer before dispatch on the internal maintenance protocol.
+-- The receiving node accepts only a registered Control member of its cell.
+-- FinishBlock additionally requires configured credentials, database Control and current attachment access at the receiving node.
+-- Drain acknowledges the supervisor accepting graceful shutdown and does not wait for handoff completion.
+-- FinishBlock resolves the authorized database name in the selected node's pool and checks the current UUID attachment without creating or waking a database.
+-- Health serves no block flush route.

@@ -2,11 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/peer.rs"
+        "rust/crates/identity/src/operator.rs"
       ],
       "require": {
-        "operator HTTP2 admits only both control pools in the same cell": "own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell",
-        "the peer accepts operator HTTP2 only through the operator predicate": "if admits_operator_http2\\(&identity\\.scope\\(\\), &channel\\.peer\\(\\)\\.scope\\)\\s*&& let Some\\(incoming\\) = handler\\.operator_http2\\(\\)"
+        "only a same-cell operator certificate admits a connection": "(?s)if !scope\\.is_control\\(\\).*?OperatorSubject::parse\\(leaf\\)\\.is_ok_and\\(\\|operator\\| operator\\.cell == scope\\.cell\\).*?let actor = CertifiedOperator::verify\\(self\\.control\\.trust\\(\\), chain, now\\)\\?;.*?actor\\.subject\\.cell != self\\.control\\.scope\\(\\)\\.cell"
       }
     },
     {
@@ -14,8 +13,9 @@
         "rust/crates/adapter-server/src/admin/root_admin.rs"
       ],
       "require": {
-        "the operator service consumes the admitted connection queue": "let incoming = ReceiverStream::new\\(incoming\\)\\s*\\.map\\(\\|admitted\\| Ok::<_, io::Error>\\(OperatorConnection\\(admitted\\.stream, admitted\\.operator\\)\\)\\);",
-        "the operator server registers the cell account service": "\\.add_service\\(super::cell_operator::CellOperatorService\\ \\{\\ accounts:\\ cell,\\ recovery\\ \\}\\)"
+        "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
+        "the operator server registers one operator service": "(?s)\\.add_service\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)",
+        "the operator actor comes from the admitted handshake": "(?s)actor: OperatorActor::from_handshake\\(\\&certified\\)"
       }
     },
     {

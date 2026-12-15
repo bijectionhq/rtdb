@@ -337,12 +337,13 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
 `rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell-membership::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
-`rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
+`rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
+Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
 Its client-side row codec writes self-contained Arrow IPC streams directly with `arrow_ipc::writer::StreamWriter`.
 The adapter server reuses the same codec for typed row pages.
-`rtdb-adapter-api` owns the three gRPC clients and their path tables, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
+`rtdb-adapter-api` owns the gRPC clients and their path tables, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
 `rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
 It uses `rtdb-session` for admission, SQL and transaction serving, and `rtdb-database` serving contracts for change feeds, file reads and read delivery.

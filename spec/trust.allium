@@ -558,14 +558,14 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
         ingress.connection_admitted = true
 }
 
-rule GrantRootEditsRunUnderControlTenure {
+rule GrantRootEditsRequireNamedOperators {
     -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
-    -- The cell's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
-    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over the cell's roots is that live tenure: no stored secret, password or bootstrap token grants it.
+    -- Operators read, register, widen and remove grant roots on Control via rtdb.operator.v1.
+    -- Each call requires a named operator of that cell with a live chain and no terminal revocation.
     -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
     -- After publishing, the control process wakes the live nodes of every data pool, and each node's follower reads the one cell set.
     when: GrantRootEditRequested(operator, cell, version, transition)
-    requires: operator.certificate.pool == "control" and operator.certificate.cell == cell and version == cell.roots.version + 1
+    requires: operator.certificate.class == operator_identity and operator.certificate.cell == cell and version == cell.roots.version + 1
 
     ensures:
         cell.roots = cell.roots.apply(transition)
@@ -574,7 +574,8 @@ rule GrantRootEditsRunUnderControlTenure {
 rule AssignmentRootIsRegisteredAtGenesis {
     -- The cell's first root is its deployment's: the deployment names the public half of the cell's KMS assignment key, and a control process registers it as the `assignment` root, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure.
     -- Genesis happens once, while the cell has published no root set: a later start, a concurrent control replica or a changed deployment key registers nothing, a removed root stays removed, and the root rotates in-band under its current key.
-    -- No operator, stored credential or deployer control principal takes part; an operator's control tenure registers only the cell's other roots.
+    -- No operator, stored credential or deployer control principal takes part in genesis.
+    -- A named operator registers the cell's other roots.
     when: ControlProcessStarted(control, cell, deployment)
     requires: control.certificate.pool == "control" and control.certificate.cell == cell and deployment.assignment_key != null and cell.roots.version == 0
 
@@ -740,18 +741,13 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Only the matching host consumer taking the whole request by value admits its storage reads.
 -- Feature-specific qualification fails on an unclassified listener, effect, egress, or unresolved dispatch path.
 
--- Framed administration carries one certificate-proved control member of the exact cell from channel admission to dispatch, audit, generated receipt and release.
--- The Cell peer listener and dialer turn a TLS stream into an admitted channel only after the presented chain verifies at the paired handshake sample and names a peer of the same cell.
--- Only that admitted channel yields the control member, and no other code constructs the framed operator actor.
--- One authorization decision joins the actor's cell, control membership, exclusive certificate cutoff, current terminal revocations and the request's typed target, effect and canonical digest into one Permit.
--- Every later dispatch, receipt issue, owner effect and reply release advances that same Permit against a fresh observation and wall sample.
--- The request is retained with that admission and its desk caller is derived from the certified cell and node identity.
--- Reissued certificates for the same node retain the same terminal membership and receipt principal.
--- The certificate must be strictly live and the current accepted Control snapshot must show no tombstone at dispatch and release.
--- Release checks the final encoded frame against the accepted successor under the same guard that advances terminal facts.
--- The transport consumes that claim once and writes the already encoded frame under the authenticated connection's cutoff.
+-- Only the operator listener admits named operators for rtdb.operator.v1.
+-- The certificate proves the cell, operator name, key and exclusive chain cutoff.
+-- One permit binds that actor to the typed target, effect and canonical request digest under current terminal revocations.
+-- Dispatch and release require that same live permit under a current accepted snapshot.
+-- Reissuing an operator certificate preserves the terminal principal and receipt owner across key changes.
 -- Loss of release authority after a mutating request preserves indeterminacy about the applied effect.
--- Framed Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
+-- Operator Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
 
 -- A fresh-audience Copy needs an explicit Export right over the exact source birth and logical pool.
 -- Coverage must contain that source database id and birth key with all labels.

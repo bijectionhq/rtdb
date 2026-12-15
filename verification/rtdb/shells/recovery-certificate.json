@@ -125,7 +125,7 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "the operator certificate RPC validates the exact request and withholds evidence while disabled": "(?s)async fn read_surviving_certificate\\(.*?CellName::try_from\\(body\\.source_cell\\).*?Uuid::from_slice\\(&body\\.source_database_id\\)\\.ok\\(\\)\\.filter\\(\\|id\\| !id\\.is_nil\\(\\)\\).*?body\\.manifest_digest\\.as_ref\\(\\)\\.try_into\\(\\).*?match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),.*?Err\\(CertificateReadRefusal::Unavailable\\(_\\)\\) => Outcome::RecoveryCertificateUnavailable"
+        "the operator certificate RPC validates the exact request and withholds evidence while disabled": "(?s)async fn read_surviving_certificate\\(.*?CellName::try_from\\(body\\.source_cell\\).*?Uuid::from_slice\\(&body\\.source_database_id\\)\\.ok\\(\\)\\.filter\\(\\|id\\| !id\\.is_nil\\(\\)\\).*?body\\.manifest_digest\\.as_slice\\(\\)\\.try_into\\(\\).*?match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),.*?Err\\(CertificateReadRefusal::Unavailable\\(_\\)\\) => Outcome::RecoveryCertificateUnavailable"
       }
     },
     {

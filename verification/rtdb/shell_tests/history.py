@@ -3229,7 +3229,7 @@ class HistoryShellTests(ShellCase):
              "Err(error) => MarkReply { w: 0, error: Some(encode_anomaly(&error)) },",
              "Err(_) => MarkReply::default(),"),
             ("The node installs the owner-time client and protocol",
-             "extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],", ""),
+             "Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent))),", ""),
             ("The shared listener admits the TLS certificate before expiry-bound negotiated dispatch",
              "let mut channel = admission.admit(stream, Usage::Client)?;",
              "let mut channel = unchecked_channel(stream);"),

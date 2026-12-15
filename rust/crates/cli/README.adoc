@@ -16,7 +16,7 @@ process:
     controlIdentity:
       certificate: /var/lib/rtdb/control.pem
       privateKey: /var/lib/rtdb/control.key
-    control: {listen: '[::1]:0', legalErasureBound: P2D}
+    control: {peer: '[::1]:0', operator: '[::1]:0', legalErasureBound: P2D}
     node:
       peer: '[::1]:0'
       cache: /var/lib/rtdb/cache
@@ -26,8 +26,8 @@ process:
 
 Bind the node's pool to the storage domain with `bind-pool-domain` and provision its signer with `due-signing-key` before starting the process.
 Pass `--ready-file /absolute/path/ready.json` to receive one readiness receipt after both hosts serve.
-The receipt includes the format version, Control's peer endpoint, and the node's member ID.
-The receipt's format is 2.
+The combined format 3 receipt names Control's `controlPeer` and `operator` endpoints and the node's `peer` and `node` ID.
+A standalone Control receipt names `peer` and `operator`.
 Each process section (`node`, `worker`, `follower`, `ingress`, `control` or `local`) accepts an optional `probe` IPv6 socket address.
 For a combined local process, set it only on `process.local`.
 The receipt's `probe` gives the actual bound address, including the port selected for port zero, or null when omitted.
@@ -43,3 +43,16 @@ Run the edge with one `process.ingress.listen` address, for example `'[::]:5432'
 Use the same pool hostname and port for direct TLS pgwire (ALPN `postgresql`) and Flight SQL or gRPC (ALPN `h2`).
 Offer exactly one protocol.
 For HTTP/2, supply a client certificate issued under `process.ingress.clientCaPem` (the cell CA by default) and name an authorized pool in `x-rtdb-pool-target-bin` on every RPC.
+
+== Operator commands
+
+Pass Control's operator address as `--control` for `admin`, `grant-root`, `move` and `drain`.
+Supply the cell CA with `--trust` and a named operator certificate and PKCS#8 key with `--certificate` and `--private-key`.
+On AWS, assume `rtdb.<cell>.operator.<name>` and use `--identity-url` and `--identity-ca` to obtain the certificate for this invocation.
+For `move` and `drain`, identify the serving member by pool and node UUID.
+Control resolves its current peer address.
+
+[source,shell]
+----
+rtdb drain --control '[::1]:3006' --pool orders --node 00000000-0000-4000-8000-000000000001 --trust cell.pem --certificate operator.pem --private-key operator.der
+----

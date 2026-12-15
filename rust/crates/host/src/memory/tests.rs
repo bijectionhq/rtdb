@@ -13,6 +13,15 @@ use crate::driver::HostExit;
 use crate::providers::{Keys, Providers, WorkerProviders};
 use crate::spec::{ControlSections, IngressSections, ProcessSpec, Role, WorkerSections};
 
+fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_server::admin::root_admin::OperatorDialer, rtdb_crypto::KeyDigest) {
+    let identity = media.authority.operator(rtdb_identity::OperatorSubject::new(MEMORY_CELL, name).unwrap()).unwrap();
+    let key = identity.key_digest();
+    let dialer = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
+        media.network(), identity, Duration::from_secs(5), media.effects.wall().clone(),
+    );
+    (dialer, key)
+}
+
 fn media() -> MemoryMedia {
     MemoryMedia::new(rtdb_effects::system::effects()).unwrap()
 }
@@ -129,8 +138,7 @@ fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
 
 #[tokio::test]
 async fn control_retirement_refuses_the_same_unauthorized_order_before_membership() {
-    use rtdb_cell::lifecycle::desk::PoolRetirement;
-    use rtdb_cell::peer::{Answer, Dialer, Request};
+    use rtdb_adapter_api::{operator::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome}, data::v1::refusal::Reason};
     use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberRole};
     use rtdb_store::register::{NodeId, Pool};
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
@@ -140,7 +148,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let control = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
@@ -148,22 +156,22 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let (control, driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
     let running = tokio::spawn(driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(10), control.lifecycle().serving()).await.unwrap().unwrap();
-    let address = serving.peer.as_ref().unwrap().to_string();
+    let address = serving.operator.as_ref().unwrap().to_string();
     let (member, _renewal) = media.issue_identity("pool-a", rtdb_identity::PoolRole::Member).await.unwrap();
     let wall = media.effects.wall().clone();
     let now = wall.now();
-    let dialer = Dialer::new(media.network(), member.clone(), Duration::from_secs(10), wall).unwrap();
-    let holder = [7; 32];
+    let (dialer, holder) = operator_dialer(&media, "tester");
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address).await.unwrap();
+    let mut client = rtdb_adapter_api::OperatorClient::new(channel);
     let denied = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::RECOVER, now);
     let mut retry_key = now.as_millis().to_be_bytes().to_vec();
     retry_key.extend(1u64.to_be_bytes());
     let pool = Pool::new("pool-a");
-    let request = Request::RetirePool {
-        pool: pool.clone(), mode: PoolRetirement::RetireIfEmpty, retry_key,
-        chain: denied.encode_base64url().into_bytes(), proved_key: holder,
+    let request = RetirePoolRequest {
+        pool: pool.to_string(), mode: PoolRetirementMode::RetireIfEmpty.into(), retry_key, writer_epoch: None,
     };
-    let (empty, _) = dialer.request(&address, &request).await.unwrap();
-    assert!(matches!(&empty, Answer::Refused(error) if error.is(&rtdb_cell_records::errors::ACCESS_DENIED.kind)), "{empty:?}");
+    let empty = client.retire_pool(with_chain(request.clone(), &denied)).await.unwrap().into_inner();
+    assert!(matches!(&empty.outcome, Some(Outcome::Refusal(error)) if matches!(error.reason, Some(Reason::Unauthorized(_)))), "{empty:?}");
 
     let records = ControlRecords::new(media.registers.clone());
     let node = NodeId::new(member.node().to_string());
@@ -176,7 +184,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
         writer_append_capacity: None, placement_load: None,
     };
     records.members().create(&key, &advertisement).await.unwrap().applied().unwrap();
-    let (populated, _) = dialer.request(&address, &request).await.unwrap();
+    let populated = client.retire_pool(with_chain(request, &denied)).await.unwrap().into_inner();
     assert_eq!(empty, populated);
 
     control.shutdown();
@@ -186,7 +194,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
 #[tokio::test]
 async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_adapter_api::{
-        cell::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
+        operator::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
         data::v1::refusal::{Effect, Reason},
     };
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
@@ -204,7 +212,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let control = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
@@ -229,8 +237,10 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
     assert!(serving.client.is_some());
     assert!(node.server().unwrap().flight().is_some());
-    tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
-    let (mut client, holder, _) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
+    let endpoint = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap().operator.unwrap();
+    let (dialer, holder) = operator_dialer(&media, "tester");
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
+    let mut client = rtdb_adapter_api::OperatorClient::new(channel);
 
     let now = rtdb_effects::system::effects().wall().now();
     let retire = RightSet::only(Right::RetirePool);
@@ -258,6 +268,11 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
             if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
     }
+    let mut duplicate = with_chain(drain.clone(), &chain);
+    duplicate.metadata_mut().append(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+    let reply = client.retire_pool(duplicate).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
     let mut wrong_epoch = drain.clone();
     wrong_epoch.writer_epoch = Some(0);
     let reply = client.retire_pool(with_chain(wrong_epoch, &chain)).await.unwrap().into_inner();
@@ -307,7 +322,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let control = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
@@ -816,7 +831,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
     let spec = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -848,7 +863,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
     let spec = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -863,19 +878,16 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
 
 #[tokio::test]
 async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_disabled() {
-    use rtdb_adapter_api::{CellClient, cell::v1::{
+    use rtdb_adapter_api::{OperatorClient, operator::v1::{
         ReadSurvivingRecoveryCertificateRequest, read_surviving_recovery_certificate_reply::Outcome,
     }};
 
     let media = media();
-    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected Control") };
-    let dialer = rtdb_cell::peer::Dialer::new(
-        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
-    ).unwrap();
+    let (dialer, _) = operator_dialer(&media, "tester");
     let spec = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -886,9 +898,9 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
-    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
-    let mut client = CellClient::new(channel);
+    let mut client = OperatorClient::new(channel);
     let mut request = ReadSurvivingRecoveryCertificateRequest {
         source_cell: "lost".into(),
         source_database_id: vec![1; 16].into(),
@@ -903,28 +915,125 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
 }
 
 #[tokio::test]
-async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
-    use rtdb_adapter_api::RootAdminClient;
-    use rtdb_wire::admin::v1::RevokePrincipalRequest;
+async fn operator_edits_grants_only_on_the_operator_port_and_loses_access_on_revocation() {
+    use rtdb_adapter_server::admin::root_admin::{OperatorRootAdmin, connect_operator};
+    use rtdb_adapter_api::{OperatorClient, operator::v1::RevokePrincipalRequest};
+    use rtdb_trust::{capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling}, rights::{Right, RightSet}};
+    use sha2::{Digest, Sha256};
 
     let media = media();
-    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
-    let dialer = rtdb_cell::peer::Dialer::new(
-        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
-    ).unwrap();
+    let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+    let run = tokio::spawn(driver.run());
+    let serving = control.lifecycle().serving().await.unwrap();
+    let address = serving.operator.unwrap().to_string();
+    let (alice, _) = operator_dialer(&media, "alice");
+    assert!(OperatorRootAdmin::connect(&alice, &serving.peer.unwrap().to_string()).await.is_err());
+    let mut admin = OperatorRootAdmin::connect(&alice, &address).await.unwrap();
+    let signed = PoolSigner::new(1, &[3; 32]).slot().rule();
+    let root_id = "custodian".to_owned();
+    let narrow = RootCeiling {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+        coverage: Coverage::Database { id: [1; 16], birth_key: vec![1], labels: LabelCoverage::All },
+        rights: RightSet::only(Right::Read),
+    };
+    let wide = RootCeiling {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+        coverage: Coverage::Cell,
+        rights: RightSet::only(Right::Read).with(Right::Write),
+    };
+
+    let initial = admin.read().await.unwrap();
+    assert!(initial.roots.is_empty());
+    let version = initial.version + 1;
+    admin.register(version, &root_id, serde_json::to_vec(&signed).unwrap(), serde_json::to_vec(&narrow).unwrap()).await.unwrap();
+    let roots = admin.read().await.unwrap();
+    assert_eq!(roots.roots[0].root_id, root_id);
+    assert_eq!(roots.roots[0].maximum_scope, serde_json::to_vec(&narrow).unwrap());
+    admin.widen(version + 1, &root_id, serde_json::to_vec(&wide).unwrap()).await.unwrap();
+    assert_eq!(admin.read().await.unwrap().roots[0].maximum_scope, serde_json::to_vec(&wide).unwrap());
+    admin.remove(version + 2, &root_id).await.unwrap();
+    assert!(admin.read().await.unwrap().roots.is_empty());
+
+    let (bob, _) = operator_dialer(&media, "bob");
+    let mut revoker = OperatorClient::new(connect_operator(&bob, &address).await.unwrap());
+    let principal = Sha256::new_with_prefix(b"rtdb.authz/operator/v1\0")
+        .chain_update((MEMORY_CELL.len() as u64).to_be_bytes()).chain_update(MEMORY_CELL).chain_update("alice").finalize().to_vec();
+    revoker.revoke_principal(RevokePrincipalRequest { principal }).await.unwrap();
+    assert!(admin.read().await.is_err());
+    let (renewed, _) = operator_dialer(&media, "alice");
+    assert!(OperatorRootAdmin::connect(&renewed, &address).await.unwrap().read().await.is_err());
+    assert_eq!(OperatorRootAdmin::connect(&bob, &address).await.unwrap().read().await.unwrap().version, version + 3);
+    drop((admin, revoker));
+    control.shutdown();
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_current_revision() {
+    use rtdb_adapter_api::{OperatorClient, operator::v1::{ReservationLimits, SetReservationLimitsRequest}};
+    use rtdb_cell_records::records::{ControlRecords, NamedRecord};
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_typed::reservation::{ChargingLimits, DatabaseOrdering, StockLimit};
+
+    let media = media();
+    let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+    let run = tokio::spawn(driver.run());
+    let endpoint = control.lifecycle().serving().await.unwrap().operator.unwrap();
+    let (dialer, _) = operator_dialer(&media, "tester");
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
+    let mut client = OperatorClient::new(channel);
+    let records = ControlRecords::new(media.registers.clone());
+    let cell = Cell::new(MEMORY_CELL);
+    let database = Db(uuid::Uuid::from_u128(12));
+    let mut birth = NamedRecord::at_birth(None);
+    birth.ordering = DatabaseOrdering::DedicatedFifo(ChargingLimits {
+        attempt_lease_micros: 10.try_into().unwrap(),
+        stock: StockLimit { count: 3.try_into().unwrap(), lease_micros: 100.try_into().unwrap() },
+    });
+    records.create_named(&cell, database, &birth).await.unwrap().applied().unwrap();
+    let edit = |expected_revision, count: Option<u32>| SetReservationLimitsRequest {
+        database_id: database.0.as_bytes().to_vec(), expected_revision,
+        limits: count.map(|count| ReservationLimits { count, attempt_lease_micros: 10, lease_micros: 100 }),
+    };
+    assert!(client.set_reservation_limits(edit(0, Some(2))).await.is_err());
+    records.publish_unnamed_route(&cell, &Pool::new("orders"), database).await.unwrap();
+    assert!(client.set_reservation_limits(edit(0, Some(4))).await.is_err());
+    let first = client.set_reservation_limits(edit(0, Some(2))).await.unwrap().into_inner();
+    assert!(first.recorded);
+    assert_eq!(first.revision, 1);
+    assert_eq!(first.limits, edit(0, Some(2)).limits);
+    assert_eq!(client.set_reservation_limits(edit(0, Some(2))).await.unwrap().into_inner(), first);
+    let conflict = client.set_reservation_limits(edit(0, None)).await.unwrap().into_inner();
+    assert!(!conflict.recorded);
+    assert_eq!(conflict.limits, first.limits);
+    let disabled = client.set_reservation_limits(edit(1, None)).await.unwrap().into_inner();
+    assert!(disabled.recorded);
+    assert_eq!((disabled.revision, disabled.limits), (2, None));
+    drop(client);
+    control.shutdown();
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
+    use rtdb_adapter_api::OperatorClient;
+    use rtdb_adapter_api::operator::v1::RevokePrincipalRequest;
+
+    let media = media();
+    let (dialer, _) = operator_dialer(&media, "tester");
     let spec = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None, assignment_root: None,
             genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
-    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
-    let mut client = RootAdminClient::new(channel.clone());
+    let mut client = OperatorClient::new(channel.clone());
     let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
     assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     let records = rtdb_cell_due::due_store::DueStore::new(media.registers.clone()).control_records();
@@ -936,7 +1045,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     assert_eq!(first.principal, request.principal);
     let id = uuid::Uuid::from_slice(&first.revocation_id).unwrap();
     assert!(!id.is_nil());
-    assert_eq!(RootAdminClient::new(channel).revoke_principal(request).await.unwrap().into_inner(), first);
+    assert_eq!(OperatorClient::new(channel).revoke_principal(request).await.unwrap().into_inner(), first);
     let installed = records.terminal_principal_revocations(&cell).await.unwrap();
     assert_eq!(installed.rows().len(), 1);
     assert_eq!(installed.get(&[1; 32]).unwrap().revocation_id(), id);
@@ -948,20 +1057,17 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
 }
 
 #[tokio::test]
-async fn control_operator_records_cell_accounts_over_cell_v1() {
-    use rtdb_adapter_api::{CellClient, cell::v1 as proto};
+async fn control_operator_records_cell_accounts_over_operator_v1() {
+    use rtdb_adapter_api::{OperatorClient, operator::v1 as proto};
     use rtdb_domain::cell_account::AccountId;
     use proto::CellAccountState::{Closed, Open};
 
     let media = media();
-    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
-    let dialer = rtdb_cell::peer::Dialer::new(
-        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
-    ).unwrap();
+    let (dialer, _) = operator_dialer(&media, "tester");
     let spec = ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: Some(AccountId::parse("111122223333").unwrap()),
             assignment_root: None,
@@ -972,9 +1078,9 @@ async fn control_operator_records_cell_accounts_over_cell_v1() {
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
-    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
-    let mut client = CellClient::new(channel);
+    let mut client = OperatorClient::new(channel);
     let account_id = "000011112222".to_owned();
     let get = proto::GetCellAccountRequest { account_id: account_id.clone() };
     assert_eq!(client.get_cell_account(get.clone()).await.unwrap().into_inner().current, None);
@@ -993,7 +1099,7 @@ async fn control_operator_records_cell_accounts_over_cell_v1() {
     drop(client);
 
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
-    let mut client = CellClient::new(channel);
+    let mut client = OperatorClient::new(channel);
     let closed = proto::CellAccountRecord { revision: 2, state: Closed as i32 };
     assert_eq!(client.get_cell_account(get).await.unwrap().into_inner().current, Some(closed.clone()));
     let first = client.list_cell_accounts(proto::ListCellAccountsRequest { after_account_id: None, limit: 1 })
@@ -1038,7 +1144,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
         let spec = ProcessSpec {
             probe: None,
             role: Role::Control(ControlSections {
-                listen: "127.0.0.1:0".parse().unwrap(),
+                peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
                 advertise_host: None,
                 home_account: None,
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
@@ -1083,7 +1189,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let control = |database_id| ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -1166,9 +1272,8 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
 async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() {
     use rtdb_adapter_api::data::v1::read_reply::Outcome;
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-    use rtdb_cell::{admin::{Reply, Request}, peer::{self, Dialer}};
+    use rtdb_cell::{admin::{Reply, Request}, peer};
     use rtdb_cell_records::records::ControlRecords;
-    use rtdb_identity::{CONTROL_POOL, PoolRole};
     use rtdb_store::register::Pool;
     use rtdb_domain::tenant::TenantMember;
 
@@ -1176,7 +1281,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let records = ControlRecords::new(media.registers.clone());
     let cell = Cell::new(MEMORY_CELL);
     let pool = Pool::new("pool-a");
-    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected));
+    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)).with_control().unwrap();
     let auth = AuthConfig::UserList {
         users: [("kernel".to_owned(), PasswordHash::bcrypt("kernel-secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -1195,9 +1300,8 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let node_run = tokio::spawn(node_driver.run());
     let address = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
-    let address = peer::advertised(&address.peer.unwrap(), None).unwrap();
-    let (identity, _certification) = media.issue_identity(CONTROL_POOL, PoolRole::Member).await.unwrap();
-    let operator = Dialer::new(media.network(), identity, Duration::from_secs(5), Arc::clone(media.effects.wall())).unwrap();
+    let address = peer::advertised(&address.operator.unwrap(), None).unwrap();
+    let (operator, _) = operator_dialer(&media, "tester");
 
     let request = serde_json::from_str(r#"{
         "operation":"create","name":"ledger","pool":"pool-a",
@@ -1220,8 +1324,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     };
     let first = Reply::StaleWorkBound { founder: ledger, revision: revision.checked_add(1).unwrap(), bound_micros: Some(40) };
     assert_eq!(operator.request_admin(&address, raise.clone()).await.unwrap(), first);
-    let (other_identity, _) = media.issue_identity(CONTROL_POOL, PoolRole::Member).await.unwrap();
-    let other_operator = Dialer::new(media.network(), other_identity, Duration::from_secs(5), Arc::clone(media.effects.wall())).unwrap();
+    let (other_operator, _) = operator_dialer(&media, "other");
     let foreign = other_operator.request_admin(&address, raise.clone()).await.unwrap_err();
     assert!(foreign.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict)));
     assert_eq!(operator.request_admin(&address, raise).await.unwrap(), first);
@@ -1262,8 +1365,28 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     };
     assert_eq!(page.cut.unwrap().database_id.as_ref(), ledger.0.as_bytes());
     assert!(client.read(read("other", db)).await.is_err());
+
+    use rtdb_adapter_api::operator::v1::{FinishBlockRequest, NodeTarget};
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&operator, &address).await.unwrap();
+    let mut maintenance = rtdb_adapter_api::OperatorClient::new(channel);
+    let target = NodeTarget { pool: pool.to_string(), node: serving.node.unwrap() };
+    let ledger_hold = node.attach("ledger").await.unwrap();
+    let other_hold = node.attach("other").await.unwrap();
+    let flush = |name: &str| FinishBlockRequest { target: Some(target.clone()), database: name.into() };
+    assert!(maintenance.finish_block(flush("ledger")).await.is_err());
+    for name in ["other", "ledger"] {
+        let mut request = tonic::Request::new(flush(name));
+        request.metadata_mut().insert("authorization", "Basic a2VybmVsOmtlcm5lbC1zZWNyZXQ=".parse().unwrap());
+        let reply = maintenance.finish_block(request).await;
+        assert_eq!(reply.is_ok(), name == "ledger", "{reply:?}");
+    }
+    drop((ledger_hold, other_hold));
+    drop(maintenance);
     drop(client);
-    node.shutdown();
+    assert!(operator.drain(&address, &target.pool, "not-a-node").await.is_err());
+    operator.move_database(&address, &target.pool, &target.node, rtdb_value::coord::DatabaseId::from(ledger.0), None).await.unwrap();
+    operator.drain(&address, &target.pool, &target.node).await.unwrap();
+    assert_eq!(node.lifecycle().stopped().await, HostExit::Drained);
     node_run.await.unwrap().unwrap();
     control.shutdown();
     control_run.await.unwrap().unwrap();
@@ -1275,7 +1398,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
     let control_spec = || ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,

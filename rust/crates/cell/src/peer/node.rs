@@ -1,20 +1,17 @@
-//! The node's end of the peer protocol: operator requests, the control process's lifecycle acts, and a planned
+//! The node's end of the peer protocol: the control process's lifecycle acts, and a planned
 //! move's or an adapter handoff's seal from another node of the pool. Clients never come this way: they reach the
 //! node's client front (`front`) through the edge.
 
 use std::sync::Arc;
 
-use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
-use rtdb_effects::Monotonic;
+use rtdb_identity::{Certified, network_caps::CellChannel};
 use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::coord::DatabaseId;
 use rtdb_net::NetStream;
-use rtdb_store::register::{Db, NodeId, Pool};
+use rtdb_store::register::NodeId;
 
-use rtdb_cell_membership::membership::{MemberStatus, Membership};
 use crate::lifecycle::acts::ActDispatch;
-use crate::peer::{self, Answer, Handler, Request, Verdict};
+use crate::peer::{self, Answer, Handler, Request};
 
 pub trait AdapterIngress: Send + Sync {
     fn peer(
@@ -113,8 +110,6 @@ impl Handler for NodeHandler {
         };
         let mut held = None;
         let answer = match request {
-            Request::Move { db_id, to: Some(to) } => done(self.node.mover().move_to(db_id, &to).await),
-            Request::Move { db_id, to: None } => done(self.node.residency().park(db_id).await),
             Request::SealHandoff { db_id, handed, last_writer } if live_member => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
@@ -141,11 +136,6 @@ impl Handler for NodeHandler {
                 }
             }
             Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
-            Request::Drain => {
-                let node = Arc::clone(&self.node);
-                tokio::spawn(async move { node.mover().drain().await });
-                Answer::Done
-            }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || live_member => {
                 let acts = self.node.acts();
@@ -198,7 +188,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
+            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
@@ -317,12 +307,12 @@ impl Handler for FollowerHandler {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::Move { .. } | Request::SealHandoff { .. } | Request::Drain
+            Request::SealHandoff { .. }
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
+            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
@@ -333,12 +323,6 @@ impl Handler for FollowerHandler {
     }
 }
 
-fn done(result: Result<()>) -> Answer {
-    match result {
-        Ok(()) => Answer::Done,
-        Err(error) => Answer::refused(&error),
-    }
-}
 
 #[cfg(test)]
 mod tests {

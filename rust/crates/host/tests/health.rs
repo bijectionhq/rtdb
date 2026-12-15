@@ -37,7 +37,11 @@ async fn probe_listener_serves_only_three_public_checks_and_joins_idle_connectio
         }
     }
     assert_eq!(send(http::Method::POST, "healthz/ready", None).await.unwrap().status(), 405);
-    assert_eq!(send(http::Method::POST, "system/finish-block?db=rtdb", None).await.unwrap().status(), 404);
+    for credential in [None, Some("Basic cnRkYjpzZWNyZXQ=")] {
+        let response = send(http::Method::POST, "system/finish-block?db=rtdb", credential).await.unwrap();
+        assert_eq!(response.status(), 404);
+        assert_eq!(response.text().await.unwrap(), "Not found");
+    }
     let idle = tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.unwrap();
     health.shutdown();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();

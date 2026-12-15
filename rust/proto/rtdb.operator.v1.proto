@@ -1,0 +1,438 @@
+syntax = "proto3";
+
+package rtdb.operator.v1;
+
+import "cell/administration.proto";
+import "cell/lifecycle.proto";
+import "data/erasure_and_retention.proto";
+import "data/fences_and_generations.proto";
+import "data/refusal.proto";
+import "data/types.proto";
+
+// Control alone serves these calls under mutually authenticated operator TLS.
+service Operator {
+  rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
+  rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
+  rpc FenceRegionLoss(FenceRegionLossRequest) returns (rtdb.cell.v1.RegionLossWriterFence);
+  rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (rtdb.cell.v1.DeclaredLossBirth);
+  rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
+  rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
+  rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
+  rpc ResolveFenceActor(ResolveFenceActorRequest) returns (ResolveFenceActorReply);
+  rpc RebuildFenceRegisters(RebuildFenceRegistersRequest) returns (FenceRebuildReply);
+  rpc ReadFenceRebuild(ReadFenceRebuildRequest) returns (FenceRebuildReply);
+  rpc DisposeFenceRebuildMember(DisposeFenceRebuildMemberRequest) returns (FenceRebuildDisposal);
+  rpc RetirePool(RetirePoolRequest) returns (RetirePoolReply);
+  rpc ReadGrantRoots(ReadGrantRootsRequest) returns (GrantRootSet);
+  rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
+  rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
+  rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
+  rpc RevokePrincipal(RevokePrincipalRequest) returns (PrincipalRevoked);
+  rpc SwapFenceLineage(SwapFenceLineageRequest) returns (rtdb.data.v1.SwapFenceLineageReply);
+  rpc Admin(AdminRequest) returns (AdminReply);
+  rpc Move(MoveRequest) returns (Completed);
+  rpc Drain(DrainRequest) returns (Completed);
+  rpc FinishBlock(FinishBlockRequest) returns (FinishBlockReply);
+  rpc SetReservationLimits(SetReservationLimitsRequest) returns (SetReservationLimitsReply);
+}
+
+// The operator JSON command and its typed outcome use the cell administration schema.
+message AdminRequest { bytes json = 1; }
+message AdminReply { bytes json = 1; }
+
+message Completed {}
+message NodeTarget {
+  string pool = 1;
+  string node = 2;
+}
+message MoveRequest {
+  NodeTarget target = 1;
+  bytes database_id = 2;
+  optional string to = 3;
+}
+message DrainRequest { NodeTarget target = 1; }
+// The configured account in authorization metadata must also control the database.
+message FinishBlockRequest {
+  NodeTarget target = 1;
+  string database = 2;
+}
+message FinishBlockReply { bool flushed = 1; }
+
+message ReservationLimits {
+  uint64 attempt_lease_micros = 1;
+  uint32 count = 2;
+  uint64 lease_micros = 3;
+}
+message SetReservationLimitsRequest {
+  bytes database_id = 1;
+  uint64 expected_revision = 2;
+  // Absence disables new grants.
+  ReservationLimits limits = 3;
+}
+message SetReservationLimitsReply {
+  uint64 revision = 1;
+  ReservationLimits limits = 2;
+  bool recorded = 3;
+}
+
+// The operator always forces the named actor's lineage.
+message SwapFenceLineageRequest {
+  bytes next = 1;
+  repeated bytes sealed_ids = 2;
+  bytes sealed_below = 3;
+  bytes fence_actor = 4;
+  string lineage = 5;
+}
+
+message ReadGrantRootsRequest {
+  reserved 1;
+  reserved "pool";
+}
+
+// The cell's published grant root set; version 0 with no roots when the cell has published none.
+message GrantRootSet {
+  reserved 1;
+  reserved "pool";
+  uint64 version = 2;
+  // Each registered root in root id order.
+  repeated GrantRoot roots = 3;
+}
+
+message GrantRoot {
+  string root_id = 1;
+  // The root set version that installed this root's current definition.
+  uint64 version = 2;
+  // UTF-8 JSON, as RegisterGrantRootRequest carries them.
+  bytes rule = 3;
+  bytes maximum_scope = 4;
+}
+
+message RegisterGrantRootRequest {
+  reserved 1;
+  reserved "pool";
+  // The next version of the cell's root set.
+  uint64 version = 2;
+  string root_id = 3;
+  // UTF-8 JSON signature rule and scope, as rtdb.cell.v1 GrantRoot reads them:
+  // {"kind":"single","key":K} or {"kind":"threshold","k":k,"keys":[K...]}.
+  bytes rule = 4;
+  bytes maximum_scope = 5;
+}
+
+message RemoveGrantRootRequest {
+  reserved 1;
+  reserved "pool";
+  uint64 version = 2;
+  string root_id = 3;
+}
+
+message WidenGrantRootRequest {
+  reserved 1;
+  reserved "pool";
+  uint64 version = 2;
+  string root_id = 3;
+  // UTF-8 JSON scope that strictly contains the current maximum scope.
+  bytes maximum_scope = 4;
+}
+
+message GrantRootsEdited {
+  reserved 1;
+  reserved "pool";
+  uint64 version = 2;
+}
+
+// A terminal revocation of the authenticated Submit principal ID within this cell.
+message RevokePrincipalRequest {
+  bytes principal = 1;
+}
+
+message PrincipalRevoked {
+  bytes principal = 1;
+  // Identifies the terminal Control row. An individual database's admission cut has separate log evidence.
+  bytes revocation_id = 2;
+}
+
+message FenceRegionLossRequest {
+  rtdb.cell.v1.RegionLoss loss = 1;
+  rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
+  // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
+  int64 reader_expires_at_micros = 3;
+}
+
+message ReadCellRecoveryRequest {
+  string source_cell = 1;
+}
+
+message ReadCellRecoveryReply {
+  rtdb.cell.v1.CellRecoveryCertificate certificate = 1;
+  rtdb.cell.v1.CellRecoveryView view = 2;
+}
+
+message ReadSurvivingRecoveryCertificateRequest {
+  string source_cell = 1;
+  bytes source_database_id = 2;
+  bytes manifest_digest = 3;
+}
+
+// Accept the observation only on the authenticated surviving operator connection.
+// Import still reopens its own evidence and registers exposure.
+message SurvivingRecoveryCertificate {
+  ReadCellRecoveryReply cell_recovery = 1;
+  bytes sealed_certificate = 2;
+  rtdb.data.v1.RecoveryCertifiedHead certified_head = 3;
+  rtdb.data.v1.RecoveryFamilyHead checked_family_head = 4;
+  int64 witnessed_now_micros = 5;
+}
+
+message ReadSurvivingRecoveryCertificateReply {
+  oneof outcome {
+    SurvivingRecoveryCertificate certificate = 1;
+    rtdb.data.v1.Empty recovery_certificate_unavailable = 2;
+    rtdb.data.v1.Empty recovery_certificate_integrity = 3;
+  }
+}
+
+message RegionRecoveryImportRequest {
+  rtdb.cell.v1.RegionLossWriterFence fence = 1;
+  rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
+  bytes source_database_id = 3;
+  bytes replacement_database_id = 4;
+}
+
+// SetCellAccount. Control records the AWS account after provisioning it, or
+// closes its issuance admission before retiring the account. Zero expected
+// revision means no record has ever been written. Repeating an applied step
+// succeeds while that revision and state still hold.
+enum CellAccountState {
+  CELL_ACCOUNT_STATE_UNSPECIFIED = 0;
+  CELL_ACCOUNT_STATE_OPEN = 1;
+  CELL_ACCOUNT_STATE_CLOSED = 2;
+}
+
+message SetCellAccountRequest {
+  string account_id = 1;
+  uint64 expected_revision = 2;
+  CellAccountState state = 3;
+}
+
+message CellAccountRecord {
+  uint64 revision = 1;
+  CellAccountState state = 2;
+}
+
+message CellAccountConflict {
+  // Absent if the account has never been recorded.
+  CellAccountRecord current = 1;
+}
+
+message SetCellAccountReply {
+  oneof outcome {
+    CellAccountRecord recorded = 1;
+    CellAccountConflict conflict = 2;
+  }
+}
+
+// GetCellAccount reads the current durable register for one cell account.
+message GetCellAccountRequest {
+  string account_id = 1;
+}
+
+message GetCellAccountReply {
+  // Absent if the cell account has never been recorded.
+  CellAccountRecord current = 1;
+}
+
+message ListCellAccountsRequest {
+  // Exclusive twelve-digit account id. Omit for the first page.
+  optional string after_account_id = 1;
+  // Zero selects the default (100). The maximum is 256.
+  uint32 limit = 2;
+}
+
+message CellAccountEntry {
+  string account_id = 1;
+  CellAccountRecord record = 2;
+}
+
+message ListCellAccountsReply {
+  // Includes Open and Closed accounts in ascending account-id order.
+  // Revisions are per account. Pages expose live reads, without a shared snapshot.
+  repeated CellAccountEntry accounts = 1;
+  // The last returned account id when another page is available. Omit at the end.
+  optional string next_after_account_id = 2;
+}
+
+// ResolveFenceActor, served only on the same-cell operator listener: the stable fence actor digest of one identity in
+// this Cell, computed by the same derivation the identity's own authenticated calls use. A capability_key names
+// CapabilityKey{cell, first-delegated key digest}. A missing or malformed selector is refused InvalidRequest, and a
+// well-formed identity that is no member of this Cell (a Local realm or capability key of another Cell, an invalid
+// OIDC issuer) is refused rtdb.auth/no-stable-actor. Reading it grants no authority.
+message ResolveFenceActorRequest {
+  rtdb.cell.v1.IdentitySelector identity = 1;
+}
+
+message ResolveFenceActorReply {
+  // The 32-byte digest, as SwapFenceLineageReply.fence_actor and ReadFenceActorReply.fence_actor carry it.
+  bytes fence_actor = 1;
+}
+
+// RebuildFenceRegisters, served only on the same-cell operator listener under one permit for the named lineage:
+// declares the loss of one fence lineage's Cell registers and recovers them from settled heads.
+// Before any effect the rebuild binds rebuild_id to exactly this fence actor and lineage name; reusing a rebuild_id for
+// another lineage is refused rtdb/fence-rebuild-conflict. The rebuild freezes the lineage (no enrollment, fence write
+// or birth inheriting it is admitted), drains its live writers, and freezes the lineage's complete member census at
+// that one cut before it publishes the recovered lineage. A retry with the same rebuild_id observes or resumes the
+// same rebuild and answers the same census. An unreadable member directory refuses rtdb/fence-census-unsettled and
+// keeps the lineage frozen for a retry.
+message RebuildFenceRegistersRequest {
+  // The 32-byte stable fence actor digest, as ResolveFenceActorReply.fence_actor carries it.
+  bytes fence_actor = 1;
+  // The lineage name, 1 to 64 bytes of [0-9A-Za-z._-].
+  string lineage = 2;
+  // The operator's nonzero 16-byte rebuild UUID. It names the rebuild, its census and its receipts.
+  bytes rebuild_id = 3;
+  // The size of the reply's first census page, 1 to 1024; 0 selects 1024.
+  uint32 census_limit = 4;
+}
+
+// ReadFenceRebuild, served only on the same-cell operator listener: one page of a rebuild's census and disposal
+// receipts by rebuild_id, at any time after the rebuild bound it. It changes nothing. An unknown rebuild_id is refused
+// rtdb/fence-rebuild-unknown.
+message ReadFenceRebuildRequest {
+  bytes rebuild_id = 1;
+  // Resume after this 16-byte database id; empty starts at the first member.
+  bytes after_database_id = 2;
+  // 1 to 1024; 0 selects 1024.
+  uint32 limit = 3;
+}
+
+message FenceRebuildReply {
+  bytes rebuild_id = 1;
+  // The lineage the rebuild_id is bound to.
+  bytes fence_actor = 2;
+  string lineage = 3;
+  // The lineage's fence namespace, as FenceId.namespace carries it.
+  bytes namespace = 4;
+  // The recovered lineage register content. Present on RebuildFenceRegisters; absent on ReadFenceRebuild.
+  rtdb.data.v1.LineageStamp stamp = 5;
+  FenceCensusState census_state = 6;
+  // The number of members of the frozen census; 0 while taking.
+  uint64 member_count = 7;
+  // The wall time the census froze, in milliseconds since the epoch; 0 while taking.
+  int64 frozen_at_millis = 8;
+  // Members in ascending database id order. Empty while taking.
+  repeated FenceCensusMember members = 9;
+  // Present when more members follow: pass it as ReadFenceRebuildRequest.after_database_id.
+  bytes next_after_database_id = 10;
+}
+
+enum FenceCensusState {
+  FENCE_CENSUS_STATE_UNSPECIFIED = 0;
+  // Bound to its lineage; the census has not frozen. A retry of the rebuild completes it.
+  FENCE_CENSUS_STATE_TAKING = 1;
+  // Frozen at one ordered cut under the frozen lineage; its member set never changes again.
+  FENCE_CENSUS_STATE_FROZEN = 2;
+}
+
+// One database enrolled in, or inheriting, the lineage at the census cut, whichever ledger of the lineage it names.
+message FenceCensusMember {
+  bytes database_id = 1;
+  FenceMemberStanding standing = 2;
+  // The pool of the member's head at the cut; empty for an unborn member.
+  string pool = 3;
+  // The writer epoch of a routed or unrouted member at the cut, the scope its disposal drops; 0 otherwise.
+  uint64 writer_epoch = 4;
+  // The 16-byte ledger ids of the lineage the member is enrolled under or inherited, ascending.
+  repeated bytes ledger_ids = 5;
+  // Present once the member's disposal settled; the first receipt, unchanged by every later read or retry.
+  FenceDisposalReceipt disposal = 6;
+  // True once a disposal bound its caller label but has not settled; a retry with the same label completes it.
+  bool disposal_pending = 7;
+}
+
+enum FenceMemberStanding {
+  FENCE_MEMBER_STANDING_UNSPECIFIED = 0;
+  // A born head the Cell routes under a name: an attached database.
+  FENCE_MEMBER_STANDING_ROUTED = 1;
+  // A born head no route names: a parked fork child awaiting Attach or DiscardFork.
+  FENCE_MEMBER_STANDING_UNROUTED = 2;
+  // Enrolled before the freeze, with no born head at the cut: a birth in flight or a reservation awaiting discard.
+  FENCE_MEMBER_STANDING_UNBORN = 3;
+  // Terminal at the cut, before terminal disposal removed its directory entries.
+  FENCE_MEMBER_STANDING_ENDED = 4;
+}
+
+enum FenceDisposalKind {
+  FENCE_DISPOSAL_KIND_UNSPECIFIED = 0;
+  // The census disposal dropped the member; unreadable_by_micros is the Drop's legal deadline.
+  FENCE_DISPOSAL_KIND_DROPPED = 1;
+  // The member was already terminal.
+  FENCE_DISPOSAL_KIND_ALREADY_ENDED = 2;
+  // The member's reservation was permanently retired before birth.
+  FENCE_DISPOSAL_KIND_RETIRED_UNBORN = 3;
+}
+
+message FenceDisposalReceipt {
+  FenceDisposalKind kind = 1;
+  // Present exactly for FENCE_DISPOSAL_KIND_DROPPED.
+  optional sint64 unreadable_by_micros = 2;
+  // The caller label the first disposal bound.
+  bytes caller_label = 3;
+  int64 disposed_at_millis = 4;
+}
+
+// DisposeFenceRebuildMember, served only on the same-cell operator listener: disposes one member of a frozen census.
+// A routed, unrouted or since-born member is dropped at its census writer epoch; an ended one records ALREADY_ENDED;
+// a retired reservation records RETIRED_UNBORN; an unborn member whose birth has not settled is refused
+// rtdb/fence-census-unsettled. The first receipt is durable and retained with the census for the life of the Cell.
+// A retry with the same rebuild_id, database_id and caller_label returns it; another caller_label is refused
+// rtdb/fence-rebuild-conflict; a database outside the census is refused rtdb/fence-rebuild-unknown.
+message DisposeFenceRebuildMemberRequest {
+  bytes rebuild_id = 1;
+  bytes database_id = 2;
+  // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
+  bytes caller_label = 3;
+}
+
+message FenceRebuildDisposal {
+  bytes rebuild_id = 1;
+  FenceCensusMember member = 2;
+}
+
+// RetirePool requires an operator certificate and a capability bound to its key.
+// Both modes require a TLS-key-bound, cell-wide retire-pool capability.
+// A chain under the assignment root also requires Recover access.
+message RetirePoolRequest {
+  string pool = 1;
+  // 16 to 64 bytes, starting with positive big-endian issued_at milliseconds.
+  bytes retry_key = 2;
+  // Any presence is refused. Pool retirement has no writer epoch.
+  optional uint64 writer_epoch = 3;
+  // BeginDrain closes incoming admission. RetireIfEmpty checks the settled
+  // route references and permanently retires the pool when they are empty.
+  PoolRetirementMode mode = 4;
+}
+
+enum PoolRetirementMode {
+  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 0;
+  POOL_RETIREMENT_MODE_BEGIN_DRAIN = 1;
+}
+
+message PoolRetired {
+  string pool = 1;
+  // Position of the pool_closed event in the pool's journal, also returned on replay.
+  uint64 position = 2;
+}
+
+message PoolDraining {
+  string pool = 1;
+  uint64 position = 2;
+}
+
+message RetirePoolReply {
+  oneof outcome {
+    PoolRetired retired = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+    PoolDraining draining = 3;
+  }
+}

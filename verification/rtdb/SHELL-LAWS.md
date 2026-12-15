@@ -6204,8 +6204,8 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 
 ## Operator fence rebuild, frozen lineage census and disposal receipts (lane fence-rebuild)
 
-The register rebuild moves from the framed `peer::Request::Admin` arm to `Cell.RebuildFenceRegisters` on the HTTP/2 operator listener, which now carries the proved control member to each call.
-The rebuild freezes a complete member census before publication, and `Cell.DisposeFenceRebuildMember` records one durable receipt per member.
+Control serves `Operator.RebuildFenceRegisters` on its operator listener under the certified name and key.
+The rebuild freezes a complete member census before publication, and `Operator.DisposeFenceRebuildMember` records one durable receipt per member.
 
 | Law | Disposition | Binding and mutation |
 | --- | --- | --- |
@@ -6228,11 +6228,11 @@ The rebuild freezes a complete member census before publication, and `Cell.Dispo
 | `tenure-fences` · each take writes its members under its own take number | **ADDED** | Mutant: share one member key space across takes. |
 | `tenure-fences` · a disposal keeps its first receipt and refuses another caller label | **ADDED** | Mutant: answer any label with the first receipt. |
 | `tenure-fences` · no member is disposed before its census freezes | **ADDED** | Mutant: dispose from a census still taking. |
-| `tenure-fences` · the operator listener hands each call the control member its handshake proved | **ADDED** | Mutant: a fixture actor instead of the proved member. |
-| `tenure-fences` · the framed admin protocol carries no fence register rebuild | **ADDED** (forbid) | Any `RebuildFenceRegisters` or `FenceRegistersRebuilt` in the framed admin, control or framed modules fails. |
-| `terminal-principal-revocations` · only same-cell control peers can enter the operator listener | **REBOUND** | Binds the same predicate followed by the hand-off of the proved actor with the stream. The raw-stream mutant still fails. |
-| `member-account-readback` · the operator service consumes the admitted connection queue | **REBOUND** | The queue now yields `AdmittedOperatorStream`, whose actor becomes the connection's tonic connect info. Existing mutation applies. |
-| `framed-admin-authority` · the actor is the admitted channel's control member and certificate cutoff | **REBOUND** | The same conversion, now `pub(crate)` so the listener hand-off uses it. The `authenticated_control_member` forbid is unchanged; the operator-transport test builds its stream from `AdmittedOperatorStream::fixture` under the `test-support` feature. |
+| `tenure-fences` · the operator listener hands each call the operator its handshake proved | **REBOUND** | Substituting a fixture actor breaks the handshake binding. |
+| `tenure-fences` · the framed admin protocol carries no fence register rebuild | **ADDED** (forbid) | Only the typed operator methods may rebuild. |
+| `terminal-principal-revocations` · only a same-cell operator certificate admits a connection | **REBOUND** | The verifier must check both identity class and cell. |
+| `member-account-readback` · the operator server registers one operator service | **REBOUND** | The admitted actor becomes tonic connection information. |
+| `operator-authority` · the actor carries the certified name, key and cutoff | **REBOUND** | No peer entry constructs the actor and every command advances its permit before release. |
 | `typed-busy` · hosted Busy names its producer and only a dimensioned overload uses Overloaded | **REBOUND** | The generic Busy arm also carries `FenceCensusUnsettled`. |
 
 ## Firing gate, slices 1b and 2: lane retirement domain and its recorded carrier (authz root item 4)

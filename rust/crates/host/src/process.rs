@@ -830,7 +830,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {
-            peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
+            operator: None, peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
             local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
             local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
             node: Some(agent.node_id().to_owned()), ..Addresses::default()
@@ -909,7 +909,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
-        extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],
+        extension_protocols: vec![
+            Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent))),
+            Arc::new(rtdb_adapter_server::admin::maintenance::Maintenance {
+                agent: Arc::clone(&agent),
+                host: Arc::new(crate::maintenance::Maintenance {
+                    seats: Arc::clone(agent.seats()), server: server.clone(), commands: commands.clone(),
+                }),
+            }),
+        ],
         member_routes,
         grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
     });

@@ -212,7 +212,6 @@ rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shutdown	Controls 
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn wait_for_pool_capacity	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct Attachment	Controls a running hosted process and attaches a database on a node.
 rtdb-host	rust/crates/host/src/handle.rs	struct HostHandle	Controls a running hosted process and attaches a database on a node.
-rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn attach_finish_block	Mounts the temporary loopback finish-block handler until stage 5.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn bind	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthDriver > fn run	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/host/src/health.rs	impl HealthHandle > fn address	Configures, binds, or stops the host health listener.

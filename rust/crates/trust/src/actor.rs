@@ -104,7 +104,7 @@ pub fn lifecycle_principal(member: ActorDigest, actor: &TenantSelector) -> Strin
     format!("assigned.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
 }
 
-/// Pool retirement binds the retry to the proved holder key.
+/// Pool retirement binds the retry to the named operator across changes of holder key.
 pub fn retirement_principal(proved_key: ActorDigest) -> String {
     format!("retire-pool.{}", rtdb_value::ordered_hex::hex_bytes(&proved_key))
 }

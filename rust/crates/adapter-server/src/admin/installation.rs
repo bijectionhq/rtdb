@@ -1,7 +1,5 @@
 use rtdb_grpc::status;
 
-use bytes::Bytes;
-use prost::Message;
 use rtdb_domain::tenant::TenantSelector;
 use tonic::Status;
 
@@ -22,10 +20,6 @@ pub trait InstallationAdminAuthority: std::fmt::Debug + Send + Sync {
         actor: &TenantSelector,
         action: InstallationAdminAction<'_>,
     ) -> rtdb_value::error::Result<()>;
-}
-
-pub fn decode_admin_body<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {
-    M::decode(bytes).map_err(|_| status::incorrect("Invalid administration request"))
 }
 
 pub fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {

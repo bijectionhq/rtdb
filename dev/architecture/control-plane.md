@@ -460,13 +460,14 @@ A selected move keeps its receipt through completion even when the public receip
 An exact authorized Move returns the recorded outcome after any remaining publication and cleanup.
 An expired Move with no available outcome leaves prior use indeterminate.
 
-`rtdb.cell.v1.Cell/RetirePool` is available on the hosted pool listener for any data pool in the cell.
+`rtdb.operator.v1.Operator/RetirePool` runs on Control for any data pool in the cell.
 Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.
 An assignment-root chain also requires Recover access.
 The listener refuses a supplied writer epoch in either mode.
-The serving node presents the client chain and the key proved on the connection to Control.
-Control checks the chain before looking up the forwarding member and rechecks the chain under current cell roots after member admission, before dispatching the act on its lifecycle desk.
-The requested pool names the journal and receipt scope, independently of the serving pool.
+Control verifies the chain under current cell roots against the operator’s TLS key and rechecks the operator permit before dispatch.
+The operator names the target pool directly.
+The requested pool names the journal and receipt scope.
+The operator’s stable revocation digest owns the retry across changes of TLS key.
 The successful reply is kept in the target pool's lifecycle receipts and reports the pool-local closure position.
 A route or outstanding admission naming the pool causes `PoolNotEmpty` and no closure.
 Control checks just that pool's reference prefix and uses the same bounds CAS as admissions into that pool.
@@ -767,10 +768,29 @@ This section records the endgame and the cutover that reaches it; each stage lan
 
 | Plane | Who connects | Authentication | Serves |
 | --- | --- | --- | --- |
-| Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and Flight SQL |
-| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v1`, pool relay, routed ingress, idle owner, membership gossip, peer cache and jobs |
+| Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and Flight SQL |
+| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v1`, pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
 | Operator | operators and their automation | mutual TLS under an operator identity (see [trust](trust.md)) | `rtdb.operator.v1`, served only by control |
 | Probe | load balancers and orchestrators | none; it carries no data | `/healthz/started`, `/healthz/alive`, `/healthz/ready` |
+
+### Operator dispatch
+
+Control binds separate `process.control.peer` and `process.control.operator` sockets.
+The AWS module exposes TCP 3006 to operator security groups and keeps peer TCP 3001 on trusted ranges.
+The local readiness receipt uses format 3 and publishes the operator endpoint separately from peer addresses.
+Each named operator authenticates on the operator listener and each RPC requires a live, unrevoked permit for its target, effect and request digest.
+The operator JSON command runs through `Operator.Admin` and retains its possession-backed creator and explicit tenant audience.
+Client lifecycle calls retain their own configured account or tenant capability checks.
+
+For `Move`, `Drain` and `FinishBlock`, the target is a pool and a canonical node UUID.
+Control selects the live registration, verifies the dialed peer and rechecks the permit before sending the work.
+The node accepts `rtdb.maintenance.v1.Maintenance/Apply` only from a live Control member on peer ALPN `rtdb-maintenance/1`.
+The operator cannot choose a network address.
+Drain acknowledges acceptance by the node supervisor, which owns graceful shutdown and its deadline.
+For a flush Control passes the configured account credential and the operator's observed source address to the node.
+The node checks the configured account and database Control grant before resolving the name in its pool.
+It looks up the current attachment by database UUID and revalidates authority and tenant membership before flushing.
+Reservation limits use the dedicated database's immutable birth ceiling and an expected revision.
 
 ### Plane invariants
 
@@ -817,7 +837,6 @@ Assembly binds the socket before starting the role and the host driver starts se
 The ready receipt reports the bound address in `probe`, or null.
 The driver shuts the listener down at the start of drain.
 The sealed `Probe` routes return fixed HTTP responses and have no access to the catalog or metrics.
-Stage 5 owns removal of the temporary authenticated loopback `POST /system/finish-block` handler on nodes and followers.
 
 ### Cutover
 
@@ -827,8 +846,8 @@ Stage 5 owns removal of the temporary authenticated loopback `POST /system/finis
 | 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | done |
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | done |
 | 4 | One edge port; `flightListen` goes | done |
-| 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | planned |
-| 6 | Process-owned probe listener and removal of `/metrics`. Stage 5 owns the `finish-block` cutover. | done |
+| 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | done |
+| 6 | Process-owned probe listener and removal of `/metrics`. | done |
 
 ## Deployment roots
 
@@ -879,12 +898,12 @@ Peer operations still use their existing cell, pool and role authentication, and
 Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted list and transit.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
-Control records account openings and closures through `rtdb.cell.v1.Cell/SetCellAccount` on its same-cell mTLS operator listener.
+Control records account openings and closures through `rtdb.operator.v1.Operator/SetCellAccount` on its same-cell mTLS operator listener.
 The lifecycle desk reserves the home account and writes one conditional register per cell account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
 A revision of zero asserts absence.
 Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
-Control recovers a lost reply through `rtdb.cell.v1.Cell/GetCellAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
-`rtdb.cell.v1.Cell/ListCellAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
+Control recovers a lost reply through `rtdb.operator.v1.Operator/GetCellAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
+`rtdb.operator.v1.Operator/ListCellAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
 Each returned state and revision comes from its own live register read, with no shared snapshot across entries or pages.
 The issuer's IAM-authenticated function URL delegates to the organization, and the issuer restricts signing to an Open account and that account's `m-<account>-` pool namespace.
 The issuer follows the account register on demand for each eligible member request, including renewal, by a fresh account-key read from home storage.
@@ -925,22 +944,22 @@ Terminal disposal removes the database's entries after checking that no other po
 An enrolled database stays in its cell when moved.
 The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
 `Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
-The cell-control mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
+The operator mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
 The reply carries the lineage namespace that fence ids and `Data.ReadFences` use, and `fence_actor`, the 32-byte digest that owns the lineage.
 `rtdb_auth::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
 Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
 That code is its own kind, `ForbiddenKind::NoStableActor` (`ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR`, Data `Refusal.no_stable_actor`), so it crosses every process boundary and decodes to the same native code; a fence-writing Submit from a principal without a stable actor is refused with it before ordering.
-On the cell-control mTLS listener, `Cell.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
-These reads grant nothing; only the forced swap and `Cell.RebuildFenceRegisters` accept a named digest, on the control listener.
+On the operator mTLS listener, `Operator.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
+These reads grant nothing; only the forced swap and `Operator.RebuildFenceRegisters` accept a named digest, on the operator listener.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
 ### Declared register loss: rebuild, frozen census and disposal receipts
 
-The operator declares register loss with `Cell.RebuildFenceRegisters` on the same-Cell HTTP/2 operator listener, beside `Cell.ResolveFenceActor` and the forced swap, naming the fence actor digest, the lineage name and a stable rebuild UUID.
-The framed `peer::Request::Admin` protocol carries no rebuild; its `rebuild_fence_registers` operation and `FenceRegistersRebuilt` reply are retired.
-The control listener hands each admitted `h2` connection to the operator server as `rtdb_cell::peer::AdmittedOperatorStream`, carrying the `rtdb_trust::operator::FramedOperator` its handshake proved; tonic places it in every request's extensions.
-`ControlPlane::{rebuild_fence_lineage, read_fence_rebuild, dispose_fence_rebuild_member}` authorize that actor with `rtdb_trust::operator::authorize` for `OperatorTarget::FenceLineage` of the bound lineage, under the Cell's terminal principal revocations, and advance the same permit before releasing an answer, exactly as the framed path does.
+The operator declares register loss with `Operator.RebuildFenceRegisters` on the same-Cell HTTP/2 operator listener, beside `Operator.ResolveFenceActor` and the forced swap, naming the fence actor digest, the lineage name and a stable rebuild UUID.
+The framed peer protocol carries no operator requests.
+The operator listener supplies the certified `OperatorActor` to every RPC over the admitted connection.
+`ControlPlane::{rebuild_fence_lineage, read_fence_rebuild, dispose_fence_rebuild_member}` authorize that actor with `rtdb_trust::operator::authorize` for `OperatorTarget::FenceLineage` of the bound lineage, under the Cell's terminal principal revocations, and advance the same permit before releasing an answer.
 
 `rtdb_cell_records::fences::census::FenceCensus` is a passive directory in the cell-admin `fence-rebuild` register family, keyed by rebuild UUID.
 Its head binds the UUID to one `FenceRebuildIdentity { rebuild, actor, lineage }` before any rebuild effect; a UUID bound to another lineage is refused `rtdb/fence-rebuild-conflict` (`Conflict(FenceRebuildConflict)`).
@@ -958,8 +977,8 @@ An observed head whose directory cannot be read refuses `rtdb/fence-census-unset
 Each member records its standing at the cut: `Routed` or `Unrouted` with pool and writer epoch, `Unborn` (enrolled, no born head), or `Ended` with pool.
 The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
 
-`Cell.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
-`Cell.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label and issuance time (`Disposing`), and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and that issuance.
+`Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
+`Operator.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label and issuance time (`Disposing`), and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and that issuance.
 A routed, unrouted or since-born member is dropped at its census writer epoch in the pool that routes it; an ended member records `AlreadyEnded`; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
 The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.

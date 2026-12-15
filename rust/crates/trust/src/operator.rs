@@ -1,7 +1,7 @@
-//! The authority of an authenticated framed Cell operator.
+//! The authority of an authenticated Cell operator.
 //!
-//! [`authorize`] is the one decision that admits a framed operator operation.
-//! It joins the actor's certified control membership, its exclusive certificate cutoff, the cell's accepted terminal
+//! [`authorize`] is the one decision that admits an operator operation.
+//! It joins the actor's certified operator identity, its exclusive certificate cutoff, the cell's accepted terminal
 //! revocations and the typed target and effect of the exact request into one [`Permit`].
 //! Each later use (dispatch, receipt issue, owner effect and reply release) advances that same permit against a fresh
 //! observation and wall sample.
@@ -14,37 +14,45 @@ use sha2::{Digest, Sha256};
 
 use crate::errors::OPERATOR_DENIED;
 
-/// A certified control-pool member of one cell, as its admitted mTLS channel proved it.
+/// A named operator of one cell, as its admitted mTLS channel proved it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FramedOperator {
+pub struct OperatorActor {
     cell: CellName,
-    node: [u8; 16],
+    name: String,
     key: KeyDigest,
     not_after: WallTime,
 }
 
-impl FramedOperator {
-    /// Only the Cell peer listener's admitted control channel supplies these facts.
-    pub fn authenticated_control_member(cell: CellName, node: [u8; 16], key: KeyDigest, not_after: WallTime) -> Self {
-        Self { cell, node, key, not_after }
+impl OperatorActor {
+    #[cfg(feature = "relay")]
+    pub fn from_handshake(operator: &rtdb_identity::CertifiedOperator) -> Self {
+        Self {
+            cell: operator.subject().cell().clone(), name: operator.subject().name().to_owned(),
+            key: operator.key(), not_after: WallTime::from_system_time(operator.not_after()),
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(cell: CellName, name: String, key: KeyDigest, not_after: WallTime) -> Self {
+        Self { cell, name, key, not_after }
     }
 
     /// The stable lifecycle caller and receipt principal, independent of leaf renewal.
     pub fn principal(&self) -> String {
-        format!("control-peer.{}.{}", self.cell, uuid_text(&self.node))
+        format!("operator.{}.{}", self.cell, self.name)
     }
 
-    /// The terminal revocation principal of this control member.
+    /// The terminal revocation principal of this operator.
     pub fn revocation_principal(&self) -> [u8; 32] {
         let cell = self.cell.as_str().as_bytes();
-        Sha256::new_with_prefix(b"rtdb.authz/framed-control-member/v1\0")
+        Sha256::new_with_prefix(b"rtdb.authz/operator/v1\0")
             .chain_update((cell.len() as u64).to_be_bytes())
             .chain_update(cell)
-            .chain_update(self.node)
+            .chain_update(self.name.as_bytes())
             .finalize().into()
     }
 
-    /// The key this handshake proved, which a framed Create records as the possession-backed creator.
+    /// The key this handshake proved, which a Create records as the possession-backed creator.
     pub fn proved_key(&self) -> KeyDigest {
         self.key
     }
@@ -61,9 +69,17 @@ pub enum OperatorEffect {
     Write,
 }
 
-/// The exact Cell, founder, fence, database, route or extension target a framed operation names.
+/// The exact Cell, founder, fence, database, route or extension target an operation names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperatorTarget {
+    Accounts { account: Option<String> },
+    Recovery { source: String },
+    FenceActor,
+    GrantRoots { root: Option<String> },
+    Revocation { principal: [u8; 32] },
+    RetirePool { pool: String },
+    Node { pool: String, node: String },
+    ReservationLimits { database: [u8; 16] },
     FounderTrust,
     Founder { founder: [u8; 16] },
     FenceLineage { actor: [u8; 32], lineage: String },
@@ -77,7 +93,7 @@ pub enum OperatorTarget {
     Extension { family: String },
 }
 
-/// One framed request's exact target, effect and canonical request digest.
+/// One request's exact target, effect and canonical request digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperatorOperation {
     pub target: OperatorTarget,
@@ -85,30 +101,33 @@ pub struct OperatorOperation {
     pub request: [u8; 32],
 }
 
-/// An admitted framed operator operation: the same actor, exact operation and certificate cutoff for every use.
+/// An admitted operator operation: the same actor, exact operation and certificate cutoff for every use.
 #[derive(Debug)]
 pub struct Permit {
-    actor: FramedOperator,
+    actor: OperatorActor,
     operation: OperatorOperation,
 }
 
 /// Admits `operation` for `actor` on `cell` at `now` under the cell's accepted terminal revocations.
 pub fn authorize(
-    cell: &CellName, actor: FramedOperator, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,
+    cell: &CellName, actor: OperatorActor, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,
 ) -> Result<Permit> {
-    if actor.cell != *cell || !control_member_grant(&operation) {
-        return Err(denied("The operator holds no framed authority for this operation"));
+    if actor.cell != *cell || !operator_grant(&operation) {
+        return Err(denied("The operator holds no authority for this operation"));
     }
     let permit = Permit { actor, operation };
     permit.advance(accepted, now)?;
     Ok(permit)
 }
 
-/// A certified control member of the exact cell holds Cell control for every typed framed target and effect.
+/// A named operator of the exact cell holds Cell control for every typed target and effect.
 /// The match is exhaustive so that a new target needs its own decision here.
-fn control_member_grant(operation: &OperatorOperation) -> bool {
+fn operator_grant(operation: &OperatorOperation) -> bool {
     match &operation.target {
-        OperatorTarget::FounderTrust | OperatorTarget::Founder { .. } | OperatorTarget::FenceLineage { .. }
+        OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. } | OperatorTarget::FenceActor
+        | OperatorTarget::GrantRoots { .. } | OperatorTarget::Revocation { .. } | OperatorTarget::RetirePool { .. }
+        | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. }
+        | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. } | OperatorTarget::FenceLineage { .. }
         | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
         | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }
         | OperatorTarget::PoolSigner { .. } | OperatorTarget::Extension { .. } => true,
@@ -121,7 +140,7 @@ impl Permit {
     pub fn advance(&self, accepted: &PrincipalRevocations, now: WallTime) -> Result<()> {
         self.require_live(now)?;
         if accepted.cell() != self.actor.cell.as_str() || accepted.get(&self.actor.revocation_principal()).is_some() {
-            return Err(denied("The control peer's authority is not current"));
+            return Err(denied("The operator's authority is not current"));
         }
         Ok(())
     }
@@ -129,12 +148,12 @@ impl Permit {
     /// Requires the certificate cutoff alone, for a use already ordered under an accepted observation.
     pub fn require_live(&self, now: WallTime) -> Result<()> {
         if now >= self.actor.not_after {
-            return Err(denied("The control peer certificate has expired"));
+            return Err(denied("The operator certificate has expired"));
         }
         Ok(())
     }
 
-    pub fn actor(&self) -> &FramedOperator {
+    pub fn actor(&self) -> &OperatorActor {
         &self.actor
     }
 
@@ -145,11 +164,6 @@ impl Permit {
     pub fn writes(&self) -> bool {
         self.operation.effect == OperatorEffect::Write
     }
-}
-
-fn uuid_text(node: &[u8; 16]) -> String {
-    let hex = node.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
 fn denied(message: &'static str) -> Anomaly {
@@ -166,8 +180,8 @@ mod tests {
         CellName::try_from(name.to_owned()).unwrap()
     }
 
-    fn operator(node: u8, cutoff: i64) -> FramedOperator {
-        FramedOperator::authenticated_control_member(cell("cell-one"), [node; 16], [0x51; 32], WallTime::from_micros(cutoff))
+    fn operator(node: u8, cutoff: i64) -> OperatorActor {
+        OperatorActor::fixture(cell("cell-one"), format!("ops-{node}"), [0x51; 32], WallTime::from_micros(cutoff))
     }
 
     fn operation(effect: OperatorEffect) -> OperatorOperation {
@@ -180,7 +194,7 @@ mod tests {
         let empty = PrincipalRevocations::empty("cell-one".to_owned());
         let permit = authorize(&cell("cell-one"), operator(1, 2_000_000), operation(OperatorEffect::Write), &empty, now).unwrap();
         assert!(permit.writes());
-        assert_eq!(permit.actor().principal(), "control-peer.cell-one.01010101-0101-0101-0101-010101010101");
+        assert_eq!(permit.actor().principal(), "operator.cell-one.ops-1");
 
         let foreign = authorize(&cell("cell-two"), operator(1, 2_000_000), operation(OperatorEffect::Read), &empty, now);
         assert_eq!(foreign.unwrap_err().code, OPERATOR_DENIED);
@@ -200,7 +214,7 @@ mod tests {
 
     #[test]
     fn renewal_keeps_the_principal_and_revocation_identity() {
-        let renewed = FramedOperator::authenticated_control_member(cell("cell-one"), [1; 16], [0x52; 32], WallTime::from_micros(9));
+        let renewed = OperatorActor::fixture(cell("cell-one"), "ops-1".into(), [0x52; 32], WallTime::from_micros(9));
         assert_eq!(renewed.principal(), operator(1, 2).principal());
         assert_eq!(renewed.revocation_principal(), operator(1, 2).revocation_principal());
         assert_ne!(operator(2, 2).revocation_principal(), operator(1, 2).revocation_principal());

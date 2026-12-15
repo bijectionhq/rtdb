@@ -3,14 +3,14 @@
 //! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Each call is authorized by the host's installation administration grant ([`InstallationAdminAuthority`]) before it
-//! reaches the cell. The grant-root reads and edits the package also declares run only on the cell control listener
-//! ([`root_admin`]), so this listener answers them `UNIMPLEMENTED`.
+//! reaches the cell.
 
 use crate::dispatch::unary_route;
 
 pub mod root_admin;
+mod operator;
 mod cell_operator;
-mod operator_fences;
+pub mod maintenance;
 
 pub mod installation;
 pub mod grant_roots;
@@ -118,16 +118,8 @@ impl AdmittedRoutes for AdminService {
     }
 }
 
-/// The answer to a path this listener does not serve: the grant-root reads and edits run on the cell control listener.
-fn unimplemented(path: &str) -> http::Response<Body> {
-    let message = match path {
-        admin_paths::READ_GRANT_ROOTS
-        | admin_paths::REGISTER_GRANT_ROOT
-        | admin_paths::REMOVE_GRANT_ROOT
-        | admin_paths::WIDEN_GRANT_ROOT => "Grant-root reads and edits are served on the cell control listener",
-        _ => "Unknown rtdb.admin.v1.Admin method",
-    };
-    unsupported_status("admin.method", message).into_http()
+fn unimplemented() -> http::Response<Body> {
+    unsupported_status("admin.method", "Unknown installation method").into_http()
 }
 
 crate::dispatch::http_service!(AdminService);
@@ -140,8 +132,8 @@ impl AdminService {
                 unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             admin_paths::DELETE_INSTALLATION =>
                 unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
-            path => {
-                let answer = unimplemented(path);
+            _ => {
+                let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })
             }
         }
@@ -156,13 +148,6 @@ mod tests {
     fn only_the_installation_rpcs_are_admitted_on_the_pool_listener() {
         assert_eq!(AdminService::route(admin_paths::CREATE_INSTALLATION), Some(Route::Ordinary));
         assert_eq!(AdminService::route(admin_paths::DELETE_INSTALLATION), Some(Route::Ordinary));
-        for path in [
-            admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT,
-            admin_paths::WIDEN_GRANT_ROOT,
-        ] {
-            assert_eq!(AdminService::route(path), None, "{path}");
-            let answer = unimplemented(path);
-            assert_eq!(answer.headers()["grpc-status"], (tonic::Code::Unimplemented as i32).to_string().as_str());
-        }
+        assert_eq!(AdminService::route(rtdb_adapter_api::operator_paths::READ_GRANT_ROOTS), None);
     }
 }

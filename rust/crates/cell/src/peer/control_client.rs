@@ -13,10 +13,10 @@ use rtdb_cell_records::{
 };
 use rtdb_domain::tenant::{TenantMember, TenantSelector};
 use rtdb_effects::WallClock;
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::{desk::PoolRetirement, dispatch_unavailable, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{dispatch_unavailable, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer};
 
 /// A pool's passive forwarding port to the control lifecycle desk.
@@ -45,24 +45,6 @@ impl ControlLifecycleClient {
         let key = rotation.root_id.as_str().to_owned();
         match self.ask(&key, peer::Request::RotateGrantRoot(rotation)).await? {
             Answer::GrantRootRotated(rotated) => Ok(rotated),
-            other => Err(unexpected_control_answer(&other)),
-        }
-    }
-
-    pub async fn retire(
-        &self, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<LifecycleOutcome> {
-        let request = peer::Request::RetirePool { pool: pool.clone(), mode, retry_key, chain, proved_key };
-        match self.ask(pool.as_str(), request).await? {
-            Answer::Acted(outcome @ (LifecycleOutcome::PoolRetired { .. } | LifecycleOutcome::PoolDraining { .. })) => {
-                match &outcome {
-                    LifecycleOutcome::PoolRetired { pool: returned, .. } if *returned == pool => Ok(outcome),
-                    LifecycleOutcome::PoolDraining { pool: returned, .. } if *returned == pool && mode == PoolRetirement::BeginDrain => {
-                        Ok(outcome)
-                    }
-                    _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Control returned another pool retirement")),
-                }
-            }
             other => Err(unexpected_control_answer(&other)),
         }
     }

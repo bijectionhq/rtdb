@@ -5,9 +5,7 @@ use http::{Method, Request, Response, StatusCode};
 use http_body_util::Full;
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
-use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_session::node_runtime::Node;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_net::{NetAddress, Network};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
@@ -15,9 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 const CONNECTION_BYTES: usize = 64 * 1024;
 
-mod admin;
 mod checks;
-use admin::AdminRoutes;
 pub use checks::{HealthChecks, HealthResponse};
 
 #[derive(Clone, Debug)]
@@ -48,7 +44,6 @@ pub struct HealthDriver {
     listener: Listening,
     accept: Arc<AcceptMetrics>,
     health: Arc<HealthApplication>,
-    operator: Option<Arc<OperatorApplication>>,
     memory: Arc<MemoryBudget>,
     config: HealthConfig,
     cancellation: CancellationToken,
@@ -75,16 +70,7 @@ impl HealthDriver {
             network.monotonic().clone(),
             cancellation.clone(),
         ).with_shutdown_grace(config.drain_timeout);
-        Ok((handle, Self { listener, accept, health, operator: None, memory, config, cancellation }))
-    }
-
-    /// Stage 5 owns the sole temporary exception, authenticated loopback finish-block.
-    pub fn attach_finish_block(&mut self, node: Node, auth: Arc<Authenticator>) {
-        if self.config.address.as_tcp().is_some_and(|bound| bound.ip().to_canonical().is_loopback()) {
-            self.operator = Some(Arc::new(OperatorApplication {
-                admin: AdminRoutes::new(node, auth), health: Arc::clone(&self.health),
-            }));
-        }
+        Ok((handle, Self { listener, accept, health, memory, config, cancellation }))
     }
 
     /// The accept loop's totals, for the owner to publish.
@@ -93,29 +79,16 @@ impl HealthDriver {
     pub async fn run(self) -> Result<()> {
         self.listener.run(move |stream| {
             let health = Arc::clone(&self.health);
-            let operator = self.operator.clone();
             let memory = Arc::clone(&self.memory);
             let cancellation = self.cancellation.clone();
             let header_timeout = self.config.header_timeout;
             async move {
                 let Ok(_reservation) = memory.reserve(CONNECTION_BYTES) else { return };
-                let peer = stream.peer_addr().as_tcp().map(|address| address.ip().to_canonical());
-                // A loopback peer of a loopback-bound listener reaches the operator application; any other peer reaches
-                // only the public health checks, which cannot route to operator work.
-                let operator = operator.zip(peer.filter(|peer| peer.is_loopback()));
                 let mut http = http1::Builder::new();
                 http.timer(TokioTimer::new()).header_read_timeout(header_timeout).max_buf_size(16 * 1024).max_headers(64);
-                let request_cancellation = cancellation.clone();
                 let connection = http.serve_connection(TokioIo::new(stream), service_fn(move |request| {
                     let health = Arc::clone(&health);
-                    let operator = operator.clone();
-                    let cancellation = request_cancellation.clone();
-                    async move {
-                        match operator {
-                            Some((operator, peer)) => operator.respond(request, peer, cancellation).await,
-                            None => health.respond(request).await,
-                        }
-                    }
+                    async move { health.respond(request).await }
                 }));
                 tokio::pin!(connection);
                 tokio::select! {
@@ -158,23 +131,6 @@ impl HealthApplication {
             Probe::Ready => self.checks.ready(),
         };
         Ok(text(check.status, check.body))
-    }
-}
-
-/// The authenticated operator routes and the health checks, served only to a loopback peer of a loopback-bound listener.
-struct OperatorApplication {
-    admin: AdminRoutes,
-    health: Arc<HealthApplication>,
-}
-
-impl OperatorApplication {
-    async fn respond(
-        &self, request: Request<Incoming>, peer: std::net::IpAddr, cancellation: CancellationToken,
-    ) -> std::result::Result<Response<Full<Bytes>>, Infallible> {
-        if request.uri().path() == "/system/finish-block" {
-            return Ok(self.admin.respond(request, peer, &cancellation).await);
-        }
-        self.health.respond(request).await
     }
 }
 

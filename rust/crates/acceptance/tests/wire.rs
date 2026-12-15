@@ -252,7 +252,7 @@ async fn serve(arguments: Vec<String>) {
                 std::fs::create_dir_all(directory).unwrap();
                 Path::new(directory).join("journal")
             });
-            (journal, PathBuf::from(ready), format!("{{\"format\":2,\"localPgwire\":\"127.0.0.1:{port}\",\"localGrpc\":null}}\n"))
+            (journal, PathBuf::from(ready), format!("{{\"format\":3,\"localPgwire\":\"127.0.0.1:{port}\",\"localGrpc\":null}}\n"))
         }
         other => panic!("unexpected launch arguments {other:?}"),
     };

@@ -1,22 +1,14 @@
 use rtdb_grpc::status;
-use bytes::Bytes;
-use prost::Message as _;
 use rtdb_trust::capability::{RootCeiling, RootRule, RootSet, RootTransition};
 use rtdb_domain::names::RootId;
 use tonic::Status;
 
-use rtdb_wire::admin::v1 as proto;
+use rtdb_adapter_api::operator::v1 as proto;
 
-use super::installation::decode_admin_body;
 use crate::protocol::status::{RefusalEffect, internal_status};
 
-const REGISTER: &str = "rtdb.admin.v1.RegisterGrantRoot";
-const REMOVE: &str = "rtdb.admin.v1.RemoveGrantRoot";
-const WIDEN: &str = "rtdb.admin.v1.WidenGrantRoot";
-pub const ACTIONS: [&str; 3] = [REGISTER, REMOVE, WIDEN];
-
 /// The cell control process's administration of the cell's grant root set (Pass M §3.2 `TrustRootAdmin`), as
-/// `rtdb.admin.v1` reaches it. Every pool of the cell admits chains under the one set.
+/// `rtdb.operator.v1` reaches it. Every pool of the cell admits chains under the one set.
 #[async_trait::async_trait]
 pub trait GrantRootAdmin: Send + Sync + 'static {
     /// The cell's published root set; [`RootSet::genesis`] when it has published none.
@@ -45,10 +37,15 @@ fn published(roots: &RootSet) -> Result<proto::GrantRootSet, Status> {
     Ok(proto::GrantRootSet { version: roots.version(), roots: published })
 }
 
-pub async fn dispatch(backend: &dyn GrantRootAdmin, action: &str, body: Bytes) -> Result<Vec<u8>, Status> {
+pub(super) enum Edit {
+    Register(proto::RegisterGrantRootRequest),
+    Remove(proto::RemoveGrantRootRequest),
+    Widen(proto::WidenGrantRootRequest),
+}
+
+pub(super) async fn edit(backend: &dyn GrantRootAdmin, action: Edit) -> Result<proto::GrantRootsEdited, Status> {
     let (version, transition) = match action {
-        REGISTER => {
-            let request: proto::RegisterGrantRootRequest = decode_admin_body(body)?;
+        Edit::Register(request) => {
             let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
             let rule: RootRule = serde_json::from_slice(&request.rule)
                 .map_err(|_| status::incorrect("Invalid grant root rule"))?;
@@ -56,22 +53,19 @@ pub async fn dispatch(backend: &dyn GrantRootAdmin, action: &str, body: Bytes) -
                 .map_err(|_| status::incorrect("Invalid grant root ceiling"))?;
             (request.version, RootTransition::Register { id, ceiling, rule })
         }
-        REMOVE => {
-            let request: proto::RemoveGrantRootRequest = decode_admin_body(body)?;
+        Edit::Remove(request) => {
             let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
             (request.version, RootTransition::Remove { id })
         }
-        WIDEN => {
-            let request: proto::WidenGrantRootRequest = decode_admin_body(body)?;
+        Edit::Widen(request) => {
             let id = RootId::try_from(request.root_id).map_err(|_| status::incorrect("Invalid grant root id"))?;
             let ceiling: RootCeiling = serde_json::from_slice(&request.maximum_scope)
                 .map_err(|_| status::incorrect("Invalid grant root ceiling"))?;
             (request.version, RootTransition::Widen { id, ceiling })
         }
-        _ => return Err(status::unsupported("admin.grant-roots")),
     };
     backend.edit(version, transition).await.map_err(rtdb_wire::grpc::anomaly)?;
-    Ok(proto::GrantRootsEdited { version }.encode_to_vec())
+    Ok(proto::GrantRootsEdited { version })
 }
 
 #[cfg(test)]

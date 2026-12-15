@@ -120,7 +120,7 @@ The transport pairs the wall sample with ticks on both sides and derives the dea
 Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
 Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
 `rtdb_identity::network_caps::CellAdmission` admits every Cell peer listener and dialer stream to a `CellChannel` that holds the verified same-cell peer and the handshake's single terminal lifetime; Cell handlers and peer extensions receive only that channel.
-`CellChannel::control_operator` yields the certified control member, and `rtdb_trust::operator::authorize` is the one decision that admits a framed Admin request for it into a `Permit` bound to the request's typed target, effect and digest.
+`OperatorAdmission` authenticates a named operator on a separate socket and supplies the certified name, cell, public key digest and chain cutoff to `OperatorActor::from_handshake`.
 Control advances that Permit at each dispatch, receipt, owner effect and reply release under the accepted terminal revocations.
 Identity issues separate job and cache capabilities over the existing dedicated mutual TLS endpoints.
 Each listener admits the data pool's certified member class, which covers both nodes and workers.
@@ -210,12 +210,13 @@ In both cases the delegate uses the seed of value 3, and the leaf names the 32-b
 Grant roots are the cell's: one `RootSet` in the cell's `grant-roots` register (`GrantClass::CellAdmin`, which nodes read and only control writes), published only by `rtdb_trust::admin::TrustRootAdmin` (read, `RootSet::apply`, publish over the read tag).
 Each pool's signer is the pool's own, in its `pool-signer` register; a node holds `PoolRoots` (the cell set and its own pool's signer) under `RootVersions { cell, signer }`, and a pool-signer chain names its pool (`RootRef::PoolSigner { pool }`) and admits only there.
 After an edit the control process wakes the live nodes of every data pool (`RootsRotated`); footprint reads need no other pool's roots, since every pool holds the same cell set.
-The operator reaches it at the cell control listener: `rtdb grant-root show | register | widen | remove` opens one HTTP/2 connection there (`Dialer::dial_operator_http2`, ALPN `h2`) under a control-pool certificate and calls `rtdb.admin.v1` `ReadGrantRoots`, `RegisterGrantRoot`, `WidenGrantRoot` or `RemoveGrantRoot` (`rtdb_adapter_server::admin::root_admin::OperatorRootAdmin`, `rtdb_adapter_api::RootAdminClient`).
-The control listener hands an `h2` connection to the root-admin service only for a certificate of its own cell's control pool, and each edit names the set's next version, so concurrent edits are refused rather than merged.
+`rtdb grant-root show | register | widen | remove` calls `rtdb.operator.v1.Operator` through `rtdb_adapter_api::OperatorClient`.
+Each edit names the next version of the grant root set and concurrent edits conflict.
 The cell's first root is its deployment's (round 28 items 6 and 8): the deployment names the public half of the cell's KMS assignment key (`process.control.assignmentRoot`, base64 DER SubjectPublicKeyInfo, which `aws/terraform/rtdb-cell` reads from KMS for `assignment_root`), and a control process registers it as the `assignment` root (`rtdb_trust::access::AssignmentRoot`: coverage the cell, every right; the access field narrows each chain) under its own live control-pool tenure before it serves (`TrustRootAdmin::genesis`).
 Genesis happens once, only while the cell has published no root set; a later start, a concurrent control replica or a changed deployment key leaves the set as it is (`Genesis::Past`), a removed root stays removed, and the root rotates in-band under its current key.
 No stored secret and no deployer control principal takes part, and Bijection holds none.
-Every other root is an operator's to register (Pass M §3.1, "Issuer mapping"): the issuance function issues the control-pool certificate to whoever holds the cell's control role (`rtdb.<cell>.control`: the control service's tasks, or a `control_principals` entry in `aws/terraform/rtdb-cell`), and that live tenure is what registers, widens and removes them.
+Terraform's `operator_principals` maps each named operator to the IAM principals allowed to assume its issuance role.
+Only the Control service tasks may assume the Control role.
 No verb names a pool.
 A pool's own signer enters its register through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation.
 A live node of any data pool forwards `rtdb.cell.v1.Cell/RotateGrantRoot` to the control lifecycle desk.
@@ -235,15 +236,17 @@ No right governs this read: `Right::ReadPublicRoots` and `AccessTarget::PublicRo
 
 ## Operator identity
 
-This section records the endgame of [network planes](control-plane.md#network-planes) stage 5; until that stage lands, an operator is a control-pool member as [grant-root administration](#grant-root-administration) describes.
+The [operator plane](control-plane.md#network-planes) terminates at Control.
 Operators are their own identity class, distinct from every process identity.
 The issuance function certifies an operator from its IAM role `rtdb.<cell>.operator.<name>` with one `urn:rtdb:operator:<cell>/<name>` URI, under the same cell CA and certificate lifetime as process identities, and only for the home account.
 An operator name uses one to 64 lowercase ASCII letters, digits, underscores or hyphens.
 The names `node`, `worker` and `follower` stay reserved to the process roles of a data pool named `operator`.
 The operator leaf has client authentication usage only.
 An operator certificate names no pool, node or storage domain, and a process certificate never names an operator.
-The control process's operator listener admits only operator certificates of its own cell, and `rtdb_trust::operator::authorize` admits each operator RPC for that named operator into a `Permit` bound to the request's typed target, effect and digest, exactly as it does today for a framed control member.
-The permit's principal, revocation principal and receipt name the operator, so revocation and audit are per operator rather than per control member.
+The control process's operator listener admits only operator certificates of its own cell, and `rtdb_trust::operator::authorize` admits each operator RPC for that named operator into a `Permit` bound to the request's typed target, effect and digest.
+The receipt and audit principal is `operator.<cell>.<name>`.
+The terminal revocation digest is SHA-256 over `rtdb.authz/operator/v1`, one zero byte, the eight-byte big-endian cell length, the cell bytes and the name bytes.
+Revocation follows the name across key changes and certificate renewals.
 Control members stop being operators: a control-pool certificate reaches only the peer plane.
 The `rtdb` operator verbs present an operator certificate and call `rtdb.operator.v1`.
 

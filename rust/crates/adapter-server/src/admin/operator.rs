@@ -1,0 +1,232 @@
+//! The complete operator service. Every route binds its request to the operator proved by TLS.
+use std::sync::Arc;
+use prost::Message;
+use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
+use rtdb_cell_records::records::{Db, ReservationLimitEdit};
+use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
+use sha2::{Digest, Sha256};
+use tonic::{Request, Response, Status, body::Body, server::NamedService};
+use tonic_prost::ProstCodec;
+
+use super::{cell_operator::{CellOperatorService, edit_refusal, not_applied}, grant_roots::{self, GrantRootAdmin},
+    maintenance, root_admin::OperatorPeer};
+use crate::protocol::{Verb, RefusalEffect, fences, status::{forbidden_status, internal_status, status_from_verb_anomaly, unsupported_status}};
+
+#[derive(Clone)]
+pub(super) struct OperatorService {
+    pub roots: Arc<dyn GrantRootAdmin>,
+    pub cell: CellOperatorService,
+}
+
+impl NamedService for OperatorService {
+    const NAME: &'static str = path::SERVICE;
+}
+
+crate::dispatch::http_service!(OperatorService);
+
+fn operator<M>(request: &Request<M>) -> Result<OperatorPeer, Status> {
+    request.extensions().get::<OperatorPeer>().cloned().ok_or_else(|| forbidden_status("Missing operator identity"))
+}
+
+fn digest<M: Message + prost::Name>(body: &M) -> [u8; 32] {
+    Sha256::new_with_prefix(b"rtdb.authz/operator-rpc/v1\0")
+        .chain_update(M::full_name()).chain_update([0]).chain_update(body.encode_to_vec()).finalize().into()
+}
+
+fn node(target: &Option<proto::NodeTarget>) -> Result<Target, Status> {
+    let target = target.as_ref().ok_or_else(|| invalid_request_status("A node target is required"))?;
+    uuid::Uuid::parse_str(&target.node).ok().filter(|id| !id.is_nil() && id.to_string() == target.node)
+        .ok_or_else(|| invalid_request_status("Expected a canonical node UUID"))?;
+    Ok(Target::Node { pool: target.pool.clone(), node: target.node.clone() })
+}
+
+fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
+    bytes.try_into().ok().filter(|id| *id != [0; 16]).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
+}
+
+impl OperatorService {
+    fn dispatch(&self, http: http::Request<Body>) -> crate::dispatch::HttpReply {
+        use crate::dispatch::streaming_route;
+        use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
+        let service = self.clone();
+        let limit = Some(if http.uri().path() == path::REVOKE_PRINCIPAL { 1024 } else { crate::cell::service::MAX_MESSAGE_BYTES });
+        macro_rules! unary {
+            ($message:ident, |$s:ident, $request:ident, $peer:ident| $call:expr) => {{
+                let $s = service;
+                streaming_route!(unary, http, move |$request: Request<proto::$message>| async move {
+                    let $peer = operator(&$request)?;
+                    let answer = $call?;
+                    Ok(Response::new(answer))
+                }, ProstCodec::default(), limit, limit)
+            }};
+        }
+        macro_rules! authorized {
+            ($message:ident, $effect:ident, |$body:ident| $target:expr, |$s:ident, $r:ident, $p:ident, $peer:ident| $call:expr) => {
+                unary!($message, |$s, $r, $peer| {
+                    let $body = $r.get_ref();
+                    let operation = OperatorOperation {
+                        target: $target, effect: OperatorEffect::$effect, request: digest($body),
+                    };
+                    let $p = $s.cell.plane.authorize_operator($peer.actor.clone(), operation).await.map_err(not_applied)?;
+                    tracing::info!(operator = %$p.actor().principal(), rpc = stringify!($message), "Operator request");
+                    let result: Result<_, Status> = async { $call }.await;
+                    $s.cell.plane.advance_operator(&$p).await.map_err(|error| {
+                        edit_refusal(if $p.writes() { error.with_prior_use_unknown() } else { error })
+                    })?;
+                    result
+                })
+            };
+        }
+        match http.uri().path() {
+            path::ADMIN => unary!(AdminRequest, |s, r, peer| {
+                let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
+                let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(rtdb_wire::grpc::anomaly)?;
+                serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
+                    .map_err(|e| internal_status(e.to_string(), RefusalEffect::MayHaveApplied))
+            }),
+            path::REBUILD_FENCE_REGISTERS => unary!(RebuildFenceRegistersRequest, |s, r, peer|
+                s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await),
+            path::READ_FENCE_REBUILD => unary!(ReadFenceRebuildRequest, |s, r, peer|
+                s.cell.read_fence_rebuild(peer.actor, r.into_inner()).await),
+            path::DISPOSE_FENCE_REBUILD_MEMBER => unary!(DisposeFenceRebuildMemberRequest, |s, r, peer|
+                s.cell.dispose_fence_rebuild_member(peer.actor, r.into_inner()).await),
+            path::SET_CELL_ACCOUNT => authorized!(SetCellAccountRequest, Write, |b| Target::Accounts { account: Some(b.account_id.clone()) },
+                |s, r, permit, peer| s.cell.set(r.into_inner()).await),
+            path::GET_CELL_ACCOUNT => authorized!(GetCellAccountRequest, Read, |b| Target::Accounts { account: Some(b.account_id.clone()) },
+                |s, r, permit, peer| s.cell.get(r.into_inner()).await),
+            path::LIST_CELL_ACCOUNTS => authorized!(ListCellAccountsRequest, Read, |b| Target::Accounts { account: None },
+                |s, r, permit, peer| s.cell.list(r.into_inner()).await),
+            path::RESOLVE_FENCE_ACTOR => authorized!(ResolveFenceActorRequest, Read, |b| Target::FenceActor,
+                |s, r, permit, peer| s.cell.resolve_fence_actor(r.into_inner()).await),
+            path::READ_CELL_RECOVERY => authorized!(ReadCellRecoveryRequest, Read, |b| Target::Recovery { source: b.source_cell.clone() },
+                |s, r, permit, peer| s.cell.read_recovery(r.into_inner()).await),
+            path::READ_SURVIVING_RECOVERY_CERTIFICATE => authorized!(ReadSurvivingRecoveryCertificateRequest, Read,
+                |b| Target::Recovery { source: b.source_cell.clone() }, |s, r, permit, peer| s.cell.read_surviving_certificate(r.into_inner()).await),
+            path::FENCE_REGION_LOSS => authorized!(FenceRegionLossRequest, Write,
+                |b| Target::Recovery { source: b.loss.as_ref().ok_or_else(|| invalid_request_status("Missing loss"))?.source_cell.clone() },
+                |s, r, permit, peer| s.cell.fence_recovery(r.into_inner()).await),
+            path::IMPORT_REGION_LOSS => authorized!(RegionRecoveryImportRequest, Write,
+                |b| Target::Recovery { source: b.fence.as_ref().and_then(|f| f.loss.as_ref()).ok_or_else(|| invalid_request_status("Missing loss"))?.source_cell.clone() },
+                |s, r, permit, peer| s.cell.import_recovery(r.into_inner()).await),
+            path::READ_GRANT_ROOTS => authorized!(ReadGrantRootsRequest, Read, |b| Target::GrantRoots { root: None },
+                |s, r, permit, peer| grant_roots::read(s.roots.as_ref(), r.into_inner()).await),
+            path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
+                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Register(r.into_inner())).await),
+            path::REMOVE_GRANT_ROOT => authorized!(RemoveGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
+                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Remove(r.into_inner())).await),
+            path::WIDEN_GRANT_ROOT => authorized!(WidenGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
+                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Widen(r.into_inner())).await),
+            path::REVOKE_PRINCIPAL => authorized!(RevokePrincipalRequest, Write, |b| Target::Revocation {
+                principal: b.principal.as_slice().try_into().map_err(|_| invalid_request_status("A revocation needs a 32-byte principal"))?,
+            }, |s, r, permit, peer| {
+                let Target::Revocation { principal } = permit.operation().target else { unreachable!() };
+                let revocation_id = s.cell.plane.revoke_principal(principal).await
+                    .map_err(|e| status_from_verb_anomaly(Verb::RevokePrincipal, e, true))?;
+                Ok(proto::PrincipalRevoked { principal: r.into_inner().principal, revocation_id: revocation_id.into_bytes().to_vec() })
+            }),
+            path::SWAP_FENCE_LINEAGE => authorized!(SwapFenceLineageRequest, Write,
+                |b| Target::FenceLineage { actor: fences::operator_actor(b)?.digest(), lineage: b.lineage.clone() },
+                |s, r, permit, peer| s.swap(r.into_inner()).await),
+            path::RETIRE_POOL => authorized!(RetirePoolRequest, Write, |b| Target::RetirePool { pool: b.pool.clone() },
+                |s, r, permit, peer| s.retire(&permit, r).await),
+            path::SET_RESERVATION_LIMITS => authorized!(SetReservationLimitsRequest, Write,
+                |b| Target::ReservationLimits { database: database_id(&b.database_id)? },
+                |s, r, permit, peer| s.limits(r.into_inner()).await),
+            path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
+                let body = r.into_inner();
+                database_id(&body.database_id)?;
+                let action = Action::Transfer(Transfer { database_id: body.database_id, successor: body.to });
+                maintenance::dispatch(&s.cell.plane, &permit, action, None).await?;
+                Ok(proto::Completed {})
+            }),
+            path::DRAIN => authorized!(DrainRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
+                maintenance::dispatch(&s.cell.plane, &permit, Action::Quiesce(Quiesce {}), None).await?;
+                Ok(proto::Completed {})
+            }),
+            path::FINISH_BLOCK => authorized!(FinishBlockRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
+                if r.metadata().contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER) {
+                    return Err(forbidden_status("Block flush requires a configured account"));
+                }
+                let mut values = r.metadata().get_all("authorization").iter();
+                let auth = values.next().cloned().filter(|_| values.next().is_none())
+                    .ok_or_else(|| forbidden_status("Exactly one configured account is required"))?;
+                let action = Action::Flush(Flush { database: r.into_inner().database, client_ip: peer.ip.map(|ip| ip.to_string()) });
+                let result = maintenance::dispatch(&s.cell.plane, &permit, action, Some(auth)).await?;
+                Ok(proto::FinishBlockReply { flushed: result.flushed })
+            }),
+            _ => Box::pin(async { Ok(unsupported_status("operator.method", "Unknown operator RPC").into_http()) }),
+        }
+    }
+
+    async fn swap(&self, body: proto::SwapFenceLineageRequest) -> Result<rtdb_adapter_api::data::v1::SwapFenceLineageReply, Status> {
+        let actor = fences::operator_actor(&body)?;
+        let namespace = fences::operator_namespace(&body)?;
+        let proposal = fences::proposal(&rtdb_adapter_api::data::v1::SwapFenceLineageRequest {
+            next: body.next.into(), sealed_ids: body.sealed_ids.into_iter().map(Into::into).collect(),
+            sealed_below: body.sealed_below.into(), lineage: body.lineage,
+        })?;
+        let swap = self.cell.plane.force_swap_fence_lineage(namespace, &proposal).await
+            .map_err(|error| status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
+        Ok(fences::reply(actor, namespace, swap))
+    }
+
+    async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, Status> {
+        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+        let limits = body.limits.map(|l| {
+            let invalid = |_| invalid_request_status("Reservation limits must be positive");
+            Ok::<_, Status>(ChargingLimits {
+                attempt_lease_micros: l.attempt_lease_micros.try_into().map_err(invalid)?,
+                stock: StockLimit {
+                    count: l.count.try_into().map_err(invalid)?, lease_micros: l.lease_micros.try_into().map_err(invalid)?,
+                },
+            })
+        }).transpose()?;
+        let db = Db(uuid::Uuid::from_bytes(database_id(&body.database_id)?));
+        let desk = self.cell.plane.desk();
+        let edit = desk.records().set_reservation_limits(desk.cell(), db, body.expected_revision, limits).await.map_err(edit_refusal)?;
+        let (recorded, record) = match edit {
+            ReservationLimitEdit::Recorded(record) => (true, Some(record)),
+            ReservationLimitEdit::Conflict(record) => (false, record),
+        };
+        Ok(proto::SetReservationLimitsReply {
+            recorded, revision: record.map_or(0, |r| r.revision.get()),
+            limits: record.and_then(|r| r.limits).map(|l| proto::ReservationLimits {
+                attempt_lease_micros: l.attempt_lease_micros.get(), count: l.stock.count.get(), lease_micros: l.stock.lease_micros.get(),
+            }),
+        })
+    }
+
+    async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, Status> {
+        use proto::retire_pool_reply::Outcome;
+        use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
+        use rtdb_cell::lifecycle::desk::PoolRetirement;
+        use rtdb_cell_records::records::LifecycleOutcome;
+        use crate::protocol::{anomaly_refusal, status::RefusalVerbExt};
+        let (metadata, _, body) = request.into_parts();
+        let headers = metadata.into_headers();
+        let mut dispatched = false;
+        let result = async {
+            if body.writer_epoch.is_some() { return Err(Reason::InvalidRequest(Empty {})); }
+            let mode = match proto::PoolRetirementMode::try_from(body.mode) {
+                Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
+                Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
+                Err(_) => return Err(Reason::InvalidRequest(Empty {})),
+            };
+            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+            if headers.contains_key("authorization") { return Err(Reason::Unauthorized(Default::default())); }
+            let chain = rtdb_grpc::login::capability_chain(&headers)
+                .map_err(|_| Reason::Unauthorized(Default::default()))?
+                .ok_or(Reason::Unauthorized(Default::default()))?.to_vec();
+            dispatched = true;
+            let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
+                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+            match state {
+                LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
+                LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),
+                _ => Err(Reason::Unavailable(Empty {})),
+            }
+        }.await;
+        let outcome = result.unwrap_or_else(|reason| Outcome::Refusal(Refusal::for_verb(Verb::RetirePool, reason, dispatched)));
+        Ok(proto::RetirePoolReply { outcome: Some(outcome) })
+    }
+}

@@ -105,7 +105,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
     let control = ProcessSpec { probe: None, role: Role::Control(ControlSections {
-        listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
+        peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
         assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())), genesis_databases: Vec::new(),
         legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
     }) };

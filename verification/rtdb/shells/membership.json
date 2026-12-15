@@ -257,12 +257,13 @@
       ],
       "require": {
         "the Control act shares the resolution budget with the dial and retry delay": "async fn dispatch\\(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget\\)[\\s\\S]*?self\\.targets\\(pool, &key, budget\\)\\.await[\\s\\S]*?self\\.request_target\\(&target, &request, budget\\)\\.await[\\s\\S]*?!budget\\.retry_after\\(delay\\)\\.await",
-        "a changed dispatch address retains the caller budget and follows only a failed dial before exchange": "async fn request_target\\(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget\\)[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(target, request, budget\\)\\.await[\\s\\S]*?error\\.code == rtdb_net::errors::DIAL_FAILED && !error\\.prior_use_unknown\\(\\)[\\s\\S]*?changed_dispatch_address\\(target, budget\\)\\.await[\\s\\S]*?request_writer_peer\\(&current, request, budget\\)\\.await",
-        "retirement authorizes before membership and rechecks before release or dispatch": "async fn retire_pool\\([\\s\\S]*?let chain = Chain::decode_base64url\\(&chain\\)\\?;\\s*self\\.admit_pool_retirement\\(&source_pool, &target_pool, &chain, proved_key\\)\\.await\\?;[\\s\\S]*?let live = budget\\.run\\(self\\.require_live_node\\(&peer, &forwarding_pool\\)\\)\\.await;\\s*let now = self\\.admit_pool_retirement\\(&source_pool, &target_pool, &chain, proved_key\\)\\.await\\?;\\s*live\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*self\\.desk\\.retire_pool\\(pool, mode, &key, now\\.as_millis\\(\\), budget\\)\\.await[\\s\\S]*?async fn admit_pool_retirement\\([\\s\\S]*?let cell = CellName::try_from\\(self\\.control\\.cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*let observed_at = self\\.dialer\\.monotonic\\(\\)\\.now\\(\\);\\s*let roots = PoolRoots::new\\(cell, source_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\);[\\s\\S]*?let current = Arc::new\\(TrustRootFreshness::with_proof_clock\\(Arc::clone\\(&self\\.proof_clock\\)\\)\\);\\s*current\\.install\\(roots, observed_at\\);\\s*let now = self\\.wall\\.now\\(\\);\\s*let permit = current\\.admit\\(chain, proved_key, now\\)\\?;\\s*if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\) \\{[\\s\\S]+?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;"
+        "a changed dispatch address retains the caller budget and follows only a failed dial before exchange": "async fn request_target\\(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget\\)[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(target, request, budget\\)\\.await[\\s\\S]*?error\\.code == rtdb_net::errors::DIAL_FAILED && !error\\.prior_use_unknown\\(\\)[\\s\\S]*?changed_dispatch_address\\(target, budget\\)\\.await[\\s\\S]*?request_writer_peer\\(&current, request, budget\\)\\.await"
       }
     },
     {
-      "paths": ["rust/crates/cell-membership/src/dispatch.rs"],
+      "paths": [
+        "rust/crates/cell-membership/src/dispatch.rs"
+      ],
       "require": {
         "a retry sleeps only within its remaining caller budget": "let now = Instant::now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*tokio::time::sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
       }
@@ -328,6 +329,14 @@
       ],
       "require": {
         "a source waiting for its database turn spends the caller deadline before fencing": "fn move_writer\\(&self, db: Db, budget: DispatchBudget\\)[^\\n]*\\n\\s*let tenancy = self\\.residency\\.tenancy\\(db\\);\\s*let _turn = budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*self\\.heads\\.fence_for_move\\(db\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "retirement rechecks its operator permit after verifying the grant and before dispatch": "(?s)let now = self\\.admit_pool_retirement\\(\\&target_pool, \\&chain, proved_key\\)\\.await\\?;.*?self\\.advance_operator\\(permit\\)\\.await\\?;\\\n        self\\.desk\\.retire_pool\\("
       }
     }
   ]

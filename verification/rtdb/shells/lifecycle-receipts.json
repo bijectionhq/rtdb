@@ -20,22 +20,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
-      ],
-      "require": {
-        "hosted retirement requires its own live grant and forwards the proved key": "async fn retire_pool\\([\\s\\S]*?let admitted = Admitted::of\\(&request\\)\\?;[\\s\\S]*?if body\\.writer_epoch\\.is_some\\(\\) \\{[\\s\\S]*?capability\\.leaf\\(\\)\\.admits_pool_retirement\\(&target\\)\\)[\\s\\S]*?let proved_key = admitted\\.origin\\(\\)\\.proof\\.key\\(\\)\\s*\\.filter\\(\\|key\\| \\*key == capability\\.subject_key\\(\\)\\)[\\s\\S]*?capability\\.check\\(self\\.0\\.wall\\.now\\(\\)\\)[\\s\\S]*?backend\\.retire\\(pool, mode, body\\.retry_key\\.to_vec\\(\\), chain, proved_key\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/control.rs"
-      ],
-      "require": {
-        "control verifies the live forwarding node and current client grant before pool retirement": "async fn retire_pool\\([\\s\\S]*?let chain = Chain::decode_base64url\\(&chain\\)\\?;\\s*self\\.admit_pool_retirement\\(&source_pool, &target_pool, &chain, proved_key\\)\\.await\\?;[\\s\\S]*?let live = budget\\.run\\(self\\.require_live_node\\(&peer, &forwarding_pool\\)\\)\\.await;\\s*let now = self\\.admit_pool_retirement\\(&source_pool, &target_pool, &chain, proved_key\\)\\.await\\?;\\s*live\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*self\\.desk\\.retire_pool\\(pool, mode, &key, now\\.as_millis\\(\\), budget\\)\\.await[\\s\\S]*?async fn admit_pool_retirement\\([\\s\\S]*?let cell = CellName::try_from\\(self\\.control\\.cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*let observed_at = self\\.dialer\\.monotonic\\(\\)\\.now\\(\\);\\s*let roots = PoolRoots::new\\(cell, source_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\);[\\s\\S]*?let current = Arc::new\\(TrustRootFreshness::with_proof_clock\\(Arc::clone\\(&self\\.proof_clock\\)\\)\\);\\s*current\\.install\\(roots, observed_at\\);\\s*let now = self\\.wall\\.now\\(\\);\\s*let permit = current\\.admit\\(chain, proved_key, now\\)\\?;\\s*if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\) \\{[\\s\\S]+?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/trust/src/capability.rs"
       ],
       "require": {
@@ -157,6 +141,22 @@
       "require": {
         "the desk dispatches Restore using the kept database selected by the receipt": "if let LifecycleRequest::Restore[\\s\\S]*?with_receipt\\([\\s\\S]*?\\|_, _, selected\\| async move \\{\\s*let keep_as = match \\(keep_as, selected\\)[\\s\\S]*?\\(Some\\(name\\), Some\\(child\\)\\) => Some\\(\\(name\\.clone\\(\\), child\\)\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Restore",
         "PrepareFork reuses its first keeper deadline and sets it only on a matching unfinished receipt": "let Some\\(expires_at\\) = known\\.value\\.fork_expires_at \\{ return Ok\\(expires_at\\); \\}[\\s\\S]*?self\\.dispatcher\\.read\\(pool, LifecycleRead::ForkTime, budget\\)\\.await\\?[\\s\\S]*?current\\.filter\\(\\|record\\| record\\.request_fingerprint == fingerprint\\s*&& record\\.outcome\\.is_none\\(\\) && record\\.fork_expires_at\\.is_none\\(\\)\\)[\\s\\S]*?selected\\.fork_expires_at = Some\\(expires_at\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "retirement requires an operator permit bound to the exact pool and certificate key": "(?s)permit\\.operation\\(\\)\\.target != \\(rtdb_trust::operator::OperatorTarget::RetirePool \\{ pool: pool\\.to_string\\(\\) \\}\\) \\|\\| !permit\\.writes\\(\\).*?let proved_key = permit\\.actor\\(\\)\\.proved_key\\(\\);.*?let principal = rtdb_trust::actor::retirement_principal\\(permit\\.actor\\(\\)\\.revocation_principal\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Control verifies the live grant for the target pool before retirement": "(?s)PoolRoots::new\\(cell, target_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\).*?let permit = current\\.admit\\(chain, proved_key, now\\)\\?;.*?if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\).*?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;.*?Ok\\(now\\)"
       }
     }
   ]

@@ -1,0 +1,109 @@
+{
+  "requires": [
+    "route-journal"
+  ],
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/identity/src/operator.rs"
+      ],
+      "require": {
+        "only a same-cell operator certificate admits a connection": "(?s)if !scope\\.is_control\\(\\).*?OperatorSubject::parse\\(leaf\\)\\.is_ok_and\\(\\|operator\\| operator\\.cell == scope\\.cell\\).*?let actor = CertifiedOperator::verify\\(self\\.control\\.trust\\(\\), chain, now\\)\\?;.*?actor\\.subject\\.cell != self\\.control\\.scope\\(\\)\\.cell"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/operator.rs"
+      ],
+      "require": {
+        "administration requires a live operator of the exact cell": "(?s)pub fn authorize\\(\\s*cell: &CellName, actor: OperatorActor, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,\\s*\\) -> Result<Permit> \\{\\s*if actor\\.cell != \\*cell \\|\\| !operator_grant\\(&operation\\) \\{\\s*return Err\\(denied\\(.*?let permit = Permit \\{ actor, operation \\};\\s*permit\\.advance\\(accepted, now\\)\\?;\\s*Ok\\(permit\\)",
+        "expired authority is refused at equality": "pub fn require_live\\(&self, now: WallTime\\) -> Result<\\(\\)> \\{\\s*if now >= self\\.actor\\.not_after \\{\\s*return Err\\(denied\\(",
+        "every permit use checks current terminal membership of the same cell": "pub fn advance\\(&self, accepted: &PrincipalRevocations, now: WallTime\\) -> Result<\\(\\)> \\{\\s*self\\.require_live\\(now\\)\\?;\\s*if accepted\\.cell\\(\\) != self\\.actor\\.cell\\.as_str\\(\\) \\|\\| accepted\\.get\\(&self\\.actor\\.revocation_principal\\(\\)\\)\\.is_some\\(\\) \\{\\s*return Err\\(denied\\(",
+        "the actor retains its named principal across renewal": "(?s)format!\\(\"operator\\.\\{\\}\\.\\{\\}\", self\\.cell, self\\.name\\).*?Sha256::new_with_prefix\\(b\"rtdb\\.authz/operator/v1\\\\0\"\\).*?\\.chain_update\\(\\(cell\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\).*?\\.chain_update\\(cell\\).*?\\.chain_update\\(self\\.name\\.as_bytes\\(\\)\\)",
+        "the actor carries the certified name, key and cutoff": "(?s)pub fn from_handshake\\(operator: \\&rtdb_identity::CertifiedOperator\\).*?cell: operator\\.subject\\(\\)\\.cell\\(\\)\\.clone\\(\\), name: operator\\.subject\\(\\)\\.name\\(\\)\\.to_owned\\(\\),.*?key: operator\\.key\\(\\), not_after: WallTime::from_system_time\\(operator\\.not_after\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs"
+      ],
+      "require": {
+        "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
+        "the operator server registers one operator service": "(?s)\\.add_service\\(OperatorService \\{ roots, cell: CellOperatorService \\{ plane, home, recovery \\} \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/administration.rs"
+      ],
+      "require": {
+        "each admin operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};.*?OperatorOperation \\{ target, effect, request: digest\\(request\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Control authorizes each exact admin command under current revocations": "(?s)claim_with_terminal_revocations\\(\\&self\\.control\\.cell, \\|current\\| \\{.*?rtdb_trust::operator::authorize\\(\\&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\).*?let permit = self\\.authorize_operator\\(actor, administration::operation\\(\\&request\\)\\)\\.await\\?;.*?let operator = AdminCall::admit\\(permit\\);.*?self\\.execute_admin\\(\\&operator, request, DispatchBudget::standard\\(\\)\\)\\.await",
+        "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: permit\\.actor\\(\\)\\.principal\\(\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_admin\\(&self, operator: &AdminCall, request: Request, budget: DispatchBudget\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
+        "Move admits the certified actor before its desk can answer a no-op": "(?s)Request::Move \\{ name, to_pool \\} => \\{[^}]*self\\.require_operator\\(operator\\)\\.await\\?;[^}]*self\\.desk\\.move_named\\(caller, db_name, to_pool, now, budget\\).await",
+        "admin checks current terminal membership at dispatch and release": "(?s)pub async fn advance_operator.*?claim_with_terminal_revocations\\(\\&self\\.control\\.cell, \\|current\\| \\{.*?permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\).*?let answer = self\\.execute_admin.*?self\\.advance_operator\\(\\&operator\\.permit\\)\\.await\\.map_err.*?if operator\\.permit\\.writes\\(\\) \\{ error\\.with_prior_use_unknown\\(\\) \\}.*?self\\.advance_operator\\(\\&operator\\.permit\\)\\.await",
+        "operator Create retains the possession-backed creator and any explicit audience": "(?s)let creator = TenantSelector::CapabilityKey \\{ cell: actor\\.cell\\(\\)\\.clone\\(\\), key_digest: actor\\.proved_key\\(\\) \\};\\s*TenantSelectors::provision\\(creator, additional\\).*?let audience = operator\\.audience\\(tenant_grants\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
+      ],
+      "require": {
+        "terminal use claims under the same lock as observation advancement": "(?s)async fn claim<T>\\(.*?self\\.order\\(based_on, \\|current\\| Ok\\(ready\\(use_current\\(current\\)\\)\\)\\)\\.await.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;\\s*let current = held\\.as_ref\\(\\)\\s*\\.filter\\(\\|accepted\\| accepted\\.covers\\(based_on\\)\\).*?use_current\\(current\\)\\?\\.await.*?async fn claim_with_terminal_revocations<T>.*?let observed = self\\.terminal_principal_revocations\\(cell\\)\\.await\\?;\\s*tokio::time::timeout\\(crate::timing::ACT_TIMEOUT, self\\.revocation_observations\\.claim\\(&observed, use_current\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs",
+        "rust/crates/trust/src/operator.rs"
+      ],
+      "forbid": {
+        "an operator actor built outside the admitted operator channel": "OperatorActor::from_handshake\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator.rs"
+      ],
+      "require": {
+        "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, Status> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ error\\.with_prior_use_unknown\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "forbid": {
+        "a peer operator entry": "AdmittedOperatorStream|operator_http2|Request::(?:Admin|RetirePool|Move|Drain)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/maintenance.rs"
+      ],
+      "require": {
+        "maintenance rechecks the Control registration before each action": "(?s)let peer = request\\.extensions\\(\\)\\.get::<Certified>\\(\\).*?if !self\\.agent\\.admits_control\\(peer\\)\\.await.*?match work\\.action",
+        "Control rechecks the operator permit before sending maintenance": "plane\\.advance_operator\\(permit\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*client\\.unary\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/maintenance.rs"
+      ],
+      "require": {
+        "a block flush checks the grant before lookup and the current attachment before use": "(?s)principal\\.authorize_control\\(name\\).*?crate::handle::bound\\(self\\.seats\\.registers\\(\\), self\\.seats\\.pool\\(\\), name\\).*?catalog_name\\(id\\).*?database\\(&catalog\\).*?principal\\.revalidate\\(node\\.now\\(\\)\\)\\.await\\?;\\s*principal\\.authorize_control\\(name\\).*?check_attachment\\(&principal, &database, node, .*?database\\.serving\\(\\)\\.placed\\(\\)\\.health\\(\\)\\.finish_block\\(\\)\\.await"
+      }
+    }
+  ]
+}

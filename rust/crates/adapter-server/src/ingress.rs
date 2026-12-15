@@ -327,10 +327,9 @@ mod tests {
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
             (WATCH_SESSION, Effect::NotApplied),
-            (cell_paths::READ_FENCE_REBUILD, Effect::NotApplied),
+            (cell_paths::POOL_ENVELOPE, Effect::NotApplied),
             (data_paths::SUBMIT, Effect::MayHaveApplied),
-            (cell_paths::REBUILD_FENCE_REGISTERS, Effect::MayHaveApplied),
-            (cell_paths::DISPOSE_FENCE_REBUILD_MEMBER, Effect::MayHaveApplied),
+            (cell_paths::CREATE, Effect::MayHaveApplied),
         ] {
             let status = unknown_transport_status("lost exchange", forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::Unknown);

@@ -4,6 +4,7 @@ use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
 use tonic::Status;
 
 use super::proto;
+use rtdb_adapter_api::operator::v1 as operator;
 
 pub fn proposal(request: &proto::SwapFenceLineageRequest) -> Result<FenceLineageProposal, Status> {
     Ok(FenceLineageProposal {
@@ -21,16 +22,13 @@ pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
 
 /// The stable fence actor a forced swap names: the digest `rtdb_auth::Principal::fence_actor` derives, the same one the
 /// actor's own swaps use. Only the cell control listener accepts it.
-pub fn operator_actor(request: &proto::SwapFenceLineageRequest) -> Result<FenceActor, Status> {
-    if !request.force {
-        return Err(invalid_request_status("The control listener only serves forced lineage swaps"));
-    }
-    request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok()).map(FenceActor::new)
+pub fn operator_actor(request: &operator::SwapFenceLineageRequest) -> Result<FenceActor, Status> {
+    request.fence_actor.as_slice().try_into().ok().map(FenceActor::new)
         .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte stable actor digest"))
 }
 
 /// The one lineage a forced swap touches: the operator-named stable actor's lineage of the requested name.
-pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
+pub fn operator_namespace(request: &operator::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
     Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))
 }
 
@@ -67,11 +65,9 @@ mod tests {
 
     #[test]
     fn a_force_swap_requires_an_explicit_operator_actor_and_lineage_name() {
-        let mut request = proto::SwapFenceLineageRequest::default();
+        let mut request = operator::SwapFenceLineageRequest::default();
         assert!(operator_namespace(&request).is_err());
-        request.force = true;
-        assert!(operator_namespace(&request).is_err());
-        request.namespace = Some(vec![9; 32].into());
+        request.fence_actor = vec![9; 32];
         assert!(operator_namespace(&request).is_err(), "a forced swap names its lineage");
         request.lineage = "installation-a".into();
         let installation_a = FenceNamespace::of_lineage(FenceActor::new([9; 32]), &FenceLineageName::new("installation-a").unwrap());
@@ -98,14 +94,13 @@ mod tests {
 
     #[test]
     fn a_forced_swap_reports_the_operator_named_actor_and_its_lineage() {
-        let request = proto::SwapFenceLineageRequest {
-            force: true, namespace: Some(vec![9; 32].into()), lineage: "installation-a".into(), ..Default::default()
+        let request = operator::SwapFenceLineageRequest {
+            fence_actor: vec![9; 32], lineage: "installation-a".into(), ..Default::default()
         };
         let actor = operator_actor(&request).unwrap();
         assert_eq!(actor, FenceActor::new([9; 32]));
         assert_eq!(operator_namespace(&request).unwrap(),
             FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap()));
-        assert!(operator_actor(&proto::SwapFenceLineageRequest { force: false, ..request.clone() }).is_err());
-        assert!(operator_actor(&proto::SwapFenceLineageRequest { namespace: Some(vec![9; 31].into()), ..request }).is_err());
+        assert!(operator_actor(&operator::SwapFenceLineageRequest { fence_actor: vec![9; 31], ..request }).is_err());
     }
 }

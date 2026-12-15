@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
 use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
-use rtdb_trust::operator::{FramedOperator as OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
+use rtdb_trust::operator::{OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 use serde::Serialize;
@@ -58,7 +58,7 @@ impl ControlPlane {
         FenceCensus::new(self.registers().directory().shared().objects().clone(), self.desk.cell().clone())
     }
 
-    /// Admits one operator fence operation under the cell's accepted terminal revocations, as the framed path does.
+    /// Admits one operator fence operation under the cell's accepted terminal revocations.
     async fn admit_fence_operator(&self, operator: OperatorActor, operation: OperatorOperation) -> Result<Permit> {
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
         self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {

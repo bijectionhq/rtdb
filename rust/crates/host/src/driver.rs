@@ -20,6 +20,8 @@ mod tests;
 pub struct Addresses {
     /// The process probe endpoint, when configured.
     pub probe: Option<rtdb_net::NetAddress>,
+    /// Control’s operator-only mutual TLS endpoint.
+    pub operator: Option<rtdb_net::NetAddress>,
     /// Where verified peers reach a node or control process.
     pub peer: Option<rtdb_net::NetAddress>,
     /// Where the node's client front terminates client TLS: pgwire under ALPN `postgresql`, when the node serves it,
@@ -143,8 +145,7 @@ impl HostDriver {
 
     /// The serving roles publish probe accept totals through their process registry.
     pub(crate) fn register_probe(&mut self, server: &crate::ServerHandle) -> Result<()> {
-        if let Some((_, probe)) = &mut self.probe {
-            probe.attach_finish_block(server.node().clone(), std::sync::Arc::clone(server.authenticator()));
+        if let Some((_, probe)) = &self.probe {
             let registration = server.metric_registry().register_accept("probe", std::sync::Arc::clone(probe.accept_metrics()))?;
             self.hold(registration);
         }

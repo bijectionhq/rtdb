@@ -239,7 +239,8 @@ pub struct ControlProcess {
     /// Optional address for this process's public HTTP probes.
     #[serde(default)]
     pub probe: Option<SocketAddr>,
-    pub listen: SocketAddr,
+    pub peer: SocketAddr,
+    pub operator: SocketAddr,
     #[serde(default)]
     pub home_account: Option<rtdb_domain::cell_account::AccountId>,
     #[serde(default)]
@@ -327,7 +328,7 @@ impl Process {
             Self::Node(node) => validate_listener(node.peer, node.advertise_host.as_deref(), local),
             Self::Worker(worker) => validate_listener(worker.peer, worker.advertise_host.as_deref(), local),
             Self::Follower(follower) => validate_listener(follower.peer, follower.advertise_host.as_deref(), local),
-            Self::Control(control) => validate_listener(control.listen, control.advertise_host.as_deref(), local),
+            Self::Control(control) => control.validate_listeners(local),
             Self::Ingress(ingress) => validate_listener(ingress.listen, None, local),
             Self::Local(process) => {
                 if !local {
@@ -336,7 +337,7 @@ impl Process {
                 if !process.control_identity.certificate.is_absolute() || !process.control_identity.private_key.is_absolute() {
                     return Err(invalid("process.local.controlIdentity requires absolute certificate and privateKey paths"));
                 }
-                validate_listener(process.control.listen, process.control.advertise_host.as_deref(), local)?;
+                process.control.validate_listeners(local)?;
                 validate_listener(process.node.peer, process.node.advertise_host.as_deref(), local)
             }
         }
@@ -569,6 +570,15 @@ impl IngressProcess {
 }
 
 impl ControlProcess {
+    fn validate_listeners(&self, local: bool) -> Result<()> {
+        validate_listener(self.peer, self.advertise_host.as_deref(), local)?;
+        validate_listener(self.operator, None, local)?;
+        if self.peer.port() != 0 && self.peer == self.operator {
+            return Err(invalid("Control requires distinct peer and operator listeners"));
+        }
+        Ok(())
+    }
+
     fn resolve_configured_access(&mut self, environment: &Environment) -> Result<()> {
         if let Some(access) = &mut self.configured_access {
             resolve_authn(access, environment)?;
@@ -586,7 +596,7 @@ impl ControlProcess {
         Ok(ProcessSpec {
             probe: self.probe,
             role: Role::Control(ControlSections {
-                listen: self.listen,
+                peer: self.peer, operator: self.operator,
                 advertise_host: self.advertise_host.clone(),
                 home_account: self.home_account.clone(),
                 assignment_root: self.assignment_root.clone(),

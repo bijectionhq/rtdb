@@ -1,4 +1,4 @@
-//! The typed operation of each framed Admin request, which [`rtdb_trust::operator::authorize`] joins with the
+//! The typed operation of each Admin request, which [`rtdb_trust::operator::authorize`] joins with the
 //! actor its channel proved.
 
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget};
@@ -32,7 +32,7 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
 
 fn digest(request: &Request) -> [u8; 32] {
     let canonical = serde_json::to_vec(request).expect("an admin request always encodes");
-    Sha256::new_with_prefix(b"rtdb.authz/framed-operator-request/v1\0").chain_update(canonical).finalize().into()
+    Sha256::new_with_prefix(b"rtdb.authz/operator-request/v1\0").chain_update(canonical).finalize().into()
 }
 
 #[cfg(test)]

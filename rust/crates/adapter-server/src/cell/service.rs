@@ -97,7 +97,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
             | cell_paths::ARMED_DEADLINES | cell_paths::PENDING_OWNER_COUNTER_WAKES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
-            | cell_paths::DROP | cell_paths::RETIRE_POOL
+            | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::SUSPEND | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
             _ => None,
@@ -320,68 +320,6 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         Ok(Response::new(run(&admitted, verbs::pool_envelope(&backend, body), RefusalEffect::NotApplied).await??))
-    }
-
-    /// Admit the pool lifecycle grant and forward the act to the control process.
-    async fn retire_pool(&self, request: Request<proto::RetirePoolRequest>) -> Result<Response<proto::RetirePoolReply>, Status> {
-        use proto::{Empty, refusal::Reason, retire_pool_reply::Outcome};
-        use rtdb_cell::lifecycle::desk::PoolRetirement;
-        use rtdb_cell_records::records::LifecycleOutcome;
-
-        let admitted = Admitted::of(&request)?;
-        let chain = request.metadata().get(rtdb_auth::CAPABILITY_CHAIN_HEADER).map(|value| value.as_encoded_bytes().to_vec());
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let mut handed_off = false;
-        let result = async {
-            if body.writer_epoch.is_some() {
-                return Err(Reason::InvalidRequest(Empty {}));
-            }
-            let mode = match proto::PoolRetirementMode::try_from(body.mode) {
-                Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
-                Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
-                Err(_) => return Err(Reason::InvalidRequest(Empty {})),
-            };
-            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|error| {
-                anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
-            })?;
-            let target = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
-                .map_err(|_| Reason::InvalidRequest(Empty {}))?;
-            let capability = admitted.principal().capability()
-                .filter(|capability| capability.leaf().admits_pool_retirement(&target))
-                .ok_or(Reason::Unauthorized(Default::default()))?;
-            let proved_key = admitted.origin().proof.key()
-                .filter(|key| *key == capability.subject_key())
-                .ok_or(Reason::Unauthorized(Default::default()))?;
-            capability.check(self.0.wall.now()).map_err(|error| {
-                anomaly_refusal(&error).unwrap_or_else(|| Reason::Unauthorized(Default::default()))
-            })?;
-            let chain = chain.ok_or(Reason::Unauthorized(Default::default()))?;
-            let backend = self.0.routes.control_lifecycle.as_ref().ok_or(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: "RetirePool".into(),
-            }))?;
-            handed_off = true;
-            let state = backend.retire(pool, mode, body.retry_key.to_vec(), chain, proved_key).await
-                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
-            match state {
-                LifecycleOutcome::PoolRetired { pool, position } => {
-                    Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 }))
-                }
-                LifecycleOutcome::PoolDraining { pool, position } => {
-                    Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 }))
-                }
-                _ => Err(Reason::Unavailable(Empty {})),
-            }
-        };
-        let outcome = match admitted.cancellation().run_until_cancelled(result).await {
-            Some(Ok(state)) => state,
-            Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetirePool, reason, handed_off)),
-            None => {
-                let effect = if handed_off { lifecycle_effect(Verb::RetirePool) } else { RefusalEffect::NotApplied };
-                return Err(cancelled_status(effect));
-            }
-        };
-        Ok(Response::new(proto::RetirePoolReply { outcome: Some(outcome) }))
     }
 
     /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
@@ -610,7 +548,6 @@ impl CellService {
                 unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
             cell_paths::ROUTE => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
-            cell_paths::RETIRE_POOL => unary_route!(service, request, retire_pool, proto::RetirePoolRequest, proto::RetirePoolReply),
             cell_paths::ROUTE_CHANGES => {
                 unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
             }
@@ -653,8 +590,7 @@ mod tests {
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
-    const LIFECYCLE: [&str; 11] = [
-        cell_paths::RETIRE_POOL,
+    const LIFECYCLE: [&str; 10] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
         cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
     ];
@@ -682,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
-        for verb in [Verb::RetirePool, Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
+        for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
             Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }

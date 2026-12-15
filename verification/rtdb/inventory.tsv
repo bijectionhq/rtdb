@@ -333,7 +333,7 @@ verification/rtdb/shells/ffi-tenant-fixtures.json	-	shell	keep	r-w11-adapter	Hos
 verification/rtdb/shells/flight-upload-fixtures.json	-	shell	keep	r-w11-adapter	The Flight LZ4 fixture accounts for its exact wire length [rtdb-grpc]	design	active
 verification/rtdb/shells/founder-authority.json	-	shell	keep	eg-w8-access	Founder authority reopens and compares authenticated predecessors [rtdb-cell]	design	active
 verification/rtdb/shells/founder-installation-create.json	-	shell	keep	eg-w8-access	Admitted founder creation crosses Control placement before birth [rtdb-adapter-server]	design	active
-verification/rtdb/shells/framed-admin-authority.json	-	shell	keep	eg-w8-access	Framed administration requires a live control member of the exact cell [rtdb-cell]	design	active
+verification/rtdb/shells/operator-authority.json	-	shell	keep	eg-w8-access	Operator administration requires a live operator of the exact cell [rtdb-cell]	design	active
 verification/rtdb/shells/head-annex-budget.json	-	shell	keep	r-w1-log-link	The head annex respects its encoded total and prefix budgets [rtdb-log]	design	active
 verification/rtdb/shells/head-decisions.json	-	shell	keep	s3e	Home keeps owner ordinal zero and uses the selected head decisions [rtdb-value, rtdb-log]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request [rtdb-writer]	design	active
@@ -1674,9 +1674,9 @@ verification/rtdb/shells/mark-fold-replay.json	-	shell	retire	s3e	GONE-WITH-MECH
 verification/rtdb/shells/mark-fold.json	-	shell	keep	r-w1-log-link	a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3) [rtdb-history]	design	active
 verification/rtdb/shells/mark-only-xact-discharged-never-held.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/mark-time-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/member-account-control.json	-	shell	keep	eg-multi-route	the operator listener requires the same cell's control certificate [rtdb-cell, rtdb-identity]	design	active
+verification/rtdb/shells/member-account-control.json	-	shell	keep	eg-multi-route	the operator listener requires the same cell's operator certificate [rtdb-cell, rtdb-identity]	design	active
 verification/rtdb/shells/member-account-issuer.json	-	shell	keep	r-w0-infra	every member issuance reads the current account and requires Open [rtdb-deploy, rtdb-identity-aws, rtdb-cell]	design	active
-verification/rtdb/shells/member-account-readback.json	-	shell	keep	r-w11-adapter	operator HTTP2 admits only both control pools in the same cell [rtdb-adapter-server, rtdb-cell, rtdb-identity]	design	active
+verification/rtdb/shells/member-account-readback.json	-	shell	keep	r-w11-adapter	operator HTTP2 requires the operator identity of the same cell [rtdb-adapter-server, rtdb-cell, rtdb-identity]	design	active
 verification/rtdb/shells/member-network-ipv6.json	-	shell	keep	r-w0-infra	the transit contract validates only canonical IPv6 aggregates [rtdb-cell, rtdb-pool, rtdb-net, rtdb-deploy]	design	active
 verification/rtdb/shells/member-storage.json	-	shell	keep	r-w0-infra	storage membership is scoped to the cell OU [rtdb-cell, rtdb-identity-aws]	design	active
 verification/rtdb/shells/membership.json	-	shell	keep	eg-multi-route	a displaced agent plans no renewal write and active writes expect their own tag [rtdb-cell]	design	active

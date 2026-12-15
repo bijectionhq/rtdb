@@ -17,7 +17,7 @@ process:
 }
 
 const NODE: &str = "peer: '[::1]:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64";
-const CONTROL: &str = "listen: '[::1]:3005', legalErasureBound: P2D";
+const CONTROL: &str = "peer: '[::1]:3005', operator: '[::1]:3006', legalErasureBound: P2D";
 
 #[test]
 fn each_role_accepts_one_optional_process_probe() {
@@ -60,5 +60,20 @@ fn hosted_engine_refuses_listener_keys() {
     for field in ["healthz: null", "healthz: {port: 0}", "probe: '[::1]:8081'"] {
         let document = local(&format!("node: {{{NODE}, engine: {{{field}}}}}"));
         assert!(Config::decode(&document).and_then(|config| config.spec(UNIX_EPOCH)).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn control_requires_separate_peer_and_operator_listeners() {
+    for listeners in [
+        "listen: '[::1]:3005'",
+        "peer: '[::1]:3005'",
+        "operator: '[::1]:3006'",
+        "peer: '[::1]:3005', operator: '[::1]:3005'",
+        "peer: '[::1]:3005', operator: '[::]:3006'",
+        "peer: '[::1]:3005', operator: '127.0.0.1:3006'",
+    ] {
+        let document = local(&format!("control: {{{listeners}, legalErasureBound: P2D}}"));
+        assert!(Config::decode(&document).is_err(), "{listeners}");
     }
 }

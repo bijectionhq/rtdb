@@ -1,5 +1,5 @@
-//! The operator's admin API on the control process (`peer::Request::Admin`): its requests and their answers, as an
-//! operator writes them and the peer protocol carries them.
+//! The operator's admin API on the control process: its requests and their answers, as an
+//! operator writes them and `rtdb.operator.v1` carries them.
 
 use std::num::NonZeroU64;
 

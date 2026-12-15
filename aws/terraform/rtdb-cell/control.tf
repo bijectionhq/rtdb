@@ -26,18 +26,20 @@ locals {
   configured_access = trimspace(coalesce(var.configured_access, "!UserList {users: {}, rules: [], grants: {}}"))
 
   # `configuredAccess` is a tagged YAML value, which yamlencode cannot emit, so it closes the control mapping as text.
+  operator_port = 3006
   control_settings = yamlencode({
     process = {
       control = merge({
-        listen        = "[::]:${local.peer_port}"
+        peer          = "[::]:${local.peer_port}"
+        operator      = "[::]:${local.operator_port}"
         advertiseHost = "@ADVERTISE_HOST@"
         # The same required bound every node states: a control process refuses to start without it.
         legalErasureBound = var.storage.legal_erasure_bound
-      }, var.cell_accounts == null ? {} : {
+        }, var.cell_accounts == null ? {} : {
         homeAccount = local.account
-      }, var.assignment_root == null ? {} : {
+        }, var.assignment_root == null ? {} : {
         assignmentRoot = one(data.aws_kms_public_key.assignment).public_key
-      }, length(local.genesis_databases) == 0 ? {} : {
+        }, length(local.genesis_databases) == 0 ? {} : {
         genesisDatabases = [for key, database in local.genesis_databases : merge({
           databaseId           = database.database_id
           name                 = database.name
@@ -60,15 +62,14 @@ locals {
   control_process = "${local.control_settings}    configuredAccess: ${indent(6, local.configured_access)}\n"
 }
 
-# Nodes relay lifecycle requests, register disposals and in-band rotations to the control listener; an operator's
-# security group may reach it too.
+# Operator security groups reach only the operator listener.
 resource "aws_vpc_security_group_ingress_rule" "control" {
   for_each                     = var.control_tasks.operator_security_group_ids
   security_group_id            = aws_security_group.role["control"].id
   referenced_security_group_id = each.value
   ip_protocol                  = "tcp"
-  from_port                    = local.peer_port
-  to_port                      = local.peer_port
+  from_port                    = local.operator_port
+  to_port                      = local.operator_port
 }
 
 resource "aws_vpc_security_group_ingress_rule" "control_trusted" {
@@ -113,7 +114,7 @@ resource "aws_ecs_task_definition" "control" {
       RTDB_PROCESS    = local.control_process
     } : { name = name, value = value }]
     stopTimeout     = 30
-    portMappings    = [{ containerPort = local.peer_port, protocol = "tcp" }]
+    portMappings    = [for port in [local.peer_port, local.operator_port] : { containerPort = port, protocol = "tcp" }]
     linuxParameters = { capabilities = { drop = ["ALL"] } }
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group         = aws_cloudwatch_log_group.control.name

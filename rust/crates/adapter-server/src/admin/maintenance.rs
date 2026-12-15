@@ -1,0 +1,93 @@
+//! Only a registered Control process dispatches maintenance to a node.
+//! The operator connection ends at Control and never reaches this protocol.
+use std::sync::Arc;
+use rtdb_adapter_api::{maintenance::v1 as proto, status::invalid_request_status};
+use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
+use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
+use rtdb_trust::operator::Permit;
+use rtdb_value::coord::DatabaseId;
+use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
+use tonic_prost::ProstCodec;
+use crate::protocol::status::{forbidden_status, unsupported_status};
+use super::root_admin::{Connection, channel};
+
+const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";
+
+#[async_trait::async_trait]
+pub trait NodeMaintenance: Send + Sync {
+    fn request_drain(&self) -> rtdb_value::error::Result<()>;
+    async fn flush(&self, database: &str, client_ip: Option<&str>, headers: http::HeaderMap) -> rtdb_value::error::Result<bool>;
+}
+
+#[derive(Clone)]
+pub struct Maintenance {
+    pub agent: Arc<Agent>,
+    pub host: Arc<dyn NodeMaintenance>,
+}
+
+#[async_trait::async_trait]
+impl ExtensionProtocol for Maintenance {
+    fn alpn(&self) -> &'static str { MAINTENANCE_ALPN }
+
+    async fn serve(&self, own: &PoolAddress, channel: CellChannel, _: &dyn rtdb_effects::Monotonic) -> rtdb_value::error::Result<()> {
+        let control = channel.peer().clone();
+        if !own.is_data() || !self.agent.admits_control(&control).await? { return Err(peer::unauthenticated()); }
+        let stream = Connection(channel.into_stream(), control);
+        tonic::transport::Server::builder().max_concurrent_streams(1).add_service(self.clone())
+            .serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(stream))).await
+            .map_err(|error| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, error.to_string()))
+    }
+}
+
+impl NamedService for Maintenance {
+    const NAME: &'static str = "rtdb.maintenance.v1.Maintenance";
+}
+
+crate::dispatch::http_service!(Maintenance);
+
+impl Maintenance {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        if request.uri().path() != APPLY {
+            return Box::pin(async { Ok(unsupported_status("maintenance.method", "Unknown maintenance method").into_http()) });
+        }
+        crate::dispatch::unary_route!(self.clone(), request, apply, proto::Work, proto::Result, ProstCodec::default(), Some(4096), Some(1024))
+    }
+
+    async fn apply(&self, request: Request<proto::Work>) -> Result<Response<proto::Result>, Status> {
+        use proto::work::Action;
+        let peer = request.extensions().get::<Certified>().ok_or_else(|| forbidden_status("Missing Control peer"))?;
+        if !self.agent.admits_control(peer).await.map_err(rtdb_wire::grpc::anomaly)? {
+            return Err(forbidden_status("Control registration expired"));
+        }
+        let (metadata, _, work) = request.into_parts();
+        let flushed = match work.action.ok_or_else(|| invalid_request_status("Missing work"))? {
+            Action::Transfer(transfer) => {
+                let db = DatabaseId(transfer.database_id.try_into().map_err(|_| invalid_request_status("Invalid database"))?);
+                match transfer.successor {
+                    Some(to) => self.agent.mover().move_to(db, &to).await,
+                    None => self.agent.residency().park(db).await,
+                }.map_err(rtdb_wire::grpc::anomaly)?;
+                false
+            }
+            Action::Quiesce(_) => {
+                self.host.request_drain().map_err(rtdb_wire::grpc::anomaly)?;
+                false
+            }
+            Action::Flush(flush) => self.host.flush(&flush.database, flush.client_ip.as_deref(), metadata.into_headers())
+                .await.map_err(rtdb_wire::grpc::anomaly)?,
+        };
+        Ok(Response::new(proto::Result { flushed }))
+    }
+}
+
+pub(super) async fn dispatch(
+    plane: &ControlPlane, permit: &Permit, action: proto::work::Action, authorization: Option<MetadataValue<Ascii>>,
+) -> Result<proto::Result, Status> {
+    let stream = plane.maintenance_channel(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
+    let mut client = tonic::client::Grpc::new(channel(stream.into_stream()).await.map_err(rtdb_wire::grpc::anomaly)?);
+    client.ready().await.map_err(|_| rtdb_grpc::status::unavailable("Maintenance channel unavailable"))?;
+    let mut request = Request::new(proto::Work { action: Some(action) });
+    if let Some(value) = authorization { request.metadata_mut().insert("authorization", value); }
+    plane.advance_operator(permit).await.map_err(rtdb_wire::grpc::anomaly)?;
+    client.unary(request, http::uri::PathAndQuery::from_static(APPLY), ProstCodec::default()).await.map(Response::into_inner)
+}

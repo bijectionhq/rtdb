@@ -19,7 +19,7 @@ use crate::evidence::retired_wire::CheckedReplyCodec;
 use rtdb_wire::admin::v1 as admin;
 use tonic_prost::ProstCodec;
 
-use crate::{cell::v1 as cell, data::v1 as data};
+use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
 
 /// gRPC paths of `rtdb.data.v1.Data`.
 pub mod data_paths {
@@ -68,22 +68,11 @@ pub mod data_paths {
 /// gRPC paths of `rtdb.cell.v1.Cell`.
 pub mod cell_paths {
     pub const SERVICE: &str = "rtdb.cell.v1.Cell";
-    pub const READ_CELL_RECOVERY: &str = "/rtdb.cell.v1.Cell/ReadCellRecovery";
-    pub const READ_SURVIVING_RECOVERY_CERTIFICATE: &str = "/rtdb.cell.v1.Cell/ReadSurvivingRecoveryCertificate";
-    pub const FENCE_REGION_LOSS: &str = "/rtdb.cell.v1.Cell/FenceRegionLoss";
-    pub const IMPORT_REGION_LOSS: &str = "/rtdb.cell.v1.Cell/ImportRegionLoss";
     pub const HEADS: &str = "/rtdb.cell.v1.Cell/Heads";
     pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
     pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
     pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
-    pub const SET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetCellAccount";
-    pub const GET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetCellAccount";
-    pub const RESOLVE_FENCE_ACTOR: &str = "/rtdb.cell.v1.Cell/ResolveFenceActor";
-    pub const REBUILD_FENCE_REGISTERS: &str = "/rtdb.cell.v1.Cell/RebuildFenceRegisters";
-    pub const READ_FENCE_REBUILD: &str = "/rtdb.cell.v1.Cell/ReadFenceRebuild";
-    pub const DISPOSE_FENCE_REBUILD_MEMBER: &str = "/rtdb.cell.v1.Cell/DisposeFenceRebuildMember";
-    pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListCellAccounts";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
@@ -93,7 +82,6 @@ pub mod cell_paths {
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
-    pub const RETIRE_POOL: &str = "/rtdb.cell.v1.Cell/RetirePool";
     pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
     pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
     pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
@@ -116,11 +104,33 @@ pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
     pub const CREATE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/CreateInstallation";
     pub const DELETE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/DeleteInstallation";
-    pub const READ_GRANT_ROOTS: &str = "/rtdb.admin.v1.Admin/ReadGrantRoots";
-    pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
-    pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
-    pub const REVOKE_PRINCIPAL: &str = "/rtdb.admin.v1.Admin/RevokePrincipal";
-    pub const WIDEN_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/WidenGrantRoot";
+}
+
+pub mod operator_paths {
+    pub const SERVICE: &str = "rtdb.operator.v1.Operator";
+    pub const READ_CELL_RECOVERY: &str = "/rtdb.operator.v1.Operator/ReadCellRecovery";
+    pub const READ_SURVIVING_RECOVERY_CERTIFICATE: &str = "/rtdb.operator.v1.Operator/ReadSurvivingRecoveryCertificate";
+    pub const FENCE_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/FenceRegionLoss";
+    pub const IMPORT_REGION_LOSS: &str = "/rtdb.operator.v1.Operator/ImportRegionLoss";
+    pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
+    pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
+    pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
+    pub const RESOLVE_FENCE_ACTOR: &str = "/rtdb.operator.v1.Operator/ResolveFenceActor";
+    pub const REBUILD_FENCE_REGISTERS: &str = "/rtdb.operator.v1.Operator/RebuildFenceRegisters";
+    pub const READ_FENCE_REBUILD: &str = "/rtdb.operator.v1.Operator/ReadFenceRebuild";
+    pub const DISPOSE_FENCE_REBUILD_MEMBER: &str = "/rtdb.operator.v1.Operator/DisposeFenceRebuildMember";
+    pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
+    pub const READ_GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/ReadGrantRoots";
+    pub const REGISTER_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RegisterGrantRoot";
+    pub const REMOVE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RemoveGrantRoot";
+    pub const WIDEN_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/WidenGrantRoot";
+    pub const REVOKE_PRINCIPAL: &str = "/rtdb.operator.v1.Operator/RevokePrincipal";
+    pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.operator.v1.Operator/SwapFenceLineage";
+    pub const ADMIN: &str = "/rtdb.operator.v1.Operator/Admin";
+    pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
+    pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
+    pub const FINISH_BLOCK: &str = "/rtdb.operator.v1.Operator/FinishBlock";
+    pub const SET_RESERVATION_LIMITS: &str = "/rtdb.operator.v1.Operator/SetReservationLimits";
 }
 
 macro_rules! unary {
@@ -320,26 +330,6 @@ where
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
     unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
     unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
-    unary!(set_cell_account, cell_paths::SET_CELL_ACCOUNT, cell::SetCellAccountRequest, cell::SetCellAccountReply);
-    unary!(get_cell_account, cell_paths::GET_CELL_ACCOUNT, cell::GetCellAccountRequest, cell::GetCellAccountReply);
-    unary!(
-        /// The stable fence actor digest of one identity in this Cell, on the control listener only.
-        resolve_fence_actor, cell_paths::RESOLVE_FENCE_ACTOR, cell::ResolveFenceActorRequest, cell::ResolveFenceActorReply
-    );
-    unary!(
-        /// Rebuilds one declared-lost fence lineage and answers its frozen census, on the control listener only.
-        rebuild_fence_registers, cell_paths::REBUILD_FENCE_REGISTERS, cell::RebuildFenceRegistersRequest, cell::FenceRebuildReply
-    );
-    unary!(
-        /// One page of a rebuild's census and disposal receipts by rebuild id, on the control listener only.
-        read_fence_rebuild, cell_paths::READ_FENCE_REBUILD, cell::ReadFenceRebuildRequest, cell::FenceRebuildReply
-    );
-    unary!(
-        /// Disposes one member of a frozen census and returns its durable receipt, on the control listener only.
-        dispose_fence_rebuild_member, cell_paths::DISPOSE_FENCE_REBUILD_MEMBER, cell::DisposeFenceRebuildMemberRequest,
-        cell::FenceRebuildDisposal
-    );
-    unary!(list_cell_accounts, cell_paths::LIST_CELL_ACCOUNTS, cell::ListCellAccountsRequest, cell::ListCellAccountsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
     unary!(
@@ -374,7 +364,6 @@ where
         /// The addressed pool's limits and headroom.
         pool_envelope, cell_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
     );
-    unary!(retire_pool, cell_paths::RETIRE_POOL, cell::RetirePoolRequest, cell::RetirePoolReply);
     unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
     unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
     unary!(drop_database, cell_paths::DROP, cell::DropRequest, cell::DropReply);
@@ -386,16 +375,11 @@ where
     unary!(suspend, cell_paths::SUSPEND, cell::SuspendRequest, cell::SuspendReply);
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
-    unary!(read_cell_recovery, cell_paths::READ_CELL_RECOVERY, cell::ReadCellRecoveryRequest, cell::ReadCellRecoveryReply);
-    unary!(read_surviving_recovery_certificate, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
-        cell::ReadSurvivingRecoveryCertificateRequest, cell::ReadSurvivingRecoveryCertificateReply);
-    unary!(fence_region_loss, cell_paths::FENCE_REGION_LOSS, cell::FenceRegionLossRequest, cell::RegionLossWriterFence);
-    unary!(import_region_loss, cell_paths::IMPORT_REGION_LOSS, cell::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
+
 }
 
 client!(
-    /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener. The grant-root reads
-    /// and edits the package also declares are [`RootAdminClient`]'s.
+    /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener.
     AdminClient, ProstCodec, ProstCodec::new
 );
 
@@ -411,22 +395,41 @@ where
 }
 
 client!(
-    /// The trust administration client, served only on connections admitted with a certificate of the cell's control pool.
-    RootAdminClient, ProstCodec, ProstCodec::new
+    /// The operator plane client, authenticated by Control.
+    OperatorClient, ProstCodec, ProstCodec::new
 );
 
-impl<T> RootAdminClient<T>
+impl<T> OperatorClient<T>
 where
     T: GrpcService<tonic::body::Body>,
     T::Error: Into<StdError>,
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(read_grant_roots, admin_paths::READ_GRANT_ROOTS, admin::ReadGrantRootsRequest, admin::GrantRootSet);
-    unary!(register_grant_root, admin_paths::REGISTER_GRANT_ROOT, admin::RegisterGrantRootRequest, admin::GrantRootsEdited);
-    unary!(widen_grant_root, admin_paths::WIDEN_GRANT_ROOT, admin::WidenGrantRootRequest, admin::GrantRootsEdited);
-    unary!(remove_grant_root, admin_paths::REMOVE_GRANT_ROOT, admin::RemoveGrantRootRequest, admin::GrantRootsEdited);
-    unary!(revoke_principal, admin_paths::REVOKE_PRINCIPAL, admin::RevokePrincipalRequest, admin::PrincipalRevoked);
+    unary!(read_cell_recovery, operator_paths::READ_CELL_RECOVERY, operator::ReadCellRecoveryRequest, operator::ReadCellRecoveryReply);
+    unary!(read_surviving_recovery_certificate, operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE, operator::ReadSurvivingRecoveryCertificateRequest, operator::ReadSurvivingRecoveryCertificateReply);
+    unary!(fence_region_loss, operator_paths::FENCE_REGION_LOSS, operator::FenceRegionLossRequest, cell::RegionLossWriterFence);
+    unary!(import_region_loss, operator_paths::IMPORT_REGION_LOSS, operator::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
+    unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
+    unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
+    unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
+    unary!(resolve_fence_actor, operator_paths::RESOLVE_FENCE_ACTOR, operator::ResolveFenceActorRequest, operator::ResolveFenceActorReply);
+    unary!(rebuild_fence_registers, operator_paths::REBUILD_FENCE_REGISTERS, operator::RebuildFenceRegistersRequest, operator::FenceRebuildReply);
+    unary!(read_fence_rebuild, operator_paths::READ_FENCE_REBUILD, operator::ReadFenceRebuildRequest, operator::FenceRebuildReply);
+    unary!(dispose_fence_rebuild_member, operator_paths::DISPOSE_FENCE_REBUILD_MEMBER, operator::DisposeFenceRebuildMemberRequest, operator::FenceRebuildDisposal);
+    unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
+    unary!(read_grant_roots, operator_paths::READ_GRANT_ROOTS, operator::ReadGrantRootsRequest, operator::GrantRootSet);
+    unary!(register_grant_root, operator_paths::REGISTER_GRANT_ROOT, operator::RegisterGrantRootRequest, operator::GrantRootsEdited);
+    unary!(remove_grant_root, operator_paths::REMOVE_GRANT_ROOT, operator::RemoveGrantRootRequest, operator::GrantRootsEdited);
+    unary!(widen_grant_root, operator_paths::WIDEN_GRANT_ROOT, operator::WidenGrantRootRequest, operator::GrantRootsEdited);
+    unary!(revoke_principal, operator_paths::REVOKE_PRINCIPAL, operator::RevokePrincipalRequest, operator::PrincipalRevoked);
+    unary!(swap_fence_lineage, operator_paths::SWAP_FENCE_LINEAGE, operator::SwapFenceLineageRequest, data::SwapFenceLineageReply);
+    unary!(admin, operator_paths::ADMIN, operator::AdminRequest, operator::AdminReply);
+    unary!(move_database, operator_paths::MOVE, operator::MoveRequest, operator::Completed);
+    unary!(drain, operator_paths::DRAIN, operator::DrainRequest, operator::Completed);
+    unary!(finish_block, operator_paths::FINISH_BLOCK, operator::FinishBlockRequest, operator::FinishBlockReply);
+    unary!(set_reservation_limits, operator_paths::SET_RESERVATION_LIMITS, operator::SetReservationLimitsRequest, operator::SetReservationLimitsReply);
+
 }
 
 #[cfg(test)]
@@ -504,9 +507,6 @@ mod tests {
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
         client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
         client.grant_roots(cell::GrantRootsRequest::default()).await.unwrap_err();
-        client.set_cell_account(cell::SetCellAccountRequest::default()).await.unwrap_err();
-        client.get_cell_account(cell::GetCellAccountRequest::default()).await.unwrap_err();
-        client.list_cell_accounts(cell::ListCellAccountsRequest::default()).await.unwrap_err();
         client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
@@ -518,7 +518,6 @@ mod tests {
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
         client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
-        client.retire_pool(cell::RetirePoolRequest::default()).await.unwrap_err();
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.create(cell::CreateRequest::default()).await.unwrap_err();
         client.drop_database(cell::DropRequest::default()).await.unwrap_err();
@@ -530,26 +529,14 @@ mod tests {
         client.suspend(cell::SuspendRequest::default()).await.unwrap_err();
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
-        client.read_cell_recovery(cell::ReadCellRecoveryRequest::default()).await.unwrap_err();
-        client.read_surviving_recovery_certificate(cell::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
-        client.fence_region_loss(cell::FenceRegionLossRequest::default()).await.unwrap_err();
-        client.import_region_loss(cell::RegionRecoveryImportRequest::default()).await.unwrap_err();
-        client.resolve_fence_actor(cell::ResolveFenceActorRequest::default()).await.unwrap_err();
-        client.rebuild_fence_registers(cell::RebuildFenceRegistersRequest::default()).await.unwrap_err();
-        client.read_fence_rebuild(cell::ReadFenceRebuildRequest::default()).await.unwrap_err();
-        client.dispose_fence_rebuild_member(cell::DisposeFenceRebuildMemberRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_CELL_ACCOUNT,
-            "/rtdb.cell.v1.Cell/GetCellAccount", "/rtdb.cell.v1.Cell/ListCellAccounts",
+            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
-            cell_paths::READ_CELL_RECOVERY, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
-            cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS, cell_paths::RESOLVE_FENCE_ACTOR,
-            cell_paths::REBUILD_FENCE_REGISTERS, cell_paths::READ_FENCE_REBUILD, cell_paths::DISPOSE_FENCE_REBUILD_MEMBER,
         ]);
     }
 
@@ -563,17 +550,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_trust_admin_rpc_travels_on_its_own_path() {
+    async fn every_operator_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
-        let mut client = RootAdminClient::new(service);
-        client.read_grant_roots(admin::ReadGrantRootsRequest::default()).await.unwrap_err();
-        client.register_grant_root(admin::RegisterGrantRootRequest::default()).await.unwrap_err();
-        client.widen_grant_root(admin::WidenGrantRootRequest::default()).await.unwrap_err();
-        client.remove_grant_root(admin::RemoveGrantRootRequest::default()).await.unwrap_err();
-        client.revoke_principal(admin::RevokePrincipalRequest::default()).await.unwrap_err();
+        let mut client = OperatorClient::new(service);
+        client.read_cell_recovery(operator::ReadCellRecoveryRequest::default()).await.unwrap_err();
+        client.read_surviving_recovery_certificate(operator::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
+        client.fence_region_loss(operator::FenceRegionLossRequest::default()).await.unwrap_err();
+        client.import_region_loss(operator::RegionRecoveryImportRequest::default()).await.unwrap_err();
+        client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
+        client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
+        client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();
+        client.resolve_fence_actor(operator::ResolveFenceActorRequest::default()).await.unwrap_err();
+        client.rebuild_fence_registers(operator::RebuildFenceRegistersRequest::default()).await.unwrap_err();
+        client.read_fence_rebuild(operator::ReadFenceRebuildRequest::default()).await.unwrap_err();
+        client.dispose_fence_rebuild_member(operator::DisposeFenceRebuildMemberRequest::default()).await.unwrap_err();
+        client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
+        client.read_grant_roots(operator::ReadGrantRootsRequest::default()).await.unwrap_err();
+        client.register_grant_root(operator::RegisterGrantRootRequest::default()).await.unwrap_err();
+        client.remove_grant_root(operator::RemoveGrantRootRequest::default()).await.unwrap_err();
+        client.widen_grant_root(operator::WidenGrantRootRequest::default()).await.unwrap_err();
+        client.revoke_principal(operator::RevokePrincipalRequest::default()).await.unwrap_err();
+        client.swap_fence_lineage(operator::SwapFenceLineageRequest::default()).await.unwrap_err();
+        client.admin(operator::AdminRequest::default()).await.unwrap_err();
+        client.move_database(operator::MoveRequest::default()).await.unwrap_err();
+        client.drain(operator::DrainRequest::default()).await.unwrap_err();
+        client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
+        client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
-            admin_paths::REMOVE_GRANT_ROOT, admin_paths::REVOKE_PRINCIPAL,
+            operator_paths::READ_CELL_RECOVERY,
+            operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
+            operator_paths::FENCE_REGION_LOSS,
+            operator_paths::IMPORT_REGION_LOSS,
+            operator_paths::SET_CELL_ACCOUNT,
+            operator_paths::GET_CELL_ACCOUNT,
+            operator_paths::LIST_CELL_ACCOUNTS,
+            operator_paths::RESOLVE_FENCE_ACTOR,
+            operator_paths::REBUILD_FENCE_REGISTERS,
+            operator_paths::READ_FENCE_REBUILD,
+            operator_paths::DISPOSE_FENCE_REBUILD_MEMBER,
+            operator_paths::RETIRE_POOL,
+            operator_paths::READ_GRANT_ROOTS,
+            operator_paths::REGISTER_GRANT_ROOT,
+            operator_paths::REMOVE_GRANT_ROOT,
+            operator_paths::WIDEN_GRANT_ROOT,
+            operator_paths::REVOKE_PRINCIPAL,
+            operator_paths::SWAP_FENCE_LINEAGE,
+            operator_paths::ADMIN,
+            operator_paths::MOVE,
+            operator_paths::DRAIN,
+            operator_paths::FINISH_BLOCK,
+            operator_paths::SET_RESERVATION_LIMITS,
         ]);
     }
 
@@ -585,11 +611,7 @@ mod tests {
         for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
-        for path in [
-            admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION, admin_paths::READ_GRANT_ROOTS,
-            admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
-            admin_paths::REVOKE_PRINCIPAL,
-        ] {
+        for path in [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }
     }

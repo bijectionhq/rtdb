@@ -105,6 +105,13 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("oidc-active-proof", law, original, (mutant,))
 
+    def test_probe_cannot_run_maintenance(self):
+        self.check_forbidden_replacements(
+            "authz-deny-by-default", "probe HTTP has no operator action or account authority",
+            '"/healthz/ready" => Probe::Ready,',
+            ('"/system/finish-block" => Probe::Ready,', '"/healthz/ready" => self.finish_block().await,'),
+        )
+
     def test_probe_cannot_scrape(self):
         self.check_forbidden_replacements(
             "authz-deny-by-default", "probe HTTP has no metrics route or telemetry reader",

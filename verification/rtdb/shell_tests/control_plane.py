@@ -243,17 +243,18 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_pool_retirement_stays_under_client_and_control_authority(self):
+    def test_pool_retirement_requires_operator_and_capability(self):
         for law, original, replacement in (
-            ("hosted retirement requires its own live grant and forwards the proved key",
-             ".filter(|key| *key == capability.subject_key())", ".filter(|_| true)"),
-            ("hosted retirement requires its own live grant and forwards the proved key",
-             ".filter(|capability| capability.leaf().admits_pool_retirement(&target))", ".filter(|_| true)"),
-            ("control verifies the live forwarding node and current client grant before pool retirement",
-             "let permit = current.admit(chain, proved_key, now)?;",
-             "let permit = trust_forwarded_chain(chain)?;"),
-            ("control verifies the live forwarding node and current client grant before pool retirement",
-             "permit.check(self.wall.now())?;\n        Ok(now)", "Ok(now)"),
+            ("retirement requires an operator permit bound to the exact pool and certificate key",
+             'let proved_key = permit.actor().proved_key();', 'unchecked'),
+            ("retirement requires an operator permit bound to the exact pool and certificate key",
+             'pool: pool.to_string() }) || !permit.writes()', 'unchecked'),
+            ("Control verifies the live grant for the target pool before retirement",
+             'let permit = current.admit(chain, proved_key, now)?;', 'unchecked'),
+            ("Control verifies the live grant for the target pool before retirement",
+             'if !permit.leaf().admits_pool_retirement(target_pool)', 'unchecked'),
+            ("Control verifies the live grant for the target pool before retirement",
+             'permit.check(self.wall.now())?;', 'unchecked'),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
              "&& self.rights.contains(Right::RetirePool)", ""),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
@@ -371,11 +372,12 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_terminal_principal_revocation_mutants(self):
         for law, original, mutants in (
-            (
-                "only same-cell control peers can enter the operator listener",
-                "own.is_control() && peer.is_control() && own.cell == peer.cell",
-                ("own.is_control() && own.cell == peer.cell", "own.is_control() && peer.is_control()"),
-            ),
+            ("only a same-cell operator certificate admits a connection",
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', ('unchecked',)),
+            ("the operator validates the principal width before recording its immutable row",
+             'b.principal.as_slice().try_into()', ('unchecked',)),
+            ("only operator dispatch admits a bounded terminal revocation",
+             'path::REVOKE_PRINCIPAL { 1024 }', ('unchecked',)),
             (
                 "conditional creation and exact conflict readback return the winning terminal row",
                 "CasOutcome::Conflict => read_revocation(&register, cell, &key).await,",
@@ -479,59 +481,82 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-root-observation-cell", law, original, (mutant,))
 
-    def test_framed_admin_authority_mutants(self):
+    def test_operator_plane_has_one_complete_service_and_preserves_client_lifecycle(self):
+        def methods(package):
+            schema = (ROOT / f"rust/proto/rtdb.{package}.v1.proto").read_text()
+            return set(re.findall(r"^\s*rpc (\w+)\(", schema, re.M))
+
+        commands = methods("operator")
+        self.assertTrue({
+            "Admin", "Move", "Drain", "RetirePool", "RevokePrincipal", "FinishBlock", "SetReservationLimits",
+            "SetCellAccount", "GetCellAccount", "ListCellAccounts", "ResolveFenceActor", "SwapFenceLineage",
+            "RebuildFenceRegisters", "ReadFenceRebuild", "DisposeFenceRebuildMember", "ReadCellRecovery",
+            "ReadSurvivingRecoveryCertificate", "FenceRegionLoss", "ImportRegionLoss", "ReadGrantRoots",
+            "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
+        } <= commands)
+        self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), {"SwapFenceLineage"})
+        self.assertEqual(methods("admin"), {"CreateInstallation", "DeleteInstallation"})
+        self.assertTrue({"Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal",
+                         "Suspend", "Resume"} <= methods("cell"))
+        client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
+        routes = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
+        server = (ROOT / "rust/crates/adapter-server/src/admin/operator.rs").read_text()
+        self.assertEqual(set(routes.values()), commands)
+        self.assertEqual(set(routes), set(re.findall(r'path::(\w+) =>', server)))
+        self.assertEqual(set(routes), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', client)))
+
+    def test_operator_authority_mutants(self):
         for law, original, mutant in (
-            ("only a certified control member of the admitting cell yields an operator",
-             "|| !peer.scope.is_control() || peer.role != PoolRole::Member {", "|| !peer.scope.is_control() {"),
-            ("framed administration requires a live control member of the exact cell",
-             "if actor.cell != *cell || !control_member_grant(&operation) {", "if !control_member_grant(&operation) {"),
-            ("framed administration requires a live control member of the exact cell",
-             "permit.advance(accepted, now)?;\n    Ok(permit)", "Ok(permit)"),
+            ("only a same-cell operator certificate admits a connection",
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', 'unchecked'),
+            ("only a same-cell operator certificate admits a connection",
+             'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', 'unchecked'),
+            ("administration requires a live operator of the exact cell",
+             'actor.cell != *cell', 'unchecked'),
+            ("administration requires a live operator of the exact cell",
+             'permit.advance(accepted, now)?;', 'unchecked'),
             ("expired authority is refused at equality",
-             "if now >= self.actor.not_after {", "if now > self.actor.not_after {"),
+             'now >= self.actor.not_after', 'unchecked'),
             ("every permit use checks current terminal membership of the same cell",
-             "accepted.get(&self.actor.revocation_principal()).is_some()", "false"),
-            ("every permit use checks current terminal membership of the same cell",
-             "accepted.cell() != self.actor.cell.as_str() || ", ""),
-            ("the framed control member keeps its relayed revocation principal and stable caller",
-             ".chain_update((cell.len() as u64).to_be_bytes())\n", ""),
-            ("the actor is the admitted channel's control member and certificate cutoff",
-             "WallTime::from_system_time(operator.not_after()),", "WallTime::MAX,"),
-            ("each framed operation carries its typed target, write effect and exact request digest",
-             "let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };",
-             "let effect = OperatorEffect::Read;"),
-            ("one authorize decision admits the framed request for the channel's operator",
-             "rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())",
-             "Ok(unchecked_permit(actor, operation))"),
-            ("one authorize decision admits the framed request for the channel's operator",
-             "let writes = operator.permit.writes();", "let writes = false;"),
-            ("one authorize decision admits the framed request for the channel's operator",
-             "let (actor, operation) = (peer::operator::actor(&operator), framed::operation(&request));",
-             "let (actor, operation) = (forged_actor(), framed::operation(&request));"),
+             'accepted.get(&self.actor.revocation_principal()).is_some()', 'unchecked'),
+            ("the actor retains its named principal across renewal",
+             '.chain_update(self.name.as_bytes())', 'unchecked'),
+            ("the actor carries the certified name, key and cutoff",
+             'key: operator.key()', 'unchecked'),
+            ("each admin operation carries its typed target, write effect and exact request digest",
+             'request: digest(request)', 'unchecked'),
+            ("Control authorizes each exact admin command under current revocations",
+             'self.authorize_operator(actor, administration::operation(&request)).await?', 'unchecked'),
             ("both receipts and the lifecycle desk use the certified actor",
-             "principal: self.caller.principal().to_owned()", 'principal: "operator".into()'),
+             'principal: permit.actor().principal()', 'unchecked'),
             ("Move admits the certified actor before its desk can answer a no-op",
-             "self.desk.move_named(caller, db_name, to_pool, now, budget)", 'self.desk.move_named(&CallerScope::Control { principal: "operator".into() }, db_name, to_pool, now, budget)'),
-            ("framed administration checks current terminal membership at dispatch and release",
-             "operator.permit.advance(current, self.wall.now())?;\n            prepared.map(FramedAdminRelease)", "prepared.map(FramedAdminRelease)"),
+             'data_pool(to_pool.as_str())?;\n                self.require_operator(operator).await?;', 'unchecked'),
+            ("admin checks current terminal membership at dispatch and release",
+             'self.advance_operator(&operator.permit).await.map_err', 'unchecked'),
             ("terminal use claims under the same lock as observation advancement",
-             ".filter(|accepted| accepted.covers(based_on))", ".filter(|_| true)"),
-            ("terminal use claims under the same lock as observation advancement",
-             "self.revocation_observations.claim(&observed, use_current)", "use_current(&observed)"),
-            ("the framed transport consumes the claimed frame",
-             "Ok(release) => release.write(&mut channel).await", "Ok(release) => write_unchecked_release(&mut channel, release).await"),
-            ("framed Create retains the possession-backed creator and any explicit audience",
-             "key_digest: actor.proved_key()", "key_digest: [0; 32]"),
+             'self.revocation_observations.claim(&observed, use_current)', 'unchecked'),
+            ("operator Create retains the possession-backed creator and any explicit audience",
+             'key_digest: actor.proved_key()', 'unchecked'),
+            ("the operator listener performs mutual TLS before constructing the actor",
+             'actor: OperatorActor::from_handshake(&certified)', 'unchecked'),
+            ("maintenance rechecks the Control registration before each action",
+             'self.agent.admits_control(peer).await', 'unchecked'),
+            ("Control rechecks the operator permit before sending maintenance",
+             'plane.advance_operator(permit).await', 'unchecked'),
+            ("a block flush checks the grant before lookup and the current attachment before use",
+             'check_attachment(&principal, &database, node,', 'unchecked'),
+            ("each typed RPC advances its permit before release",
+             'advance_operator(&$p).await', 'unchecked'),
         ):
-            self.check_rejected_replacements("framed-admin-authority", law, original, (mutant,))
-        forged = "let actor = rtdb_trust::operator::FramedOperator::authenticated_control_member(cell, [0; 16], [0; 32], WallTime::MAX);"
-        forbid = next(check for check in json.loads((RULES / "framed-admin-authority.json").read_text())["checks"]
+            self.check_rejected_replacements("operator-authority", law, original, (mutant,))
+        forged = "let actor = rtdb_trust::operator::OperatorActor::from_handshake(&forged);"
+        forbid = next(check for check in json.loads((RULES / "operator-authority.json").read_text())["checks"]
                       if "forbid" in check)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            manifest = root / "framed-admin-authority.json"
+            manifest = root / "operator-authority.json"
             manifest.write_text(json.dumps({"checks": [forbid]}))
-            for relative in ("rust/crates/cell/src/peer/operator.rs", "rust/crates/trust/src/operator.rs",
+            for relative in ("rust/crates/adapter-server/src/admin/root_admin.rs", "rust/crates/trust/src/operator.rs",
                              "rust/crates/cell/src/control.rs"):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -539,7 +564,7 @@ class ControlPlaneShellTests(ShellCase):
             self.assertEqual(check_shell(SourceTree(root), manifest), [])
             control = root / "rust/crates/cell/src/control.rs"
             control.write_text(control.read_text() + "\nfn forged() {\n    " + forged + "\n}\n")
-            self.assertTrue(any("forbidden a framed operator actor built outside the admitted control channel" in failure
+            self.assertTrue(any("forbidden an operator actor built outside the admitted operator channel" in failure
                                 for failure in check_shell(SourceTree(root), manifest)))
 
     def test_cell_peer_admission_mutants(self):
@@ -550,9 +575,7 @@ class ControlPlaneShellTests(ShellCase):
              "if peer.scope.cell != own.cell {", "if false {"),
             ("cell-ingress", "the ingress dials an authenticated member of the exact pool in its own cell",
              "self.admission.admit(stream, Usage::Server)", "unchecked_channel(stream)"),
-            ("terminal-principal-revocations", "only same-cell control peers can enter the operator listener",
-             "let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: channel.into_stream() });",
-             "let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: raw_stream });"),
+            ("terminal-principal-revocations", "only a same-cell operator certificate admits a connection", 'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', "unchecked"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1265,11 +1288,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_cell_account_edits_require_control_and_compare_the_revision(self):
         for law, original, mutant in (
-            (
-                "the operator listener requires the same cell's control certificate",
-                "own.is_control() && peer.is_control() && own.cell == peer.cell",
-                "own.is_control() && own.cell == peer.cell",
-            ),
+            ("only a same-cell operator certificate admits a connection",
+             'OperatorSubject::parse(leaf).is_ok_and(|operator| operator.cell == scope.cell)', 'unchecked'),
             (
                 "the home account is outside the member family",
                 "if account == home {",
@@ -2649,10 +2669,10 @@ class ControlPlaneShellTests(ShellCase):
              "for _ in 0..2 {\n            if budget.expired() { break; }", "for _ in 0..1 {\n            if budget.expired() { break; }"),
             ("a retry sleeps only within its remaining caller budget",
              "tokio::time::sleep_until(now + delay.min(self.deadline - now)).await;", "tokio::time::sleep(delay).await;"),
-            ("retirement authorizes before membership and rechecks before release or dispatch",
-             "        self.admit_pool_retirement(&source_pool, &target_pool, &chain, proved_key).await?;", ""),
-            ("retirement authorizes before membership and rechecks before release or dispatch",
-             "let now = self.admit_pool_retirement(&source_pool, &target_pool, &chain, proved_key).await?;", "let now = self.wall.now();"),
+            ("retirement rechecks its operator permit after verifying the grant and before dispatch",
+             'let now = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;', 'unchecked'),
+            ("retirement rechecks its operator permit after verifying the grant and before dispatch",
+             'self.advance_operator(permit).await?;\n        self.desk.retire_pool(', 'unchecked'),
             ("the summary is replaced only by CAS on the observed tag, and a lost CAS publishes nothing",
              "records.put_membership_summary(pool, current.map(|view| &view.tag), &summary)",
              "records.put_membership_summary(pool, None, &summary)"),
@@ -3691,7 +3711,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_fence_lineage_swap_cannot_escalate_or_reinstall_after_loss(self):
         for law, original, mutant in (
             ("the public lineage swap refuses force and explicit namespace (R84 Section 3.1)",
-             "if body.force || body.namespace.is_some()", "if false"),
+             "reserved 4, 5;", "bool force = 4;"),
             ("first installation cannot recreate a lost lineage object (R84 Appendix F TH10)",
              "Some(Tagged { value: InstallationState::Installed, .. }) => {\n                    return self.current(namespace).await;",
              "Some(Tagged { value: InstallationState::Installed, tag }) => {\n                    break tag;"),
@@ -3735,7 +3755,7 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
              "Ok(FenceNamespace(operator_actor(request)?.digest()))"),
             ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "if !request.force {", "if false {"),
+             "request.fence_actor.as_slice().try_into()", "forged_actor()"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -3956,9 +3976,8 @@ class ControlPlaneShellTests(ShellCase):
              "key: format!(\"dispose-{}\", database.hex()) };", ("key: Uuid::new_v4().to_string() };",)),
             ("an unborn member settles only from its head: born drops, retired records, absent refuses",
              "Err(Refusal::NotFound) => Err(census_unsettled(", ("Err(Refusal::NotFound) => Ok(UnbornSettlement::Retired).or(Err(census_unsettled(",)),
-            ("the operator listener hands each call the control member its handshake proved",
-             "let operator = crate::peer::operator::actor(&channel.control_operator()?);",
-             ("let operator = crate::peer::operator::fixture_actor(channel.peer().scope.cell.clone(), 0, 0, WallTime::from_micros(i64::MAX));",)),
+            ("the operator listener hands each call the operator its handshake proved",
+             'actor: OperatorActor::from_handshake(&certified)', ('unchecked',)),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 

@@ -259,7 +259,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
     let wildcard = local(&LOCAL_NODE.replace("[::1]:3001", "[::]:3001"));
     assert_eq!(Config::decode(&wildcard).unwrap_err().code, crate::errors::INVALID_CONFIG);
-    let advertised = local("  control: {listen: '[::1]:3005', legalErasureBound: P2D, advertiseHost: node.example}\n");
+    let advertised = local("  control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, advertiseHost: node.example}\n");
     assert_eq!(Config::decode(&advertised).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let issued = local(LOCAL_NODE).replace(
         "identity: {certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}",
@@ -270,7 +270,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
 
 const COMBINED_LOCAL: &str = "  local:
     controlIdentity: {certificate: /var/lib/rtdb/control.pem, privateKey: /var/lib/rtdb/control.key}
-    control: {listen: '[::1]:3005', legalErasureBound: P2D}
+    control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D}
     node: {peer: '[::1]:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}
 ";
 
@@ -282,7 +282,7 @@ fn process_local_builds_control_and_node_specs_under_one_local_deployment() {
     let (control, node) = process.specs(&config.deployment, UNIX_EPOCH).unwrap();
     let Role::Control(control) = control.role else { panic!("a control spec") };
     let Role::Node(node) = node.role else { panic!("a node spec") };
-    assert_eq!(control.listen, "[::1]:3005".parse().unwrap());
+    assert_eq!(control.peer, "[::1]:3005".parse().unwrap());
     assert_eq!(node.peer, "[::1]:3001".parse().unwrap());
     assert_eq!(node.drain_within, Duration::from_secs(5));
 }
@@ -291,6 +291,7 @@ fn process_local_builds_control_and_node_specs_under_one_local_deployment() {
 fn process_local_requires_loopback_listeners_an_absolute_control_identity_and_local_media() {
     for process in [
         COMBINED_LOCAL.replace("[::1]:3005", "[::]:3005"),
+        COMBINED_LOCAL.replace("[::1]:3006", "[::]:3006"),
         COMBINED_LOCAL.replace("[::1]:3001", "[::]:3001"),
         COMBINED_LOCAL.replace("/var/lib/rtdb/control.key", "control.key"),
     ] {
@@ -342,7 +343,7 @@ fn a_cell_process_configuration_refuses_ipv4_listeners_and_advertisements() {
         "  worker: {peer: '127.0.0.1:3002', cache: /var/lib/rtdb/cache}\n",
         "  follower: {peer: '[::ffff:127.0.0.1]:3001', cache: /var/lib/rtdb/cache}\n",
         "  ingress: {cell: test-cell, listen: '127.0.0.1:5432'}\n",
-        "  control: {listen: '[::1]:3001', advertiseHost: 127.0.0.1, legalErasureBound: P2D}\n",
+        "  control: {operator: '[::1]:3006', peer: '[::1]:3001', advertiseHost: 127.0.0.1, legalErasureBound: P2D}\n",
     ] {
         assert_eq!(Config::decode(&local(process)).unwrap_err().code, code);
     }
@@ -443,9 +444,10 @@ fn ingress_and_control_configs_produce_their_role_specs() {
     assert_eq!(sections.cell.as_str(), "test-cell");
     assert_eq!(sections.listen, "[::1]:5432".parse().unwrap());
 
-    let control = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
+    let control = Config::decode(&local("  control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
-    assert_eq!(sections.listen, "[::1]:3005".parse().unwrap());
+    assert_eq!(sections.peer, "[::1]:3005".parse().unwrap());
+    assert_eq!(sections.operator, "[::1]:3006".parse().unwrap());
     assert_eq!(sections.assignment_root, None);
     assert!(sections.genesis_databases.is_empty());
     assert_eq!(sections.legal_erasure_bound, std::time::Duration::from_secs(2 * 86_400), "the control process states the deployment's bound");
@@ -454,10 +456,10 @@ fn ingress_and_control_configs_produce_their_role_specs() {
 /// K11: a control process states the deployment's legal erasure bound or does not start; it inherits no default.
 #[test]
 fn a_control_config_without_a_legal_erasure_bound_refuses_to_start() {
-    let missing = Config::decode(&local("  control: {listen: '[::1]:3005'}\n")).unwrap_err();
+    let missing = Config::decode(&local("  control: {operator: '[::1]:3006', peer: '[::1]:3005'}\n")).unwrap_err();
     assert_eq!(missing.code, crate::errors::INVALID_CONFIG);
     for refused in ["P", "PT", "30 days", "PT0S"] {
-        let config = Config::decode(&local(&format!("  control: {{listen: '[::1]:3005', legalErasureBound: '{refused}'}}\n"))).unwrap();
+        let config = Config::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: '{refused}'}}\n"))).unwrap();
         let Err(error) = config.spec(UNIX_EPOCH) else { panic!("accepted {refused}") };
         assert_eq!(error.code, crate::errors::INVALID_CONFIG, "{refused}");
     }
@@ -467,7 +469,7 @@ fn a_control_config_without_a_legal_erasure_bound_refuses_to_start() {
 fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
     let control = Config::decode(&local(concat!(
         "  control:\n",
-        "    listen: '[::1]:3005'\n",
+        "    peer: '[::1]:3005'\n    operator: '[::1]:3006'\n",
         "    legalErasureBound: P2D\n",
         "    genesisDatabases:\n",
         "      - name: genesis.cell.indexer\n",
@@ -496,13 +498,13 @@ fn a_control_config_carries_the_cells_configured_access_in_the_node_authn_shape(
     let realm = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();
     let node = |authn: &str| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(authn).unwrap(), UNIX_EPOCH).unwrap()
         .auth.policy_digest(&realm).unwrap();
-    let omitted = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
+    let omitted = Config::decode(&local("  control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
     let ProcessSpec { role: Role::Control(sections), .. } = omitted.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(sections.configured_access.policy_digest(&realm).unwrap(), node("{}"), "omission is the default engine authn");
 
     let control = Config::decode(&local(concat!(
         "  control:\n",
-        "    listen: '[::1]:3005'\n",
+        "    peer: '[::1]:3005'\n    operator: '[::1]:3006'\n",
         "    legalErasureBound: P2D\n",
         "    configuredAccess: !SingleRootUser {insecureLocal: true}\n",
     ))).unwrap();
@@ -511,7 +513,7 @@ fn a_control_config_carries_the_cells_configured_access_in_the_node_authn_shape(
     assert_eq!(digest, node("authn: !SingleRootUser {password: node-secret}"), "secrets do not enter the recorded digest");
     assert_ne!(digest, node("{}"));
 
-    let malformed = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D, configuredAccess: !Unknown {}}\n"))
+    let malformed = Config::decode(&local("  control: {operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, configuredAccess: !Unknown {}}\n"))
         .and_then(|config| config.spec(UNIX_EPOCH));
     assert!(malformed.is_err());
 }
@@ -521,12 +523,12 @@ const ASSIGNMENT_KEY: &str = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrw
 
 #[test]
 fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_is_not_spki() {
-    let control = Config::decode(&local(&format!("  control: {{listen: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{ASSIGNMENT_KEY}'}}\n"))).unwrap();
+    let control = Config::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{ASSIGNMENT_KEY}'}}\n"))).unwrap();
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let root = sections.assignment_root.expect("the deployment's assignment root");
     assert_eq!(root, AssignmentRoot::try_from(ASSIGNMENT_KEY.to_owned()).unwrap());
     for refused in ["not-base64!", "AAAA"] {
-        assert!(Config::decode(&local(&format!("  control: {{listen: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
+        assert!(Config::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
     }
 }
 

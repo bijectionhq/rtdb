@@ -17,7 +17,7 @@ cloudwatch = ["rtdb-host/cloudwatch"]
 
 [dependencies]
 rtdb-net.workspace = true
-rtdb-wire.workspace = true
+rtdb-adapter-api.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rtdb-host.workspace = true

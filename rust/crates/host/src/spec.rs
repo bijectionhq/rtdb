@@ -162,8 +162,10 @@ pub struct IngressSections {
 
 /// The control process's sections: the admin API and `route/`.
 pub struct ControlSections {
-    /// Where the control process accepts verified operator and peer connections.
-    pub listen: SocketAddr,
+    /// Where the control process accepts verified peer connections.
+    pub peer: SocketAddr,
+    /// Where named operators connect with mutual TLS.
+    pub operator: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
     /// The home account whose admission is intrinsic, when the cell manages AWS member accounts.

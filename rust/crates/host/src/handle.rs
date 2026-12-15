@@ -151,7 +151,7 @@ impl Attachment {
 }
 
 /// The database `name` binds in `pool`.
-async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
+pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
     Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
         Some(NameRecord::Bound { db, .. }) => Some(DatabaseId::from(db.0)),
         _ => None,

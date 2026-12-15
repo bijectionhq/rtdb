@@ -10,11 +10,10 @@ The responses depend only on listener lifecycle and remain independent of attach
 Every bind returns HTTP 404 for `/metrics`.
 Configured exporters push metrics from the shared registry.
 
-Until stage 5, a loopback peer of a loopback-bound node or follower can also reach the authenticated finish-block handler.
-`POST /system/finish-block?db=<name>` requires Control and tenant access for the single named attachment.
-The raw `db` value must match the database name.
-Missing, empty, or duplicate `db` parameters return HTTP 400.
-Absent and forbidden databases receive the same HTTP 404 response.
+Control serves `rtdb.operator.v1.Operator` on `process.control.operator` with a separate operator certificate class.
+`FinishBlock` takes the pool, node UUID and database name.
+Send a configured Password or Client Credentials login in authorization metadata.
+The node requires Control and tenant access for that attachment and gives absent and forbidden databases the same refusal.
 The password-authenticated single-root account has Control.
 For a UserList or OpenIdConnect account, set `control: true` together with `labels: {all: true}` on its database grant.
 Control is independent of the grant's data `access` and defaults to denied.

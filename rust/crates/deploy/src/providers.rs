@@ -274,17 +274,42 @@ async fn identity(bound: &Bound<'_>) -> Result<(NodeIdentity, Certification)> {
 
 /// An operator's own identity from `source`, under the anchors at `trust`. An issued identity binds the operator
 /// process's AWS composition from `environment`, the snapshot its root captured; a certificate binds none.
-pub async fn open_identity(
+pub async fn open_operator(
     trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects,
-) -> Result<(NodeIdentity, Certification)> {
-    match source {
+) -> Result<rtdb_identity::OperatorIdentity> {
+    let trust = read_trust(trust)?;
+    let (key, certificate) = match source {
         IdentitySource::Issued { url, ca_certificate } => {
             let settings = AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
             let aws = bind_aws(&settings, effects).await?;
-            issued_identity(trust, url, ca_certificate, &aws, effects).await
+            let key = NodeKey::generate()?;
+            let certificate = issuance_port(&trust, url, ca_certificate, &aws, effects)?.obtain(&key).await?;
+            (key, certificate)
         }
-        IdentitySource::Certificate(files) => fixed_identity(files, read_trust(trust)?, effects),
-    }
+        IdentitySource::Certificate(files) => (
+            NodeKey::from_pkcs8(&read(&files.private_key)?)?, Certificate::from_pem(&read(&files.certificate)?)?,
+        ),
+    };
+    let now = effects.wall().now().to_system_time().ok_or_else(|| {
+        Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The operator clock is outside its supported range")
+    })?;
+    rtdb_identity::OperatorIdentity::new(key, certificate, trust, now)
+}
+
+fn issuance_port(
+    trust: &Trust, url: &str, ca_certificate: &str, aws: &Aws, effects: &Effects,
+) -> Result<Arc<rtdb_identity_aws::FunctionUrlPort>> {
+    let wall = effects.wall();
+    let monotonic = effects.monotonic();
+    let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(monotonic)));
+    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
+    let http = rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(2 << 20));
+    let port = Arc::new(rtdb_identity_aws::FunctionUrlPort::new(
+        url, aws.region()?, aws.credentials(), trust.clone(), Arc::clone(wall), http,
+    )?);
+    Ok(port)
 }
 
 fn read_trust(trust: &Path) -> Result<Trust> {
@@ -299,14 +324,7 @@ async fn issued_identity(
     let trust = read_trust(trust)?;
     let wall = Arc::clone(effects.wall());
     let monotonic = Arc::clone(effects.monotonic());
-    let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(&monotonic)));
-    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
-    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
-    let http = rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(2 << 20));
-    let port = Arc::new(rtdb_identity_aws::FunctionUrlPort::new(
-        url, aws.region()?, aws.credentials(), trust.clone(), Arc::clone(&wall), http,
-    )?);
+    let port = issuance_port(&trust, url, ca_certificate, aws, effects)?;
     let now = wall.now().to_system_time().ok_or_else(|| {
         Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
     })?;

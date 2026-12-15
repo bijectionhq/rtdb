@@ -3,10 +3,8 @@
 //! is how a client issuer (an application's gateway, a managed issuer, or a key an operator holds) gains authority in
 //! every pool. A root rotates its own key in-band; no verb names a pool.
 //!
-//! Every action runs at the cell control listener over `rtdb.admin.v1`, under the operator's certificate of the
-//! cell's control pool: the issuance function issues it to whoever holds the cell's control role at the time, so
-//! authority over the cell's roots is that live tenure and no stored secret. The cell's first root, its deployment's
-//! assignment key, is registered by the control process itself at genesis, not by this verb.
+//! Every action uses Control's operator listener and a named operator certificate.
+//! Control registers the deployment assignment key at genesis.
 
 use rtdb_adapter_server::admin::root_admin::OperatorRootAdmin;
 use rtdb_value::error::{Anomaly, Result};
@@ -72,7 +70,7 @@ struct PublishedRoot {
     maximum_scope: serde_json::Value,
 }
 
-fn published(set: rtdb_wire::admin::v1::GrantRootSet) -> Result<Published> {
+fn published(set: rtdb_adapter_api::operator::v1::GrantRootSet) -> Result<Published> {
     let json = |bytes: &[u8]| {
         serde_json::from_slice(bytes).map_err(|error| Anomaly::from_code(crate::errors::OPERATOR, error.to_string()))
     };
@@ -91,9 +89,9 @@ mod tests {
 
     #[test]
     fn a_published_set_prints_its_rules_and_ceilings_as_json() {
-        let set = rtdb_wire::admin::v1::GrantRootSet {
+        let set = rtdb_adapter_api::operator::v1::GrantRootSet {
             version: 3,
-            roots: vec![rtdb_wire::admin::v1::GrantRoot {
+            roots: vec![rtdb_adapter_api::operator::v1::GrantRoot {
                 root_id: "gateway".into(),
                 version: 2,
                 rule: br#"{"kind":"single","key":{"algorithm":"ed25519","public_key":[1,2]}}"#.to_vec(),
@@ -110,9 +108,9 @@ mod tests {
 
     #[test]
     fn a_root_that_is_not_json_does_not_print() {
-        let set = rtdb_wire::admin::v1::GrantRootSet {
+        let set = rtdb_adapter_api::operator::v1::GrantRootSet {
             version: 1,
-            roots: vec![rtdb_wire::admin::v1::GrantRoot {
+            roots: vec![rtdb_adapter_api::operator::v1::GrantRoot {
                 root_id: "gateway".into(),
                 version: 1,
                 rule: b"not json".to_vec(),

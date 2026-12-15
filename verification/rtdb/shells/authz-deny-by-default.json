@@ -301,6 +301,7 @@
         "rust/crates/host/src/health/*.rs"
       ],
       "forbid": {
+        "probe HTTP has no operator action or account authority": "/system/|finish_block|OperatorApplication|Authenticator",
         "probe HTTP has no metrics route or telemetry reader": "/metrics|CatalogMetrics|\\.sample\\(\\)|prometheus::"
       }
     },

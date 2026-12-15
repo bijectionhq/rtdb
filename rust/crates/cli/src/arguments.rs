@@ -12,8 +12,8 @@ pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
        rtdb run --config FILE [--ready-file FILE] [--parent-stdin]\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
-       rtdb move OPERATOR --node ADDR --db-id UUID [--to NODE-ID]\n\
-       rtdb drain OPERATOR --node ADDR\n\
+       rtdb move OPERATOR --control ADDR --pool POOL --node UUID --db-id UUID [--to NODE-ID]\n\
+       rtdb drain OPERATOR --control ADDR --pool POOL --node UUID\n\
        rtdb grant-root show OPERATOR --control ADDR\n\
        rtdb grant-root register OPERATOR --control ADDR --version N --root ID --rule FILE --ceiling FILE\n\
        rtdb grant-root widen OPERATOR --control ADDR --version N --root ID --ceiling FILE\n\
@@ -29,7 +29,7 @@ process, on the deployment the same document names, cloud or local. The document
     kmsKeyArn, replicaKmsKeyArn}, recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {peer, ...}} | {follower: {peer, cache,\n\
-    ...}} | {ingress: {cell, listen, ...}} | {control: {listen, legalErasureBound, ...}}\n\
+    ...}} | {ingress: {cell, listen, ...}} | {control: {peer, operator, legalErasureBound, ...}}\n\
     or {local: {controlIdentity: {certificate, privateKey}, control: {...}, node: {...}}} for deployment.local only\n\
 A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\
 A cloud node publishes metrics to the CloudWatch namespace its deployment names.\n\
@@ -55,7 +55,7 @@ account, so a client's authority is a chain from one of them. `show` prints the 
 next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\
 {\"kind\":\"single\",\"key\":K} or {\"kind\":\"threshold\",\"k\":k,\"keys\":[K...]}, and CEILING the JSON\n\
 {\"coverage\":C,\"rights\":[...]} bounding every chain the root signs; `widen` takes a strictly wider ceiling and\n\
-`remove` retires the root, so its chains stop admitting. OPERATOR must hold a certificate of the cell's control pool.\n\
+`remove` retires the root, so its chains stop admitting. OPERATOR requires a named operator certificate. --control addresses Control’s operator listener.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
@@ -82,8 +82,8 @@ impl Arguments {
             "help" | "--help" | "-h" => (&[], false),
             "run" => (&["config", "ready-file", "parent-stdin"], false),
             "admin" => (&["control", "request"], true),
-            "move" => (&["node", "db-id", "to"], true),
-            "drain" => (&["node"], true),
+            "move" => (&["control", "pool", "node", "db-id", "to"], true),
+            "drain" => (&["control", "pool", "node"], true),
             "grant-root show" => (&["control"], true),
             "grant-root register" => (&["control", "version", "root", "rule", "ceiling"], true),
             "grant-root widen" => (&["control", "version", "root", "ceiling"], true),
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn an_operator_names_its_own_identity() {
         let ca_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        let (trust, source) = parsed("drain", &["--trust", "/t.pem", "--identity-url", "https://issuer", "--identity-ca", ca_file, "--node", "a:1"]).unwrap().operator().unwrap();
+        let (trust, source) = parsed("drain", &["--trust", "/t.pem", "--identity-url", "https://issuer", "--identity-ca", ca_file, "--control", "a:1", "--pool", "orders", "--node", "00000000-0000-4000-8000-000000000001"]).unwrap().operator().unwrap();
         assert_eq!((trust, source), (PathBuf::from("/t.pem"), IdentitySource::Issued {
             url: "https://issuer".into(), ca_certificate: include_str!("../Cargo.toml").into(),
         }));

@@ -1,11 +1,11 @@
 //! `rtdb control`: the cell's control process (Pass C §1.3, §3.2).
 //!
 //! Hosts [`LifecycleDesk`] over [`ControlDispatcher`] (implementing [`ActDispatcher`] over the
-//! cell peer protocol) and answers the operator admin API (`peer::Request::Admin`).
+//! cell peer protocol).
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
-mod framed;
+mod administration;
 mod fence_recovery;
 mod partner_node;
 use std::collections::BTreeSet;
@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_format::census::CensusRegister;
-use rtdb_identity::{Certified, network_caps::{CellChannel, ControlOperator}};
+use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}};
@@ -62,22 +62,14 @@ const MAX_FUTURE_SKEW_MILLIS: i64 = 60_000;
 
 
 
-/// One framed Admin request admitted by [`rtdb_trust::operator::authorize`] for the operator its channel proved.
+/// One Admin request admitted by [`rtdb_trust::operator::authorize`] for the operator its channel proved.
 /// The desk caller, generated receipts and the audit all use the permit's stable actor.
-struct FramedOperator {
+struct AdminCall {
     permit: rtdb_trust::operator::Permit,
     caller: CallerScope,
 }
 
-struct FramedAdminRelease(rtdb_cell_membership::peer_protocol::PreparedFrame<'static>);
-
-impl FramedAdminRelease {
-    async fn write(self, channel: &mut CellChannel) -> Result<()> {
-        self.0.write(channel).await
-    }
-}
-
-impl FramedOperator {
+impl AdminCall {
     fn admit(permit: rtdb_trust::operator::Permit) -> Self {
         let caller = CallerScope::Control { principal: permit.actor().principal() };
         Self { permit, caller }
@@ -567,8 +559,32 @@ impl ControlPlane {
         Ok(())
     }
 
-    async fn retire_pool(
-        &self, peer: Certified, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+    /// Deliver an authorized effect only to the same live node registration selected by the operator.
+    pub async fn maintenance_channel(&self, permit: &rtdb_trust::operator::Permit) -> Result<CellChannel> {
+        let rtdb_trust::operator::OperatorTarget::Node { pool, node } = &permit.operation().target else {
+            return Err(peer::unauthenticated());
+        };
+        let pool = rtdb_cell_records::pool_name::data_pool(pool)?;
+        let id = rtdb_store::register::NodeId::new(node.clone());
+        let records = self.desk.records();
+        let member = records.read_member(&pool, &id).await?.map(|row| row.value)
+            .filter(|member| member.is_node() && member.expires_at_millis > self.wall.now().as_millis())
+            .ok_or_else(dispatch_unavailable)?;
+        let channel = self.dialer.dial_alpn(member.addr(), peer::MAINTENANCE_ALPN).await?;
+        if channel.peer().node.to_string() != *node || !permit.writes() {
+            return Err(peer::unauthenticated());
+        }
+        self.require_live_node(channel.peer(), &pool).await?;
+        let current = records.read_member(&pool, &id).await?.ok_or_else(dispatch_unavailable)?;
+        if current.value.instance != member.instance || current.value.addr() != member.addr() {
+            return Err(dispatch_unavailable());
+        }
+        self.advance_operator(permit).await?;
+        Ok(channel)
+    }
+
+    pub async fn retire_pool(
+        &self, permit: &rtdb_trust::operator::Permit, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>,
     ) -> Result<LifecycleOutcome> {
         use rtdb_trust::capability::Chain;
         use rtdb_domain::names::PoolName;
@@ -576,25 +592,25 @@ impl ControlPlane {
         let budget = DispatchBudget::standard();
         let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
         let target_pool = PoolName::try_from(pool.as_str().to_owned())?;
-        let source_pool = PoolName::try_from(peer.scope.pool().to_owned())?;
-        let forwarding_pool = Pool::new(source_pool.as_str());
+        if permit.operation().target != (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() }) || !permit.writes() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Expected a pool retirement permit"));
+        }
+        let proved_key = permit.actor().proved_key();
         let chain = Chain::decode_base64url(&chain)?;
-        self.admit_pool_retirement(&source_pool, &target_pool, &chain, proved_key).await?;
         let issued_at_millis = retry_key.get(..8)
             .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
             .map(i64::from_be_bytes)
             .filter(|issued| *issued > 0 && (16..=64).contains(&retry_key.len()))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
-        let principal = rtdb_trust::actor::retirement_principal(proved_key);
+        let principal = rtdb_trust::actor::retirement_principal(permit.actor().revocation_principal());
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        let live = budget.run(self.require_live_node(&peer, &forwarding_pool)).await;
-        let now = self.admit_pool_retirement(&source_pool, &target_pool, &chain, proved_key).await?;
-        live.ok_or_else(dispatch_unavailable)??;
+        let now = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
+        self.advance_operator(permit).await?;
         self.desk.retire_pool(pool, mode, &key, now.as_millis(), budget).await
     }
 
     async fn admit_pool_retirement(
-        &self, source_pool: &rtdb_domain::names::PoolName, target_pool: &rtdb_domain::names::PoolName,
+        &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<rtdb_effects::WallTime> {
         use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
@@ -602,7 +618,7 @@ impl ControlPlane {
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
         let observed_at = self.dialer.monotonic().now();
-        let roots = PoolRoots::new(cell, source_pool.clone(), self.grant_root_set().await?, None);
+        let roots = PoolRoots::new(cell, target_pool.clone(), self.grant_root_set().await?, None);
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
         current.install(roots, observed_at);
         let now = self.wall.now();
@@ -614,46 +630,46 @@ impl ControlPlane {
         Ok(now)
     }
 
-    async fn handle_framed_admin(&self, operator: ControlOperator, request: Request) -> Result<FramedAdminRelease> {
+    pub async fn authorize_operator(
+        &self, actor: rtdb_trust::operator::OperatorActor, operation: rtdb_trust::operator::OperatorOperation,
+    ) -> Result<rtdb_trust::operator::Permit> {
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
-        let (actor, operation) = (peer::operator::actor(&operator), framed::operation(&request));
-        let permit = self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
             rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())
-        }).await?;
-        let operator = FramedOperator::admit(permit);
-        let budget = DispatchBudget::standard();
-        tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), ?request, "Admin request");
-        let writes = operator.permit.writes();
-        let answer = match self.execute_framed_admin(&operator, request, budget).await {
-            Ok(reply) => Answer::Admin(reply),
-            Err(error) => Answer::refused(&error),
-        };
-        let prepared = rtdb_cell_membership::peer_protocol::PreparedFrame::encode(peer::CELL_PEER_PROTOCOL, &answer);
-        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
-            operator.permit.advance(current, self.wall.now())?;
-            prepared.map(FramedAdminRelease)
-        }).await.map_err(|error| {
-            if writes { error.with_prior_use_unknown() } else { error }
-        })
-    }
-
-    async fn require_framed_operator(&self, operator: &FramedOperator) -> Result<()> {
-        operator.permit.require_live(self.wall.now())?;
-        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
-            operator.permit.advance(current, self.wall.now())
         }).await
     }
 
-    async fn framed_receipt_key(&self, operator: &FramedOperator) -> Result<(i64, ReceiptKey)> {
-        self.require_framed_operator(operator).await?;
+    pub async fn advance_operator(&self, permit: &rtdb_trust::operator::Permit) -> Result<()> {
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            permit.advance(current, self.wall.now())
+        }).await
+    }
+
+    pub async fn handle_admin(&self, actor: rtdb_trust::operator::OperatorActor, request: Request) -> Result<Reply> {
+        let permit = self.authorize_operator(actor, administration::operation(&request)).await?;
+        let operator = AdminCall::admit(permit);
+        tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), "Admin request");
+        let answer = self.execute_admin(&operator, request, DispatchBudget::standard()).await;
+        self.advance_operator(&operator.permit).await.map_err(|error| {
+            if operator.permit.writes() { error.with_prior_use_unknown() } else { error }
+        })?;
+        answer
+    }
+
+    async fn require_operator(&self, operator: &AdminCall) -> Result<()> {
+        self.advance_operator(&operator.permit).await
+    }
+
+    async fn receipt_key(&self, operator: &AdminCall) -> Result<(i64, ReceiptKey)> {
+        self.require_operator(operator).await?;
         operator.receipt_key(self.wall.now())
     }
 
-    async fn execute_framed_admin(&self, operator: &FramedOperator, request: Request, budget: DispatchBudget) -> Result<Reply> {
+    async fn execute_admin(&self, operator: &AdminCall, request: Request, budget: DispatchBudget) -> Result<Reply> {
         let caller = &operator.caller;
         match request {
             Request::RotateFounderTrust { expected_revision, roots_der } => {
-                self.require_framed_operator(operator).await?;
+                self.require_operator(operator).await?;
                 let revision = self.desk.records().rotate_founder_trust(
                     self.desk.cell(), expected_revision, roots_der, self.dialer.identity(),
                 ).await?;
@@ -677,7 +693,7 @@ impl ControlPlane {
                     principal: caller.principal().to_owned(),
                     key: rtdb_value::ordered_hex::hex_bytes(&retry_key),
                 };
-                self.require_framed_operator(operator).await?;
+                self.require_operator(operator).await?;
                 let authority = self.raise_stale_work_bound(caller, founder, expected_revision, bound_micros, &receipt).await?;
                 Ok(authority.into())
             }
@@ -685,7 +701,7 @@ impl ControlPlane {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
                 asked_window(self.desk.policy(), window_secs)?;
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 let audience = operator.audience(tenant_grants)?;
                 explicit_ceilings.require_within(&audience)?;
                 let outcome = self
@@ -751,7 +767,7 @@ impl ControlPlane {
                 let origin = DropOrigin { caller_label: caller.principal().as_bytes().to_vec(), ..Default::default() };
                 let record = self.desk.drop_record(lo_micros, origin);
                 let scope = if quarantined { DropScope::EvenQuarantined } else { DropScope::Ordinary };
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope }, budget)
@@ -795,7 +811,7 @@ impl ControlPlane {
                         other => return Err(unexpected_read(&other)),
                     },
                 };
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(
@@ -849,7 +865,7 @@ impl ControlPlane {
                     .as_deref()
                     .map(DatabaseName::parse)
                     .transpose()?;
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(
@@ -882,7 +898,7 @@ impl ControlPlane {
             Request::Move { name, to_pool } => {
                 let db_name = DatabaseName::parse(&name)?;
                 rtdb_cell_records::pool_name::data_pool(to_pool.as_str())?;
-                self.require_framed_operator(operator).await?;
+                self.require_operator(operator).await?;
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 match self.desk.move_named(caller, db_name, to_pool, now, budget).await {
                     Ok((pool, route_generation)) => {
@@ -898,7 +914,7 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
                 let evidence = LossEvidence::from_operator(keepers, terminated, statement, confirmed)?;
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(
@@ -945,7 +961,7 @@ impl ControlPlane {
                 }
             }
             Request::Route { name, pool } => {
-                self.require_framed_operator(operator).await?;
+                self.require_operator(operator).await?;
                 let route = self.control.route_to(&name, &pool).await?;
                 self.edge.forget(&name);
                 Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation })
@@ -957,7 +973,7 @@ impl ControlPlane {
                 check_window(self.desk.policy(), window)?;
                 let pool = route.pool;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(caller, &key, now, LifecycleRequest::EditHistoryWindow { name: db_name, pool, db, window }, budget)
@@ -971,7 +987,7 @@ impl ControlPlane {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(
@@ -1045,7 +1061,7 @@ impl ControlPlane {
             Request::AcceptQuarantine { name, db, seal } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
-                let (now, key) = self.framed_receipt_key(operator).await?;
+                let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
                     .admit_until(caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, seal }, budget)
@@ -1140,7 +1156,6 @@ fn unexpected_read(answer: &LifecycleReadAnswer) -> Anomaly {
 /// The control process answers the operator API.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
-    pub operator_http2: tokio::sync::mpsc::Sender<peer::AdmittedOperatorStream>,
 }
 
 impl ControlHandler {
@@ -1267,9 +1282,6 @@ fn boxed_send<'a, T>(
 
 #[async_trait]
 impl Handler for ControlHandler {
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<peer::AdmittedOperatorStream>> {
-        Some(&self.operator_http2)
-    }
 
     async fn handle(&self, request: peer::Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
@@ -1310,28 +1322,11 @@ impl Handler for ControlHandler {
                 Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::RetirePool { pool, mode, retry_key, chain, proved_key } => {
-                match boxed_send(self.plane.retire_pool(peer, pool, mode, retry_key, chain, proved_key)).await {
-                    Ok(outcome) => Answer::Acted(outcome),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
             peer::Request::RotateGrantRoot(rotation) => match boxed_send(self.rotate_grant_root(peer, rotation)).await {
                 Ok(rotated) => Answer::GrantRootRotated(rotated),
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::Admin(request) => {
-                let admitted = match channel.control_operator() {
-                    Ok(operator) => boxed_send(self.plane.handle_framed_admin(operator, request)).await,
-                    Err(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The operator is not a certified control member of this cell")),
-                };
-                let _ = match admitted {
-                    Ok(release) => release.write(&mut channel).await,
-                    Err(error) => peer::write_frame(&mut channel, &Answer::refused(&error)).await,
-                };
-                return;
-            }
-            _ => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_A_NODE, "The control process answers operator requests")),
+            _ => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_A_NODE, "Control expects a process request")),
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
     }
@@ -1341,19 +1336,19 @@ impl Handler for ControlHandler {
 mod tests {
     use super::*;
 
-    fn admitted(node: u8, key: u8) -> FramedOperator {
+    fn admitted(node: u8, key: u8) -> AdminCall {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
-        let actor = peer::operator::fixture_actor(cell.clone(), node, key, WallTime::from_micros(2_000_000));
+        let actor = rtdb_trust::operator::OperatorActor::fixture(cell.clone(), format!("ops-{node}"), [key; 32], WallTime::from_micros(2_000_000));
         let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
         let accepted = rtdb_domain::principal_revocation::PrincipalRevocations::empty(cell.to_string());
         let permit = rtdb_trust::operator::authorize(
-            &cell, actor, framed::operation(&request), &accepted, WallTime::from_micros(1_000_000),
+            &cell, actor, administration::operation(&request), &accepted, WallTime::from_micros(1_000_000),
         ).unwrap();
-        FramedOperator::admit(permit)
+        AdminCall::admit(permit)
     }
 
     #[test]
-    fn framed_admin_uses_one_certified_caller_for_the_move_and_its_receipt() {
+    fn admin_uses_one_certified_caller_for_the_move_and_its_receipt() {
         use rtdb_domain::tenant::TenantMember;
 
         let now = WallTime::from_micros(1_000_000);

@@ -154,3 +154,11 @@ output "declared_loss_reader_role_arn" {
   description = "This Cell's declared-loss reader role, which a commissioned partner names as its recovery_source.reader_role_arn; null with no partner."
   value       = one(aws_iam_role.declared_loss_reader[*].arn)
 }
+
+output "operator" {
+  description = "Operator port on each Control replica and the home-account issuance roles."
+  value = {
+    port  = local.operator_port
+    roles = { for name, role in aws_iam_role.operator : name => role.arn }
+  }
+}

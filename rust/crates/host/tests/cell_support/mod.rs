@@ -234,7 +234,7 @@ pub struct Cell {
 
 struct TestControl {
     process: HostHandle,
-    operator: peer::Dialer,
+    operator: rtdb_adapter_server::admin::root_admin::OperatorDialer,
     _standing: watch::Sender<Standing>,
 }
 
@@ -423,11 +423,12 @@ impl Cell {
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
-        let operator = peer::Dialer::new(
-            network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
-        )?;
+        let operator = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
+            network.clone(), self.authority.operator(rtdb_identity::OperatorSubject::new(CELL, "tester")?)?,
+            rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
+        );
         let spec = ProcessSpec { probe: None, role: Role::Control(ControlSections {
-            listen: "[::1]:0".parse().unwrap(),
+            peer: "[::1]:0".parse().unwrap(), operator: "[::1]:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -458,9 +459,9 @@ impl Cell {
         use rtdb_domain::{names::CellName, tenant::TenantSelectors};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(CREATE, "The test cell has no Control process"))?;
-        let peer = control.process.lifecycle().serving().await?.peer
-            .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no peer address"))?;
-        let addr = peer::advertised(&peer, None)?;
+        let endpoint = control.process.lifecycle().serving().await?.operator
+            .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no operator address"))?;
+        let addr = peer::advertised(&endpoint, None)?;
         let pool = owner.pool();
         let tenant_grants = TenantSelectors::for_local(CellName::try_from(CELL.to_owned())?, "rtdb", None)?;
         let reply = control.operator.request_admin(&addr, Request::Create {
@@ -508,9 +509,9 @@ impl Cell {
         use rtdb_cell::admin::{Reply, Request};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(MOVE, "The test cell has no Control process"))?;
-        let peer = control.process.lifecycle().serving().await?.peer
-            .ok_or_else(|| Anomaly::from_code(MOVE, "The test Control process has no peer address"))?;
-        let addr = peer::advertised(&peer, None)?;
+        let endpoint = control.process.lifecycle().serving().await?.operator
+            .ok_or_else(|| Anomaly::from_code(MOVE, "The test Control process has no operator address"))?;
+        let addr = peer::advertised(&endpoint, None)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let reply = loop {
             match control.operator.request_admin(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await {

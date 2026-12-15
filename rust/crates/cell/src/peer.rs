@@ -3,12 +3,7 @@
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
 //! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads.
-//! A node acts only for its own pool, and only the cell's control pool ([`CONTROL_POOL`]) sends
-//! operator requests and lifecycle acts.
-//!
-//! A framed peer connection carries one request, answered once. `Move` and `Drain` are operator requests to a node, `Act` the
-//! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
-//! The control listener also offers HTTP/2 to this cell's operators through TLS ALPN.
+//! A framed peer connection carries one process request, answered once.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
 use std::net::SocketAddr;
@@ -20,12 +15,14 @@ use rtdb_identity::KEEPERS_POOL;
 use rtdb_cell_records::pool_name::data_pool;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
 use rtdb_effects::WallClock;
-use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
+#[cfg(test)]
+use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
+use rtdb_identity::{Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use rustls::{ClientConfig, pki_types::ServerName};
-use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, NetStream, Network, dial_name, timeout};
+use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
@@ -33,7 +30,6 @@ pub mod control_client;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
-pub(crate) mod operator;
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 pub(crate) const CANDIDATES: usize = 3;
@@ -44,6 +40,7 @@ pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
 pub(crate) const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
+pub const MAINTENANCE_ALPN: &str = "rtdb-maintenance/1";
 const ADAPTER_ALPN: &str = "rtdb-adapter/1";
 const INGRESS_ALPN: &str = "rtdb-pool-http2/1";
 
@@ -103,25 +100,14 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
-    /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
-    Move { db_id: DatabaseId, to: Option<String> },
     /// Ask the successor to seal over the exact Hot head the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
-    /// Operator: drain this node, as `SIGTERM` does.
-    Drain,
     /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
     Act(crate::lifecycle::desk::LifecycleAct),
     /// The control process's lifecycle desk: one read of this node's pool, which its `LifecycleActs` answers.
     Read(crate::lifecycle::desk::LifecycleRead),
-    /// An operator: one admin request to the control process (`control`).
-    Admin(crate::admin::Request),
     /// A data node forwards a root rotation whose own signatures authorize it.
     RotateGrantRoot(rtdb_trust::rotation::Rotation),
-    /// The client front forwards the chain and the key proved on its TLS connection.
-    RetirePool {
-        pool: Pool, mode: crate::lifecycle::desk::PoolRetirement, retry_key: Vec<u8>,
-        chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
-    },
     /// A node requests a route claim for its certified pool.
     ClaimRoute { name: Option<String>, db: Db, vacant: bool },
     /// A node completes a declared loss's route succession in its certified pool.
@@ -212,7 +198,6 @@ pub enum Answer {
     Acted(rtdb_cell_records::records::LifecycleOutcome),
     GrantRootRotated(u64),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
-    Admin(crate::admin::Reply),
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_records::records::JournalReply),
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer),
@@ -229,8 +214,7 @@ impl Answer {
     }
 }
 
-/// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
-/// certificate of the cell's control pool, as the control process does.
+/// Which pools may send which requests to a process of scope `own`, both of one cell.
 /// A handoff seal comes from the source writer in the receiver's own pool.
 /// Read followers send no cell acts.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
@@ -245,7 +229,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
         Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
-        Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
+        Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
         | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } =>
@@ -260,7 +244,6 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),
         // Any data pool's node may be the designated one; the holder admits only its Cell's designated pool.
         Request::ShipRecoveryImage(_) => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
-        Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
 
@@ -315,21 +298,6 @@ impl Dialer {
             let stream = stream.secure_client(name, config, self.timeout).await?;
             self.admission.admit(stream, Usage::Server)
         }).await.ok_or_else(|| unreachable(addr))?
-    }
-
-    /// An HTTP/2 channel to the control process at `addr`, for the operator's `rtdb.admin.v1` grant-root
-    /// administration: offered ALPN `h2`, which the control listener accepts only from a certificate of its own cell's
-    /// control pool. Refused unless this dialer holds a control-pool identity and the peer is the cell's control
-    /// process and agreed to `h2`.
-    pub async fn dial_operator_http2(&self, addr: &str) -> Result<NetStream> {
-        if !self.identity().scope().is_control() {
-            return Err(unauthenticated());
-        }
-        let channel = self.dial_alpn(addr, "h2").await?;
-        if !admits_operator_http2(&channel.peer().scope, &self.identity().scope()) {
-            return Err(unauthenticated());
-        }
-        Ok(channel.into_stream())
     }
 
     /// Sends one request and reads its answer.
@@ -428,7 +396,7 @@ impl Dialer {
         Ok(channel)
     }
 
-    async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<CellChannel> {
+    pub(crate) async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<CellChannel> {
         let mut config = self.config.clone();
         Arc::make_mut(&mut config).alpn_protocols = vec![alpn.as_bytes().to_vec()];
         let channel = self.dial_with(addr, config).await?;
@@ -452,23 +420,7 @@ impl Dialer {
         Ok(channel)
     }
 
-    /// Sends one typed admin request and returns its typed [`crate::admin::Reply`].
-    pub async fn request_admin(&self, addr: &str, request: crate::admin::Request) -> Result<crate::admin::Reply> {
-        match self.request(addr, &Request::Admin(request)).await?.0 {
-            Answer::Admin(reply) => Ok(reply),
-            Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, format!("Unexpected answer to admin request: {other:?}"))),
-        }
-    }
 
-    /// Sends one typed node-control request (`Move` or `Drain`) expecting `Answer::Done`.
-    pub async fn request_node_control(&self, addr: &str, request: Request) -> Result<()> {
-        match self.request(addr, &request).await?.0 {
-            Answer::Done => Ok(()),
-            Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, format!("Unexpected answer to node-control request: {other:?}"))),
-        }
-    }
 }
 
 /// A protocol registered on the authenticated peer listener by the process assembly.
@@ -485,8 +437,6 @@ pub trait ExtensionProtocol: Send + Sync {
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, request: Request, channel: CellChannel);
-
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<AdmittedOperatorStream>> { None }
 
     fn pool_membership(&self) -> Option<&rtdb_cell_membership::membership::Membership> { None }
 
@@ -505,26 +455,6 @@ pub trait Handler: Send + Sync + 'static {
 
 }
 
-/// One HTTP/2 operator connection with the certified control-pool member its admitted mTLS handshake proved.
-/// Only the control listener's accept loop builds it, so every operator RPC authorizes against that same actor.
-pub struct AdmittedOperatorStream {
-    pub operator: rtdb_trust::operator::FramedOperator,
-    pub stream: NetStream,
-}
-
-#[cfg(feature = "test-support")]
-impl AdmittedOperatorStream {
-    /// A stream standing in for one admitted control member of `cell`, for operator transport tests.
-    pub fn fixture(cell: rtdb_domain::names::CellName, stream: NetStream) -> Self {
-        let operator = crate::peer::operator::fixture_actor(cell, 1, 2, rtdb_effects::WallTime::from_micros(i64::MAX));
-        Self { operator, stream }
-    }
-}
-
-fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
-    own.is_control() && peer.is_control() && own.cell == peer.cell
-}
-
 /// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
 pub async fn serve(
     listener: Box<dyn BoundListener>,
@@ -536,9 +466,6 @@ pub async fn serve(
 ) -> Result<()> {
     let admission = CellAdmission::new(identity.clone(), Arc::clone(&wall));
     let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
-    if identity.scope().is_control() && handler.operator_http2().is_some() {
-        Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
-    }
     if !identity.scope().is_control() {
         let protocols = &mut Arc::make_mut(&mut tls).alpn_protocols;
         if handler.serves_adapter() {
@@ -595,15 +522,6 @@ pub async fn serve(
             }
             let accepted = async {
                 let mut channel = admission.admit(stream, Usage::Client)?;
-                if channel.alpn_protocol() == Some(b"h2") {
-                    if admits_operator_http2(&identity.scope(), &channel.peer().scope)
-                        && let Some(incoming) = handler.operator_http2()
-                    {
-                        let operator = crate::peer::operator::actor(&channel.control_operator()?);
-                        let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: channel.into_stream() });
-                    }
-                    return Ok(());
-                }
                 if channel.alpn_protocol() == Some(INGRESS_ALPN.as_bytes()) {
                     let scope = identity.scope();
                     if !admits_ingress_http2(&scope, channel.peer()) {
@@ -726,16 +644,6 @@ mod tests {
     }
 
 
-    #[test]
-    fn only_a_control_certificate_of_this_cell_reaches_operator_flight() {
-        let control = certified(CONTROL_POOL).scope;
-        let node = certified("pool-a").scope;
-        let foreign = PoolAddress::new("other", CONTROL_POOL).unwrap();
-        assert!(admits_operator_http2(&control, &control));
-        assert!(!admits_operator_http2(&control, &node));
-        assert!(!admits_operator_http2(&control, &foreign));
-        assert!(!admits_operator_http2(&node, &control));
-    }
 
     #[test]
     fn a_cell_ingress_certificate_can_only_open_the_routed_client_listener() {
@@ -750,8 +658,7 @@ mod tests {
         }
         assert!(!admits_ingress_http2(&control.scope, &ingress));
         assert!(!admits_adapter(&pool.scope, &ingress));
-        assert!(!admits_operator_http2(&control.scope, &ingress.scope));
-        assert!(!admits(&pool.scope, &ingress, &Request::Drain));
+        assert!(!admits(&pool.scope, &ingress, &Request::RootsRotated { version: 1 }));
     }
 
     #[test]
@@ -893,15 +800,6 @@ mod tests {
         assert!(!admits(&PoolAddress::new("cell-a", "pool-a").unwrap(), &certified(CONTROL_POOL), &rotation));
     }
 
-    #[test]
-    fn only_the_control_pool_sends_operator_requests() {
-        let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
-        for request in [Request::Drain, Request::Move { db_id: DatabaseId::from_log_number(7), to: None }] {
-            assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
-            assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
-            assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");
-        }
-    }
 
     #[test]
     fn retired_issuer_rotation_requests_do_not_decode() {
@@ -913,6 +811,10 @@ mod tests {
 
     #[test]
     fn retired_operator_requests_do_not_decode() {
+        for tag in ["Admin", "RetirePool", "Move", "Drain"] {
+            let frame = format!(r#"{{"{tag}":{{}}}}"#);
+            assert!(serde_json::from_str::<Request>(&frame).unwrap_err().to_string().contains("unknown variant"));
+        }
         let retired = r#"{"operation":"decide_escrow","name":"orders","order":{}}"#;
         assert!(serde_json::from_str::<crate::admin::Request>(retired).unwrap_err().to_string().contains("unknown variant"));
         let retired = r#"{"DecideEscrow":{}}"#;
@@ -992,11 +894,11 @@ mod tests {
     #[tokio::test]
     async fn peer_frames_share_protocol_tagged_framing_and_reject_mismatched_protocols() {
         let (mut tx, mut rx) = tokio::io::duplex(4096);
-        write_frame(&mut tx, &Request::Drain).await.unwrap();
+        write_frame(&mut tx, &Request::RootsRotated { version: 1 }).await.unwrap();
         let decoded: Request = read_frame(&mut rx).await.unwrap();
-        assert_eq!(decoded, Request::Drain);
+        assert_eq!(decoded, Request::RootsRotated { version: 1 });
 
-        rtdb_cell_membership::peer_protocol::write_frame(&mut tx, "rtdb.test.other-peer-protocol", &Request::Drain).await.unwrap();
+        rtdb_cell_membership::peer_protocol::write_frame(&mut tx, "rtdb.test.other-peer-protocol", &Request::RootsRotated { version: 1 }).await.unwrap();
         let err = read_frame::<Request>(&mut rx).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }
@@ -1057,7 +959,7 @@ mod tests {
         let attempted = net.dial(&addr, REQUEST_WITHIN).await.unwrap()
             .secure_client(name, Arc::new(client), REQUEST_WITHIN).await;
         if let Ok(mut stream) = attempted {
-            let _ = write_frame(&mut stream, &Request::Drain).await;
+            let _ = write_frame(&mut stream, &Request::RootsRotated { version: 1 }).await;
             assert!(read_frame::<Answer>(&mut stream).await.is_err());
         }
         cancel.cancel();
@@ -1223,7 +1125,7 @@ mod tests {
         let addr = listener.local_addr().to_string();
         let cancel = CancellationToken::new();
         let serving = tokio::spawn(serve(listener, clock, server, expired, Arc::new(GossipOnly::default()), cancel.clone()));
-        assert!(good.request(&addr, &Request::Drain).await.is_err());
+        assert!(good.request(&addr, &Request::RootsRotated { version: 1 }).await.is_err());
         cancel.cancel();
         serving.await.unwrap().unwrap();
     }

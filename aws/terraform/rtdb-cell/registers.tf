@@ -71,8 +71,8 @@ locals {
           Condition = statement.Condition
         }) => statement...
         if !contains(local.member_pinned_sids, statement.Sid)
-      } : merge(group[0], {
-        Resource = distinct(flatten([for s in group : s.Resource]))
+        } : merge(group[0], {
+          Resource = distinct(flatten([for s in group : s.Resource]))
       })
     ],
   )
@@ -85,8 +85,8 @@ locals {
         Action    = statement.Action
         Condition = try(statement.Condition, {})
       }) => statement...
-    } : merge(group[0], {
-      Resource = distinct(flatten([for s in group : s.Resource]))
+      } : merge(group[0], {
+        Resource = distinct(flatten([for s in group : s.Resource]))
     })
   ]
 }
@@ -141,13 +141,8 @@ resource "aws_s3_bucket_policy" "registers" {
 resource "aws_iam_role" "control" {
   name = "rtdb.${var.cell}.control"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }],
-      length(var.control_principals) == 0 ? [] : [
-        { Effect = "Allow", Principal = { AWS = var.control_principals }, Action = "sts:AssumeRole" },
-      ],
-    )
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
   tags = var.tags
 }

@@ -35,7 +35,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let ControlSections {
-        listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound, configured_access,
+        peer, operator, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound, configured_access,
     } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
@@ -45,7 +45,9 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let records = ControlRecords::new(store.clone());
     let recovery_store = region_recovery.as_ref().map(|_| store.clone());
     records.require_versioned_terminal_evidence(&cell).await?;
-    let listener = network.bind(listen.into()).await?;
+    let listener = network.bind(peer.into()).await?;
+    let operator_listener = network.bind(operator.into()).await?;
+    let operator_bound = operator_listener.local_addr();
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
     let peer_wall = Arc::clone(effects.wall());
@@ -92,7 +94,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         plane.carry_terminal_revocations().await?;
     }
     let membership = Arc::clone(plane.membership());
-    let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
+    let admission = rtdb_identity::OperatorAdmission::new(identity.clone(), peer_wall.clone())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     {
@@ -137,10 +139,11 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         _ => rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
     };
     driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
-        Arc::new(RootAdmin(plane.clone())), Some((Arc::clone(&plane), home_account)), region_recovery, incoming, cancellation.clone(),
+        Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), home_account, region_recovery,
+        operator_listener, admission, cancellation.clone(),
     ));
     driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
-        plane: Arc::clone(&plane), operator_http2,
+        plane: Arc::clone(&plane),
     }), cancellation));
     driver.hold(certification);
     let monotonic = Arc::clone(effects.monotonic());
@@ -153,7 +156,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
                 PresenceState::Starting | PresenceState::Lapsed { .. } => monotonic.sleep(Duration::from_millis(100)).await,
             }
         }
-        Ok(Addresses { peer: Some(bound), node: Some(node_id), ..Addresses::default() })
+        Ok(Addresses { peer: Some(bound), operator: Some(operator_bound), node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None).with_control_membership(handle_membership), driver))
 }

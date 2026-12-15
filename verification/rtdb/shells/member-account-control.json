@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/peer.rs"
-      ],
-      "require": {
-        "the operator listener requires the same cell's control certificate": "own\\.is_control\\(\\)\\ \\&\\&\\ peer\\.is_control\\(\\)\\ \\&\\&\\ own\\.cell\\ ==\\ peer\\.cell"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
@@ -22,6 +14,14 @@
       ],
       "require": {
         "an account edit compares the observed revision": "if\\ revision\\ !=\\ expected\\ \\|\\|\\ current\\.copied\\(\\)\\.is_some_and\\(is_repeat\\)\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/operator.rs"
+      ],
+      "require": {
+        "only a same-cell operator certificate admits a connection": "(?s)if !scope\\.is_control\\(\\).*?OperatorSubject::parse\\(leaf\\)\\.is_ok_and\\(\\|operator\\| operator\\.cell == scope\\.cell\\).*?let actor = CertifiedOperator::verify\\(self\\.control\\.trust\\(\\), chain, now\\)\\?;.*?actor\\.subject\\.cell != self\\.control\\.scope\\(\\)\\.cell"
       }
     }
   ]

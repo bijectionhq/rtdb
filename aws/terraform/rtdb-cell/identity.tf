@@ -15,9 +15,9 @@
 # `ca.parent_arn`, the regional root, so that every cell's certificates verify under one root (P6).
 
 locals {
-  own_identity = var.identity == null
-  ca_root      = var.ca.type == "ROOT"
-  pca_template = "arn:${local.partition}:acm-pca:::template"
+  own_identity        = var.identity == null
+  ca_root             = var.ca.type == "ROOT"
+  pca_template        = "arn:${local.partition}:acm-pca:::template"
   issuer_ec2_endpoint = "https://ec2.${local.region}.${local.aws_suffix}"
   # The issuance function signs with SHA256WITHECDSA (identity-aws), so every cell CA, the module's own or a supplied
   # one, has an EC key and signs with it; keepers request their certificates from it with the same algorithm.
@@ -147,9 +147,9 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_KEEPER_ROLE      = "${var.name}-keeper"
       RTDB_ISSUER_EC2_ENDPOINT     = local.issuer_ec2_endpoint
       # The Lambda runtime supplies the function role's session; the function selects it explicitly.
-      RTDB_AWS_CREDENTIALS         = "supplied"
-      RTDB_AWS_HTTPS_CA_PEM        = var.aws_https_ca_pem
-      RTDB_AWS_HTTPS_ORIGINS       = join(" ", [
+      RTDB_AWS_CREDENTIALS  = "supplied"
+      RTDB_AWS_HTTPS_CA_PEM = var.aws_https_ca_pem
+      RTDB_AWS_HTTPS_ORIGINS = join(" ", [
         "https://acm-pca.${local.region}.${local.aws_suffix}",
         local.issuer_ec2_endpoint,
         "https://${local.s3_primary}",
@@ -215,4 +215,22 @@ locals {
     data.aws_acmpca_certificate_authority.supplied[0].certificate,
     data.aws_acmpca_certificate_authority.supplied[0].certificate_chain,
   ]))
+}
+
+# A named operator gets only the issuance grant.
+resource "aws_iam_role" "operator" {
+  for_each = var.operator_principals
+  name     = "rtdb.${var.cell}.operator.${each.key}"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { AWS = each.value }, Action = "sts:AssumeRole" }]
+  })
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy" "operator_issuance" {
+  for_each = aws_iam_role.operator
+  name     = "rtdb-operator-issuance"
+  role     = each.value.id
+  policy   = jsonencode({ Version = "2012-10-17", Statement = [local.issuance] })
 }

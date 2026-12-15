@@ -59,14 +59,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/fences.rs"
-      ],
-      "require": {
-        "the public lineage swap refuses force and explicit namespace (R84 Section 3.1)": "async fn swap_fence_lineage\\([\\s\\S]*?if body\\.force \\|\\| body\\.namespace\\.is_some\\(\\)\\s*\\{\\s*return Err\\(forbidden_status\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
@@ -322,7 +314,7 @@
         "rust/crates/adapter-server/src/protocol/fences.rs"
       ],
       "require": {
-        "an operator override names one actor's one lineage (R84 Section 3.1)": "pub fn operator_actor\\(request: &proto::SwapFenceLineageRequest\\) -> Result<FenceActor, Status> \\{\\s*if !request\\.force \\{[^}]*\\}\\s*request\\.namespace\\.as_deref\\(\\)\\.and_then\\(\\|bytes\\| bytes\\.try_into\\(\\)\\.ok\\(\\)\\)\\.map\\(FenceActor::new\\)[\\s\\S]*?Ok\\(FenceNamespace::of_lineage\\(operator_actor\\(request\\)\\?, &lineage_name\\(&request\\.lineage\\)\\?\\)\\)"
+        "an operator override names one actor's one lineage (R84 Section 3.1)": "(?s)request\\.fence_actor\\.as_slice\\(\\)\\.try_into\\(\\)\\.ok\\(\\)\\.map\\(FenceActor::new\\).*?Ok\\(FenceNamespace::of_lineage\\(operator_actor\\(request\\)\\?, \\&lineage_name\\(\\&request\\.lineage\\)\\?\\)\\)"
       }
     },
     {
@@ -375,20 +367,28 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/peer.rs"
+        "rust/crates/cell/src/admin.rs",
+        "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/control/administration.rs"
       ],
-      "require": {
-        "the operator listener hands each call the control member its handshake proved": "let operator = crate::peer::operator::actor\\(&channel\\.control_operator\\(\\)\\?\\);\\s*let _ = incoming\\.try_send\\(AdmittedOperatorStream \\{ operator, stream: channel\\.into_stream\\(\\) \\}\\);"
+      "forbid": {
+        "the framed admin protocol carries no fence register rebuild": "RebuildFenceRegisters|FenceRegistersRebuilt"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/admin.rs",
-        "rust/crates/cell/src/control.rs",
-        "rust/crates/cell/src/control/framed.rs"
+        "rust/proto/data/fences_and_generations.proto"
       ],
-      "forbid": {
-        "the framed admin protocol carries no fence register rebuild": "RebuildFenceRegisters|FenceRegistersRebuilt"
+      "require": {
+        "the public lineage swap refuses force and explicit namespace (R84 Section 3.1)": "(?s)message SwapFenceLineageRequest \\{.*?reserved 4, 5;.*?reserved \"force\", \"namespace\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs"
+      ],
+      "require": {
+        "the operator listener hands each call the operator its handshake proved": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?actor: OperatorActor::from_handshake\\(\\&certified\\)"
       }
     }
   ]

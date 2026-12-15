@@ -1,132 +1,39 @@
-//! Tonic gRPC operator transport on admitted mTLS control connections.
-//!
-//! Serves `rtdb.admin.v1` grant root administration and terminal principal revocation.
-//! [`OperatorRootAdmin`] opens a channel under a certificate of the cell's control pool.
-//! The same channel serves `rtdb.cell.v1.Cell` cell account reads and edits.
-
-use std::{
-    io,
-    pin::Pin,
-    sync::Arc,
-    task::{Context, Poll},
-};
+//! Operator-only mutual TLS transport. The peer listener never receives these connections.
+use std::{io, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use futures::StreamExt;
-use rtdb_net::NetStream;
-use rtdb_trust::operator::FramedOperator;
-use crate::admin::grant_roots::{self, GrantRootAdmin};
-use crate::protocol::status::{RefusalEffect, internal_status};
-
-use rtdb_adapter_api::admin_paths;
+use rtdb_effects::WallClock;
+use rtdb_identity::{OperatorAdmission, OperatorIdentity};
+use rtdb_net::{BoundListener, NetStream, Network};
+use rtdb_trust::operator::OperatorActor;
+use rtdb_adapter_api::{operator::v1 as proto, OperatorClient};
 use rtdb_cell::control::ControlPlane;
-use rtdb_wire::admin::v1 as proto;
-use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::mpsc,
-};
-use tokio_stream::wrappers::ReceiverStream;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
-use tonic::{
-    Request, Response, Status,
-    body::Body,
-    server::NamedService,
-    transport::{Server, server::Connected},
-};
-use tonic_prost::ProstCodec;
+use tonic::{Response, Status, transport::{Server, server::Connected}};
 
+use super::{cell_operator::CellOperatorService, grant_roots::GrantRootAdmin, operator::OperatorService};
 
 #[derive(Clone)]
-struct RootAdminService {
-    roots: Arc<dyn GrantRootAdmin>,
-    control: Option<Arc<ControlPlane>>,
+pub(super) struct OperatorPeer {
+    pub actor: OperatorActor,
+    pub ip: Option<std::net::IpAddr>,
 }
 
-impl NamedService for RootAdminService {
-    const NAME: &'static str = admin_paths::SERVICE;
+pub(super) struct Connection<T>(pub NetStream, pub T);
+
+impl<T: Clone + Send + Sync + 'static> Connected for Connection<T> {
+    type ConnectInfo = T;
+    fn connect_info(&self) -> T { self.1.clone() }
 }
 
-crate::dispatch::http_service!(RootAdminService);
-
-impl RootAdminService {
-    async fn read(&self, request: Request<proto::ReadGrantRootsRequest>) -> Result<Response<proto::GrantRootSet>, Status> {
-        Ok(Response::new(grant_roots::read(self.roots.as_ref(), request.into_inner()).await?))
-    }
-
-    async fn edit<M: prost::Message>(&self, request: Request<M>, name: &str) -> Result<Response<proto::GrantRootsEdited>, Status> {
-        let body = request.into_inner().encode_to_vec();
-        let reply = grant_roots::dispatch(self.roots.as_ref(), name, body.into()).await?;
-        let edited = prost::Message::decode(reply.as_slice())
-            .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
-        Ok(Response::new(edited))
-    }
-
-    async fn revoke(&self, request: Request<proto::RevokePrincipalRequest>) -> Result<Response<proto::PrincipalRevoked>, Status> {
-        let control = self.control.as_ref().ok_or_else(|| rtdb_grpc::status::unavailable("Cell Control is unavailable"))?;
-        let request = request.into_inner();
-        let principal = request.principal.as_slice().try_into()
-            .map_err(|_| rtdb_adapter_api::status::invalid_request_status("A terminal revocation needs a 32-byte principal"))?;
-        let revocation_id = control.revoke_principal(principal).await
-            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::RevokePrincipal, error, true))?;
-        Ok(Response::new(proto::PrincipalRevoked {
-            principal: request.principal,
-            revocation_id: revocation_id.into_bytes().to_vec(),
-        }))
-    }
-
-    fn dispatch(&self, req: http::Request<Body>) -> crate::dispatch::HttpReply {
-        use crate::dispatch::{streaming_route, unary_route};
-
-        let service = self.clone();
-        match req.uri().path() {
-            admin_paths::READ_GRANT_ROOTS => unary_route!(
-                service, req, read, proto::ReadGrantRootsRequest, proto::GrantRootSet,
-                ProstCodec::default(), None, None
-            ),
-            admin_paths::REGISTER_GRANT_ROOT => streaming_route!(
-                unary, req, move |request: Request<proto::RegisterGrantRootRequest>| async move {
-                    service.edit(request, "rtdb.admin.v1.RegisterGrantRoot").await
-                }, ProstCodec::default(), None, None
-            ),
-            admin_paths::WIDEN_GRANT_ROOT => streaming_route!(
-                unary, req, move |request: Request<proto::WidenGrantRootRequest>| async move {
-                    service.edit(request, "rtdb.admin.v1.WidenGrantRoot").await
-                }, ProstCodec::default(), None, None
-            ),
-            admin_paths::REMOVE_GRANT_ROOT => streaming_route!(
-                unary, req, move |request: Request<proto::RemoveGrantRootRequest>| async move {
-                    service.edit(request, "rtdb.admin.v1.RemoveGrantRoot").await
-                }, ProstCodec::default(), None, None
-            ),
-            admin_paths::REVOKE_PRINCIPAL => unary_route!(
-                service, req, revoke, proto::RevokePrincipalRequest, proto::PrincipalRevoked,
-                ProstCodec::default(), Some(1024), None
-            ),
-            _ => Box::pin(async move {
-                let status = rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
-                    rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)),
-                    "Unknown grant-root admin RPC method",
-                ));
-                Ok(status.into_http())
-            }),
-        }
-    }
-}
-
-/// One admitted operator connection; tonic places its proved actor in every request's extensions.
-struct OperatorConnection(NetStream, FramedOperator);
-
-impl Connected for OperatorConnection {
-    type ConnectInfo = FramedOperator;
-    fn connect_info(&self) -> FramedOperator { self.1.clone() }
-}
-
-impl AsyncRead for OperatorConnection {
+impl<T: Unpin> AsyncRead for Connection<T> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.0).poll_read(cx, buf)
     }
 }
 
-impl AsyncWrite for OperatorConnection {
+impl<T: Unpin> AsyncWrite for Connection<T> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         Pin::new(&mut self.0).poll_write(cx, buf)
     }
@@ -140,19 +47,61 @@ impl AsyncWrite for OperatorConnection {
     }
 }
 
-/// The operator's administration of one cell's grant root set (Pass M §3.2 `TrustRootAdmin`, reached over `rtdb.admin.v1`):
-/// one HTTP/2 connection to the control process, over the TLS channel a [`rtdb_cell::peer::Dialer`] opens under its
-/// control-pool certificate (`Dialer::dial_operator_http2`). The control listener hands that connection to
-/// [`serve_operator`] only for a certificate of its own cell's control pool. Refusals come back as the control
-/// process's typed anomalies.
+pub struct OperatorDialer {
+    network: Arc<dyn Network>,
+    identity: OperatorIdentity,
+    wall: Arc<dyn WallClock>,
+    within: Duration,
+}
+
+impl OperatorDialer {
+    pub fn new(network: Arc<dyn Network>, identity: OperatorIdentity, within: Duration, wall: Arc<dyn WallClock>) -> Self {
+        Self { network, identity, within, wall }
+    }
+
+    async fn connect(&self, control: &str) -> rtdb_value::error::Result<NetStream> {
+        self.identity.connect(self.network.as_ref(), self.wall.clone(), control, self.within).await
+    }
+
+    async fn client(&self, addr: &str) -> rtdb_value::error::Result<OperatorClient<tonic::transport::Channel>> {
+        Ok(OperatorClient::new(connect_operator(self, addr).await?))
+    }
+
+    pub async fn request_admin(&self, addr: &str, request: rtdb_cell::admin::Request) -> rtdb_value::error::Result<rtdb_cell::admin::Reply> {
+        let json = serde_json::to_vec(&request).map_err(transport_error)?;
+        let reply = self.client(addr).await?.admin(proto::AdminRequest { json }).await.map_err(refusal)?;
+        serde_json::from_slice(&reply.into_inner().json).map_err(transport_error)
+    }
+
+    pub async fn move_database(
+        &self, addr: &str, pool: &str, node: &str, database: rtdb_value::coord::DatabaseId, to: Option<String>,
+    ) -> rtdb_value::error::Result<()> {
+        self.client(addr).await?.move_database(proto::MoveRequest {
+            target: Some(proto::NodeTarget { pool: pool.into(), node: node.into() }), database_id: database.0.to_vec(), to,
+        }).await.map_err(refusal)?;
+        Ok(())
+    }
+
+    pub async fn drain(&self, addr: &str, pool: &str, node: &str) -> rtdb_value::error::Result<()> {
+        self.client(addr).await?.drain(proto::DrainRequest {
+            target: Some(proto::NodeTarget { pool: pool.into(), node: node.into() }),
+        }).await.map_err(refusal)?;
+        Ok(())
+    }
+}
+
+fn transport_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string())
+}
+
 pub struct OperatorRootAdmin {
-    client: rtdb_adapter_api::RootAdminClient<tonic::transport::Channel>,
+    client: rtdb_adapter_api::OperatorClient<tonic::transport::Channel>,
 }
 
 impl OperatorRootAdmin {
-    pub async fn connect(dialer: &rtdb_cell::peer::Dialer, control: &str) -> rtdb_value::error::Result<Self> {
+    pub async fn connect(dialer: &OperatorDialer, control: &str) -> rtdb_value::error::Result<Self> {
         let channel = connect_operator(dialer, control).await?;
-        Ok(Self { client: rtdb_adapter_api::RootAdminClient::new(channel) })
+        Ok(Self { client: rtdb_adapter_api::OperatorClient::new(channel) })
     }
 
     /// The cell's published root set: its version is the one the next edit names plus one.
@@ -184,11 +133,15 @@ impl OperatorRootAdmin {
     }
 }
 
-/// Opens a channel for the operator RPCs, including the cell account reads and edits on `CellClient`.
+/// Opens a channel for the operator RPCs, including the cell account reads and edits on `OperatorClient`.
 pub async fn connect_operator(
-    dialer: &rtdb_cell::peer::Dialer, control: &str,
+    dialer: &OperatorDialer, control: &str,
 ) -> rtdb_value::error::Result<tonic::transport::Channel> {
-    let stream = std::sync::Mutex::new(Some(dialer.dial_operator_http2(control).await?));
+    channel(dialer.connect(control).await?).await
+}
+
+pub(super) async fn channel(stream: NetStream) -> rtdb_value::error::Result<tonic::transport::Channel> {
+    let stream = std::sync::Mutex::new(Some(stream));
     let connector = tower::service_fn(move |_: http::Uri| {
         let stream = stream.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
         async move {
@@ -210,153 +163,46 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
 
 use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 
-/// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
-    backend: Arc<dyn GrantRootAdmin>,
-    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_domain::cell_account::AccountId>)>,
+    roots: Arc<dyn GrantRootAdmin>,
+    plane: Arc<ControlPlane>,
+    home: Option<rtdb_domain::cell_account::AccountId>,
     recovery: OperatorRecovery,
-    incoming: mpsc::Receiver<rtdb_cell::peer::AdmittedOperatorStream>,
+    listener: Box<dyn BoundListener>,
+    admission: OperatorAdmission,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
-    let incoming = ReceiverStream::new(incoming)
-        .map(|admitted| Ok::<_, io::Error>(OperatorConnection(admitted.stream, admitted.operator)));
-    let fence_control = cell.as_ref().map(|(plane, _)| Arc::clone(plane));
+    let incoming = connections(listener, admission);
     Server::builder()
         .http2_max_header_list_size(8192)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
-        .add_service(RootAdminService { roots: backend, control: fence_control.clone() })
-        .add_service(super::cell_operator::CellOperatorService { accounts: cell, recovery })
-        .add_service(super::operator_fences::OperatorFences(fence_control))
+        .add_service(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } })
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
-        .await
-        .map_err(|error| {
-            rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string())
-        })
+        .await.map_err(transport_error)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_trust::{
-        capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling, RootSet, RootTransition},
-        rights::{Right, RightSet},
-    };
-    use tonic::client::Grpc as ClientGrpc;
-
-    #[derive(Default)]
-    struct Grants(std::sync::Mutex<RootSet>);
-
-    #[tonic::async_trait]
-    impl GrantRootAdmin for Grants {
-        async fn current(&self) -> rtdb_value::error::Result<RootSet> {
-            Ok(self.0.lock().unwrap().clone())
+fn connections(
+    listener: Box<dyn BoundListener>, admission: OperatorAdmission,
+) -> futures::stream::BoxStream<'static, io::Result<Connection<OperatorPeer>>> {
+    struct Listener(Box<dyn BoundListener>);
+    let admission = Arc::new(admission);
+    futures::stream::try_unfold(Listener(listener), |mut listener| async move {
+        listener.0.accept().await.map(|stream| Some((stream, listener)))
+    }).map(move |next| {
+        let admission = admission.clone();
+        async move {
+            let stream = next.map_err(io::Error::other)?;
+            let ip = stream.peer_addr().as_tcp().map(|addr| addr.ip());
+            match admission.accept(stream, Duration::from_secs(10)).await {
+                Ok((stream, certified)) => Ok(Some(Connection(stream, OperatorPeer {
+                    actor: OperatorActor::from_handshake(&certified), ip,
+                }))),
+                Err(error) => {
+                    tracing::debug!(%error, "Operator handshake refused");
+                    Ok(None)
+                }
+            }
         }
-
-        async fn edit(&self, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()> {
-            let mut roots = self.0.lock().unwrap();
-            assert_eq!(roots.version() + 1, version);
-            *roots = roots.apply(transition)?;
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn root_admin_grpc_translates_registration_widening_and_removal() {
-        let backend = Arc::new(Grants::default());
-        use rtdb_net::Network;
-        let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-        let mut listener = network.bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
-        let address = listener.local_addr();
-        let (admitted, incoming) = mpsc::channel::<rtdb_cell::peer::AdmittedOperatorStream>(1);
-        let cancellation = CancellationToken::new();
-        let server = tokio::spawn(serve_operator(backend.clone(), None, OperatorRecovery::Disabled, incoming, cancellation.clone()));
-        let acceptor = admitted.clone();
-        let connection = tokio::spawn(async move {
-            let stream = listener.accept().await.unwrap();
-            let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
-            assert!(acceptor.send(rtdb_cell::peer::AdmittedOperatorStream::fixture(cell, stream)).await.is_ok());
-        });
-        let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
-            .unwrap()
-            .connect()
-            .await
-            .unwrap();
-        let mut client = ClientGrpc::new(channel);
-        let signed = PoolSigner::new(1, &[3; 32]).slot().rule();
-        let root_id = "custodian".to_owned();
-        let narrow = RootCeiling {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            coverage: Coverage::Database { id: [1; 16], birth_key: vec![1], labels: LabelCoverage::All },
-            rights: RightSet::only(Right::Read),
-        };
-        let wide = RootCeiling {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            coverage: Coverage::Cell,
-            rights: RightSet::only(Right::Read).with(Right::Write),
-        };
-
-        client.ready().await.unwrap();
-        let reg: Response<proto::GrantRootsEdited> = client
-            .unary(
-                Request::new(proto::RegisterGrantRootRequest {
-                    root_id: root_id.clone(),
-                    version: 1,
-                    rule: serde_json::to_vec(&signed).unwrap(),
-                    maximum_scope: serde_json::to_vec(&narrow).unwrap(),
-                }),
-                http::uri::PathAndQuery::from_static(admin_paths::REGISTER_GRANT_ROOT),
-                ProstCodec::default(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(reg.into_inner(), proto::GrantRootsEdited { version: 1 });
-
-        client.ready().await.unwrap();
-        let read: Response<proto::GrantRootSet> = client
-            .unary(
-                Request::new(proto::ReadGrantRootsRequest {}),
-                http::uri::PathAndQuery::from_static(admin_paths::READ_GRANT_ROOTS),
-                ProstCodec::default(),
-            )
-            .await
-            .unwrap();
-        let read = read.into_inner();
-        assert_eq!(read.version, 1);
-        assert_eq!(read.roots.iter().map(|root| root.root_id.as_str()).collect::<Vec<_>>(), [root_id.as_str()]);
-        assert_eq!(serde_json::from_slice::<RootCeiling>(&read.roots[0].maximum_scope).unwrap(), narrow);
-
-        client.ready().await.unwrap();
-        let widen: Response<proto::GrantRootsEdited> = client
-            .unary(
-                Request::new(proto::WidenGrantRootRequest {
-                    root_id: root_id.clone(),
-                    version: 2,
-                    maximum_scope: serde_json::to_vec(&wide).unwrap(),
-                }),
-                http::uri::PathAndQuery::from_static(admin_paths::WIDEN_GRANT_ROOT),
-                ProstCodec::default(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(widen.into_inner(), proto::GrantRootsEdited { version: 2 });
-
-        client.ready().await.unwrap();
-        let remove: Response<proto::GrantRootsEdited> = client
-            .unary(
-                Request::new(proto::RemoveGrantRootRequest { root_id, version: 3 }),
-                http::uri::PathAndQuery::from_static(admin_paths::REMOVE_GRANT_ROOT),
-                ProstCodec::default(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(remove.into_inner(), proto::GrantRootsEdited { version: 3 });
-
-        assert!(backend.0.lock().unwrap().roots().is_empty());
-        drop(client);
-        cancellation.cancel();
-        drop(admitted);
-        connection.await.unwrap();
-        server.await.unwrap().unwrap();
-    }
+    }).buffer_unordered(32).filter_map(|result: io::Result<_>| async move { result.transpose() }).boxed()
 }

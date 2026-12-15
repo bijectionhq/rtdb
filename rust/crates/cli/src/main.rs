@@ -1,12 +1,12 @@
 #![recursion_limit = "256"]
 
 //! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, read follower,
-//! ingress (the edge) or control process its configuration document names, plus the operator's requests: `admin` to the control
-//! process, and `move` and `drain` to one node, each sent over the peer protocol, and `grant-root` to the control
-//! process over `rtdb.admin.v1`, all under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
+//! ingress (the edge) or control process its configuration document names.
+//! Operator commands use Control’s dedicated `rtdb.operator.v1` listener.
+//! The operator certificate binds the caller to a name within that cell.
 //!
-//! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
-//! edge splices bytes and holds no key. No process keeps durable state (R2).
+//! The edge splices pgwire and terminates HTTP/2 with its ingress certificate.
+//! No process keeps durable state (R2).
 
 mod errors;
 mod arguments;
@@ -18,7 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use arguments::{Arguments, help, io, usage};
-use rtdb_cell::peer::{Dialer, Request, parse_db_id};
+use rtdb_cell::peer::parse_db_id;
+use rtdb_adapter_server::admin::root_admin::OperatorDialer;
 use rtdb_deploy::config::{Config, LocalProcess, Process};
 use rtdb_deploy::deployment::Deployment;
 use rtdb_deploy::providers;
@@ -26,7 +27,7 @@ use rtdb_host::driver::Addresses;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-const LOCAL_PROCESS_PROTOCOL: u32 = 2;
+const LOCAL_PROCESS_PROTOCOL: u32 = 3;
 
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
@@ -92,11 +93,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
             operator_dialer(&arguments, &effects).await?
-                .request_node_control(arguments.required("node")?, Request::Move { db_id, to }).await
+                .move_database(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?, db_id, to).await
         }
         "drain" => {
             operator_dialer(&arguments, &effects).await?
-                .request_node_control(arguments.required("node")?, Request::Drain).await
+                .drain(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?).await
         }
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
@@ -124,7 +125,8 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         Process::Control(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
             "probe": addresses.probe.as_ref().map(ToString::to_string),
-            "control": addresses.peer.as_ref().map(ToString::to_string),
+            "operator": addresses.operator.as_ref().map(ToString::to_string),
+            "peer": addresses.peer.as_ref().map(ToString::to_string),
         }),
         Process::Follower(_) => |addresses| serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
@@ -193,10 +195,13 @@ async fn run_local(
             {
                 control.wait_for_pool_capacity(pool, wall.as_ref()).await;
             }
-            let endpoint = control_addrs.peer.as_ref().ok_or_else(|| {
+            let peer = control_addrs.peer.as_ref().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local control host reported no peer endpoint")
             })?;
-            publish_ready(path, &node_ready_payload(&node_addrs, Some(endpoint)))?;
+            let endpoint = control_addrs.operator.as_ref().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local control host reported no operator endpoint")
+            })?;
+            publish_ready(path, &node_ready_payload(&node_addrs, Some((peer, endpoint))))?;
         }
         std::future::pending::<Result<()>>().await
     };
@@ -227,7 +232,7 @@ fn install_process_logging(config: &Config) -> Result<()> {
     install_logging(LogConfig::from_environment(process_environment())?, output)
 }
 
-fn node_ready_payload(addresses: &Addresses, control: Option<&rtdb_net::NetAddress>) -> serde_json::Value {
+fn node_ready_payload(addresses: &Addresses, control: Option<(&rtdb_net::NetAddress, &rtdb_net::NetAddress)>) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "format": LOCAL_PROCESS_PROTOCOL,
         "probe": addresses.probe.as_ref().map(ToString::to_string),
@@ -237,8 +242,9 @@ fn node_ready_payload(addresses: &Addresses, control: Option<&rtdb_net::NetAddre
         "localPgwire": addresses.local_pgwire.as_ref().map(ToString::to_string),
         "localGrpc": addresses.local_grpc.as_ref().map(ToString::to_string),
     });
-    if let Some(control) = control {
-        payload["control"] = serde_json::Value::String(control.to_string());
+    if let Some((peer, operator)) = control {
+        payload["controlPeer"] = serde_json::Value::String(peer.to_string());
+        payload["operator"] = serde_json::Value::String(operator.to_string());
     }
     payload
 }
@@ -247,12 +253,12 @@ fn now(effects: &rtdb_effects::Effects) -> SystemTime {
     effects.wall().now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-/// Builds an authenticated peer dialer for one operator command (`admin`, `move`, or `drain`).
-async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
+/// Builds a mutual TLS dialer for one operator command (`admin`, `move`, or `drain`).
+async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<OperatorDialer> {
     let (trust, source) = arguments.operator()?;
     let environment = rtdb_deploy::secret::Environment::from_process();
-    let (identity, _certification) = providers::open_identity(&trust, &source, &environment, effects).await?;
-    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))
+    let identity = providers::open_operator(&trust, &source, &environment, effects).await?;
+    Ok(OperatorDialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall())))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
@@ -361,9 +367,9 @@ mod tests {
             local_grpc: Some(endpoint("[::1]:50051")),
             ..Addresses::default()
         };
-        let receipt = node_ready_payload(&addresses, Some(&control));
+        let receipt = node_ready_payload(&addresses, Some((&control, &endpoint("[::1]:3006"))));
         assert_eq!(receipt, serde_json::json!({
-            "format": 2, "probe": "[::1]:8081", "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
+            "format": 3, "probe": "[::1]:8081", "controlPeer": "[::1]:3005", "operator": "[::1]:3006", "node": "node-id", "peer": "[::1]:3001",
             "client": "[::1]:6432", "localPgwire": null, "localGrpc": "[::1]:50051",
         }));
 
@@ -371,7 +377,8 @@ mod tests {
         addresses.local_grpc = None;
         addresses.probe = None;
         let receipt = node_ready_payload(&addresses, None);
-        assert!(receipt.get("control").is_none());
+        assert!(receipt.get("controlPeer").is_none());
+        assert!(receipt.get("operator").is_none());
         assert_eq!(receipt["localPgwire"], "[::1]:5432");
         assert!(receipt["localGrpc"].is_null());
         assert_eq!(receipt.get("probe"), Some(&serde_json::Value::Null));

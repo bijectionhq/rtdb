@@ -16,9 +16,6 @@ impl DataService {
         &self, request: Request<proto::SwapFenceLineageRequest>,
     ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
         let UnaryRequest { admitted, metadata, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
-        if body.force || body.namespace.is_some() {
-            return Err(forbidden_status("A forced lineage swap requires the cell operator listener"));
-        }
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
         let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let proposal = crate::protocol::fences::proposal(&body)?;

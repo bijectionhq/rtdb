@@ -6,11 +6,11 @@
 
 use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::SystemTime};
 
-use rtdb_crypto::KeyDigest;
 use rtdb_effects::{Tick, WallClock};
 use rtdb_net::{NetAddress, NetStream};
 use rtdb_value::{error::{Anomaly, Result}};
-use rtdb_domain::{names::{CellName, NodeId}};
+#[cfg(test)]
+use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{Certified, NodeIdentity, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};
@@ -82,15 +82,6 @@ impl CellChannel {
         self.stream.check_peer_lifetime()
     }
 
-    /// The certified control-pool member of this exact cell that authenticated this handshake.
-    pub fn control_operator(&self) -> Result<ControlOperator> {
-        let peer = &self.peer;
-        if peer.scope.cell != self.own.cell || !peer.scope.is_control() || peer.role != PoolRole::Member {
-            return Err(invalid("The operator is not a certified control member of this cell"));
-        }
-        Ok(ControlOperator { cell: peer.scope.cell.clone(), node: peer.node, key: peer.key, not_after: peer.not_after })
-    }
-
     /// Only a serving member may answer a routed RPC for this pool.
     pub fn relay_member(&self, pool: &str) -> Result<RelaySession> {
         if self.peer.role != PoolRole::Member {
@@ -142,34 +133,6 @@ impl RelayPeer {
     }
 }
 
-/// A control-pool member's identity as one admitted Cell channel proved it.
-/// Only [`CellChannel::control_operator`] constructs it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ControlOperator {
-    cell: CellName,
-    node: NodeId,
-    key: KeyDigest,
-    not_after: SystemTime,
-}
-
-impl ControlOperator {
-    pub fn cell(&self) -> &CellName {
-        &self.cell
-    }
-
-    pub fn node(&self) -> NodeId {
-        self.node
-    }
-
-    pub fn key(&self) -> KeyDigest {
-        self.key
-    }
-
-    pub fn not_after(&self) -> SystemTime {
-        self.not_after
-    }
-}
-
 impl AsyncRead for CellChannel {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         Pin::new(&mut self.stream).poll_read(cx, buf)
@@ -200,11 +163,11 @@ mod tests {
 
     use super::*;
     use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
-    use rtdb_net::{Acceptance, BoundListener, MemoryNetwork, Network, dial_name};
+    use rtdb_net::{Acceptance, MemoryNetwork, Network, dial_name};
     use rustls::pki_types::ServerName;
 
     #[tokio::test]
-    async fn only_a_control_member_of_the_admitting_cell_yields_an_operator() {
+    async fn only_a_pool_member_yields_a_relay() {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let now = wall.now().to_system_time().unwrap();
@@ -219,7 +182,7 @@ mod tests {
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let admission = CellAdmission::new(serving.clone(), Arc::clone(&wall));
         let server = serving.server_config(crate::PeerPolicy::Cell(data.cell.clone())).unwrap();
-        for (caller, operator) in [
+        for (caller, is_control) in [
             (NodeSubject::member(id(2), PoolAddress::control("cell").unwrap()), true),
             (NodeSubject::member(id(3), data.clone()), false),
         ] {
@@ -236,14 +199,9 @@ mod tests {
             let accepted = listener.accept().await.unwrap().secure_server(&Acceptance::Tls(Arc::clone(&server)), Duration::from_secs(5)).await.unwrap();
             let channel = admission.admit(accepted, Usage::Client).unwrap();
             assert_eq!(channel.peer().node, caller.certified().node);
-            let proved = channel.control_operator();
-            assert_eq!(proved.is_ok(), operator);
-            if let Ok(proved) = proved {
-                assert_eq!((proved.node(), proved.key()), (id(2), caller.key_digest()));
-            }
             assert!(channel.relay_member("pool").is_err());
             let outgoing = CellAdmission::new(caller, Arc::clone(&wall)).admit(dialing.await.unwrap().unwrap(), Usage::Server).unwrap();
-            assert_eq!(outgoing.relay_member("pool").is_ok(), !operator);
+            assert_eq!(outgoing.relay_member("pool").is_ok(), !is_control);
             assert!(outgoing.read_relay("other").is_err());
         }
     }

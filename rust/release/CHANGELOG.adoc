@@ -2,6 +2,21 @@
 
 == Unreleased
 
+=== Operator connections
+
+Replace `process.control.listen` with `peer` and `operator` addresses.
+The format 3 local ready receipt reports the operator address separately.
+On AWS, replace `control_principals` with `operator_principals` and allow operator clients to reach TCP 3006 on Control.
+Issue a named operator certificate for each operator.
+Process certificates no longer authorize operator commands.
+
+Use `rtdb.operator.v1.Operator` on Control for administration, including grant-root edits, recovery and pool retirement.
+Point the CLI's `--control` at that listener.
+For node maintenance, pass the pool and node UUID.
+Replace `POST /system/finish-block` with `Operator.FinishBlock` and supply the configured account in authorization metadata.
+The process probe listener serves only the three health checks.
+Tenant lifecycle calls keep their existing client endpoints and per-call authorization.
+
 === Retired bound clearance capabilities
 
 The release no longer advertises `typed.bound-group-clearance` or `typed.bound-non-key-clearance`.

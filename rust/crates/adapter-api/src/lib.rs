@@ -95,10 +95,22 @@ pub mod cell {
     }
 }
 
+pub mod maintenance {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.maintenance.v1.rs"));
+    }
+}
+
+pub mod operator {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.operator.v1.rs"));
+    }
+}
+
 pub mod client;
 pub mod evidence;
 pub mod pool_relay;
 pub mod status;
 pub mod typed;
 
-pub use client::{AdminClient, CellClient, DataClient, RootAdminClient, admin_paths, cell_paths, data_paths};
+pub use client::{AdminClient, CellClient, DataClient, OperatorClient, operator_paths, admin_paths, cell_paths, data_paths};

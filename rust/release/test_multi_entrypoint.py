@@ -78,8 +78,8 @@ class MultiEntrypointTests(unittest.TestCase):
         self.assertIn("Missing private key", raised.exception.stderr)
 
     def test_other_commands_pass_through(self):
-        arguments, files = self.launch("drain", "--node", "10.0.0.8:3001")
-        self.assertEqual(arguments, ["drain", "--node", "10.0.0.8:3001"])
+        arguments, files = self.launch("drain", "--control", "[::1]:3006", "--pool", "orders", "--node", "00000000-0000-4000-8000-000000000001")
+        self.assertEqual(arguments, ["drain", "--control", "[::1]:3006", "--pool", "orders", "--node", "00000000-0000-4000-8000-000000000001"])
         self.assertEqual(files, {})
 
 

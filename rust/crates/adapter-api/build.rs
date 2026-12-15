@@ -1,7 +1,7 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::Path::new("../../proto");
     let include = [root.to_path_buf(), protoc_bin_vendored::include_path()?];
-    let protos = [root.join("rtdb.data.v1.proto"), root.join("rtdb.cell.v1.proto")];
+    let protos = [root.join("rtdb.data.v1.proto"), root.join("rtdb.cell.v1.proto"), root.join("rtdb.operator.v1.proto"), root.join("rtdb.maintenance.v1.proto")];
     let domains = [root.join("data"), root.join("cell")];
     for path in protos.iter().chain(&domains) {
         println!("cargo:rerun-if-changed={}", path.display());
@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../../proto/rtdb.admission.v1.proto");
     config.extern_path(".rtdb.admission.v1", "::rtdb_wire::admission::v1");
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    config.bytes(["."]);
+    config.bytes([".rtdb.data", ".rtdb.cell"]);
     config.enable_type_names();
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
