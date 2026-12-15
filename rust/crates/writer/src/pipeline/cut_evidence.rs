@@ -321,14 +321,27 @@ impl WriteView<'_> {
             return Err(invalid_evidence());
         }
         let mut next = segment.genesis.base;
+        let (mut first, fence) = match log.segments.read(segment, next, ARCHIVE_PAGE).await {
+            Ok(page) => (Some(page), None),
+            Err(Refusal::Fenced) => (None, Some(log.closed_segment_fence(segment, through).await.map_err(log_error)?)),
+            Err(error) => return Err(log_error(error)),
+        };
+        let prefix = fence.as_ref().map(|fence| fence.open()).transpose().map_err(log_error)?;
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
-            let page = log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
+            let page = match (first.take(), &prefix) {
+                (Some(page), _) => page,
+                (None, Some(prefix)) => prefix.read(next, ARCHIVE_PAGE).await.map_err(log_error)?,
+                (None, None) => log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?,
+            };
             if page.records.is_empty() { return Err(invalid_evidence()); }
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
-                    batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
+                    batch = Some(match &prefix {
+                        Some(prefix) => prefix.plain_batch(at).await,
+                        None => log.segments.plain_batch(segment, at).await,
+                    }.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
                 self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;

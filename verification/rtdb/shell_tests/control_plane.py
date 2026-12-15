@@ -3657,8 +3657,10 @@ class ControlPlaneShellTests(ShellCase):
              "Some(AwakeAct::Recover(certified)) => match self.acts.wake(certified.database, WakeBasis::Reevaluate, SeatKind::Serving).await {"),
             (verified, "let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;",
              "let (end, chain) = (segment.genesis.predecessor_end(), [0; 32]);"),
-            (verified, "QuorumFenceOutcome::Unknown { .. } => Ok(QuorumFenced::Unknown),",
-             "QuorumFenceOutcome::Unknown { .. } => Ok(QuorumFenced::Certified { segment: segment.id, end: segment.genesis.predecessor_end(), chain: [0; 32] }),"),
+            (verified, "QuorumFenceOutcome::Unknown { .. } => Ok(None),",
+             "QuorumFenceOutcome::Unknown { .. } => Err(Refusal::Corrupted),"),
+            (verified, "None => QuorumFenced::Unknown,",
+             "None => QuorumFenced::Certified { segment: segment.id, end: segment.genesis.predecessor_end(), chain: [0; 32] },"),
             (verified, "if !segment.db().same_database(&self.db) || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {",
              "if !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {"),
         ):

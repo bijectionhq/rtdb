@@ -191,22 +191,68 @@ pub struct DatabaseLog {
     restore: Option<RestoreTurn>,
 }
 
+/// A quorum fence for one exact extent of a closed segment.
+pub struct ClosedSegmentFence<'a> {
+    log: Arc<logkeeper::Log>,
+    segment: &'a SegmentRef,
+    end: Lsn,
+    chain: Digest32,
+    certificate: FenceCertificate,
+}
+
+impl ClosedSegmentFence<'_> {
+    pub fn open(&self) -> ReadResult<ClosedSegmentReader<'_>> {
+        self.log.fenced_prefix(self.segment, self.end, self.chain, &self.certificate)
+            .map(ClosedSegmentReader)
+    }
+}
+
+/// A reader pinned to the original fenced records after a head moved past the segment.
+pub struct ClosedSegmentReader<'a>(logkeeper::FencedPrefix<'a>);
+
+impl ClosedSegmentReader<'_> {
+    pub async fn read(&self, from: Lsn, max: usize) -> ReadResult<logkeeper_contract::Page> {
+        crate::scoped_head::resume_certification(|| self.0.read(from, max)).await
+    }
+
+    pub async fn plain_batch(&self, at: Lsn) -> ReadResult<logkeeper_contract::PlainBatch> {
+        crate::scoped_head::resume_certification(|| self.0.plain_batch(at)).await
+    }
+}
+
 impl DatabaseLog {
+    /// Recover the read premise for a segment that is no longer reachable through the selected head.
+    pub async fn closed_segment_fence<'a>(&self, segment: &'a SegmentRef, through: Lsn) -> ReadResult<ClosedSegmentFence<'a>> {
+        let log = self.scoped_heads.as_ref().ok_or(Refusal::Fenced)?.bound_log()?;
+        let Some((certificate, end, chain)) = self.checked_quorum_fence(segment).await? else {
+            return Err(Refusal::Fenced);
+        };
+        if end != through { return Err(Refusal::Corrupted); }
+        Ok(ClosedSegmentFence { log, segment, end, chain, certificate })
+    }
+
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
     /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
     /// `segment` under this log's verifier and the segment's own writer binding; Logkeeper's `Unknown` stays
     /// [`QuorumFenced::Unknown`]. Verified fenced positions that contradict each other are Logkeeper's `Corrupted`,
     /// and a certificate that does not verify here is refused as its check refuses it.
     pub async fn quorum_fence(&self, segment: &SegmentRef) -> ReadResult<QuorumFenced> {
+        Ok(match self.checked_quorum_fence(segment).await? {
+            Some((_, end, chain)) => QuorumFenced::Certified { segment: segment.id, end, chain },
+            None => QuorumFenced::Unknown,
+        })
+    }
+
+    async fn checked_quorum_fence(&self, segment: &SegmentRef) -> ReadResult<Option<(FenceCertificate, Lsn, Digest32)>> {
         if !segment.db().same_database(&self.db) || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {
             return Err(Refusal::Corrupted);
         }
         match self.segments.quorum_fence(segment).await? {
             QuorumFenceOutcome::Certified(fence) => {
                 let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;
-                Ok(QuorumFenced::Certified { segment: segment.id, end, chain })
+                Ok(Some((fence.certificate, end, chain)))
             }
-            QuorumFenceOutcome::Unknown { .. } => Ok(QuorumFenced::Unknown),
+            QuorumFenceOutcome::Unknown { .. } => Ok(None),
         }
     }
 

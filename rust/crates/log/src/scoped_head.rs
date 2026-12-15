@@ -488,8 +488,11 @@ impl ScopedHeadRegisters {
     }
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
-        let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or(Refusal::Unreachable)?;
-        log.with_register_input(db.clone(), input)
+        self.bound_log()?.with_register_input(db.clone(), input)
+    }
+
+    pub(crate) fn bound_log(&self) -> ReadResult<Arc<Log>> {
+        self.source.get().and_then(|bound| bound.client.upgrade()).ok_or(Refusal::Unreachable)
     }
 
     pub(crate) async fn move_seal_control(
@@ -1319,7 +1322,7 @@ const MAX_CERTIFICATION_ATTEMPTS: u64 = logkeeper_contract::MAX_SEGMENT_RECORDS
 /// A Busy certificate step retains its progress in the borrowed prefix, so it is retried at once, never paused: a walk
 /// that stops advancing answers another refusal. The retry is bounded by the longest walk any segment admits, and
 /// dropping the future cancels it between attempts.
-async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, Refusal>
+pub(crate) async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, Refusal>
 where
     F: std::future::Future<Output = Result<T, Refusal>> + Send,
 {
