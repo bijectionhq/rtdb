@@ -153,7 +153,8 @@ A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
-`FenceRegionLoss` compares the admitted loss and the enrolled Cell-wide writer generation through the independent writer journal.
+`FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), then compares the admitted loss and the enrolled Cell-wide writer generation.
+A retry with another reader expiry, or after the grant expired, is fenced before the writer retires.
 The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.

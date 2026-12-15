@@ -11,7 +11,7 @@ use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
     RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore,
     cell::{
-        BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+        AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
         DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
         verify_cell_cut, verify_fenced_database_cut,
     },
@@ -56,7 +56,8 @@ pub trait RegionalRecovery: CellCoverageRead {
     async fn read_surviving_certificate(
         &self, request: SurvivingCertificateRequest,
     ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal>;
-    async fn fence(&self, loss: RegionLoss, certificate: CellCertificate) -> Result<WriterFence>;
+    /// Admit Control's loss decision with its expiring partner reader grant, then fence the lost writer.
+    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence>;
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth>;
 }
 
@@ -332,14 +333,20 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
         Ok(SurvivingCertificate { certificate, view, database: checked })
     }
 
-    async fn fence(&self, loss: RegionLoss, certificate: CellCertificate) -> Result<WriterFence> {
-        self.destination(&loss)?;
+    async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence> {
+        let loss = &admitted.loss;
+        self.destination(loss)?;
         let view = self.view.read_index(&certificate.manifest).await?;
         let cut = verify_cell_cut(&certificate, &loss.source_cell, &view)?;
         loss.check(&cut)?;
-        let receipt = self.writer.fence(&loss).await?;
+        if admitted.reader_expires_at <= view.now {
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::KeyExpired).code(), "The admitted loss's reader grant has already expired",
+            ));
+        }
+        let receipt = self.writer.fence(&admitted).await?;
         let verify = async {
-            if receipt.loss != loss {
+            if receipt.loss != *loss || receipt.reader_expires_at != admitted.reader_expires_at {
                 return Err(out_of_scope("The writer receipt belongs to a different declared loss"));
             }
             let view = self.view.read_index(cut.manifest()).await?;

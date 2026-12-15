@@ -8,9 +8,9 @@ use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
 use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
-use rtdb_keys::family_head::recovery::CertificateReadRefusal;
+use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
-use rtdb_value::error::{Anomaly, OutcomeEffect};
+use rtdb_value::{error::{Anomaly, OutcomeEffect}, timestamp::Timestamp};
 use tonic::{
     Request, Response, Status,
     body::Body,
@@ -139,8 +139,12 @@ impl CellOperatorService {
     async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<proto::RegionLossWriterFence, Status> {
         let port = self.recovery.service().map_err(not_applied)?;
         let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
+        if body.reader_expires_at_micros <= 0 {
+            return Err(invalid_request_status("A region loss fence names its partner reader expiry"));
+        }
+        let admitted = AdmittedLoss { loss, reader_expires_at: Timestamp(body.reader_expires_at_micros) };
         let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
-        let fence = port.fence(loss, certificate).await.map_err(edit_refusal)?;
+        let fence = port.fence(admitted, certificate).await.map_err(edit_refusal)?;
         Ok(recovery_certificate::encode_fence(&fence))
     }
 

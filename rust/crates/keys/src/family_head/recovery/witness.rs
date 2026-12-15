@@ -562,25 +562,6 @@ impl RecoveryWitness {
         }).await
     }
 
-    /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
-    pub async fn admit_loss(&self, loss: &RegionLoss, reader_expires_at: Timestamp) -> Result<()> {
-        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
-        self.change_cell(&loss.source_cell, |record, now| {
-            match &record.writer {
-                WriterRecord::Serving { generation, admitted: None }
-                    if *generation == loss.expected_writer_generation && now < reader_expires_at => {}
-                _ => return Err(writer_fenced()),
-            }
-            record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
-            record.link(&CellChange::AdmitLoss(&admitted), now)?;
-            Ok(())
-        }, |record| match &record.writer {
-            WriterRecord::Serving { admitted: Some(current), .. } if *current == admitted => Some(()),
-            WriterRecord::Retired(fence) if fence.loss == *loss => Some(()),
-            _ => None,
-        }).await
-    }
-
     /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
         if barrier.cell.is_empty() || !barrier.databases.windows(2).all(|pair| pair[0].database < pair[1].database) {
@@ -711,6 +692,27 @@ impl FamilyWitness for RecoveryWitness {
 impl WriterJournal for RecoveryWitness {
     async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration> {
         Ok(self.enrolled_cell(source_cell).await?.0.generation())
+    }
+
+    /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
+    async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
+        let AdmittedLoss { loss, reader_expires_at } = admitted;
+        let reader_expires_at = *reader_expires_at;
+        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
+        self.change_cell(&loss.source_cell, |record, now| {
+            match &record.writer {
+                WriterRecord::Serving { generation, admitted: None }
+                    if *generation == loss.expected_writer_generation && now < reader_expires_at => {}
+                _ => return Err(writer_fenced()),
+            }
+            record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
+            record.link(&CellChange::AdmitLoss(&admitted), now)?;
+            Ok(())
+        }, |record| match &record.writer {
+            WriterRecord::Serving { admitted: Some(current), .. } if *current == admitted => Some(()),
+            WriterRecord::Retired(fence) if fence.loss == *loss => Some(()),
+            _ => None,
+        }).await
     }
 
     /// The lost writer's single retirement: the serving generation is exactly the loss's expected generation,

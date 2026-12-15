@@ -19,6 +19,10 @@ const RECOVERY: &str = "eu-west-2";
 const THIRD: &str = "eu-central-1";
 const CELL: &str = "source";
 
+fn admitted(loss: RegionLoss) -> AdmittedLoss {
+    AdmittedLoss { loss, reader_expires_at: Timestamp(500) }
+}
+
 struct Clock(Arc<AtomicI64>);
 
 impl Clock {
@@ -117,9 +121,9 @@ async fn a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
     let recovery = witness(&table, RECOVERY, &clock);
-    let declared = loss("replacement");
-    serving.admit_loss(&declared, Timestamp(500)).await.unwrap();
-    assert!(recovery.admit_loss(&loss("elsewhere"), Timestamp(500)).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    let declared = admitted(loss("replacement"));
+    serving.admit_loss(&declared).await.unwrap();
+    assert!(recovery.admit_loss(&admitted(loss("elsewhere"))).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
 
     let active = Arc::new(activation_for_test());
     let from_serving = JournalWriterAuthority::new(Arc::clone(&active), serving.clone());
@@ -132,7 +136,7 @@ async fn a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict
 
     assert_eq!(from_serving.fence(&declared).await.unwrap(), fence);
     assert_eq!(from_recovery.fence(&declared).await.unwrap(), fence);
-    assert!(from_recovery.fence(&loss("elsewhere")).await.is_err());
+    assert!(from_recovery.fence(&admitted(loss("elsewhere"))).await.is_err());
     let skipped = WriterFence { generation: NonZeroU64::new(6).unwrap(), ..fence.clone() };
     assert!(recovery.compare_and_retire(&skipped).await.is_err());
     for replica in [&serving, &recovery] {
@@ -199,8 +203,8 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    let declared = loss("replacement");
-    serving.admit_loss(&declared, Timestamp(500)).await.unwrap();
+    let declared = admitted(loss("replacement"));
+    serving.admit_loss(&declared).await.unwrap();
     let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
     let first = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, first).await.unwrap();
@@ -235,8 +239,8 @@ async fn a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_
     let serving = enrolled(&table, &clock).await;
     let digest = publish(&serving, 1, 10).await;
     serving.advance_floor(CELL, &bucket(1), 5).await.unwrap();
-    let declared = loss("replacement");
-    serving.admit_loss(&declared, Timestamp(500)).await.unwrap();
+    let declared = admitted(loss("replacement"));
+    serving.admit_loss(&declared).await.unwrap();
     let fence = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone()).fence(&declared).await.unwrap();
     let head = HeadIdentity { revision: 1, digest: [1; 32] };
     serving.compare_and_advance(&family(), None, head).await.unwrap();
@@ -277,4 +281,27 @@ async fn family_successors_commit_once_per_revision_and_reads_probe_past_the_tip
     assert_eq!(table.replica(THIRD).put(&key, None, &record).await.unwrap(), Put::Applied);
     assert_eq!(FamilyWitnessRead::read_index(recovery.as_ref(), &family()).await.unwrap(), Some(second));
     assert!(serving.compare_and_advance(&family(), Some(rival), HeadIdentity { revision: 2, digest: [3; 32] }).await.is_err());
+}
+
+#[tokio::test]
+async fn the_fence_admits_controls_loss_decision_once_and_refuses_another_reader_grant() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let serving = enrolled(&table, &clock).await;
+    let declared = admitted(loss("replacement"));
+    let authority = JournalWriterAuthority::new(Arc::new(activation_for_test()), serving.clone());
+    let longer = AdmittedLoss { reader_expires_at: Timestamp(600), ..declared.clone() };
+
+    table.fault_next_put(SERVING, WriteFault::AppliedReplyLost);
+    let fence = authority.fence(&declared).await.unwrap();
+    assert_eq!(fence.reader_expires_at, declared.reader_expires_at);
+    assert_eq!(authority.fence(&declared).await.unwrap(), fence);
+    assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+
+    let fresh = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let source = enrolled(&fresh, &clock).await;
+    clock.set(500);
+    let expired = JournalWriterAuthority::new(Arc::new(activation_for_test()), source.clone());
+    assert!(expired.fence(&declared).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    assert!(matches!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Serving { admitted_loss: None, .. }));
 }

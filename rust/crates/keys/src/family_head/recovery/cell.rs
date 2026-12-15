@@ -420,10 +420,11 @@ impl WriterFence {
 /// The shared authority orders old-Cell acknowledgements against revocation, including during partitions.
 #[async_trait]
 pub trait WriterAuthority: Send + Sync {
-    /// Compare the Cell generation and the admitted loss. Revoke the source Cell for every database,
-    /// including new seats and in-flight authorizations, then commit the receipt in the key-home view.
-    /// The exact operation ID returns its original receipt and cannot select a different intent.
-    async fn fence(&self, loss: &RegionLoss) -> Result<WriterFence>;
+    /// Admit Control's loss decision with its reader grant against the serving generation, then compare the Cell
+    /// generation and the admitted loss. Revoke the source Cell for every database, including new seats and in-flight
+    /// authorizations, then commit the receipt in the key-home view.
+    /// The exact operation ID returns its original receipt and cannot select a different intent or reader grant.
+    async fn fence(&self, admitted: &AdmittedLoss) -> Result<WriterFence>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -465,6 +466,10 @@ pub trait WriterJournal: Send + Sync {
     /// Fresh quorum ReadIndex of the Cell generation and admitted operator decision.
     async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration>;
 
+    /// Record Control's admitted loss decision and its still-live reader grant against exactly the generation the
+    /// loss expects. An exact retry, or a fence already settled for this loss, is applied; any other decision is fenced.
+    async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()>;
+
     /// Compare the live generation and complete admitted operator decision with its still-live reader grant,
     /// then permanently retire the Cell.
     /// The witnessed receipt becomes visible to both writer checks and the Cell recovery view.
@@ -484,9 +489,21 @@ impl JournalWriterAuthority {
 
 #[async_trait]
 impl WriterAuthority for JournalWriterAuthority {
-    async fn fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
-        let current = self.journal.read_generation(&loss.source_cell).await?;
+    async fn fence(&self, admitted: &AdmittedLoss) -> Result<WriterFence> {
+        let loss = &admitted.loss;
+        let mut current = self.journal.read_generation(&loss.source_cell).await?;
+        if matches!(current, WriterGeneration::Serving { admitted_loss: None, .. }) {
+            let admission = self.journal.admit_loss(admitted).await;
+            current = self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+            if matches!(current, WriterGeneration::Serving { admitted_loss: None, .. }) {
+                admission?;
+                return Err(fault("The Cell writer journal did not record its admitted loss").with_prior_use_unknown());
+            }
+        }
         let selected = current.select_fence(loss)?;
+        if selected.reader_expires_at != admitted.reader_expires_at {
+            return Err(writer_fenced());
+        }
         if matches!(current, WriterGeneration::Retired(_)) {
             return Ok(selected);
         }
@@ -601,6 +618,20 @@ mod tests {
             })
         }
 
+        async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
+            let mut state = self.0.lock();
+            match &*state {
+                WriterGeneration::Serving { generation, admitted_loss: None }
+                    if *generation == admitted.loss.expected_writer_generation =>
+                {
+                    *state = WriterGeneration::Serving { generation: *generation, admitted_loss: Some(admitted.clone()) };
+                    Err(fault("Admission committed before reply loss"))
+                }
+                WriterGeneration::Serving { admitted_loss: Some(current), .. } if current == admitted => Ok(()),
+                _ => Err(writer_fenced()),
+            }
+        }
+
         async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
             let mut state = self.0.lock();
             assert_eq!(state.select_fence(&receipt.loss)?, *receipt);
@@ -620,20 +651,42 @@ mod tests {
             manifest_digest: [17; 32],
             expected_writer_generation: generation,
         };
+        let journal = std::sync::Arc::new(Journal(Mutex::new(WriterGeneration::Serving { generation, admitted_loss: None })));
+        let authority = JournalWriterAuthority::new(std::sync::Arc::new(RecoveryActivation(())), journal.clone());
+        assert!(journal.read_generation("source").await.unwrap().admit(generation).is_ok());
+        let admitted = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(60) };
+
+        let fence = authority.fence(&admitted).await.unwrap();
+        assert_eq!(fence.generation.get(), 5);
+        assert_eq!(fence.reader_expires_at, Timestamp(60));
+        let state = journal.read_generation("source").await.unwrap();
+        assert!(state.admit(generation).is_err());
+        assert!(state.admit(fence.generation).is_err());
+        assert_eq!(authority.fence(&admitted).await.unwrap(), fence);
+        let longer = AdmittedLoss { reader_expires_at: Timestamp(61), ..admitted.clone() };
+        assert!(authority.fence(&longer).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+        let rebound = AdmittedLoss { loss: RegionLoss { replacement_cell: "elsewhere".into(), ..loss }, ..admitted };
+        assert!(authority.fence(&rebound).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_admitted_loss_with_another_reader_grant_is_fenced_before_the_writer_retires() {
+        let generation = NonZeroU64::new(4).unwrap();
+        let loss = RegionLoss {
+            operation: Uuid::from_u128(13),
+            source_cell: "source".into(),
+            replacement_cell: "replacement".into(),
+            partner_region: "west".into(),
+            manifest_digest: [17; 32],
+            expected_writer_generation: generation,
+        };
         let journal = std::sync::Arc::new(Journal(Mutex::new(WriterGeneration::Serving {
             generation,
             admitted_loss: Some(AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(60) }),
         })));
         let authority = JournalWriterAuthority::new(std::sync::Arc::new(RecoveryActivation(())), journal.clone());
+        let other = AdmittedLoss { loss, reader_expires_at: Timestamp(90) };
+        assert!(authority.fence(&other).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
         assert!(journal.read_generation("source").await.unwrap().admit(generation).is_ok());
-
-        let fence = authority.fence(&loss).await.unwrap();
-        assert_eq!(fence.generation.get(), 5);
-        let state = journal.read_generation("source").await.unwrap();
-        assert!(state.admit(generation).is_err());
-        assert!(state.admit(fence.generation).is_err());
-        assert_eq!(authority.fence(&loss).await.unwrap(), fence);
-        let rebound = RegionLoss { replacement_cell: "elsewhere".into(), ..loss };
-        assert!(authority.fence(&rebound).await.is_err());
     }
 }

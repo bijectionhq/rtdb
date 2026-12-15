@@ -158,6 +158,8 @@ message RegionLossWriterFence {
 message FenceRegionLossRequest {
   RegionLoss loss = 1;
   CellRecoveryCertificate certificate = 2;
+  // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
+  int64 reader_expires_at_micros = 3;
 }
 
 message ReadCellRecoveryRequest {
