@@ -42,6 +42,23 @@ impl Sources {
         self.0.range(first..=last).map(|(version, _)| *version)
     }
 
+    pub(super) fn replace_rows(
+        &self, rows: &BTreeSet<rtdb_value::id::Iid>, mut observed: SourceDeltas,
+    ) -> Result<SourceDeltas> {
+        for version in rows.iter().flat_map(|iid| self.versions_of(iid.0)) {
+            let source = &self.0[&version];
+            let Some(previous) = source.current() else { continue; };
+            let (label, delta) = observed.entry(version).or_insert_with(|| (source.label, PartitionDelta::default()));
+            if *label != source.label { return Err(invalid()); }
+            delta.subtract(previous.edits());
+        }
+        observed.retain(|_, (_, delta)| {
+            delta.remove_zeros();
+            *delta != PartitionDelta::default()
+        });
+        Ok(observed)
+    }
+
     pub(super) fn reconcile(&self, due: &BTreeSet<TextLabel>, changes: &mut SourceDeltas, observed: SourceDeltas) -> Result<()> {
         changes.retain(|_, (label, _)| !due.contains(label));
         for (&version, source) in &self.0 {

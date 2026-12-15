@@ -413,6 +413,13 @@ impl PlaceEpochs {
         self.sources.iter().flat_map(|sources| sources.iids())
     }
 
+    /// Calculates the signed change from held source images to the new images of the written rows.
+    pub fn replace_written_sources(
+        &self, rows: &BTreeSet<rtdb_value::id::Iid>, observed: SourceDeltas,
+    ) -> Result<SourceDeltas> {
+        self.sources.as_ref().ok_or_else(invalid)?.replace_rows(rows, observed)
+    }
+
     /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
     pub fn reconcile_sources(
         &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,

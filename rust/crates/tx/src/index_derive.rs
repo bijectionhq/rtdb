@@ -81,7 +81,7 @@ pub(crate) fn derive_write<'a>(
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
-        let before = iids.into_iter().map(|iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
+        let before = iids.iter().map(|&iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
@@ -91,6 +91,11 @@ pub(crate) fn derive_write<'a>(
         let visibility = meta.visibility(table).cloned();
         let labels = before.iter().flatten().chain(&events)
             .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
+        let mut written_rows: BTreeMap<_, _> = before.into_iter()
+            .filter_map(|history| Some((history.first()?.iid, history))).collect();
+        for event in &events {
+            written_rows.entry(event.iid).or_default().push(event.clone());
+        }
         let mut rows = None;
         let time = write.tx_key().system_time.0;
         let cut = meta.head();
@@ -147,10 +152,19 @@ pub(crate) fn derive_write<'a>(
                     snapshot, visibility.as_ref(), at, time, &due_places,
                 )?;
             }
+            let written_places: BTreeSet<_> = work.iter()
+                .filter(|(_, _, previous, _)| previous.as_ref().is_some_and(PlaceEpochs::has_live_source_history))
+                .map(|(place, ..)| place.as_slice()).collect();
+            let mut written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
+                rebuild_partitions(target, class, written_rows.values(), snapshot, visibility.as_ref(), at, time, &written_places)?
+            };
             for (place, changes, previous, due) in work {
                 let observed = rebuilt.remove(&place).unwrap_or_default();
                 match previous {
                     Some(previous) if previous.has_live_source_history() => {
+                        // Signed postings retract only the overwritten slice. The held corpus counts the
+                        // source's whole coverage, so replace that source's numeric image at this cut.
+                        let changes = previous.replace_written_sources(&iids, written.remove(&place).unwrap_or_default())?;
                         let changes = previous.reconcile_sources(&due, changes, observed)?;
                         if let TextPublication::Author { erases, .. } = &mut *publication
                             && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))

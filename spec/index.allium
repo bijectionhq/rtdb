@@ -588,6 +588,8 @@ rule DescribeStages {
 -- SQL activation of a populated generation requires the live stage for the full declaration and coverage from every owner.
 -- Awaiting coverage leaves the stage, active definition and transaction effects unchanged.
 -- Missing or expired owner evidence refuses.
+-- A write replaces each affected row's numeric source coverage from its held source images and the post-write row history.
+-- An owner of a shared place contributes its signed part of that write.
 -- If any published epoch is inadmissible, scoring uses the complete exact corpus from the same pinned partitions.
 
 -- The signed prefix of a SQL put is the typed handle of the locality value used to key its IID and the empty byte string at Home.
