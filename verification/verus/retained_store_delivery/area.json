@@ -1,5 +1,5 @@
 {
-  "summary": "Fences connection answer-egress admission and deadline tightening on open sockets with live deadlines and grants.",
+  "summary": "Fences stream answer-egress admission and deadline tightening on open streams with live deadlines and grants.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -8,9 +8,9 @@
   ],
   "required_functions": {
     "proof::egress_gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
-    "proof::egress_gate::admits_restrict": "rust/crates/database/src/delivery/egress/gate.rs",
+    "proof::egress_gate::admits_cutoff": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_requires_open_socket_live_cutoff_and_grants": "verification/verus/retained_store_delivery/proof.rs",
-    "proof::restrict_requires_open_socket_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
+    "proof::cutoff_requires_open_stream_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
   },
   "controls": {
     "egress_ignores_closed_socket": {
@@ -29,7 +29,7 @@
         }
       ]
     },
-    "restrict_ignores_expired_prior_cutoff": {
+    "cutoff_ignores_expired_prior_cutoff": {
       "mutate": [
         {
           "file": "rust/crates/database/src/delivery/egress/gate.rs",
@@ -40,7 +40,7 @@
       "expect": [
         {
           "file": "rust/crates/database/src/delivery/egress/gate.rs",
-          "function": "admits_restrict",
+          "function": "admits_cutoff",
           "category": "postcondition not satisfied"
         }
       ]

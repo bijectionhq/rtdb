@@ -40,7 +40,7 @@ impl Dialer {
             return Err(super::unauthenticated());
         }
         budget.run(self.open(channel, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))
-            .await.ok_or_else(|| super::unreachable(addr))?
+            .await.ok_or_else(|| super::unreachable(addr))?.map(CellChannel::into_stream)
     }
 }
 

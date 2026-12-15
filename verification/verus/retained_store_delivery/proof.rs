@@ -15,12 +15,12 @@ fn egress_requires_open_socket_live_cutoff_and_grants(
     egress_gate::admits_egress(closed, cutoff_live, grants_live)
 }
 
-fn restrict_requires_open_socket_and_live_deadlines(
+fn cutoff_requires_open_stream_and_live_deadlines(
     closed: bool, new_live: bool, prior_live: bool,
 ) -> (admitted: bool)
     ensures admitted == (!closed && new_live && prior_live),
 {
-    egress_gate::admits_restrict(closed, new_live, prior_live)
+    egress_gate::admits_cutoff(closed, new_live, prior_live)
 }
 
 }

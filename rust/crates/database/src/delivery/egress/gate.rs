@@ -16,6 +16,6 @@ pub(super) fn admits_egress(closed: bool, cutoff_live: bool, grants_live: bool) 
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures admitted == (!closed && new_live && prior_live),
 ))]
-pub(super) fn admits_restrict(closed: bool, new_live: bool, prior_live: bool) -> bool {
+pub(super) fn admits_cutoff(closed: bool, new_live: bool, prior_live: bool) -> bool {
     !closed && new_live && prior_live
 }

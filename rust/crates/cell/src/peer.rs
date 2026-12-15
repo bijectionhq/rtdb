@@ -393,7 +393,7 @@ impl Dialer {
             return Err(unauthenticated());
         }
         budget.run(self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
-            .await.ok_or_else(|| unreachable(addr))?
+            .await.ok_or_else(|| unreachable(addr))?.map(CellChannel::into_stream)
     }
 
     pub(crate) async fn open_follower_adapter(
@@ -410,7 +410,7 @@ impl Dialer {
         if !follower.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
             return Err(unauthenticated());
         }
-        self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
+        self.open(channel, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await.map(CellChannel::into_stream)
     }
 
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
@@ -444,12 +444,12 @@ impl Dialer {
         addr: &str,
         alpn: &str,
         opening: &(impl Serialize + Sync),
-    ) -> Result<NetStream> {
+    ) -> Result<CellChannel> {
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
             rtdb_cell_membership::peer_protocol::write_frame(&mut channel, alpn, opening).await?;
             rtdb_cell_membership::peer_protocol::read_frame::<Result<()>>(&mut channel, alpn).await?
         }).await.ok_or_else(|| unreachable(addr))??;
-        Ok(channel.into_stream())
+        Ok(channel)
     }
 
     /// Sends one typed admin request and returns its typed [`crate::admin::Reply`].

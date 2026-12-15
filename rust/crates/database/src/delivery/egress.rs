@@ -74,7 +74,7 @@ impl StreamEgress {
             return Ok(());
         };
         let mut state = self.state.lock().expect("answer egress state");
-        state.restrict(cutoff).map_err(transport)?;
+        state.install(cutoff).map_err(transport)?;
         grant.check()?;
         grant.observe_answer();
         state.grants.push(grant);
@@ -85,7 +85,7 @@ impl StreamEgress {
 
     /// Retains the issuer's exclusive cutoff for downstream socket writes.
     pub fn restrict(&self, cutoff: DeliveryCutoff) -> io::Result<()> {
-        self.state.lock().expect("answer egress state").restrict(cutoff)?;
+        self.state.lock().expect("answer egress state").install(cutoff)?;
         self.body.wake();
         Ok(())
     }
@@ -111,9 +111,9 @@ impl StreamEgress {
 }
 
 impl EgressState {
-    fn restrict(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
+    fn install(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
         let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
-        if !gate::admits_restrict(self.closed, cutoff.is_live(), prior_live) {
+        if !gate::admits_cutoff(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
         self.cutoff = Some(self.cutoff.take().map_or(cutoff.clone(), |prior| prior.earlier(&cutoff)));
