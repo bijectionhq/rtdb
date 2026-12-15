@@ -468,8 +468,14 @@ impl<'a> ForkHistory<'a> {
         let recovery = state.root_publishes.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
             .map(|root_published| (root_published.at, root_published.root_publish.clone()));
+        // The root this state was opened from stays a candidate below the log floor: a writer reopened from a parked
+        // head stands on it although its RootPublish lies in a dropped segment, and the root register, which
+        // `registered_root` consults, decides whether it is still retained.
+        let opened = state.root.iter().map(|root| (root.at, root.root_publish.clone()));
         retained.chain(recovery)
-            .filter(|(lsn, root_publish)| *lsn >= state.log_floor && fits(root_publish.through.0))
+            .filter(|(lsn, _)| *lsn >= state.log_floor)
+            .chain(opened)
+            .filter(|(_, root_publish)| fits(root_publish.through.0))
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 
