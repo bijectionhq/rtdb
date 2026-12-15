@@ -930,16 +930,16 @@ mod tests {
     }
 
     #[test]
-    fn comparison_validation_rejects_mixed_intervals_and_incompatible_pairs() {
+    fn comparison_validation_distinguishes_scalar_order_from_heterogeneous_order() {
         let ym = LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth));
         let mdn = LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano));
         assert_eq!(
             validate_comparison_types(&ym, &mdn).unwrap_err().code.name,
             "rtdb.lang/cannot-compare-different-unit-intervals"
         );
-        assert!(validate_comparison_types(
-            &LogicalType::Scalar(ScalarType::I64),
-            &LogicalType::Scalar(ScalarType::Utf8),
-        ).is_err());
+        let number = LogicalType::Scalar(ScalarType::I64);
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        assert!(validate_comparison_types(&number, &text).is_ok());
+        assert!(validate_scalar_comparison_types(&number, &text).is_err());
     }
 }

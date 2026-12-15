@@ -14,7 +14,7 @@ async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 25),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap();
     let input = Arc::new(Relation::new(Schema::default(),RelationNode::Values { rows: vec![vec![]] }).unwrap());
     let mut expressions = Vec::new();
-    for (index,name) in ["true?","false?","distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {
+    for (index,name) in ["distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {
         let mut args = vec![Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }];
         if name == "distinct_from" || name.starts_with("compare") { args.push(Expr::Literal(V::I64(1))); }
         let expr = Expr::call_named(name, args).unwrap();
@@ -28,10 +28,10 @@ async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types
     let relation = Arc::new(Relation::new(schema,RelationNode::Project { input,expressions }).unwrap());
     let prepared = PreparedQuery::new(relation).unwrap();
     let mut cursor = prepared.execute(Arc::clone(&context),vec![V::Null]).await.unwrap();
-    assert_eq!(cursor.runtime_schema().fields().iter().map(|field| field.data_type.clone()).collect::<Vec<_>>(),[L::Scalar(S::Bool),L::Scalar(S::Bool),L::Scalar(S::Bool).maybe(),L::Null,L::Scalar(S::I32),L::Scalar(S::I32),L::Null]);
+    assert_eq!(cursor.runtime_schema().fields().iter().map(|field| field.data_type.clone()).collect::<Vec<_>>(),[L::Scalar(S::Bool).maybe(),L::Null,L::Scalar(S::I32),L::Scalar(S::I32),L::Null]);
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let values = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),0).unwrap()).collect::<Vec<_>>();
-    assert_eq!(values,[V::Bool(false),V::Bool(false),V::Bool(true),V::Null,V::I32(-1),V::I32(1),V::Null]);
+    assert_eq!(values,[V::Bool(true),V::Null,V::I32(-1),V::I32(1),V::Null]);
     drop(batch);
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);

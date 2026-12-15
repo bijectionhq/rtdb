@@ -367,6 +367,7 @@ mod tests {
         let swapped = ControlDigest { kind: ControlKind::Move, ..control };
         assert!(registers.open_control(&db, swapped).await.is_err());
         let missing = ControlDigest { digest: [0; 32], ..control };
-        assert_eq!(registers.open_control(&db, missing).await.unwrap_err(), RegisterError::Busy);
+        assert_eq!(registers.open_control(&db, missing).await.unwrap_err(),
+            RegisterError::unprovisioned(control_record_key(&db, missing.digest)));
     }
 }

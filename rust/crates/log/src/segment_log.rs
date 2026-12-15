@@ -1699,7 +1699,7 @@ mod tests {
         let tail = HeaderCommitment::idle_tail([(prior.id(), prior.clone())].into_iter().collect());
         let rolled = header(vec![old_round.clone(), fresh.clone()], tail.clone());
         let rolled_bytes = rolled.encode().unwrap();
-        assert_eq!(rolled_bytes.len(), 1_252);
+        assert_eq!(rolled_bytes.len(), 1_284);
         assert_eq!(rolled_bytes.len(), encoded.len() + 4 + prior.bytes().len());
         let decoded = FrameHeader::decode(&rolled_bytes).unwrap();
         assert_eq!(decoded, rolled);

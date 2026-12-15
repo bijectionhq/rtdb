@@ -64,14 +64,14 @@ impl Roll {
 }
 
 #[test]
-fn genesis_authenticates_the_domain_and_refuses_formats_22_and_23() {
+fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 24);
+    assert_eq!(genesis.format, 25);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
     foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
     assert_ne!(genesis.id(), foreign.id());
-    for format in [22, 23] {
+    for format in [22, 23, 24] {
         let previous = SegmentGenesis { format, ..genesis.clone() };
         assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
     }
