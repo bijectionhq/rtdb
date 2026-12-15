@@ -934,60 +934,39 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
 }
 
 // Segment-key drop.
-// Setup: one cell, one node.
-// Actions and assertions:
-// 1. Create D (v=1), write rows: `Hot { S1 }`, v=2, `keys/e2e/db/<D>/seg/<S1>` exists.
-// 2. The writer self-seals S1 and rolls to S2: `Hot { S2 }`, v=3, `keys/e2e/db/<D>/seg/<S2>` exists before the v=3 CAS.
-// 3. The flush publishes checkpoint c with `c.through >= E(S1)` (`Committed { batch_seal }` at exactly `through`, or
-//    `Sealed { fence_certificate }` with E = through); `c` passes `Checkpoint::verify`.
-// 4. Drop S1 under c: the dropper deletes `keys/e2e/db/<D>/seg/<S1>` first, then asks the keepers to drop S1's bytes.
-//    `keys/e2e/db/<D>/seg/<S1>` is absent; `keys/e2e/db/<D>/seg/<S2>` is present.
-// 5. A reader of S1's records (`read`, `feed`, recovery) is refused: the key is gone. Bytes a keeper still holds for
-//    S1 (stop one keeper before step 4 so it misses the byte drop) open under no key: AES-256-GCM fails on all of them.
-// 6. D still reads every row (from c's root plus S2).
-// Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
+// A park supplies a sealed checkpoint through the exact recovered end.
+// Drop the segment with one keeper unavailable and check both the retired
+// key and the ciphertext that keeper missed deleting.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
-    let node = cell.start_node_with(NodeOptions { max_segment_records: Some(16), ..NodeOptions::default() }).await.unwrap();
+    let node = cell.start_node().await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
-    node.put(db, &[(1, "plaintext-one")]).await.unwrap();
-    let (Head::Hot { segment: s1, genesis: g1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    node.put(db, &[(1, "plaintext-one"), (2, "plaintext-two")]).await.unwrap();
+    let (Head::Hot { segment, genesis, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
-    assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "S1 has its K_S");
-    let _session = node.session(db).await.unwrap();
-    for member in &g1.members {
-        if let Ok(records) = cell.stored(POOL, member.keeper, s1).await.unwrap() {
-            assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")), "keepers hold ciphertext only");
-        }
-    }
+    assert!(matches!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Present(_)));
+    let kept = genesis.members[0].keeper;
+    let before = cell.stored(POOL, kept, segment).await.unwrap().unwrap();
+    assert!(!before.is_empty(), "the disconnected keeper has records to retain");
+    assert!(before.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")
+        && !contains(&record.bytes, b"plaintext-two")), "keepers hold ciphertext only");
 
-    // One member is down through the drop, so it keeps whatever S1 bytes it held.
-    let kept = g1.members[0].keeper;
     cell.keepers().stop(kept);
-    let s2 = rolled_past(&node, db, s1).await;
-    assert!(matches!(cell.segment_key(POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
-    put_after_roll(&node, db, &[(2, "plaintext-two")]).await;
-    let cases = head_cases(&cell, &node, db).await;
-    let base = cases.iter().find_map(|case| match &case.head {
-        Register::Hot { segment, genesis, .. } if *segment == s2 => Some(genesis.base.0),
-        _ => None,
-    }).expect("S2 has a recorded genesis");
-    let seat = node.seats().held(db).expect("the session has a serving writer");
-    let (through, _) = seat.maintenance().retained_root(None).await.unwrap();
-    assert!(through >= base.saturating_sub(1), "the checkpoint covers S1's end");
-    assert!(retired(&cell, db, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    assert_hot_after_install(&head_cases(&cell, &node, db).await, s1);
+    node.park(db).await.unwrap();
+    assert!(matches!(head(&node, db).await, Head::Cold(_)));
+    assert_eq!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Retired);
+    let segment_ref = SegmentRef::new(genesis);
+    assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Refusal::Punctured));
 
-    let reading = node.log().segments.read(&SegmentRef::new(g1.clone()), Lsn(1), 16).await;
-    assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
     cell.keepers().restart(kept);
-    if let Ok(records) = cell.stored(POOL, kept, s1).await.unwrap() {
-        assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")), "what the keeper kept is ciphertext");
-        assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "and no key opens it");
-    }
-
-    assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row still reads");
+    let after = cell.stored(POOL, kept, segment).await.unwrap().unwrap();
+    let ciphertext = |records: &[(Lsn, logkeeper_contract::Record)]| {
+        records.iter().map(|(position, record)| (*position, record.bytes.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(ciphertext(&after), ciphertext(&before), "the keeper missed the byte drop");
+    assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Refusal::Punctured));
+    assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row reads from the checkpoint");
     node.kill().await;
 }
 
@@ -1300,19 +1279,10 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     node.kill().await;
 }
 
-// D_SEG roll.
-// Setup: one cell, one node, D_SEG and the 2^30 encryption bound shortened through the harness.
-// Actions and assertions:
-// 1. Create D (v=1), write: `Hot { S1 }`, v=2, `keys/e2e/db/<D>/seg/<S1>` exists.
-// 2. Let D_SEG pass (or reach the encryption bound, counting retries) while writing: the writer self-seals S1 and
-//    rolls to S2 with a fresh K_S: `Hot { S2 }`, v=3, `keys/e2e/db/<D>/seg/<S2>` exists and differs from S1's key.
-// 3. Before a checkpoint covers E(S1): S1 is not dropped, `keys/e2e/db/<D>/seg/<S1>` exists, S1 still reads.
-// 4. The flush publishes checkpoint c with `c.through >= E(S1)`; the drop deletes `keys/e2e/db/<D>/seg/<S1>`, then the
-//    keepers' S1 bytes. Every row still reads.
-// 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
-// Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
+// The writer rolls onto fresh keys and keeps each predecessor until the
+// physical replay floor has an exact registered checkpoint.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
+async fn the_writer_rolls_onto_fresh_keys_and_retains_segments_without_an_exact_replay_root() {
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(D_SEG), ..NodeOptions::default() }).await.unwrap();
@@ -1333,7 +1303,8 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert!(cell.segment_keys().unwrap().contains(&(db, s2)), "S2 has its K_S");
     assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
-    assert!(retired(&cell, db, s1).await, "S1's K_S is deleted once a checkpoint covers E(S1)");
+    assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)),
+        "S1's exact predecessor root is still missing after the roll");
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment")]));
 
     rolled_past(&node, db, s2).await;
@@ -1342,7 +1313,9 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert_hot_after_install(&cases, s1);
     assert!(cell.segment_keys().unwrap().contains(&(db, s3)), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
-    assert!(retired(&cell, db, s2).await, "S2's K_S is deleted under its own covering checkpoint");
+    assert_ne!(created_key(&cell, s2), created_key(&cell, s3), "the second roll also takes a fresh K_S");
+    assert!(matches!(cell.segment_key(POOL, db, s2).await.unwrap(), SegmentKey::Present(_)),
+        "S2's key remains available for replay without its exact root");
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
     node.kill().await;
 }

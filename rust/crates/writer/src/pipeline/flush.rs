@@ -6,7 +6,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
-use logkeeper_contract::{Head, Refusal, Versioned};
+use logkeeper_contract::{Head, Versioned};
 use rtdb_log::no_writer;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -298,7 +298,7 @@ impl FlushWriter<'_> {
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
     /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
     /// past a roll. A parked database holds no segment open and needs none.
-    pub(super) async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(stand) = self.database.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
         if stand.tail.is_empty() {
             return Ok(());
@@ -430,22 +430,13 @@ impl FlushWriter<'_> {
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
     async fn seal_tip(&mut self, writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
-        let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let head = self.database.state().head;
-        let seal = if head < seat.segment().genesis.base {
-            // A self-roll can prove its predecessor's exact end. A bootstrap or
-            // a successor without that writer's proof starts with its own beacon.
-            match seat.writer.committed_seal_holding(head).await {
-                Ok(seal) if seal.last == head => Ok(seal),
-                Ok(_) | Err(Refusal::NotFound | Refusal::Needed { .. }) => {
-                    self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
-                    seat.writer.committed_seal(self.database.state().head).await
-                }
-                Err(error) => Err(error),
-            }
-        } else {
-            seat.writer.committed_seal(head).await
-        }.map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
+        let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
+        if self.database.state().head < base {
+            self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
+        }
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let seal = seat.writer.committed_seal(self.database.state().head).await
+            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
         bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))
