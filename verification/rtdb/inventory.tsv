@@ -307,6 +307,7 @@ verification/rtdb/shells/authz-embedded-work-classes.json	-	shell	keep	eg-w8-acc
 verification/rtdb/shells/authz-erasure.json	-	shell	keep	eg-w8-access	Assigned database erasure needs both explicit right and access [rtdb-trust]	design	active
 verification/rtdb/shells/authz-event-custody.json	-	shell	keep	eg-w8-access	The positioned event digest includes the exact admission bytes [rtdb-format]	design	active
 verification/rtdb/shells/authz-feed-admission.json	-	shell	keep	eg-w8-access	Only actual readable nonredacted events project stored admission [rtdb-database]	design	active
+verification/rtdb/shells/authz-firing-gate.json	-	shell	keep	eg-w8-access	One observation decides every recorded source of a gated firing [rtdb-writer]	design	active
 verification/rtdb/shells/authz-member-actor.json	-	shell	keep	eg-w8-access	The signed member actor replaces the retired unqualified principal field [rust/proto/rtdb.data.v1.proto]	design	active
 verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	The ordered decision takes admission only from trusted authority and actual application effects [rtdb-tx]	design	active
 verification/rtdb/shells/authz-reaction-authority.json	-	shell	keep	eg-w8-access	Reaction authority is bound to the exact authenticated event and birth [rtdb-trust]	design	active
