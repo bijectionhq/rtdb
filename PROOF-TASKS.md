@@ -1696,7 +1696,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 1–4, §2, §3.2, §4, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (SHARD-v1 stands; item 12).
 - format: Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium`, hand-written `Laws` and guard-ablated negative-control theorems), Verus on product functions, no TLA+.
-- files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges surviving Lean proofs from `verification/rtdb/RTDB/**`, `verification/lean/*.lean`, `verification/multi/lean/*.lean`, and `verification/ordered-index/*.lean`; migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
+- files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges the Lean proofs in `verification/rtdb/RTDB/**` (the standalone `verification/lean/`, `verification/multi/` and `verification/ordered-index/` models were audited and retired at `2eecc37fac`, every surviving law already being in `RTDB`); migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
 - obligation:
   - Pin the external `spec-lean` elaborator as a Lake dependency in `proof/lakefile.lean` and `proof/lake-manifest.json` (never vendored).
   - Generate `RTDB.<Subsystem>.Spec` inside the `lake build` for each checked-in `spec/<subsystem>.allium`.
@@ -1706,10 +1706,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Generate `RTDB.Env` and the twenty `RTDB.System.Guarantee_<Name>` statements from `spec/rtdb.allium`.
   - Migrate and consolidate every surviving Lean theorem into `proof/RTDB/<Subsystem>/Laws.lean` and `proof/RTDB/System*.lean`:
     - redistribute `RTDB.Recovery` to `RTDB.History` (`Image`, `Install`, `Cursor`, `Framing`, `Cover`, `CoverLedger`, `Select`, `Successor`; `Controls` as ablation theorems in `RTDB.History.Laws`; `Trace` as the `history` trace schema), `RTDB.Read` (`Readiness`), `RTDB.OrderedIndex` (`OrderedIndex`, `OrderedTemporal`), and `rtdb-model` (`Oracle`);
-    - merge `verification/ordered-index/*.lean` into `RTDB.OrderedIndex`;
-    - split `verification/multi/lean/*.lean`: bitemporal laws into `RTDB.Read`, recovery/activation into `RTDB.History` and `RTDB.ControlPlane`, drop keeper-internal laws (Logkeeper's) and rewrite `funded` as generic capacity under `BoundedResources`;
-    - merge surviving `verification/lean/*.lean` into their owning `RTDB.<Subsystem>` namespaces (query material into `RTDB.Query`, deleting twins and stubs);
-    - restate surviving safety/liveness properties from deleted `verification/tla/`, `dev/tla/` (recovery, deletion, cell-transfer into `RTDB.History`/`RTDB.ControlPlane`), `verification/mcrl2/` (`CheckpointDiscovery`), and `verification/hyperltl/` (`CheckpointRecovery`) as inductive invariants / relational theorems in their owning `RTDB.<Subsystem>.Laws`; once Pass C6 lands and kernel TLA models are restated, delete the remaining `verification/tla/RTDB*.tla` files (leaving `verification/future/ShardedOrder*.tla` intact per the SHARD-v1 owner ruling).
+    - split `RTDB.Multi`: bitemporal laws into `RTDB.Read`, recovery/activation into `RTDB.History` and `RTDB.ControlPlane`;
+    - restate surviving safety/liveness properties of the retired TLA+ (`verification/tla/` and `dev/tla/`, deleted at `6594eb2496`: recovery, deletion, cell-transfer into `RTDB.History`/`RTDB.ControlPlane`), mCRL2 (`CheckpointDiscovery`) and HyperLTL (`CheckpointRecovery`) models as inductive invariants / relational theorems in their owning `RTDB.<Subsystem>.Laws`, reading the models from git history.
   - Add reachable-witness theorems and guard-ablated violation theorems in each `RTDB.<Subsystem>.Laws`.
 - maps-to: `spec/*.allium`, Pass P §1–§4.
 - mutation-controls: for every named guard in `spec/<subsystem>.allium`, a hand-written ablation theorem in `RTDB.<Subsystem>.Laws` reaches a violation of a named `Inv_*` under the generated guard-ablated `Step`; reachable-witness theorems rule out vacuous invariants.
@@ -1786,7 +1784,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - status: deferred: optional future tooling; becomes `todo` once Pass P1–P5 and Pass O's CI proof jobs have landed.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 8, §3.2, §4, §6, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (item 12; SHARD-v1 stands).
 - format: plain `lake build` (in `proof/` and `proof/providers/`) and `cargo verus` wired in Pass O's CI workflow; no legacy proof trees or trackers.
-- files: retires `verification/rtdb/{RTDB/,RTDB.lean,lakefile.lean,lake-manifest.json,lean-toolchain,oracle/,recovery_fixtures/,system/,link/,check_verus_bindings.py}`, `verification/verus/`, `verification/lean/`, `verification/multi/`, `verification/ordered-index/`, `PROOF-TASKS.md`, `VERIFY-DEBT.md`; keeps `verification/rtdb/shell_gate.py`, `verification/rtdb/shells/`, `verification/rtdb/SHELL-LAWS.md` (DEVIATIONS item 12 until owner names a replacement) and `verification/future/ShardedOrder*.tla` (SHARD-v1 stands).
+- files: retires `verification/rtdb/{RTDB/,RTDB.lean,lakefile.lean,lake-manifest.json,lean-toolchain,oracle/,recovery_fixtures/,system/,link/,check_verus_bindings.py}`, `verification/verus/`, `PROOF-TASKS.md`, `VERIFY-DEBT.md`; keeps `verification/rtdb/shell_gate.py`, `verification/rtdb/shells/`, `verification/rtdb/SHELL-LAWS.md` (DEVIATIONS item 12 until owner names a replacement).
 - obligation: once P1–P5 have landed and verified green in CI (`lake build` in `proof/` and `proof/providers/`, `cargo verus`), delete the superseded verification trees and move any remaining open proof work to tracker issues, updating `dev/lint-vocabulary.sh` to drop `check_verus_bindings.py` only when `verification/verus/` is removed.
 - maps-to: Pass P §4, §6, DEVIATIONS item 12.
 - mutation-controls: CI proof jobs (`lake build` in `proof/` and `proof/providers/`, `cargo verus`) and `dev/lint-vocabulary.sh` (`shell_gate.py` + `--selftest`, schema and proto lints, crate-graph checks) stay green.
@@ -1981,7 +1979,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R84 Lean replaced writer exclusion
 
 - status: todo
-- files: `verification/tla/FencedHandoff.tla`, `spec/transaction.allium`, `spec/history.allium`, and the Bijection tenure-fence driver and consumer bindings once the R84 source lands.
+- files: a Lean model under `RTDB.Transaction` restating the retired `FencedHandoff` TLA+ model (deleted at `6594eb2496`), `spec/transaction.allium`, `spec/history.allium`, and the Bijection tenure-fence driver and consumer bindings once the R84 source lands.
 - obligation: prove `replaced_writer_cannot_advance_or_decide` for TH2, TH6, and TH7, with the data decision's predecessor, the recorded per-database `raised_at`, the current-incarnation complete cut, and the source S0/S1 order as hypotheses.
   Before the boundary, any admitted old-tenure write lies below the consumer cut.
   Once the boundary is raised, a replaced writer can neither decide another claim nor advance source progress through S1.
@@ -2004,7 +2002,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - status: todo
 - files: `rust/crates/typed/src/judge.rs`, `rust/crates/tx/src/transact/{adapter_resolve,entry}.rs`, `rust/crates/fold-persisted/src/history/{global_generations,fork_child,restore}.rs`.
 - obligation: An owner accepts an expectation only when the generation from its ordered prefix matches. Home publishes only the selected branch's named mutations, and V6′ prevents a grant from overtaking them. Preserve the prior transaction descriptor IDs when no named mutation is recorded. Restore and fork take the named generation at their selected versions.
-- maps-to: R87 §7 and §2.12 R94, SHARD-v2 A13 and V6′, `verification/tla/GlobalExpectR94.tla`, transaction and shard Allium specifications.
+- maps-to: R87 §7 and §2.12 R94, SHARD-v2 A13 and V6′, the retired `GlobalExpectR94` TLA+ model (deleted at `6594eb2496`; restate it in Lean with this binding), transaction and shard Allium specifications.
 - mutation-controls: Bypass the expectation, grant ahead of a shipped global, stamp a local version, omit a named write, or write an empty snapshot.
 - shell classifications: MOVED — timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication and r97-shard-anchor. LOST — none.
 
@@ -2020,7 +2018,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R87 step 6b, base-row Place hint
 
 - status: todo
-- files: rust/proto/rtdb.data.v1.proto, rust/crates/tx/src/typed/placer.rs, rust/crates/adapter-server/src/data/{service,adapter}.rs, verification/tla/TypedPlaceHint.tla
+- files: rust/proto/rtdb.data.v1.proto, rust/crates/tx/src/typed/placer.rs, rust/crates/adapter-server/src/data/{service,adapter}.rs, and a Lean model under `RTDB.Transaction` restating the retired `TypedPlaceHint` TLA+ model (deleted at `6594eb2496`)
 - obligation: The authorized caller receives a cell and hint from one catalog. An absent key has the same route as a put of that key would at the observed placement. Moving ownership can stale the hint but never permits an operation to skip its own owner check.
 - maps-to: R87 §5, typed-place-hint, R57 §1.
 - mutation-controls: stale hints authorize decisions, derive a different cell from the writer, skip the database rebinding check or authority recheck, encode Home as cell zero.
@@ -2038,7 +2036,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R97 Home unit prefix
 
 - status: todo
-- files: `rust/crates/value/src/{unit_digest,cell}.rs`, `rust/crates/fold-persisted/src/{history/shard_placement.rs,history/fork_child.rs,catalog/pages/root.rs}`, `verification/tla/HomeUnitAnchor.tla`, `verification/cases/tla-HomeUnitAnchor.json`, Bijection `UnitErase.lean`.
+- files: `rust/crates/value/src/{unit_digest,cell}.rs`, `rust/crates/fold-persisted/src/{history/shard_placement.rs,history/fork_child.rs,catalog/pages/root.rs}`, a Lean model under `RTDB.Shard` restating the retired `HomeUnitAnchor` TLA+ model with a `verification/cases/lean-HomeUnitAnchor.json` manifest (the TLA+ model and its `tla-HomeUnitAnchor.json` cases were deleted at `6594eb2496`), Bijection `UnitErase.lean`.
 - obligation: Prove `anchor_owner_home_prefix` for `UnitAnchor` from `owner_at_home` and the refusal of `Place(Home, non-home)` for every retained cut.
   Refine residence and erasure routing through carry, restore, fork and D′, then discharge the separate Home case in Bijection's `UnitErase.lean`.
 - maps-to: Home unit prefix design §§1–7, HP-1 through HP-5, SHARD-v2 §5.1 R97 K2–K6 and K13, `spec/{shard,erasure}.allium`, `home-unit-prefix`, `r97-shard-anchor`, PO-1.
@@ -2056,7 +2054,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R87 C.1 passive owner archive serving
 
 - status: todo
-- files: `rust/crates/{cell/src/head_access.rs,shard/src/multi/reads/certificate.rs,database/src/feeds/adapter_changes.rs,history/src/certificate.rs,adapter-cell/src/heads/route/sealed_changes.rs}`, `verification/tla/OwnerArchiveSources.tla`.
+- files: `rust/crates/{cell/src/head_access.rs,shard/src/multi/reads/certificate.rs,database/src/feeds/adapter_changes.rs,history/src/certificate.rs,adapter-cell/src/heads/route/sealed_changes.rs}`, and a Lean model restating the retired `OwnerArchiveSources` TLA+ model (deleted at `6594eb2496`).
 - obligation: Relative to the admitted cell window, archived delivery uses only available sealed owner history, authenticates the same roster under one retained Mark, and never discloses a row or signed erase marker outside the window. An owner boundary opens exactly the next scope-affecting leaf.
 - maps-to: R87 C.1 P1–P5, OP1–OP6 and C.11 D1, `owner-archive-passive`, `owner-page-routing`, `owner-page-ct`.
 - mutation-controls: read the writer's unsealed head, admit a writer epoch, take the idle cut for an owed copy, admit a foreign cell, or omit the leaf check on a boundary.
@@ -2066,7 +2064,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## S3E P5 aligned owner archive opening
 
 - status: todo
-- files: `rust/crates/cell/src/head_access/owner_archive.rs`, `rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs`, `verification/tla/OwnerArchiveSources.tla`.
+- files: `rust/crates/cell/src/head_access/owner_archive.rs`, `rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs`, and the Lean `OwnerArchiveSources` restatement from R87 C.1.
 - obligation: Extend the passive archive binding to the aligned Home stream and show that the same retained Exact frame, checkpointed idle-time witness and scope are admitted within the collected and restored bounds of the retained history.
 - maps-to: SHARD-v2 §9, S3-R9 R2, `owner-archive-passive`, `owner-single-log`, `n1-idle-floor`.
 - mutation-controls: select the placed archive at one log, use a physical collection floor, accept an unchecked Beacon, or omit the Home keeper verifier.
@@ -2222,7 +2220,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## §2.10-H H-h `HoldGateXact`: HG3′ settle
 
 - status: todo
-- files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
+- files: `verification/rtdb/RTDB/Erase/HoldGateXact.lean` (new), `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
 - obligation: A stream of member D is settled for instance I iff, under the H.8 order (Opening before the slot read; the eraser's instance before its lease read, the lease read before its fresh keeper cut) and the G5 order (the slot before every ancestor mark), (a) there is no lease, (b) the lease is Ended with through >= last, (c) fence_seen >= I.added_at with through >= sent_through, or (d) a newer tenure, a Cold or End head, or a fenced private segment fixes its appends.
   Once every stream of D is settled, no version of held(I) lands above the settled cut (HG3′), under slot churn (instances added and removed; gating_gen monotonic, removal permanent), unknown tails recovered by SL′ (U1, U3, U8) and the G6 takeover; nothing settles by age.
 - maps-to: §2.10-H.19.3 HG3′; H.8; H.15.1; H.19 G1, G5, G6, G11, U1, U2, U3, U8; `hold-lease-settle`, `hold-lease-before-fence`, `hold-lease-unknown-tail`, `hold-stream-takeover`, `hold-private-rewind`.
