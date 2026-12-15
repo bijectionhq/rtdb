@@ -193,58 +193,60 @@ impl HostDriver {
     }
 
     /// Runs the process to its end. `Err` when it failed to start or a component failed.
-    pub async fn run(mut self) -> Result<()> {
-        let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
-        let mut probe = None;
-        let mut serving = false;
-        let exit = loop {
-            tokio::select! {
-                addresses = &mut ready, if !serving => match addresses {
-                    Ok(mut addresses) => {
-                        if let Some((handle, listener)) = self.probe.take() {
-                            addresses.probe = Some(handle.address().clone());
-                            self.spawn(listener.run());
-                            probe = Some(handle);
+    pub fn run(mut self) -> impl Future<Output = Result<()>> + Send {
+        async move {
+            let mut ready = std::mem::replace(&mut self.ready, Box::pin(std::future::pending()));
+            let mut probe = None;
+            let mut serving = false;
+            let exit = loop {
+                tokio::select! {
+                    addresses = &mut ready, if !serving => match addresses {
+                        Ok(mut addresses) => {
+                            if let Some((handle, listener)) = self.probe.take() {
+                                addresses.probe = Some(handle.address().clone());
+                                self.spawn(listener.run());
+                                probe = Some(handle);
+                            }
+                            serving = true;
+                            self.status.send_replace(HostStatus::Serving(addresses));
                         }
-                        serving = true;
-                        self.status.send_replace(HostStatus::Serving(addresses));
-                    }
-                    Err(error) => break HostExit::Failed(error),
-                },
-                Some(command) = self.commands.recv() => break match command {
-                    Command::Shutdown => {
-                        if let Some(listener) = probe { listener.shutdown(); }
-                        self.status.send_replace(HostStatus::Draining);
-                        if let Some(drain) = self.drain.take() {
-                            let _ = tokio::time::timeout(self.drain_within, drain).await;
+                        Err(error) => break HostExit::Failed(error),
+                    },
+                    Some(command) = self.commands.recv() => break match command {
+                        Command::Shutdown => {
+                            if let Some(listener) = probe { listener.shutdown(); }
+                            self.status.send_replace(HostStatus::Draining);
+                            if let Some(drain) = self.drain.take() {
+                                let _ = tokio::time::timeout(self.drain_within, drain).await;
+                            }
+                            HostExit::Drained
                         }
-                        HostExit::Drained
-                    }
-                    Command::Kill => HostExit::Killed,
-                },
-                () = self.exit.cancelled() => break HostExit::Requested,
-                Some(joined) = self.components.join_next() => match joined {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
-                    Ok(Err(error)) => break HostExit::Failed(error),
-                    Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, panicked.to_string())),
-                },
+                        Command::Kill => HostExit::Killed,
+                    },
+                    () = self.exit.cancelled() => break HostExit::Requested,
+                    Some(joined) = self.components.join_next() => match joined {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
+                        Ok(Err(error)) => break HostExit::Failed(error),
+                        Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, panicked.to_string())),
+                    },
+                }
+            };
+            let failure = self.stop_components().await;
+            if let Some(cleanup) = self.after_stop.take() {
+                cleanup.await;
             }
-        };
-        let failure = self.stop_components().await;
-        if let Some(cleanup) = self.after_stop.take() {
-            cleanup.await;
-        }
-        let exit = match (exit, failure) {
-            (HostExit::Failed(error), _) => HostExit::Failed(error),
-            (_, Some(error)) => HostExit::Failed(error),
-            (exit, None) => exit,
-        };
-        self.held.clear();
-        self.status.send_replace(HostStatus::Stopped(exit.clone()));
-        match exit {
-            HostExit::Failed(error) => Err(error),
-            HostExit::Drained | HostExit::Killed | HostExit::Requested => Ok(()),
+            let exit = match (exit, failure) {
+                (HostExit::Failed(error), _) => HostExit::Failed(error),
+                (_, Some(error)) => HostExit::Failed(error),
+                (exit, None) => exit,
+            };
+            self.held.clear();
+            self.status.send_replace(HostStatus::Stopped(exit.clone()));
+            match exit {
+                HostExit::Failed(error) => Err(error),
+                HostExit::Drained | HostExit::Killed | HostExit::Requested => Ok(()),
+            }
         }
     }
 
