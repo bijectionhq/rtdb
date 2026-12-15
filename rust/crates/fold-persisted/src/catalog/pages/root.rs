@@ -550,6 +550,19 @@ impl BoundedCatalog {
         next.store.codec = extension;
         head.admitted_schemas().require_readable_by(inventory)?;
         if head.placed() { return Err(required_extension()); }
+        // A declared empty table has no published row block to carry its column types.
+        let declarations: BTreeMap<_, _> = head.tables(head.head().basis)
+            .filter(|(table, _)| next.schema.entry(table).is_some() && next.schema.metadata(table).is_none())
+            .filter_map(|(table, definition)| {
+                let declared_columns = definition.schema.columns();
+                (!declared_columns.is_empty()).then(|| (table.clone(), TableMeta {
+                    column_types: declared_columns.clone(), declared_columns, ..TableMeta::default()
+                }))
+            })
+            .collect();
+        if !declarations.is_empty() {
+            next = next.with_table_catalog(Arc::new(next.schema.fold(&declarations)?));
+        }
         next.root.record_head(&head, &next.schema, extension, inventory)?;
         Ok(next)
     }
