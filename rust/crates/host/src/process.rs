@@ -361,7 +361,9 @@ impl PoolAdapter {
 impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { Some(self) }
+    fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {
+        self.agent().ok()?.mover().has_read_followers().then_some(self)
+    }
 
     fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::FamilyMemberRouting> { Some(self) }
 

@@ -62,7 +62,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the hosted node has a read-index route and refuses certified replica execution": "(?s)impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter \\{.*?fn read_indexes\\(&self\\) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> \\{ Some\\(self\\) \\}.*?async fn reader\\(.*?if matches!\\(read\\.cut\\(\\), rtdb_database::ReplicaCut::Certified\\(_\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::FOLLOWER_UNAVAILABLE,"
+        "the hosted node has a read-index route and refuses certified replica execution": "(?s)impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter \\{.*?fn read_indexes\\(&self\\) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> \\{\\s*self\\.agent\\(\\)\\.ok\\(\\)\\?\\.mover\\(\\)\\.has_read_followers\\(\\)\\.then_some\\(self\\)\\s*\\}.*?async fn reader\\(.*?if matches!\\(read\\.cut\\(\\), rtdb_database::ReplicaCut::Certified\\(_\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::FOLLOWER_UNAVAILABLE,"
       }
     },
     {

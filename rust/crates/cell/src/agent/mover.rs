@@ -108,6 +108,13 @@ impl Mover {
         self.dial_read_follower(db_id, proof, remote, FOLLOWER_TRIES, 0).await
     }
 
+    /// Whether this pool currently has at least one live, undrained read follower.
+    pub fn has_read_followers(&self) -> bool {
+        let scope = self.followers.identity().scope();
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        !self.presence.membership().resolve_followers(&scope, "", now, 1, 0).is_empty()
+    }
+
     /// Rotates traffic within the demand-sized rendezvous prefix for a certified read.
     pub async fn certified_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,

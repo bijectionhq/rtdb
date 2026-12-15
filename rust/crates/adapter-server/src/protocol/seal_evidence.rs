@@ -192,10 +192,19 @@ pub fn birth_evidence(
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }
 
+fn segment_replication(genesis: &SegmentGenesis) -> logkeeper_contract::Replication {
+    if genesis.well_formed_with_replication(logkeeper_contract::Replication::LocalSingleKeeper) {
+        logkeeper_contract::Replication::LocalSingleKeeper
+    } else {
+        logkeeper_contract::Replication::Standard
+    }
+}
+
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
 ) -> Result<VerifiedOpening, SealRefused> {
-    verify_frame_with_replication(frame, sealed, position, logkeeper_contract::Replication::Standard)
+    let (genesis, _) = decode(sealed, None)?;
+    verify_frame_with_replication(frame, sealed, position, segment_replication(&genesis))
 }
 
 pub fn verify_frame_with_replication(
@@ -230,7 +239,8 @@ pub fn exact_version_frame(
 ) -> Result<VerifiedOpening, SealRefused> {
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
-    if !genesis.well_formed() || genesis.db.db.0.to_be_bytes().as_slice() != database {
+    let replication = segment_replication(&genesis);
+    if !genesis.well_formed_with_replication(replication) || genesis.db.db.0.to_be_bytes().as_slice() != database {
         return Err(SealRefused::Discontinuous);
     }
     let at = batch.previous_last.0.checked_add(1)
@@ -247,7 +257,9 @@ pub fn exact_version_frame(
 pub fn verify_created_birth(
     evidence: &proto::CreatedBirthEvidence,
 ) -> Result<((DatabaseId, WriterEpoch), SegmentGenesis), SealRefused> {
-    verify_created_birth_with_replication(evidence, logkeeper_contract::Replication::Standard)
+    let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
+    let (genesis, _) = decode(sealed, None)?;
+    verify_created_birth_with_replication(evidence, segment_replication(&genesis))
 }
 
 pub fn verify_created_birth_with_replication(
@@ -432,8 +444,9 @@ pub fn verify_restored_opening(
     }
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
+    let replication = segment_replication(&genesis);
     if genesis.db.db.0.to_be_bytes().as_slice() != database_id
-        || !genesis.well_formed()
+        || !genesis.well_formed_with_replication(replication)
         || !batch.holds(parsed.fields.marker_position)
     {
         return Err(SealRefused::Discontinuous);
