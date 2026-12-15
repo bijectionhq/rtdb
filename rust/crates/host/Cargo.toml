@@ -37,6 +37,7 @@ logkeeper-proto.workspace = true
 rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-sql-indexes.workspace = true
+rtdb-sql-syntax.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true

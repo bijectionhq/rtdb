@@ -273,7 +273,10 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.
 -- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
--- SQL GRANT and REVOKE confer no authority and refuse as Unsupported.
+-- Client SQL GRANT and REVOKE confer no authority and refuse as Unsupported.
+-- UserList operator configuration can grant and revoke named roles on known local users before sealing the configured policy.
+-- Final memberships expand into the same database grants, label restrictions and grant identities as direct entries.
+-- Overlapping database entries, wildcard interactions, unknown members or roles, and non-membership statements refuse the entire configuration.
 -- Control is a configured whole-database right independent of data rights.
 -- The built-in root account has Control in both single-root modes.
 -- Other configured accounts require an explicit all-label Control grant.

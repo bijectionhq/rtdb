@@ -4413,6 +4413,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
+ "rtdb-sql-syntax",
  "rtdb-store",
  "rtdb-store-fs",
  "rtdb-text",

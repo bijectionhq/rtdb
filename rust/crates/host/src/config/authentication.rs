@@ -46,7 +46,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 };
                 users.insert(name, hash);
             }
-            let grants = decode_grants(fields.take("grants"))?;
+            let grants = configured_roles(&mut fields, &users)?;
             AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants }
         }
         "!OpenIdConnect" => {
@@ -107,6 +107,41 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
     };
     fields.finish()?;
     Ok(config)
+}
+
+/// Compile the operator's complete membership script before publishing any account policy.
+fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, PasswordHash>) -> Result<Grants> {
+    use rtdb_sql_syntax::{ParseBudget, ast::Statement, parse_script};
+    let mut grants = decode_grants(fields.take("grants"))?;
+    let roles = decode_grants(fields.take("roles"))?;
+    let Some(script) = fields.string("memberships")? else { return Ok(grants); };
+    let mut budget = ParseBudget::new(rtdb_budget::memory::MemoryBudget::new(8 << 20));
+    let statements = parse_script(&script, &mut budget).map_err(|_| invalid("Invalid role membership SQL"))?;
+    let mut members = BTreeSet::new();
+    for statement in statements {
+        let (names, user, add) = match statement.statement {
+            Statement::Grant(edit) if edit.target.is_none() => (edit.privileges, edit.grantee.normalized(), true),
+            Statement::Revoke(edit) if edit.target.is_none() => (edit.privileges, edit.grantee.normalized(), false),
+            _ => return Err(invalid("Expected GRANT role TO user or REVOKE role FROM user")),
+        };
+        if !users.contains_key(&user) { return Err(invalid("Unknown local role member")); }
+        for name in names {
+            let role = name.normalized();
+            if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
+            let membership = (user.clone(), role);
+            if add { members.insert(membership); } else { members.remove(&membership); }
+        }
+    }
+    for (user, role) in members {
+        let policy = grants.entry(user).or_default();
+        for (database, grant) in &roles[&role] {
+            if policy.contains_key(database) || policy.contains_key("*") || database == "*" {
+                return Err(invalid("Role grants require disjoint, explicit databases without wildcard grants"));
+            }
+            policy.insert(database.clone(), grant.clone());
+        }
+    }
+    Ok(grants)
 }
 
 fn decode_grants(value: Option<Yaml>) -> Result<Grants> {

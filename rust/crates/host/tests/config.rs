@@ -603,3 +603,32 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }
+
+#[test]
+fn configured_roles_compile_only_final_disjoint_memberships() {
+    let source = "authn: !UserList
+  users: {alice: !Argon2id encoded, Bob: !BCrypt encoded}
+  roles:
+    editor: {db: {access: READ_WRITE, labels: {all: true}}}
+    reader: {db: {access: READ, labels: {read: [public]}}}
+  memberships: |
+    GRANT editor TO alice;
+    REVOKE editor FROM alice;
+    GRANT reader TO alice;
+    GRANT editor TO \"Bob\";
+";
+    let AuthConfig::UserList { grants, .. } = decode(source).unwrap().auth else { panic!() };
+    assert_eq!(grants["alice"]["db"], rtdb_auth::PolicyGrant::scoped(
+        RightSet::only(Right::Read).with(Right::ReadProtected),
+        rtdb_value::labels::LabelScope { read: [b"public".to_vec()].into(), write: Default::default() },
+    ));
+    assert_eq!(grants["Bob"]["db"], rtdb_auth::PolicyGrant::rights(
+        RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
+    for suffix in ["GRANT editor TO alice", "GRANT editor TO bob", "GRANT ghost TO alice",
+                   "GRANT reader ON db TO alice", "SELECT 1", "GRANT editor TO"] {
+        assert!(decode(&format!("{source}    {suffix}")).is_err(), "{suffix}");
+    }
+    for key in ["db", "*"] {
+        assert!(decode(&format!("{source}  grants: {{alice: {{'{key}': {{access: DENY, labels: {{}}}}}}}}")).is_err());
+    }
+}

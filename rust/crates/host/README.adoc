@@ -188,3 +188,28 @@ A `rtdb_<crate>::<module>` target is the logger `rtdb.<crate>.<module>`, with `_
 Lines name the logger by its `rtdb.<crate>.<module>` name.
 RTDB's loggers default to INFO; other crates' loggers default to WARN, in place of the dependency loggers upstream quietens individually.
 `rtdb run` writes diagnostic logs to stderr.
+
+== Configured roles
+
+A deployment operator can reuse database grants across local users.
+The node parses the membership script at configuration load and applies it in order.
+Client sessions cannot change the script.
+Deploy the changed configuration to apply a revocation.
+
+[source,yaml]
+----
+authn: !UserList
+  users:
+    alice: !Argon2id <encoded-hash>
+  roles:
+    editor: {shop: {access: READ_WRITE, labels: {all: true}}}
+    reader: {shop: {access: READ, labels: {read: [public]}}}
+  memberships: |
+    GRANT editor TO alice;
+    REVOKE editor FROM alice;
+    GRANT reader TO alice;
+----
+
+Quote case-sensitive SQL identifiers.
+Each effective database grant must have exactly one source.
+Role members cannot combine role grants with a wildcard grant.

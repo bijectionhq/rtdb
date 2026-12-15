@@ -4,6 +4,8 @@
     "!UserList": {
       "users": {"*": {"$tags": {"!Argon2id": true, "!BCrypt": true}}},
       "grants": {"*": {"*": {"access": true, "assertReaderScope": true, "control": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "roles": {"*": {"*": {"access": true, "assertReaderScope": true, "control": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "memberships": true,
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
