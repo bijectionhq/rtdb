@@ -292,6 +292,15 @@ fn selected_ids(
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
             for clause in clauses {
+                if let Expr::In { expr, values, negated: false } = clause
+                    && matches!(expr.as_ref(), Expr::Column { id: column, .. } if *column == id)
+                {
+                    if values.len().saturating_add(ids.len()) > SELECTION_LIMIT { return None; }
+                    for value in values {
+                        ids.push(eid(value)?);
+                    }
+                    continue;
+                }
                 if let Expr::Call { dispatch, args, .. } = clause
                     && dispatch.scalar_id() == crate::ScalarId::IdEqAny
                     && let [

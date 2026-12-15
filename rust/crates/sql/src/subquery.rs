@@ -288,7 +288,11 @@ impl ExpressionBinder<'_, '_> {
         }
         let constructors = values.iter().map(in_row).collect::<Result<Vec<_>>>()?;
         let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none);
-        if scalar {
+        let point_list = !scalar
+            && matches!(&needle, Expr::Column { id, .. } if input.relational_schema().ok()
+                .and_then(|schema| schema.get(*id)).is_some_and(|field| field.name == "_id"))
+            && values.iter().all(|value| matches!(value.kind, ast::ExprKind::Literal(_) | ast::ExprKind::Parameter { .. }));
+        if scalar || point_list {
             let mut scalar = ExpressionInput::Scalar(input.scope());
             let mut matched = false;
             let values = values.iter().map(|value| {
@@ -303,6 +307,9 @@ impl ExpressionBinder<'_, '_> {
                 }
                 Ok(value)
             }).collect::<Result<Vec<_>>>()?;
+            if point_list {
+                return Ok(Expr::In { expr: Box::new(needle), values, negated: false });
+            }
             return Ok(values
                 .into_iter()
                 .map(|value| crate::expression::comparison(BinaryOp::Eq, needle.clone(), value))
