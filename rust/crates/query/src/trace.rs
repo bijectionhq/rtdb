@@ -8,11 +8,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{JoinPlanEvidence, PhysicalNode, PhysicalOperator};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_value::error::Result;
-use crate::{QueryContext, analysis::AnalysisNode};
-
-pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
-    context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
-}
+use crate::{QueryContext, analysis::AnalysisNode, context::operator_evidence_enabled};
 
 pub(crate) struct QueryTrace {
     span: Box<dyn TraceSpan>,
@@ -154,7 +150,8 @@ mod tests {
     use rtdb_query_operators::expression_execution::OuterRows;
     use crate::operators::build_columns;
     use rtdb_query_operators::EmittedRelation;
-    use super::{CursorTrace, QueryTrace, operator_evidence_enabled, operator_trace};
+    use super::{CursorTrace, QueryTrace, operator_trace};
+    use crate::context::operator_evidence_enabled;
 
     fn query_context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 24);

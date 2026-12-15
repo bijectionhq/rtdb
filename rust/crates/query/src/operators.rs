@@ -90,7 +90,7 @@ fn open_batch_cursor_with_state(
         let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::System(_), .. });
         let analysis = match execution.analysis.clone() {
             Some(node) => Some(node),
-            None if !already_in_operator && !metadata_scan && crate::trace::operator_evidence_enabled(&context) => {
+            None if !already_in_operator && !metadata_scan && crate::context::operator_evidence_enabled(&context) => {
                 let node = crate::analysis::AnalysisNode::single(&physical, &context)?;
                 execution.analysis = Some(Arc::clone(&node));
                 Some(node)
@@ -303,7 +303,7 @@ async fn build_batches_at(
                 let positions = (0..width).chain(schema.len()..schema.len() + expressions.len()).collect();
                 let memory = Arc::clone(&execution.context.memory);
                 let observation = execution.operator_observation();
-                let observes = crate::trace::operator_evidence_enabled(&execution.context);
+                let observes = crate::context::operator_evidence_enabled(&execution.context);
                 let window = BatchWindow::new(input, schema, partition_by, order, expressions, crate::sort::SortRuntime::new(execution), observes)?.observing(observation);
                 let window = rtdb_query_operators::BatchProject::new(Box::new(window), positions, memory);
                 return Ok(Some(Box::new(window)));
@@ -323,7 +323,7 @@ async fn build_batches_at(
                 return Ok(Some(Box::new(window)));
             }
             let observation = execution.operator_observation();
-            let observes = crate::trace::operator_evidence_enabled(&execution.context);
+            let observes = crate::context::operator_evidence_enabled(&execution.context);
             let window = BatchWindow::with_input_order(
                 input, schema, partition_by, order_by.clone(), expressions, crate::sort::SortRuntime::new(execution), observes, input_order,
             )?.observing(observation);
@@ -406,7 +406,7 @@ async fn build_batches_at(
             let dependent = Arc::clone(build.relation());
             let Some(build) = probe_input(build, execution.child(1), None)? else { return Ok(None); };
             let Some(probe) = probe_input(probe, execution.child(0), None)? else { return Ok(None); };
-            let observes = crate::trace::operator_evidence_enabled(&execution.context);
+            let observes = crate::context::operator_evidence_enabled(&execution.context);
             let observation = execution.operator_observation();
             let mark: BoxBatchCursor = if let Some(keys) = keys {
                 let bounded = rtdb_query_operators::mark::bounded_membership_input(&dependent)

@@ -147,14 +147,14 @@ impl AnalysisNode {
     }
 
     pub fn new(physical: &PhysicalNode, context: &Arc<QueryContext>) -> Result<Arc<Self>> {
-        let observe_trace = crate::trace::operator_evidence_enabled(context);
+        let observe_trace = crate::context::operator_evidence_enabled(context);
         let reservation = context.memory.reserve(bound(physical)?)?;
         Self::build(physical, observe_trace, &reservation)
     }
 
     /// Creates a standalone node for a single operator/scan when invoked outside `PreparedQuery`.
     pub fn single(physical: &PhysicalNode, context: &Arc<QueryContext>) -> Result<Arc<Self>> {
-        let observe_trace = crate::trace::operator_evidence_enabled(context);
+        let observe_trace = crate::context::operator_evidence_enabled(context);
         let reservation = context.memory.reserve(node_bound(physical)?)?;
         let kind = node_kind(physical);
         Ok(Arc::new(Self {

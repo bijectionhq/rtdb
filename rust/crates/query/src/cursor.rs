@@ -415,7 +415,7 @@ impl PreparedQuery {
         } else {
             self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?
         };
-        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::trace::operator_evidence_enabled(&context) {
+        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::context::operator_evidence_enabled(&context) {
             Some(crate::analysis::AnalysisNode::new(runtime_schema.physical(), &context)?)
         } else { None };
         let mut execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };

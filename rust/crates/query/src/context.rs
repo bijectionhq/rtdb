@@ -128,6 +128,10 @@ impl QueryTracing {
     pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_observe::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
 }
 
+pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
+    context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
+}
+
 #[derive(Clone)]
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
@@ -768,7 +772,7 @@ impl ExpressionContext for QueryContext {
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn owner_cancellation(&self) -> &CancellationToken { &self.owner_cancellation }
-    fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(self) }
+    fn observes_operators(&self) -> bool { operator_evidence_enabled(self) }
 }
 
 #[async_trait::async_trait]
