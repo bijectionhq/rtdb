@@ -90,6 +90,7 @@ pub struct NodeServing {
     cover_failures: AtomicU64,
     job_delay: Duration,
     tick: Duration,
+    idle_park: Duration,
 }
 
 impl NodeServing {
@@ -111,6 +112,7 @@ impl NodeServing {
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
             tick: options.reseal_every.max(MIN_TICK),
+            idle_park: options.idle_park,
         }
     }
 
@@ -257,8 +259,8 @@ impl NodeServing {
                     Err(error) => Err(error),
                 });
             }
-            if matches!(kind, WakeKind::Erasure) && usage == Usage::Parking {
-                // A concurrent erase can seat the Cold successor after the idle park.
+            if usage == Usage::Parking {
+                // A concurrent wake can seat the Cold successor after the idle park.
                 if budget.run(finished).await.is_none() {
                     return Some(Err(dispatch_unavailable()));
                 }
@@ -456,7 +458,7 @@ impl NodeServing {
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();
         let attached = self.residency.holdings.lock().attach(db_id, &serving, ServingAttachment {
-            erase_only, usage: Usage::Serving(1), due: None, appended: None,
+            erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
             jobs: JobPlan::Deferred { recovering: rolled },
         }, now);
         if !attached { return Err(not_held()); }
@@ -590,7 +592,15 @@ impl NodeServing {
         let (usage, transient_erase, park_due) = {
             let holdings = self.residency.holdings.lock();
             let Some((_, tenancy)) = holdings.get(&db_id) else { return; };
-            (tenancy.usage, tenancy.erase_only.is_some(), (tenancy.usage == Usage::Serving(0)).then_some(now))
+            let transient_erase = tenancy.erase_only.is_some();
+            let park_due = (tenancy.usage == Usage::Serving(0)).then(|| {
+                if transient_erase {
+                    now
+                } else {
+                    tenancy.idle_since.map_or(now, |since| since + self.idle_park)
+                }
+            });
+            (tenancy.usage, transient_erase, park_due)
         };
         if !transient_erase && usage != Usage::Parking && let Err(error) = self.plan_jobs(db_id).await {
             tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
@@ -618,7 +628,12 @@ impl NodeServing {
                 .chain(again.then_some(now + self.tick))
                 .min()
                 .map(|due| due.max(now + MIN_TICK));
-            let park_due = if again { None } else { (tenancy.usage == Usage::Serving(0)).then_some(now) };
+            let park_due = if again {
+                None
+            } else {
+                (tenancy.usage == Usage::Serving(0))
+                    .then(|| tenancy.idle_since.map_or(now, |since| since + self.idle_park))
+            };
             maintenance_due.into_iter().chain(park_due).min()
                 .is_some_and(|next| holdings.schedule(db_id, next))
         };
@@ -716,7 +731,7 @@ fn attach_for_test(
         opened: Opened { segment: 1, feed_key: Vec::new(), rolled: false },
     }));
     assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
-        erase_only, usage: Usage::Serving(0), due: None, appended: None,
+        erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at),
         jobs: JobPlan::Deferred { recovering: false },
     }, at));
 }

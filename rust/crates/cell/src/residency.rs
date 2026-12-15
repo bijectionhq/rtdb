@@ -171,6 +171,7 @@ pub(crate) struct ServingAttachment {
     pub(crate) usage: Usage,
     pub(crate) due: Option<Instant>,
     pub(crate) appended: Option<Instant>,
+    pub(crate) idle_since: Option<Instant>,
     pub(crate) jobs: JobPlan,
 }
 
@@ -285,6 +286,7 @@ impl Holdings {
         if handed_off(&seated.seat) { return None; }
         let Usage::Serving(requests) = &mut attachment.usage else { return None };
         *requests += 1;
+        attachment.idle_since = None;
         let seat = Arc::downgrade(&seated.seat);
         self.requests += 1;
         Some(Ok(seat))
@@ -295,6 +297,9 @@ impl Holdings {
         if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }
         let Usage::Serving(requests) = &mut attachment.usage else { return false };
         *requests -= 1;
+        if *requests == 0 {
+            attachment.idle_since = Some(now);
+        }
         let visit = *requests == 0 || needs_reseal(seated, attachment);
         self.requests -= 1;
         visit && self.schedule(id, now)

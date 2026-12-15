@@ -281,6 +281,8 @@ pub struct AgentOptions {
     /// How often the node repairs its pool timer shards.
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
+    /// How long an idle serving writer stays warm after its last active request before parking.
+    pub idle_park: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// Per-pool history window cap and default (Pass C §3.1, T6).
@@ -299,6 +301,7 @@ impl Default for AgentOptions {
             drain_per_second: 20,
             job_every: Duration::from_secs(30),
             reseal_every: Duration::from_secs(1),
+            idle_park: Duration::from_secs(60),
             timing: Timing::default(),
             history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
             cache: None,
