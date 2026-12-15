@@ -548,8 +548,10 @@ rule NodePresentsItsOwnIdentityToClients {
 }
 
 rule StoreIngressAdmitsOnlyTheStoreClientGroup {
-    -- The cell's ingress is an internal load balancer that admits a connection only from a member of the one `store_client` security group the deployment names.
-    -- No address range is admitted: a CIDR would also admit every other workload in it, such as a guest-code sandbox subnet.
+    -- Each client-facing ingress admits only members of the one `store_client` security group the deployment names in its VPC.
+    -- The serving VPC checks membership at the internal load balancer.
+    -- A remote VPC checks it at the PrivateLink interface endpoint, which only a named provisioning role may request and the cell must explicitly accept.
+    -- Neither admits an address range, which would also admit unrelated workloads such as a guest-code sandbox.
     -- Admission is network reachability only; authority still arrives as a capability chain admitted against the key the connection proved.
     when: IngressConnectionOffered(ingress, source)
     requires: source.security_groups.contains(ingress.store_client_group)

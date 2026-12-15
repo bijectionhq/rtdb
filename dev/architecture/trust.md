@@ -163,9 +163,23 @@ The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 
-The deployed internal NLB admits TCP 5432 from the Cell's trusted IPv6 prefix list and the task admits that port only from the NLB security group (`aws/terraform/rtdb-cell`).
-Guest-code sandboxes must remain outside the trusted ranges.
-This network boundary differs from the stricter `StoreIngressAdmitsOnlyTheStoreClientGroup` premise in `spec/trust.allium`, which requires group membership even for workloads on a shared subnet.
+### Store network admission
+
+`StoreIngressAdmitsOnlyTheStoreClientGroup` applies where the client opens TCP 5432.
+In the serving VPC, the internal NLB admits only the cell's `store_client` group.
+The cell creates that group alongside the NLB so it follows the serving VPC and starts with no members or unrelated permissions.
+The deployment attaches the exported group only to authorized client interfaces.
+The ingress task admits traffic and health checks only from the NLB group.
+
+The deployment contract includes Store clients elsewhere in the trusted transit domain.
+The serving VPC can belong to a member account, and the transit topology includes peered gateways across which [security group references do not work](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html).
+Neither a shared DNS zone nor a route grants Store access.
+A remote client instead joins the single `store_client` group created alongside its VPC's PrivateLink interface endpoint.
+That endpoint enforces group membership before forwarding to the same NLB.
+[AWS evaluates PrivateLink traffic at the NLB by client IP](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-security-groups.html), so the cell disables that evaluation for PrivateLink traffic alone when it provisions the service.
+The service permits requests only from named provisioning roles and requires separate cell acceptance of each endpoint created by `rtdb-cell/modules/store-endpoint`.
+The deployment must control group attachment, endpoint changes and acceptance in both accounts for the life of the connection.
+Removing a role's [endpoint service permission](https://docs.aws.amazon.com/vpc/latest/privatelink/configure-endpoint-service.html) leaves existing connections intact, so revocation includes deleting the endpoint or rejecting its connection.
 
 ## Capability chains
 

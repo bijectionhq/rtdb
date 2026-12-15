@@ -406,15 +406,24 @@ variable "ingress" {
     The cell ingress serves pgwire and HTTP/2 on TCP 5432.
     Supply the PEM anchors for workload pool certificates
     (client_ca_pem defaults to the cell CA), and the private DNS zone and Store suffix.
-    Clients name pool p as p.<hostname> through a single wildcard record.
+    Clients name pool p as p.<hostname> through a wildcard record in their VPC.
+    Only the named IAM roles can request Store PrivateLink endpoints.
+    An empty set leaves the cell without an endpoint service.
   EOT
   type = object({
-    client_ca_pem = optional(string)
+    client_ca_pem       = optional(string)
+    endpoint_principals = optional(set(string), [])
     dns = object({
       zone_id  = string
       hostname = string
     })
   })
+  validation {
+    condition = alltrue([for principal in var.ingress.endpoint_principals :
+      can(regex("^arn:${local.partition}:iam::[0-9]{12}:role/([a-zA-Z0-9+=,.@_-]+/)*[a-zA-Z0-9+=,.@_-]{1,64}$", principal))
+    ])
+    error_message = "Name each PrivateLink endpoint provisioning role by its exact IAM role ARN in the cell partition."
+  }
   validation {
     condition = (
       length(var.ingress.dns.hostname) <= 189 &&

@@ -1057,10 +1057,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The home VPC carries control traffic once member transit is configured.
 -- The Store edge, Cell-owned data pool tasks and keeper groups then run in a trusted member VPC shared to the Cell account.
 -- The home edge serves bootstrap before enabling member transit.
--- One wildcard AAAA alias for the Store suffix resolves pool names to the serving ingress NLB.
+-- In the serving VPC a wildcard AAAA alias resolves Store pool names to the internal NLB.
+-- Each remote client VPC resolves the same names to its accepted IPv6 PrivateLink interface endpoint for that NLB.
 -- The ingress routes Store requests to the selected pool without traversing the home VPC.
 -- One TCP listener on 5432 passes both protocols to the ingress task on 5432.
--- The AWS ingress NLB admits the trusted IPv6 list and reaches ingress targets over IPv6 for requests and health checks.
+-- The NLB admits direct connections only from its store_client group and PrivateLink connections only through accepted endpoints restricted to their local store_client group.
+-- Ingress tasks admit TCP 5432 only from the NLB security group for IPv6 requests and health checks.
 -- RTDB node, worker, follower, control and ingress IPv6 socket binds accept only IPv6.
 -- Deployed Cell services bind and dial only native IPv6.
 -- IPv4 literals, IPv4-mapped IPv6 and member DNS answers containing IPv4 are refused with the MemberIpv4 kind.

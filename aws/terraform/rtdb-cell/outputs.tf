@@ -78,13 +78,25 @@ output "genesis_databases" {
 }
 
 output "ingress_endpoint" {
-  description = "The cell's client hostname, shared TLS port, and the internal NLB's security group."
+  description = "Direct Store endpoint in the serving VPC. Attach only store_client_security_group_id to authorized clients."
   value = {
-    host              = var.ingress.dns.hostname
-    port              = local.edge_port
-    security_group_id = aws_security_group.nlb.id
-    vpc_id            = var.serving_network.vpc_id
+    host                           = var.ingress.dns.hostname
+    port                           = local.edge_port
+    nlb_security_group_id          = aws_security_group.nlb.id
+    store_client_security_group_id = aws_security_group.store_client.id
+    vpc_id                         = var.serving_network.vpc_id
   }
+  depends_on = [aws_vpc_security_group_ingress_rule.nlb, aws_vpc_security_group_egress_rule.store_client]
+}
+
+output "store_endpoint_service" {
+  description = "Pass to modules/store-endpoint in each approved client VPC. Null without endpoint principals."
+  value = one([for service in aws_vpc_endpoint_service.store : {
+    id   = service.id
+    name = service.service_name
+    host = var.ingress.dns.hostname
+    port = local.edge_port
+  }])
 }
 
 output "identity" {

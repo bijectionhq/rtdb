@@ -879,12 +879,15 @@ The cell root passes the trusted IPv6 prefix list and private IPv6-enabled subne
 Each keeper zone supplies its own subnet.
 Each hosted keeper listens on `[::]:5448` and publishes its IPv6 endpoint in its signed hint.
 AWS requires dual-stack subnets for the IPv6-capable NLB.
-The NLB admits only trusted IPv6 sources and uses IPv6 target groups to reach the ingress tasks.
+The NLB admits direct TCP 5432 only from the serving VPC's `store_client` group and forwards over IPv6 to tasks that admit only the NLB group.
 The NLB subnets and Fargate task subnets are supplied separately.
 The home VPC serves bootstrap ingress before the Cell enables member transit.
 A member-enabled Cell places the NLB, its ingress tasks, its Cell-owned data pools and its Logkeeper groups in the trusted member serving VPC.
 The member shares these subnets to the Cell account, which owns the existing ingress and keeper identities.
-The shared private Store zone uses one wildcard AAAA alias for the serving ingress, and each Store connection reaches the selected pool over IPv6.
+The serving VPC's Store wildcard AAAA alias targets the NLB.
+In each remote client VPC the same wildcard targets a local IPv6 interface endpoint for the NLB's PrivateLink service.
+The cell accepts only endpoints that enforce the [Store client group boundary](trust.md#store-network-admission).
+The member network's transit listeners on TCP 6432 and 3001 serve the edge's downstream connections to pool nodes.
 The control tasks stay in the home VPC.
 The gateways use static routes to peer IPv6 aggregates over regional peering.
 The network owner installs static IPv6 routes to local VPC attachments with propagation disabled.

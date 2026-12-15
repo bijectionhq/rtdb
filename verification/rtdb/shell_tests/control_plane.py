@@ -1479,6 +1479,51 @@ class ControlPlaneShellTests(ShellCase):
             "can(cidrhost(subnet.ipv6_cidr_block, 0))", ("can(cidrhost(subnet.cidr_block, 0))",),
         )
 
+    def test_store_ingress_requires_group_membership_at_each_client_boundary(self):
+        shell = "member-network-ipv6"
+        for law in ("only store_client reaches the NLB", "only store_client reaches the PrivateLink endpoint"):
+            self.check_rejected_replacements(
+                shell, law, "referenced_security_group_id = aws_security_group.store_client.id",
+                ('prefix_list_id = data.aws_ec2_managed_prefix_list.trusted["ipv6"].id',
+                 'cidr_ipv6 = "::/0"', 'cidr_ipv4 = "10.0.0.0/8"',
+                 'referenced_security_group_id = aws_security_group.role["node"].id'),
+            )
+        self.check_rejected_replacements(
+            shell, "only the NLB reaches the edge task",
+            'security_group_id            = aws_security_group.role["ingress"].id\n'
+            '  referenced_security_group_id = aws_security_group.nlb.id',
+            ('security_group_id            = aws_security_group.role["ingress"].id\n'
+             '  referenced_security_group_id = aws_security_group.store_client.id',),
+        )
+        self.check_rejected_replacements(
+            shell, "the Store service requires both named principals and acceptance",
+            "allowed_principals         = var.ingress.endpoint_principals\n  acceptance_required        = true",
+            ('allowed_principals = ["*"]\n  acceptance_required = true',
+             "allowed_principals = var.ingress.endpoint_principals\n  acceptance_required = false"),
+        )
+        self.check_rejected_replacements(
+            shell, "the cell accepts the endpoint with its sole restricted group",
+            "security_group_ids  = [aws_security_group.endpoint.id]",
+            ("security_group_ids = [aws_security_group.endpoint.id, aws_security_group.other.id]",),
+        )
+        nlb = 'resource "aws_security_group" "nlb" {'
+        self.check_forbidden_replacements(
+            shell, "Store groups have no second ingress rule", nlb,
+            tuple('resource "aws_vpc_security_group_ingress_rule" "extra" {\n'
+                  f'  security_group_id = aws_security_group.{group}.id\n'
+                  '  cidr_ipv6 = "::/0"\n}\n' + nlb for group in ('nlb', 'role["ingress"]')),
+        )
+        endpoint = 'resource "aws_security_group" "endpoint" {'
+        self.check_forbidden_replacements(
+            shell, "the PrivateLink endpoint has no second ingress rule", endpoint,
+            ('resource "aws_vpc_security_group_ingress_rule" "extra" {}\n' + endpoint,),
+        )
+        self.check_forbidden_replacements(
+            shell, "Store admission cannot bypass standalone ingress rules", nlb,
+            (nlb + '\n  ingress {\n    ipv6_cidr_blocks = ["::/0"]\n  }',
+             'resource "aws_security_group_rule" "extra" {}\n' + nlb),
+        )
+
     def test_one_edge_port_reaches_the_ingress_task(self):
         shell = "member-network-ipv6"
         self.check_rejected_replacements(

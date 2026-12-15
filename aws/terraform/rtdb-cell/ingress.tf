@@ -1,6 +1,5 @@
 # The cell's reachability (SPEC §1, §5.1, OD-SP16):
-#   store clients ─► internal network load balancer, admitting the Cell trusted IPv6 prefix list (TCP
-#                    pass-through, no TLS termination) ─► ingress
+#   store clients ─► store_client group at the internal NLB or PrivateLink endpoint ─► TCP passthrough ─► ingress
 #   ingress ─► node client listener (6432)                       pgwire TLS spliced by SNI
 #   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
 #   node ─► node peer listener (3001)                            mTLS between the cell's processes
@@ -20,37 +19,6 @@ locals {
         shutdownGraceSecs: 20
         clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}
   YAML
-}
-
-# Retain the existing 5432 path and issuance grant when upgrading a deployed cell.
-moved {
-  from = aws_lb_listener.ingress["pgwire"]
-  to   = aws_lb_listener.ingress
-}
-
-moved {
-  from = aws_lb_target_group.ingress["pgwire"]
-  to   = aws_lb_target_group.ingress
-}
-
-moved {
-  from = aws_vpc_security_group_ingress_rule.nlb["pgwire/ipv6"]
-  to   = aws_vpc_security_group_ingress_rule.nlb
-}
-
-moved {
-  from = aws_vpc_security_group_egress_rule.nlb["pgwire"]
-  to   = aws_vpc_security_group_egress_rule.nlb
-}
-
-moved {
-  from = aws_vpc_security_group_ingress_rule.ingress["pgwire"]
-  to   = aws_vpc_security_group_ingress_rule.ingress
-}
-
-moved {
-  from = aws_iam_role_policy.ingress_issuance[0]
-  to   = aws_iam_role_policy.ingress_issuance
 }
 
 resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
@@ -144,13 +112,27 @@ resource "aws_security_group" "nlb" {
   tags        = var.tags
 }
 
-# Customer workloads live in a separate sandbox VPC with no transit attachment or trusted IPv6 range.
+resource "aws_security_group" "store_client" {
+  name        = "${var.name}-store-client"
+  description = "Authorized clients of the Store NLB"
+  vpc_id      = var.serving_network.vpc_id
+  tags        = var.tags
+}
+
+resource "aws_vpc_security_group_egress_rule" "store_client" {
+  security_group_id            = aws_security_group.store_client.id
+  referenced_security_group_id = aws_security_group.nlb.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.edge_port
+  to_port                      = local.edge_port
+}
+
 resource "aws_vpc_security_group_ingress_rule" "nlb" {
-  security_group_id = aws_security_group.nlb.id
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted["ipv6"].id
-  ip_protocol       = "tcp"
-  from_port         = local.edge_port
-  to_port           = local.edge_port
+  security_group_id            = aws_security_group.nlb.id
+  referenced_security_group_id = aws_security_group.store_client.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.edge_port
+  to_port                      = local.edge_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "nlb" {
@@ -179,6 +161,11 @@ resource "aws_lb" "ingress" {
   subnets                          = var.serving_network.nlb_subnet_ids
   enable_cross_zone_load_balancing = true
   tags                             = var.tags
+
+  # PrivateLink conveys no source group to the NLB. Each accepted endpoint
+  # enforces its local store_client reference. Direct traffic always takes the rule above.
+  enforce_security_group_inbound_rules_on_private_link_traffic = length(var.ingress.endpoint_principals) == 0 ? "on" : "off"
+
   lifecycle {
     precondition {
       condition = (
@@ -232,6 +219,16 @@ resource "aws_lb_listener" "ingress" {
     target_group_arn = aws_lb_target_group.ingress.arn
   }
   tags = var.tags
+}
+
+resource "aws_vpc_endpoint_service" "store" {
+  count                      = length(var.ingress.endpoint_principals) == 0 ? 0 : 1
+  network_load_balancer_arns = [aws_lb.ingress.arn]
+  supported_ip_address_types = ["ipv6"]
+  allowed_principals         = var.ingress.endpoint_principals
+  acceptance_required        = true
+  tags                       = var.tags
+  depends_on                 = [aws_lb_listener.ingress]
 }
 
 # The wildcard publishes only the edge's IPv6 addresses for every pool.

@@ -289,6 +289,13 @@ run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
 run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   command = apply
   variables {
+    ingress = {
+      dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+      endpoint_principals = [
+        "arn:aws:iam::123456789012:role/home/store-endpoints",
+        "arn:aws:iam::345678901234:role/member/store-endpoints",
+      ]
+    }
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
@@ -378,6 +385,22 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   }
   assert {
     condition = (
+      aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
+      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == output.ingress_endpoint.store_client_security_group_id &&
+      aws_vpc_security_group_ingress_rule.nlb.prefix_list_id == null &&
+      aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "off" &&
+      one(aws_vpc_endpoint_service.store).network_load_balancer_arns == toset([aws_lb.ingress.arn]) &&
+      one(aws_vpc_endpoint_service.store).allowed_principals == var.ingress.endpoint_principals &&
+      one(aws_vpc_endpoint_service.store).acceptance_required &&
+      toset(one(aws_vpc_endpoint_service.store).supported_ip_address_types) == toset(["ipv6"]) &&
+      output.store_endpoint_service.id == one(aws_vpc_endpoint_service.store).id &&
+      output.store_endpoint_service.name == one(aws_vpc_endpoint_service.store).service_name &&
+      output.store_endpoint_service.port == 5432 && output.store_endpoint_service.host == var.ingress.dns.hostname
+    )
+    error_message = "PrivateLink requires a named role and explicit acceptance while direct ingress keeps its local group."
+  }
+  assert {
+    condition = (
       output.ingress_endpoint.vpc_id == var.serving_network.vpc_id &&
       aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
       toset(aws_lb.ingress.subnets) == toset(var.serving_network.nlb_subnet_ids) &&
@@ -393,6 +416,17 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   }
 }
 
+
+run "store_endpoints_refuse_broad_principals" {
+  command = plan
+  variables {
+    ingress = {
+      dns                 = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+      endpoint_principals = ["*"]
+    }
+  }
+  expect_failures = [var.ingress]
+}
 
 run "a_member_ou_requires_private_cell_transit" {
   command = plan
@@ -983,26 +1017,40 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   }
 }
 
-run "the_edge_admits_the_trusted_ipv6_list_on_one_client_port" {
+run "the_edge_admits_only_store_clients_on_one_client_port" {
   command = apply
   assert {
     condition = (
       aws_lb.ingress.internal &&
-      toset(aws_lb.ingress.security_groups) == toset([output.ingress_endpoint.security_group_id]) &&
+      aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "on" &&
+      length(aws_vpc_endpoint_service.store) == 0 && output.store_endpoint_service == null &&
+      toset(aws_lb.ingress.security_groups) == toset([aws_security_group.nlb.id]) &&
+      output.ingress_endpoint.nlb_security_group_id == aws_security_group.nlb.id &&
+      output.ingress_endpoint.store_client_security_group_id == aws_security_group.store_client.id &&
+      aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
+      one(aws_ecs_service.ingress.network_configuration).security_groups == toset([aws_security_group.role["ingress"].id]) &&
       output.ingress_endpoint.port == 5432 &&
       aws_lb_listener.ingress.port == 5432 && aws_lb_listener.ingress.protocol == "TCP" &&
       aws_lb_target_group.ingress.port == 5432 &&
       one(aws_ecs_service.ingress.load_balancer).container_port == 5432 &&
       one(jsondecode(aws_ecs_task_definition.ingress.container_definitions)[0].portMappings).containerPort == 5432 &&
       yamldecode(local.ingress_process).process.ingress.listen == "[::]:5432" &&
-      aws_vpc_security_group_ingress_rule.nlb.prefix_list_id == "pl-22222222" &&
-      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == null &&
-      aws_vpc_security_group_ingress_rule.nlb.cidr_ipv4 == null && aws_vpc_security_group_ingress_rule.nlb.cidr_ipv6 == null &&
-      alltrue([for rule in [aws_vpc_security_group_ingress_rule.nlb, aws_vpc_security_group_egress_rule.nlb, aws_vpc_security_group_ingress_rule.ingress] :
-        rule.from_port == 5432 && rule.to_port == 5432 && rule.ip_protocol == "tcp"
+      aws_vpc_security_group_egress_rule.store_client.security_group_id == aws_security_group.store_client.id &&
+      aws_vpc_security_group_egress_rule.store_client.referenced_security_group_id == aws_security_group.nlb.id &&
+      aws_vpc_security_group_ingress_rule.nlb.security_group_id == aws_security_group.nlb.id &&
+      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == aws_security_group.store_client.id &&
+      aws_vpc_security_group_egress_rule.nlb.security_group_id == aws_security_group.nlb.id &&
+      aws_vpc_security_group_egress_rule.nlb.referenced_security_group_id == aws_security_group.role["ingress"].id &&
+      aws_vpc_security_group_ingress_rule.ingress.security_group_id == aws_security_group.role["ingress"].id &&
+      aws_vpc_security_group_ingress_rule.ingress.referenced_security_group_id == aws_security_group.nlb.id &&
+      alltrue([for rule in [
+        aws_vpc_security_group_egress_rule.store_client, aws_vpc_security_group_ingress_rule.nlb,
+        aws_vpc_security_group_egress_rule.nlb, aws_vpc_security_group_ingress_rule.ingress,
+        ] : rule.from_port == 5432 && rule.to_port == 5432 && rule.ip_protocol == "tcp" &&
+        rule.prefix_list_id == null && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
       ])
     )
-    error_message = "The internal NLB admits the Cell's trusted IPv6 list on TCP 5432 alone."
+    error_message = "Only store_client reaches the NLB and only the NLB reaches the task on TCP 5432."
   }
   assert {
     condition = (

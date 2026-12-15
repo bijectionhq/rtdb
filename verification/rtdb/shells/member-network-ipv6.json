@@ -49,7 +49,10 @@
       "require": {
         "Store has one wildcard AAAA alias to the NLB": "resource \"aws_route53_record\" \"ingress\" \\{\\s+zone_id = var\\.ingress\\.dns\\.zone_id\\s+name\\s*= \"\\*\\.\\$\\{var\\.ingress\\.dns\\.hostname\\}\"\\s+type\\s*= \"AAAA\"\\s+alias \\{\\s+name\\s*= aws_lb\\.ingress\\.dns_name\\s+zone_id\\s*= aws_lb\\.ingress\\.zone_id",
         "the NLB dials IPv6 targets": "target_type\\s*= \"ip\"\\s+ip_address_type\\s*= \"ipv6\"",
-        "the edge has one TCP port through the NLB and task": "(?s)listen: '\\[::\\]:\\$\\{local\\.edge_port\\}'.*?resource \"aws_lb_target_group\" \"ingress\" \\{\\s+name_prefix\\s*= \"rtdb-p\"\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?resource \"aws_lb_listener\" \"ingress\" \\{\\s+load_balancer_arn = aws_lb\\.ingress\\.arn\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?portMappings\\s*= \\[\\{ containerPort = local\\.edge_port, protocol = \"tcp\" \\}\\]"
+        "the edge has one TCP port through the NLB and task": "(?s)listen: '\\[::\\]:\\$\\{local\\.edge_port\\}'.*?resource \"aws_lb_target_group\" \"ingress\" \\{\\s+name_prefix\\s*= \"rtdb-p\"\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?resource \"aws_lb_listener\" \"ingress\" \\{\\s+load_balancer_arn = aws_lb\\.ingress\\.arn\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?portMappings\\s*= \\[\\{ containerPort = local\\.edge_port, protocol = \"tcp\" \\}\\]",
+        "only store_client reaches the NLB": "resource \"aws_vpc_security_group_ingress_rule\" \"nlb\" \\{\\s+security_group_id\\s*= aws_security_group\\.nlb\\.id\\s+referenced_security_group_id\\s*= aws_security_group\\.store_client\\.id\\s+ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= local\\.edge_port\\s+to_port\\s*= local\\.edge_port\\s*\\}",
+        "only the NLB reaches the edge task": "resource \"aws_vpc_security_group_ingress_rule\" \"ingress\" \\{\\s+security_group_id\\s*= aws_security_group\\.role\\[\"ingress\"\\]\\.id\\s+referenced_security_group_id\\s*= aws_security_group\\.nlb\\.id\\s+ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= local\\.edge_port\\s+to_port\\s*= local\\.edge_port\\s*\\}",
+        "the Store service requires both named principals and acceptance": "resource \"aws_vpc_endpoint_service\" \"store\" \\{(?:(?!^\\})[\\s\\S])*?allowed_principals\\s*= var\\.ingress\\.endpoint_principals\\s+acceptance_required\\s*= true"
       },
       "forbid": {
         "the edge has no second network listener": "flightListen|^resource \"aws_lb_listener\" \"(?!ingress\")"
@@ -57,10 +60,32 @@
     },
     {
       "paths": [
+        "aws/terraform/rtdb-cell/modules/store-endpoint/*.tf"
+      ],
+      "require": {
+        "only store_client reaches the PrivateLink endpoint": "resource \"aws_vpc_security_group_ingress_rule\" \"endpoint\" \\{\\s+security_group_id\\s*= aws_security_group\\.endpoint\\.id\\s+referenced_security_group_id\\s*= aws_security_group\\.store_client\\.id\\s+ip_protocol\\s*= \"tcp\"\\s+from_port\\s*= var\\.service\\.port\\s+to_port\\s*= var\\.service\\.port\\s*\\}",
+        "the cell accepts the endpoint with its sole restricted group": "resource \"aws_vpc_endpoint\" \"store\" \\{(?:(?!^\\})[\\s\\S])*?security_group_ids\\s*= \\[aws_security_group\\.endpoint\\.id\\][\\s\\S]*?resource \"aws_vpc_endpoint_connection_accepter\" \"store\" \\{\\s+provider\\s*= aws\\.cell\\s+vpc_endpoint_service_id\\s*= var\\.service\\.id\\s+vpc_endpoint_id\\s*= aws_vpc_endpoint\\.store\\.id"
+      },
+      "forbid": {
+        "the PrivateLink endpoint has no second ingress rule": "^\\s*resource \"aws_vpc_security_group_ingress_rule\" \"(?!endpoint\")"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/*.tf",
+        "aws/terraform/rtdb-cell/modules/store-endpoint/*.tf"
+      ],
+      "forbid": {
+        "Store admission cannot bypass standalone ingress rules": "^\\s*(?:resource \"aws_security_group_rule\"|(?:dynamic \"ingress\"|ingress)\\s*[{=])"
+      }
+    },
+    {
+      "paths": [
         "aws/terraform/rtdb-cell/*.tf"
       ],
       "forbid": {
-        "Store publishes no A or CNAME record": "^\\s*type\\s*=\\s*\"(?:A|CNAME)\""
+        "Store publishes no A or CNAME record": "^\\s*type\\s*=\\s*\"(?:A|CNAME)\"",
+        "Store groups have no second ingress rule": "(?s)^\\s*resource \"aws_vpc_security_group_ingress_rule\" \"(?!(?:nlb|ingress)\")[^\"]+\" \\{(?:(?!^\\}).)*?^\\s*security_group_id\\s*=\\s*aws_security_group\\.(?:nlb|role\\[\"ingress\"\\])\\.id"
       }
     },
     {
