@@ -143,6 +143,17 @@ pub enum Operation {
         resume: Option<Mark>,
         save: Mark,
     },
+    PinFeed { pin: u64, after: Mark, until: Timestamp },
+    ReleaseFeedPin { pin: u64 },
+    /// One census page read under a live feed pin, from the head or a saved continuation.
+    HeldCensus {
+        pin: u64,
+        table: TableName,
+        resume: Option<Mark>,
+        limit: NonZeroUsize,
+        witness: Mark,
+        continuation: Mark,
+    },
     PlaceCensus {
         at: Mark,
         table: TableName,
@@ -351,6 +362,7 @@ pub enum Expected {
     GlobalGenerations(Vec<Option<Mark>>),
     GlobalChanges { through: Mark, edits: Vec<(Vec<u8>, Mark)> },
     CensusPages(Vec<Vec<Vec<u8>>>),
+    HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
@@ -400,7 +412,10 @@ pub trait Runner {
         table: &TableName,
         start: rtdb_typed::place_census::Start,
         limit: NonZeroUsize,
+        hold: Option<u64>,
     ) -> impl Future<Output = Result<CensusPage>>;
+    fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> impl Future<Output = Result<()>>;
+    fn release_feed_pin(&mut self, pin: u64) -> impl Future<Output = Result<()>>;
     fn dues(
         &mut self,
         table: &TableName,
@@ -424,6 +439,7 @@ struct Observations {
     witnesses: BTreeMap<Mark, Vec<u8>>,
     global_cursors: BTreeMap<Mark, global_changes::Cursor>,
     answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
+    continuations: BTreeMap<Mark, Vec<u8>>,
 }
 
 impl Observations {
@@ -661,6 +677,34 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 }).collect::<Vec<_>>());
                 assert!(observed.global_cursors.insert(*save, page.cursor).is_none());
             }
+            Operation::PinFeed { pin, after, until } => {
+                assert!(matches!(expected, Expected::Done));
+                runner.pin_feed(*pin, observed.position(after), *until).await?;
+            }
+            Operation::ReleaseFeedPin { pin } => {
+                assert!(matches!(expected, Expected::Done));
+                runner.release_feed_pin(*pin).await?;
+            }
+            Operation::HeldCensus { pin, table, resume, limit, witness, continuation } => {
+                use rtdb_typed::place_census::{Next, Start};
+
+                let Expected::HeldCensusPage { places, more } = expected else { panic!("expected a held census page") };
+                let start = match resume {
+                    Some(mark) => Start::Resume(observed.continuations[mark].clone()),
+                    None => Start::Head,
+                };
+                let page = runner.place_census(table, start, *limit, Some(*pin)).await?;
+                assert_eq!(&page.places, places, "{}", vector.name);
+                let Next::HeldRange { continuation: next, witness: seal } = page.next else {
+                    panic!("{}: a held census page carries its range witness", vector.name)
+                };
+                assert!(!seal.is_empty());
+                assert_eq!(next.is_some(), *more, "{}", vector.name);
+                assert!(observed.witnesses.insert(*witness, seal).is_none());
+                if let Some(next) = next {
+                    assert!(observed.continuations.insert(*continuation, next).is_none());
+                }
+            }
             Operation::PlaceCensus { at, table, witness } => {
                 use rtdb_typed::place_census::{Next, Start};
 
@@ -670,7 +714,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let mut start = Start::At(at);
                 let mut pages = pages.iter().peekable();
                 while let Some(places) = pages.next() {
-                    let page = runner.place_census(table, start, NonZeroUsize::MIN).await?;
+                    let page = runner.place_census(table, start, NonZeroUsize::MIN, None).await?;
                     assert_eq!(page.position, at);
                     assert_eq!(&page.places, places);
                     match page.next {

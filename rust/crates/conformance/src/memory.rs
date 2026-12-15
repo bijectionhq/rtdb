@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder, WitnessChanges};
-use rtdb_history::row_deadline::RowRange;
+use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
@@ -20,6 +20,9 @@ use rtdb_value::{
 };
 
 use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner};
+
+/// The one principal that submits, holds and enrolls in the embedded runner.
+const PRINCIPAL: [u8; 32] = [9; 32];
 
 /// Owns the fixture's parent and optional fork on the caller's task.
 pub struct Memory {
@@ -44,10 +47,23 @@ impl Memory {
 }
 
 impl Runner for Memory {
-    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize) -> Result<CensusPage> {
-        let request = Request { table: table.clone(), limit, start, hold: None };
+    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize, hold: Option<u64>) -> Result<CensusPage> {
+        let hold = hold.map(|pin| feed_pin_name(&PRINCIPAL, pin));
+        let request = Request { table: table.clone(), limit, start, hold };
         let page = self.parent.place_census(request, &ReaderScope::Unrestricted).await?.page;
         Ok(CensusPage { position: page.cut.basis.position(), places: page.places, next: page.next })
+    }
+
+    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
+        self.now = Timestamp(self.now.0 + 1);
+        let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until };
+        self.parent.pin_feed(request, &PRINCIPAL, self.now)?;
+        Ok(())
+    }
+
+    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
+        self.now = Timestamp(self.now.0 + 1);
+        Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
@@ -64,14 +80,14 @@ impl Runner for Memory {
         };
         let visibility = DecisionVisibility::unrestricted();
         let evidence = if let Some(lease) = batch.generation_lease(id.0) {
-            match self.parent.submit_ordered_with_erasure(&request, [9; 32], &visibility, batch.at,
+            match self.parent.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
                 &Order { attempt: None }, None, Some(&lease)) {
                 SubmitOrder::Settled(evidence) => Ok(evidence),
                 SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
                 other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
             }
         } else {
-            self.parent.submit(&request, [9; 32], &visibility, batch.at)
+            self.parent.submit(&request, PRINCIPAL, &visibility, batch.at)
         };
         Ok(
             match evidence {

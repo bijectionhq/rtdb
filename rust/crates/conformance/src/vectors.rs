@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
@@ -69,6 +69,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
+    vectors.push(f.held_census_ranges());
     vectors.push(f.erased_address());
     vectors.push(f.held_unit_erasure());
     vectors.push(f.purge_family_mask());
@@ -1934,6 +1935,38 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn held_census_ranges(&self) -> Vector {
+        let def = self.def("held_census");
+        let place = |name: &str| [b"tenant\0".as_slice(), name.as_bytes()].concat();
+        let insert = |name: &str, id| put(&def, row(&place(name), id, "occupied"));
+        let census = |resume, witness, continuation, places: &[&str], more| Check {
+            operation: Operation::HeldCensus {
+                pin: 7, table: def.table.clone(), resume, limit: NonZeroUsize::new(2).unwrap(), witness, continuation,
+            },
+            expected: Expected::HeldCensusPage { places: places.iter().map(|name| place(name)).collect(), more },
+        };
+        let guard = |retry, expected| Check {
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness: "first" }, expected,
+        };
+        Vector {
+            name: "a held census page witnesses only the range it passed and resumes at the fresh head",
+            features: &["typed.place-census-held-ranges"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "defined"),
+                applied(self.batch(2, vec![insert("a", 1), insert("m", 2), insert("z", 3)]), "occupied"),
+                Check { operation: Operation::PinFeed { pin: 7, after: "defined", until: self.time(300) }, expected: Expected::Done },
+                census(None, "first", "resume", &["a", "m"], true),
+                applied(self.batch(3, vec![insert("q", 4)]), "outside"),
+                guard(4, Expected::Validated),
+                applied(self.batch(5, vec![insert("b", 5)]), "inside"),
+                guard(6, Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                census(Some("resume"), "last", "unused", &["q", "z"], false),
+                Check { operation: Operation::ReleaseFeedPin { pin: 7 }, expected: Expected::Done },
+            ],
+        }
     }
 
     fn erased_address(&self) -> Vector {

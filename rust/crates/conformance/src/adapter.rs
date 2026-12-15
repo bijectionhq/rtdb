@@ -225,7 +225,7 @@ impl Adapter {
 }
 
 impl Runner for Adapter {
-    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize) -> Result<CensusPage> {
+    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize, hold: Option<u64>) -> Result<CensusPage> {
         use wire::{place_census_reply, place_census_request};
 
         let epoch = match self.target.writer_epoch {
@@ -241,23 +241,53 @@ impl Runner for Adapter {
                 Start::At(at) => Some(place_census_request::Start::At(at)),
                 Start::Resume(token) => Some(place_census_request::Start::Continuation(token.into())),
             },
-            pin_id: None,
+            pin_id: hold,
         });
         let reply = self.data.place_census(request).await?.into_inner();
         let cut = reply.cut.ok_or("census omitted its cut")?;
         if cut.database_id.as_ref() != self.target.id {
             return Err("census named another database".into());
         }
-        let next = match (reply.next, reply.range_witness) {
-            (Some(place_census_reply::Next::Continuation(token)), None) => Next::Continuation(token.to_vec()),
-            (Some(place_census_reply::Next::Witness(token)), None) => Next::Witness(token.to_vec()),
-            _ => return Err("expected an ordinary census page".into()),
+        let next = match (reply.next, reply.range_witness, hold) {
+            (Some(place_census_reply::Next::Continuation(token)), None, None) => Next::Continuation(token.to_vec()),
+            (Some(place_census_reply::Next::Witness(token)), None, None) => Next::Witness(token.to_vec()),
+            (Some(place_census_reply::Next::Continuation(token)), Some(witness), Some(_)) => {
+                Next::HeldRange { continuation: Some(token.to_vec()), witness: witness.to_vec() }
+            }
+            (None, Some(witness), Some(_)) => Next::HeldRange { continuation: None, witness: witness.to_vec() },
+            _ => return Err("the census page does not match its hold".into()),
         };
         Ok(CensusPage { position: cut.position, places: reply.places.into_iter().map(|place| place.to_vec()).collect(), next })
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.submit_batch(batch).await
+    }
+
+    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
+        use wire::pin_feed_reply::Outcome;
+
+        let request = self.request(wire::PinFeedRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, after,
+            until_micros: Some(until.0), database: self.target.name.clone(),
+        });
+        let reply = self.data.pin_feed(request).await?.into_inner();
+        match reply.outcome {
+            Some(Outcome::Recorded(cut)) if cut.database_id.as_ref() == self.target.id => Ok(()),
+            other => Err(format!("unexpected feed pin outcome {other:?}").into()),
+        }
+    }
+
+    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
+        use wire::release_feed_pin_reply::Outcome;
+
+        let request = self.request(wire::ReleaseFeedPinRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, database: self.target.name.clone(),
+        });
+        match self.data.release_feed_pin(request).await?.into_inner().outcome {
+            Some(Outcome::Released(_)) => Ok(()),
+            other => Err(format!("unexpected feed pin release outcome {other:?}").into()),
+        }
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
