@@ -11,12 +11,11 @@ use uuid::Uuid;
 
 use super::{ExposureRecord, RecoveryWitness};
 use keyhome::Key32;
-use rtdb_value::coord::{DatabaseId, SpaceId};
 
 use crate::{
     BucketKeyService, DataKey, StorageDomain,
     keyrings::LineageSecrets,
-    names::{KeyName, LineageId},
+    names::LineageId,
     errors::KEY_HOME,
     family_head::{
         FamilyAddress, FamilyHeader, FamilyWitnessRead,
@@ -78,7 +77,7 @@ impl RecoveryKeys for KeyHomeRecoveryKeys {
         if !bucket.regional_keys.iter().any(|key| key.generation == generation) {
             return Err(invalid_bucket());
         }
-        let name = KeyName { space: SpaceId::catalog(DatabaseId(generation.database.into_bytes())), generation: generation.number };
+        let name = super::super::buckets::generation_name(generation);
         let binding = canonical(BUCKET_KEY, bucket)?;
         Ok(self.generations.derived_key(name, BUCKET_KEY, &binding).await?)
     }

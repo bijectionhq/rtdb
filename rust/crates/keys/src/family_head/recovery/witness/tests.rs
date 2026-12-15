@@ -327,10 +327,7 @@ async fn recovery_keys_derive_one_bucket_key_per_regional_generation_and_never_t
     let (keys, generations, _) = recovery_keys(RECOVERY).await;
     let certified = bucket(1);
     let regional = certified.regional_keys[1].generation;
-    let name = KeyName {
-        space: rtdb_value::coord::SpaceId::catalog(rtdb_value::coord::DatabaseId(regional.database.into_bytes())),
-        generation: regional.number,
-    };
+    let name = crate::family_head::recovery::buckets::generation_name(regional);
     assert!(keys.open(&certified, regional).await.is_err(), "an absent generation derives nothing");
     generations.create(name).await.unwrap();
     let first = keys.open(&certified, regional).await.unwrap();

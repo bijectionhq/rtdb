@@ -17,6 +17,7 @@ use crate::{DataKey, StorageDomain, errors::{KEY_HOME, KEY_HOME_FAULT}};
 use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 
 pub mod witness;
+pub mod buckets;
 pub mod cell;
 pub mod image;
 mod cose;

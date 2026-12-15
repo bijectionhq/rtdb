@@ -315,6 +315,12 @@ impl DatabaseOpener {
         self.ports.masking_marks.as_ref()
     }
 
+    /// The founder of `db_id`'s fork family: the lineage its keys derive from, and the family a recovery bucket and
+    /// family head of `db_id` are scoped to.
+    pub async fn founder(&self, db_id: Uuid) -> Result<Uuid> {
+        Ok(lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?)
+    }
+
     /// The key every iid of `db_id` is derived under, from its lineage secret.
     /// Where `db_id`'s family keeps its seal archives (R79 §3.2): the store, the domain and the family's units, confined as
     /// [`Self::open`] confines a writer's. A node that runs an owner of `db_id` away from its home feeds the owner's archive

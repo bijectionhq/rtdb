@@ -218,6 +218,11 @@ entity PublicationReceipt {
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
 -- The source Cell's shipper reserves a witness barrier, captures every database at exactly its barrier cut and writer tenure, and publishes the Cell manifest only when every database shipped.
 -- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
+-- One bucket lifecycle owner per source Cell registers, raises and closes buckets in the witness; nothing else does.
+-- A database's buckets of one class tile witnessed time by the class width, and each owns one generation per region and one escrow generation in the domain's key home.
+-- The owner creates the generations of the bucket covering the witness time and of its successor before registering them, so a capture at a width boundary finds a live bucket.
+-- A live bucket's restorable floor follows the database's retained-history floor upward.
+-- An expired bucket's generations are destroyed in both key buckets before the witness closes it, and a closed epoch is never registered again.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
 -- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and the digest of every exact signed database certificate.
 -- The coverage journal commits the manifest link only after both regions' seals of every certificate and covered object open to the exact signed certificate and inventoried plaintext.
