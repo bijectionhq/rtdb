@@ -1,0 +1,170 @@
+//! The firing gate's read-only structural view of a gated reaction edit, and a non-keyed reaction's member progress.
+
+use std::collections::BTreeMap;
+
+use rtdb_history::row_deadline::{KeyNamespace, REACTION_PURPOSE};
+use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_store::register::{decode_envelope, encode_envelope};
+use rtdb_typed::{
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
+    submit::reaction::{AdmittedInterest, ReactionAddress},
+};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
+use uuid::Uuid;
+
+use super::{RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+
+const MEMBER_FORMAT: u32 = 1;
+
+/// A gated keyed edit's guarded, pending lane at the ordered predecessor.
+pub struct GatedLane {
+    pub address: ReactionAddress,
+    pub key: KeySelector,
+    pub lane: Lane<WriterChangeCursor>,
+}
+
+impl RowDeadlineIndex<'_> {
+    /// The structural lane check of a gated keyed edit, read-only against the ordered predecessor `at` (G1 step 3): the
+    /// enrollment and its enroller, the layout generation, the lane guard, the exact pending firing, and a cursor that
+    /// consumes new history committed at or before `at`. It is the check the staging of the same edit asserts again.
+    pub async fn gated_reaction_lane(
+        &self, roots: RowDeadlineRoots, reaction: Uuid, place: &[u8], principal: Digest, at: Version,
+        commit: LaneCommit<WriterChangeCursor>,
+    ) -> Result<GatedLane> {
+        let entry = self.reaction_enrollment(roots, reaction).await?.ok_or_else(|| invalid("The reaction is not enrolled"))?;
+        let address = ReactionAddress::new(entry.interest.table.table_ref(), place, reaction)
+            .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
+        let (entry, layout) = self.keyed_at(roots, &address, Some(principal), at).await?;
+        let (guard, firing) = commit.firing();
+        if guard.layout_generation != layout.generation { return Err(rtdb_typed::changes::lanes::stale_layout()); }
+        let slot = self.slots(roots, address.lane(layout.generation, guard.start).row()).await?.get(REACTION_PURPOSE);
+        let prior = match self.stored_reaction_progress(roots, &address, at).await? {
+            Some(progress) => progress,
+            None if slot.is_none() => self.initial_progress(roots, &entry).await?,
+            None => return Err(invalid("A keyed reaction wake has no place progress")),
+        };
+        let lane = LanePublication::pending_lane(layout, &prior, guard, firing, slot)?;
+        LaneProgress::require_unconsumed(&lane, commit.through(), at)?;
+        let key = entry.interest.keyed().expect("authenticated keyed enrollment").key().clone();
+        Ok(GatedLane { address, key, lane })
+    }
+
+    /// The structural check of a gated non-keyed consume, read-only against the predecessor: its enrollment and enroller,
+    /// its member place, its exact pending event, and its member progress (the conservative default before any).
+    pub async fn gated_member(
+        &self, roots: RowDeadlineRoots, interest: Uuid, place: &[u8], principal: Digest, event: Uuid,
+    ) -> Result<(ReactionAddress, AdmittedInterest, MemberProgress)> {
+        let entry = self.reaction_enrollment(roots, interest).await?.ok_or_else(|| stale("The reaction enrollment is absent"))?;
+        entry.require_principal(principal)?;
+        if entry.interest.keyed().is_some() || entry.interest.members.as_ref().is_some_and(|members| !members.admits(place)) {
+            return Err(invalid("The cursor is outside its reaction enrollment"));
+        }
+        let address = ReactionAddress::new(entry.interest.table.table_ref(), place, interest)
+            .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
+        let slot = self.slots(roots, address.row()).await?.get(REACTION_PURPOSE);
+        if !slot.is_some_and(|slot| slot.is_pending_event(event)) {
+            return Err(stale("The pending reaction wake could not be consumed: StaleEvent"));
+        }
+        let progress = self.member_progress(roots, &address).await?
+            .unwrap_or_else(|| MemberProgress::existing(entry.enrolled_at, Version(0)));
+        Ok((address, entry, progress))
+    }
+
+    /// The stored member progress of a non-keyed reaction place, absent before its first consume or fresh slot.
+    pub async fn member_progress(&self, roots: RowDeadlineRoots, address: &ReactionAddress) -> Result<Option<MemberProgress>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
+        let key = member_key(address);
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+        rows.first().map(|row| decode_envelope(MEMBER_FORMAT, &row.value)).transpose()
+    }
+
+    /// Records a non-keyed reaction's member progress in the reaction-cut state of the same reservation.
+    pub async fn write_member_progress(
+        &self, roots: RowDeadlineRoots, address: &ReactionAddress, progress: MemberProgress,
+    ) -> Result<RowDeadlineRoots> {
+        let root = self.pages.root(roots.slots).await?;
+        let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
+            (member_key(address), Some(encode_envelope(MEMBER_FORMAT, &progress)?)),
+        ]), None).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
+    pub(super) async fn withdraw_member_progress(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(member_prefix(id)), self.memory).await?;
+        if rows.is_empty() { return Ok(roots); }
+        let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
+    /// A restore takes every member progress from the selected reaction cut, never above its cap: the current rows go and
+    /// the checkpointed rows return.
+    pub(super) async fn edit_member_progress_rewind(
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, edits: &mut TreeEdits,
+    ) -> Result<()> {
+        let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
+        if let Some(root) = self.pages.root(roots.slots).await? {
+            for row in rtdb_cow_tree::scan(&self.pages, &root, range.clone(), self.memory).await? {
+                edits.insert(row.key, None);
+            }
+        }
+        if let Some(root) = self.pages.root(historical.slots).await? {
+            for row in rtdb_cow_tree::scan(&self.pages, &root, range, self.memory).await? {
+                let _: MemberProgress = decode_envelope(MEMBER_FORMAT, &row.value)?;
+                edits.insert(row.key, Some(row.value));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn member_prefix(id: Uuid) -> Vec<u8> {
+    let mut key = KeyNamespace::ReactionMemberProgress.key();
+    key.extend_from_slice(id.as_bytes());
+    key
+}
+
+fn member_key(address: &ReactionAddress) -> Vec<u8> {
+    let (place, id) = ReactionAddress::parts(&address.row().row_key).expect("the reaction address has a place and an id");
+    let mut key = member_prefix(id);
+    key.extend_from_slice(place);
+    key
+}
+
+fn stale(message: &str) -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
+
+    #[tokio::test]
+    async fn member_progress_is_reaction_cut_state_rewound_at_restore_and_removed_on_withdraw() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let id = Uuid::from_u128(2);
+        let table = TableName::new("app", "jobs").unwrap();
+        let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+        let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), [3; 32], interest, Version(1)).await.unwrap();
+        let address = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
+        assert_eq!(index.member_progress(roots, &address).await.unwrap(), None);
+        let consumed = index.write_member_progress(roots, &address, MemberProgress::fresh(Version(5)).consume(Version(6))).await.unwrap();
+        let checkpoint = index.record_reaction_cut(consumed, Version(6)).await.unwrap();
+        let later = index.write_member_progress(checkpoint, &address, MemberProgress::fresh(Version(5)).consume(Version(9))).await.unwrap();
+        assert_eq!(index.member_progress(later, &address).await.unwrap().map(MemberProgress::after), Some(Version(9)));
+        let (_, historical) = index.reaction_cut(later, Version(6)).await.unwrap().expect("the consume recorded its cut");
+        let mut edits = TreeEdits::new();
+        index.edit_member_progress_rewind(later, historical, &mut edits).await.unwrap();
+        let root = index.pages.root(later.slots).await.unwrap();
+        let rewound = RowDeadlineRoots { slots: index.apply_slots(later.slots, root.as_ref(), edits, None).await.unwrap(), ..later };
+        assert_eq!(index.member_progress(rewound, &address).await.unwrap().map(MemberProgress::after), Some(Version(6)),
+            "a restore takes the progress of the selected cut, never above it");
+        let withdrawn = index.withdraw_member_progress(rewound, id).await.unwrap();
+        assert_eq!(index.member_progress(withdrawn, &address).await.unwrap(), None);
+    }
+}

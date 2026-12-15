@@ -137,6 +137,9 @@ pub struct WriterOptions {
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
+    /// The cell's grant-root observation the firing gate re-authorizes a gated reaction arm's sources against. Without it
+    /// every gated arm withholds: the gate fails closed.
+    pub firing_authority: Option<Arc<dyn writer::firing_gate::FiringAuthority>>,
     /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,

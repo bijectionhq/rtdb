@@ -23,7 +23,7 @@ pub struct StagedReactionLanes {
 }
 
 impl RowDeadlineIndex<'_> {
-    async fn stored_reaction_progress(
+    pub(super) async fn stored_reaction_progress(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, at: Version,
     ) -> Result<Option<LaneProgress<WriterChangeCursor>>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
@@ -47,13 +47,13 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
-    async fn initial_progress(&self, roots: RowDeadlineRoots, enrollment: &AdmittedInterest) -> Result<LaneProgress<WriterChangeCursor>> {
+    pub(super) async fn initial_progress(&self, roots: RowDeadlineRoots, enrollment: &AdmittedInterest) -> Result<LaneProgress<WriterChangeCursor>> {
         let first = enrollment.enrolled_at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction enrollment version"))?;
         let origin = self.lane_origin(roots).await?;
         Ok(LaneProgress::new(WriterChangeCursor::commit(origin.initial_after(Version(first)))))
     }
 
-    async fn keyed_at(
+    pub(super) async fn keyed_at(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Option<Digest>, at: Version,
     ) -> Result<(AdmittedInterest, Layout)> {
         let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
@@ -238,6 +238,7 @@ impl RowDeadlineIndex<'_> {
     }
 
     pub(super) async fn withdraw_reaction_lanes(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
+        let roots = self.withdraw_member_progress(roots, id).await?;
         let prefix = progress_prefix(id);
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
         let (start, end) = rtdb_value::index_key::prefix_range(prefix);

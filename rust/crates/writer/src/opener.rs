@@ -118,6 +118,9 @@ pub struct PoolPorts {
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
+    /// The cell's grant-root observation every writer's firing gate decides through; a writer without it withholds
+    /// every gated reaction arm.
+    pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -374,6 +377,7 @@ impl DatabaseOpener {
             row_deadline_store: self.ports.row_deadline_store.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
+            firing_authority: self.ports.firing_authority.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),

@@ -95,14 +95,24 @@ impl RowAddressHistory {
         self.keyed_windows(table, place, key, windows, through).next().is_some()
     }
 
+    /// The newest posting in `windows` through `through` that `retired` does not name: a retired source never wakes a
+    /// lane again.
     pub(crate) fn newest_keyed(
         &self, table: &TableRef, place: Iid, key: &KeySelector,
         windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: Version,
+        retired: impl Fn(Version, [u8; 32]) -> bool,
     ) -> Option<(Version, &KeyedRowAddress)> {
         let postings = self.keyed.get(table)?.get(key)?.get(&place)?;
-        let (version, receipt) = postings.newest_in_windows(windows, (through, [u8::MAX; 32]))?;
-        let address = self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address");
-        Some((version, address))
+        let windows = windows.into_iter().collect::<Vec<_>>();
+        let mut last = (through, [u8::MAX; 32]);
+        loop {
+            let (version, receipt) = postings.newest_in_windows(windows.iter().copied(), last)?;
+            if !retired(version, receipt) {
+                let address = self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address");
+                return Some((version, address));
+            }
+            last = before((version, receipt))?;
+        }
     }
 
     fn remove(&mut self, version: Version) {
@@ -175,6 +185,19 @@ impl Schema for RowAddressHistory {
     }
 }
 
+/// The position immediately before `position` in posting order: the receipt as a 256-bit big-endian number, then the
+/// version.
+fn before((version, mut receipt): Position) -> Option<Position> {
+    for byte in receipt.iter_mut().rev() {
+        if *byte > 0 {
+            *byte -= 1;
+            return Some((version, receipt));
+        }
+        *byte = u8::MAX;
+    }
+    version.0.checked_sub(1).map(|version| (Version(version), [u8::MAX; 32]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,11 +249,16 @@ mod tests {
             (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
         ], WriterChangeCursor::commit(Version(8))).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
         assert_eq!(merged, [(Version(4), 3), (Version(5), 1)]);
-        let (_, newest) = history.newest_keyed(&table, place, &KeySelector::RowId, [
+        let windows = [
             (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(5), [1; 32]))),
             (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
-        ], Version(8)).unwrap();
+        ];
+        let (_, newest) = history.newest_keyed(&table, place, &KeySelector::RowId, windows, Version(8), |_, _| false).unwrap();
         assert_eq!((newest.row_hash, newest.writer_receipt), (16, [3; 32]));
+        let unretired = history.newest_keyed(&table, place, &KeySelector::RowId, windows, Version(8),
+            |at, receipt| (at, receipt) == (Version(4), [3; 32]));
+        assert!(unretired.is_none_or(|(at, row)| (at, row.writer_receipt) != (Version(4), [3; 32])),
+            "a retired posting never wakes its lane");
         let by_tenant = |history: &RowAddressHistory| {
             history.keyed(&table, place, &KeySelector::DeclaredColumn("tenant".into()),
                 KeyHashRange::new(3, 10).unwrap(), Bound::Unbounded, Version(8))

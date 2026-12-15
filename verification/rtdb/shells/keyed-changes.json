@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/row_deadlines.rs"],
       "require": {
-        "the writer checks prefix retention and owed firing bounds at its accepted predecessor": "(?s)if matches!\\(lane\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{.*?let oldest = current\\.retained_after\\(\\)\\.version\\(\\);\\s*lane\\.predecessor\\.check_not_undone\\(oldest\\.0\\)\\?;\\s*lane\\.predecessor\\.check_retained_version\\(oldest\\)\\?;\\s*if !lane\\.receipts\\.contains_keyed_firing_cursor\\(&lane\\.address\\.row\\(\\)\\.table, lane\\.place_digest, key, current, through\\)"
+        "the writer checks prefix retention and owed firing bounds at its accepted predecessor": "(?s)if matches!\\(lane\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{.*?let oldest = current\\.retained_after\\(\\)\\.version\\(\\);\\s*lane\\.predecessor\\.check_not_undone\\(oldest\\.0\\)\\?;\\s*lane\\.predecessor\\.check_retained_version\\(oldest\\)\\?;\\s*if current\\.is_retired\\(through\\)\\s*\\|\\| !lane\\.receipts\\.contains_keyed_firing_cursor\\(&lane\\.address\\.row\\(\\)\\.table, lane\\.place_digest, key, current, through\\)"
       }
     },
     {
@@ -340,7 +340,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "conversion seeks from each exclusive window of surviving history (R74)": "(?s)pub fn newest_reaction_cursor.*?let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);\\s*self\\.index\\(\\)\\.newest_keyed_lane_row_address\\(table, place, key, windows, at\\).*?self\\.check_not_undone\\(version\\.0\\)\\?;"
+        "conversion seeks from each exclusive window of surviving history (R74)": "(?s)pub fn newest_keyed_lane_row_address.*?let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);\\s*self\\.row_addresses\\.newest_keyed\\(table, place, key, windows, through,.*?pub fn newest_reaction_cursor.*?self\\.index\\(\\)\\.newest_keyed_lane_row_address\\(table, place, key, lane, at\\).*?self\\.check_not_undone\\(version\\.0\\)\\?;"
       }
     },
     {

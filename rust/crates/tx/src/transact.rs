@@ -1351,6 +1351,14 @@ fn row_cell(
 
 
 
+/// The firing gate's definite verdict on a gated typed Submit: a source the arm consumes is no longer authorized.
+/// The Submit's fresh decision is then the frameless recorded `ReactionSourcesRetired` refusal, carrying exactly these
+/// keyed retirements (none when every refused source is non-keyed), and no arm is judged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiringRefusal {
+    pub retirements: Option<rtdb_fold_persisted::history::ReactionRetirements>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ResolvedTransact {
     fingerprint: [u8; 32],
@@ -1411,6 +1419,9 @@ impl ResolvedTransact {
     pub fn reaction_retirements(&self) -> Option<&rtdb_fold_persisted::history::ReactionRetirements> {
         self.reaction_retirements.as_ref()
     }
+
+    /// The write admission committed with this record's application events, if it carries any.
+    pub fn write_admission(&self) -> Option<&rtdb_format::event::EventAdmission> { self.write_admission.as_ref() }
 
     pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
         self.appended.as_ref()?.text_erase.as_ref()
@@ -1529,6 +1540,12 @@ impl ResolvedTransact {
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
+}
+
+/// The recorded, definite refusal of a firing some of whose sources retired: the client re-evaluates the rest.
+pub fn firing_sources_retired() -> Anomaly {
+    Anomaly::from_code(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(),
+        "A source of the reaction firing is no longer authorized; re-evaluate the remaining sources")
 }
 
 pub(crate) fn invalid_record() -> Anomaly {

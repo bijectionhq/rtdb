@@ -5,13 +5,12 @@
         "rust/crates/writer/src/pipeline/writer/firing_gate.rs"
       ],
       "require": {
-        "L5 one observation decides every recorded source of a gated decision": "(?s)let \\(observation, classes\\) = match authority\\.decide\\(target, &recorded\\)\\? \\{\\s*Observed::Decided \\{ observation, classes \\} if classes\\.len\\(\\) == recorded\\.len\\(\\) => \\(observation, classes\\),",
+        "L5 one observation decides every recorded source of a gated decision": "(?s)let \\(observation, classes\\) = match authority\\.decide\\(target, &recorded\\)\\.await\\? \\{\\s*Observed::Decided \\{ observation, classes \\} if classes\\.len\\(\\) == recorded\\.len\\(\\) => \\(observation, classes\\),",
         "L3 a busy custody read withholds before any observation": "(?s)if sources\\.iter\\(\\)\\.any\\(\\|source\\| source\\.evidence == SourceEvidence::CustodyBusy\\) \\{\\s*return Ok\\(GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\)\\);",
         "L15 masked and absent sources retire and owner orders are live, decided by data": "(?s)SourceEvidence::Masked \\| SourceEvidence::Absent => SourceClass::Retire,\\s*SourceEvidence::Owner\\(_\\) => SourceClass::Live,",
         "L3 withhold dominates retire and only an all-live prefix judges the arm": "(?s)Ok\\(if withheld \\{\\s*GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\)\\s*\\} else if retired\\.is_empty\\(\\) \\{\\s*GateVerdict::Live\\s*\\} else \\{\\s*GateVerdict::Retire \\{ observation, retired \\}",
         "L2 the retirement set is exactly the retire-class sources": "(?s)SourceClass::Live => \\{\\}\\s*SourceClass::Withhold => withheld = true,\\s*SourceClass::Retire => retired\\.push\\(source\\),",
-        "drift answers the definite drift refusal and retires nothing": "Observed::Drift\\(refusal\\) => return Ok\\(GateVerdict::Drift\\(refusal\\)\\),",
-        "the retirement refusal is the recorded re-evaluate conflict": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"
+        "drift answers the definite drift refusal and retires nothing": "Observed::Drift\\(refusal\\) => return Ok\\(GateVerdict::Drift\\(refusal\\)\\),"
       },
       "forbid": {}
     },
@@ -40,6 +39,86 @@
       ],
       "require": {
         "the fresh answer and an exact retry project a sources-retired refusal": "(?s)let retired = rtdb_tx::transact::retired_sources_evidence\\(&receipt\\);\\s*Ok\\(\\(AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter\\.or\\(retired\\),"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "the retirement refusal is the recorded re-evaluate conflict": "rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "L14 the gate runs after the exact-retry dedupe and before any arm is judged": "(?s)if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, basis\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;\\s*\\}.*?let gated = self\\.gate_firing\\(request\\)\\.await\\?;.*?if let Some\\(\\(fence, request, _capture\\)\\) = self\\.prepare_family_hold\\(request\\)\\.await\\?",
+        "a gated refusal is decided as the recorded refusal with no arm judged": "\\.with_answer_replays\\(&answer_replays\\)\\.with_firing_refusal\\(firing\\);",
+        "a lost-key re-decision dedupes and gates again": "(?s)None => \\{\\s*let regated = self\\.gate_firing\\(request\\)\\.await\\?;"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
+      ],
+      "require": {
+        "L13 the structural lane check refuses a stale arm before the gate": "(?s)let gated = index\\.gated_reaction_lane\\(roots, mutation\\.reaction, &mutation\\.place, \\*principal, at, mutation\\.commit\\)\\.await\\?;.*?let submit_admission = request\\.write_admission\\.as_ref\\(\\)\\.ok_or_else\\(unadmitted\\)\\?;",
+        "a writer without the cell's authority fails closed": "let authority = self\\.options\\.firing_authority\\.clone\\(\\)\\.ok_or_else\\(authority_unavailable\\)\\?;",
+        "L6 the sealed prefix skips retired sources": "if gated\\.lane\\.is_retired\\(cursor\\) \\{ continue; \\}",
+        "L15 a masked source is decided from its mask fact before its admission": "(?s)masks\\.slot\\(&source\\.table, event\\.iid, tx\\.receipt\\(\\)\\.system_time, source\\.version\\.0, ordinal\\)\\.is_some\\(\\)\\s*\\{\\s*return Ok\\(SourceEvidence::Masked\\);\\s*\\}\\s*if let Some\\(order\\) = owner_order\\(tx\\)\\? \\{",
+        "L15 a family erase resolution is an owner order recognised from its record, not as a sweep": "if tx\\.is_family_erase_resolution\\(\\) \\{ return Ok\\(Some\\(OwnerOrder::FamilyEraseResolution\\)\\); \\}",
+        "a non-keyed source retires nothing": "let \\(Some\\(_\\), Some\\(hash\\)\\) = \\(keyed\\.get\\(&source\\.edit\\), source\\.hash\\) else \\{ continue; \\};"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "the gate's refusal is a frameless entry with no metadata and no effect": "(?s)receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\),.*?adapter_frame: None, write_admission: None,\\s*receipt_elsewhere: false, reaction_retirements: firing\\.retirements\\.clone\\(\\)"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "L6 a retired source never wakes its lane": "\\|at, receipt\\| lane\\.is_retired\\(WriterChangeCursor::event\\(at, receipt\\)\\)\\)"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "L6 a retired source never returns on its lane's feed": "if lane\\.is_retired\\(WriterChangeCursor::event\\(at, row\\.writer_receipt\\)\\) \\{ continue; \\}"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "L16 every consume passes member progress in its own commit": "\\(Some\\(\\(_, through\\)\\), Some\\(stored\\)\\) => Some\\(stored\\.consume\\(through\\)\\),",
+        "L16 a fresh slot starts member progress at the commit that created it": "\\(None, None\\) if vacant && edit\\.observed\\(\\) => Some\\(MemberProgress::fresh\\(reactions\\.version\\(\\)\\)\\),"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+      ],
+      "require": {
+        "L16 a restore takes member progress from the selected reaction cut": "self\\.edit_member_progress_rewind\\(roots, historical, edits\\)\\.await\\?;"
       },
       "forbid": {}
     }

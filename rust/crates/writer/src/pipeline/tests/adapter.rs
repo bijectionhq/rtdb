@@ -4965,6 +4965,181 @@ async fn staged_reaction_edits_settle_only_at_publish() {
 }
 
 #[tokio::test]
+async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_a_bare_consume_passes_it() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::writer::firing_gate::{SourceClass, test_support::Answering};
+    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
+    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_tx::transact::Outcome;
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.due_reporter = Some(Arc::new(Timers));
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let id = Uuid::from_u128(91);
+    let table = adapter_table();
+    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let enroll = submission(&cell, &writer, 91, vec![], vec![
+        adapter::Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table.clone(), None, None).unwrap())),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
+    // The source carries no recorded admission: legacy bytes, which the gate retires.
+    let source = submission(&cell, &writer, 92, vec![], vec![put_value(b"a", b"source")]);
+    let first = submit(&mut writer, epoch, source).await.basis.version();
+
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+    let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    log.publish_row_deadline_fire(observed, roots).await.unwrap();
+
+    let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first,
+    });
+    let realm = CellName::try_from("cell".to_owned()).unwrap();
+    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into() }, grant: [3; 32] },
+    ).unwrap();
+    let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
+        .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
+    let gated = admitted(submission(&cell, &writer, 93, vec![], vec![put_value(b"derived", b"effect"), advance.clone()]));
+
+    let unported = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, None).await.err()
+        .expect("a writer without the cell's authority withholds every gated arm");
+    assert_eq!(unported.code, crate::errors::FIRING_AUTHORITY);
+
+    writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
+    let refused = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+    assert!(refused.adapter.is_none(), "the frameless refusal records no adapter evidence");
+    assert!(!refused.replayed);
+    assert_eq!(adapter_rows(&writer).await, [(b"a".to_vec(), b"source".to_vec())], "no effect derived from a refused source publishes");
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    assert!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(armed.event_id)),
+        "a non-keyed refusal leaves the wake pending");
+
+    let replayed = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    assert!(replayed.replayed, "an exact retry replays the recorded refusal and never gates again");
+    assert_eq!(replayed.outcome, refused.outcome);
+    assert_eq!(replayed.basis, refused.basis);
+    let rewritten = admitted(submission(&cell, &writer, 93, vec![], vec![put_value(b"other", b"effect"), advance.clone()]));
+    assert!(writer.apply_serial_transaction(&rewritten, TransactionOrder::Bound { epoch }, None).await.is_err(),
+        "another body under the refused key conflicts");
+
+    let consumed = submission(&cell, &writer, 94, vec![], vec![advance]);
+    assert!(matches!(submit(&mut writer, epoch, consumed).await.adapter, Some(Evidence::Applied { .. })),
+        "a bare consume is not gated and passes the refused source");
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    assert_eq!(index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after()), Some(first),
+        "the consume passes the member progress in its own commit");
+}
+
+#[tokio::test]
+async fn a_gated_non_keyed_firing_over_admitted_sources_applies_only_when_every_source_is_live() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use crate::writer::firing_gate::{SourceClass, test_support::Answering};
+    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
+    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_tx::transact::Outcome;
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.due_reporter = Some(Arc::new(Timers));
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let id = Uuid::from_u128(95);
+    let table = adapter_table();
+    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let realm = CellName::try_from("cell".to_owned()).unwrap();
+    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into() }, grant: [3; 32] },
+    ).unwrap();
+    let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
+        .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
+    let enroll = submission(&cell, &writer, 95, vec![], vec![
+        adapter::Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table.clone(), None, None).unwrap())),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
+    let source = admitted(submission(&cell, &writer, 96, vec![], vec![put_value(b"a", b"source")]));
+    let first = writer.apply_serial_transaction(&source, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt.basis.version();
+
+    let observed = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+    assert_eq!(index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after()), Some(Version(first.0 - 1)),
+        "a slot created fresh starts its member progress at the commit that created it");
+    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+    let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    log.publish_row_deadline_fire(observed, roots).await.unwrap();
+    let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first,
+    });
+
+    writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Withhold)));
+    let withheld = admitted(submission(&cell, &writer, 97, vec![], vec![put_value(b"derived", b"effect"), advance.clone()]));
+    let refusal = writer.apply_serial_transaction(&withheld, TransactionOrder::Bound { epoch }, None).await.err()
+        .expect("a lagging authority withholds");
+    assert!(matches!(refusal.kind, Kind::Unavailable(_)), "a transient wait is never Forbidden: {refusal:?}");
+    assert_eq!(adapter_rows(&writer).await, [(b"a".to_vec(), b"source".to_vec())]);
+
+    writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Retire)));
+    let revoked = admitted(submission(&cell, &writer, 98, vec![], vec![put_value(b"derived", b"effect"), advance.clone()]));
+    let refused = writer.apply_serial_transaction(&revoked, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+
+    writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
+    let live = admitted(submission(&cell, &writer, 99, vec![], vec![put_value(b"derived", b"effect"), advance]));
+    let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "an all-live prefix judges the arm exactly as ungated");
+    assert_eq!(adapter_rows(&writer).await,
+        [(b"a".to_vec(), b"source".to_vec()), (b"derived".to_vec(), b"effect".to_vec())]);
+}
+
+#[tokio::test]
 async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_row_deadlines::RowDeadlineIndex;

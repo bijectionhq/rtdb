@@ -59,13 +59,35 @@ impl WriteView<'_> {
     pub(super) async fn committed_admission(
         &self, receipt: &rtdb_tx::transact::Receipt,
     ) -> Result<Option<rtdb_format::event::EventAdmission>> {
+        if !receipt.names_committed_entry() { return Ok(None); }
+        let facts = self.database.db_log.record_facts();
+        Ok(self.with_committed_entry(receipt.basis.version(), |record, sections| {
+            rtdb_tx::log_entry::committed_write_admission(record, sections, &receipt.key, facts)
+        }).await?.flatten())
+    }
+
+    /// Every transaction the entry committed at `version` holds, as the log retains it: the firing gate's per-source
+    /// read. `None` for an entry beyond this log's retention.
+    pub(super) async fn committed_transactions(
+        &self, version: Version,
+    ) -> Result<Option<Vec<rtdb_tx::transact::ResolvedTransact>>> {
+        let facts = self.database.db_log.record_facts();
+        self.with_committed_entry(version, |record, sections| {
+            rtdb_tx::log_entry::committed_transactions(record, sections, facts)
+        }).await
+    }
+
+    /// Reads the entry committed at `version` from the committed replay prefix, else from the log. `None` for an entry
+    /// beyond this log's retention: below its floor, trimmed, or inherited from a fork parent.
+    async fn with_committed_entry<T>(
+        &self, version: Version,
+        read: impl FnOnce(&rtdb_format::log_record::ContinuingRecord, &rtdb_history::Entry) -> Result<T>,
+    ) -> Result<Option<T>> {
         use futures::StreamExt;
         use rtdb_log::segment_log::ScanError;
-        use rtdb_tx::log_entry::RecordLog;
 
-        if !receipt.names_committed_entry() { return Ok(None); }
         let state = self.database.state();
-        let Some(at) = state.stream.lsn(receipt.basis.version()) else { return Ok(None) };
+        let Some(at) = state.stream.lsn(version) else { return Ok(None) };
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         if at > state.head || at < state.log_floor || at.0 <= inherited_through {
             return Ok(None);
@@ -75,18 +97,18 @@ impl WriteView<'_> {
         // Entries below the opened root's replay boundary still need a log read.
         let offset = at.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
         if let Some((record, sections)) = offset.and_then(|offset| state.records.get(offset).zip(state.entry_sections.get(offset))) {
-            return rtdb_tx::log_entry::committed_write_admission(record, sections, &receipt.key, log.record_facts());
+            return read(record, sections).map(Some);
         }
         let bytes = match log.records(at..=at).next().await {
             Some(Ok((read, bytes))) if read == at => bytes,
             Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => return Err(Anomaly::from_code(
-                crate::errors::CUT_UNSEALABLE, "The receipt's committed entry is not at its position in this log",
+                crate::errors::CUT_UNSEALABLE, "The committed entry is not at its position in this log",
             ).with_context("position", at.0.into())),
             Some(Err(ScanError::Trimmed { .. })) | None => return Ok(None),
             Some(Err(ScanError::Read(error))) => return Err(rtdb_log::segment_log::segment_log_error(error)),
         };
         let entry = log.decode(at, &bytes)?;
-        rtdb_tx::log_entry::committed_write_admission(&entry.record, &entry.sections, &receipt.key, log.record_facts())
+        read(&entry.record, &entry.sections).map(Some)
     }
 
     /// Resolves the Home log position that the stream maps to the requested version.

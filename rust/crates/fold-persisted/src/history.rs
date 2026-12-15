@@ -369,14 +369,18 @@ impl IndexHead {
         self.row_addresses.contains_firing_cursor(table, place, key, lane, through)
     }
 
-    /// One owner receipt proving a successor lane has work after its own frontiers.
+    /// One owner receipt proving a successor lane has work after its own frontiers: the newest owed posting the lane
+    /// has not retired.
     pub fn newest_keyed_lane_row_address(
         &self, table: &TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
-        windows: impl IntoIterator<Item = (rtdb_domain::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
         through: Version,
     ) -> Option<(Version, &KeyedRowAddress)> {
-        self.row_addresses.newest_keyed(table, place, key, windows, through)
+        use rtdb_typed::changes::WriterChangeCursor;
+        let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
+        self.row_addresses.newest_keyed(table, place, key, windows, through,
+            |at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))
     }
 
     fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
@@ -884,8 +888,7 @@ impl DbHead {
         use rtdb_typed::changes::WriterChangeCursor;
         use rtdb_value::error::{IncorrectKind, Kind};
 
-        let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
-        self.index().newest_keyed_lane_row_address(table, place, key, windows, at).map(|(version, posting)| {
+        self.index().newest_keyed_lane_row_address(table, place, key, lane, at).map(|(version, posting)| {
             self.check_not_undone(version.0)?;
             let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
                 "A keyed posting lacks its enrolled coordinate"))?;

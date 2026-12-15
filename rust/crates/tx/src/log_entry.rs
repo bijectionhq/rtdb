@@ -681,6 +681,19 @@ pub fn committed_write_admission(
     Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt's position holds no decision under its key"))
 }
 
+/// Every transaction the committed entry `record`/`sections` holds: its application batch, else each share of its record.
+pub fn committed_transactions(
+    record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts,
+) -> Result<Vec<crate::transact::ResolvedTransact>> {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
+        return Ok(vec![tx]);
+    }
+    record_projection(record, facts)?.transactions().map(|transaction| {
+        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
+        Ok(tx)
+    }).collect()
+}
+
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
     let projection = record_projection(&entry.record, facts)?;

@@ -35,12 +35,14 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
+    /// The firing gate's definite verdict: the Submit is decided as the frameless recorded refusal it names.
+    pub(in crate::transact) firing: Option<&'a super::super::FiringRefusal>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -51,6 +53,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         ))));
     }
     request.require_reaction_admission()?;
+    if let Some(firing) = firing {
+        return Ok(sources_retired(view, request, adapter, submit, position, time, census_moment, now, input.canonical_request, firing));
+    }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
@@ -311,6 +316,43 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         cut,
         typed: Some(typed),
     })
+}
+
+/// The firing gate's recorded refusal of a gated Submit some of whose consumed sources retired: a frameless entry with
+/// no metadata, no effect and no judged arm, whose only owner edits are the keyed retirements it carries. Its receipt is
+/// the typed Submit's own (key and ordered fingerprint), so an exact retry replays it and any other body conflicts.
+#[allow(clippy::too_many_arguments)]
+fn sources_retired(
+    view: &View<'_>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, submit: &adapter::Submit, position: u64,
+    time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
+    firing: &super::super::FiringRefusal,
+) -> Decision {
+    let time = time.unwrap_or(GrantedTime {
+        predecessor: head(view).time,
+        request: crate::system_time::TimeReq::Observed(now.0),
+        lead: None,
+    });
+    let system_time = time.assigned().unwrap_or(view.cut.system_time.max(now));
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time };
+    let receipt = Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time, replayed: false,
+        outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
+        erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None,
+        cancelled_deadlines: Vec::new(), not_after: None,
+    };
+    Decision::Append {
+        position, typed_puts: BTreeMap::new(),
+        tx: ResolvedTransact {
+            fingerprint: crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()),
+            receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
+            census_moment: census_moment.unwrap_or_else(|| system_time.max(view.meta().census_fold().moment_time())),
+            dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
+            receipt_elsewhere: false, reaction_retirements: firing.retirements.clone(), foreign_deadlines: Default::default(),
+            kept_owner: None, appended: None,
+        },
+        cut,
+        typed: None,
+    }
 }
 
 /// All principal-bearing arms use the same effective trust fold.

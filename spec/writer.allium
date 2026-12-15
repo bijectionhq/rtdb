@@ -342,6 +342,7 @@ entity WriterState {
 
     invariant RefusedResolutionPublishesNoWrites {
         -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
+        -- The firing gate's typed refused resolution carries exactly the owner's keyed lane retirements and zero row writes.
         staged_bytes >= 0
     }
 
@@ -594,6 +595,7 @@ entity Reordering {
 
 ---- Invariants
 
+-- A recorded ReactionSourcesRetired refusal stages only lane state: its keyed retirements and their guard moves, never a row write.
 invariant RefusalNeverStagesWrites {
     for r in Resolution:
         r.kind == refused implies r.writes_count == 0
@@ -625,6 +627,17 @@ invariant SpeculativeReadObservesDecided {
 -- CheckFiring requires at least one owed event through a complete cursor.
 -- An exact event cursor for CheckFiring must itself be owed after its own constituent frontier, including after a lane merge.
 -- The ordered owner seals every event in the consumed prefix with its committed WriteAdmission and re-admits each event against the deciding authority.
+-- An arm is gated when it carries a source-consuming edit (a keyed Advance or CheckFiring, or a non-keyed Advance) and any other effect-bearing mutation, a reaction registry edit included.
+-- A bare consume, whose only mutations are source-consuming edits and guards, is not gated.
+-- A fresh decision runs the exact-retry dedupe, then request admission, then the structural lane check against the ordered predecessor, then the gate, then arm judgment, and an exact retry never reaches the gate.
+-- Every attempt gates again: a read-fence retry, a lost-key re-decision and a displaced reservation never reuse a verdict.
+-- All sources of one gated decision are decided against one grant-root observation, which never predates the Submit's own recorded admission.
+-- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
+-- A recorded source is Admitted, Revoked (by a terminal tombstone, or by a recorded policy revision whose effective policy no longer gives Write over its labels) or Lagging.
+-- A configured or development source is withdrawn only by Write coverage under the effective policy whose digest equals the cell's latest recorded revision.
+-- A Withhold (an unobserved or lagging authority, an observation behind the Submit's admission, or a busy custody read) is transient, records nothing and answers the grant roots unavailable.
+-- A node whose configured policy differs from the recorded revision answers the definite configuration drift refusal, records nothing and retires nothing.
+-- An anomaly dominates drift and Withhold, which dominate retirement.
 -- A firing commits its selected arm only when every source admits the fire.
 -- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
 -- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
@@ -635,6 +648,11 @@ invariant SpeculativeReadObservesDecided {
 -- That entry has no frame, no metadata and no effect, and its recorded refusal is ReactionSourcesRetired.
 -- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
 -- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
+-- An arm computed before a retirement of its lane carries the old guard and is refused by the structural check before the gate.
+-- A non-keyed gated firing with a refused source commits the same frameless recorded refusal with no retirement, so its refused commit stays in every later sealed prefix until a consume passes it.
+-- A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the consuming commit, a fresh slot starts it at the commit that created it, a restore takes it from the selected cut, a fork resets it and a withdrawal removes it.
+-- A gated non-keyed arm whose sealed prefix after its member progress is empty is refused before the authority is consulted.
+-- No retired cursor appears in a later sealed prefix, keyed feed page, due conversion or successor wake of its lane, and a firing cursor naming one is refused.
 -- It records a reaction cut at its version, so a restore at or after it selects a cut that contains it.
 -- An advance drops each retired event cursor at or below the new frontier of the window containing its key hash.
 -- Re-evaluation reads the remaining eligible events under a new firing and recomputes the whole arm and its guards.

@@ -459,6 +459,48 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
 
+    def test_firing_gate_call_site_mutants(self):
+        for law, original, mutant in (
+            ("the retirement refusal is the recorded re-evaluate conflict",
+             "rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code()",
+             "rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code()"),
+            ("L14 the gate runs after the exact-retry dedupe and before any arm is judged",
+             "        let gated = self.gate_firing(request).await?;\n        if let super::firing_sources::Gated::Refuse",
+             "        let gated = super::firing_sources::Gated::Judge;\n        if let super::firing_sources::Gated::Refuse"),
+            ("a gated refusal is decided as the recorded refusal with no arm judged",
+             ".with_answer_replays(&answer_replays).with_firing_refusal(firing);", ".with_answer_replays(&answer_replays);"),
+            ("a lost-key re-decision dedupes and gates again",
+             "let regated = self.gate_firing(request).await?;", "let regated = super::firing_sources::Gated::Judge;"),
+            ("L13 the structural lane check refuses a stale arm before the gate",
+             "let gated = index.gated_reaction_lane(roots, mutation.reaction, &mutation.place, *principal, at, mutation.commit).await?;",
+             "let gated = index.open_reaction_lane_unguarded(roots, mutation.reaction, &mutation.place, at).await?;"),
+            ("a writer without the cell's authority fails closed",
+             "let authority = self.options.firing_authority.clone().ok_or_else(authority_unavailable)?;",
+             "let authority = self.options.firing_authority.clone().unwrap_or_else(|| Arc::new(Answering(SourceClass::Live)));"),
+            ("L6 the sealed prefix skips retired sources", "if gated.lane.is_retired(cursor) { continue; }", ""),
+            ("L15 a masked source is decided from its mask fact before its admission",
+             "return Ok(SourceEvidence::Masked);", "{}"),
+            ("L15 a family erase resolution is an owner order recognised from its record, not as a sweep",
+             "if tx.is_family_erase_resolution() { return Ok(Some(OwnerOrder::FamilyEraseResolution)); }", ""),
+            ("a non-keyed source retires nothing",
+             "let (Some(_), Some(hash)) = (keyed.get(&source.edit), source.hash) else { continue; };",
+             "let hash = source.hash.unwrap_or_default();"),
+            ("the gate's refusal is a frameless entry with no metadata and no effect",
+             "reaction_retirements: firing.retirements.clone()", "reaction_retirements: None"),
+            ("L6 a retired source never wakes its lane",
+             "|at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))", "|_, _| false)"),
+            ("L6 a retired source never returns on its lane's feed",
+             "if lane.is_retired(WriterChangeCursor::event(at, row.writer_receipt)) { continue; }", ""),
+            ("L16 every consume passes member progress in its own commit",
+             "(Some((_, through)), Some(stored)) => Some(stored.consume(through)),",
+             "(Some((_, through)), Some(stored)) => Some(stored),"),
+            ("L16 a fresh slot starts member progress at the commit that created it",
+             "Some(MemberProgress::fresh(reactions.version())),", "None,"),
+            ("L16 a restore takes member progress from the selected reaction cut",
+             "self.edit_member_progress_rewind(roots, historical, edits).await?;", ""),
+        ):
+            self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
+
     def test_configured_construction_mutants(self):
         self.check_forbidden_replacements(
             "authz-configured-construction", "raw configured proof constructor remains retired",

@@ -224,6 +224,13 @@ impl<C: LaneCursor> LaneProgress<C> {
         Ok(())
     }
 
+    /// The read-only consume check of a gated edit against its ordered predecessor `predecessor`, before its commit
+    /// version is known: the edit commits after `predecessor`, so its cursor and the lane's last revision lie at or before
+    /// it, and the cursor consumes new history.
+    pub fn require_unconsumed(lane: &Lane<C>, through: C, predecessor: Version) -> Result<()> {
+        Self::require_consumed_prefix(lane, through, Version(predecessor.0.saturating_add(1)))
+    }
+
     pub fn advance(&self, layout: Layout, lane: &Lane<C>, through: C, at: Version) -> Result<Self> {
         Self::require_consumed_prefix(lane, through, at)?;
         let mut frontiers = Vec::new();
@@ -408,6 +415,9 @@ impl MemberProgress {
     }
 
     pub fn after(self) -> Version { self.after }
+
+    /// The progress of a place whose first recorded consume passes `through`.
+    pub fn through(through: Version) -> Self { Self { after: through } }
 
     /// Every consume, bare or gated, moves the position to at least its cursor in the consuming commit.
     pub fn consume(self, through: Version) -> Self { Self { after: self.after.max(through) } }

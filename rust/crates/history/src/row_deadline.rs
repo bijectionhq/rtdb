@@ -413,6 +413,8 @@ pub enum KeyNamespace {
     ReactionLaneProgress = 11,
     ReactionLaneOrigin = 13,
     ReactionDebt = 14,
+    /// A non-keyed reaction's consumed position at one member place.
+    ReactionMemberProgress = 15,
     MaskedArming = 255,
 }
 

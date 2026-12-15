@@ -34,7 +34,7 @@ pub(crate) struct TypedArtifacts {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
     validate_key(&request.key)?;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
@@ -49,8 +49,11 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
             request, principal, submit, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
-            committed_fence_head, legal_erasure_bound,
+            committed_fence_head, legal_erasure_bound, firing,
         });
+    }
+    if firing.is_some() {
+        return Err(invalid_record());
     }
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;

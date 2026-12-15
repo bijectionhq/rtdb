@@ -91,6 +91,8 @@ pub const ROW_DEADLINE_EDIT: Code =
 pub const ROW_DEADLINE_LIMIT: Code =
     Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)));
 pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
+/// The writer has no grant-root observation for its firing gate: every gated reaction arm withholds (fails closed).
+pub const FIRING_AUTHORITY: Code = Code::new("rtdb.writer/firing-authority", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

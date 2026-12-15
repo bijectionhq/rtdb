@@ -136,6 +136,8 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     let mut through = certified;
     for (at, row) in candidates {
         if !request.retains_event(at.0, row.writer_receipt) { continue; }
+        // A retired source never returns on its lane's feed (L6).
+        if lane.is_retired(WriterChangeCursor::event(at, row.writer_receipt)) { continue; }
         let Some(access) = route(at, row)? else { continue; };
         if receipts.len() == limit {
             let last: &KeyedOwnerReceipt = receipts.last().expect("a positive limit selected a receipt");

@@ -115,6 +115,19 @@ impl Writes<'_> {
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
+        self.decide_fresh_gated(request, order, claims, prefetched, basis, None).await
+    }
+
+    /// Decides a fresh order; with the firing gate's definite verdict `firing`, the typed Submit is decided as that
+    /// recorded refusal and no arm is judged.
+    pub(super) async fn decide_fresh_gated(
+        &mut self,
+        request: &GuardedWrite,
+        order: TransactionOrder<'_>,
+        claims: &dyn ClaimVerifier,
+        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
+        firing: Option<&rtdb_tx::transact::FiringRefusal>,
+    ) -> Result<Planned> {
         let scope = order.authority();
         self.database.require_speculative_basis(basis)?;
         if let Some(turn) = request.turn() {
@@ -160,7 +173,7 @@ impl Writes<'_> {
         let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
-            .with_answer_replays(&answer_replays);
+            .with_answer_replays(&answer_replays).with_firing_refusal(firing);
         if request.validates_only() {
             let now = match witnessed {
                 Some(time) => time.lower(),
@@ -558,8 +571,14 @@ impl WriterCore {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A speculative basis requires a write decision"));
         }
+        // G1 steps 3 and 4: every gated reaction arm is re-authorized against one observation before any arm is judged.
+        let gated = self.gate_firing(request).await?;
+        if let super::firing_sources::Gated::Refuse(firing) = &gated {
+            // The recorded refusal commits no effect, so it holds nothing.
+            return self.resolve_admitted_serial_transaction(request, order, basis, None, Some(firing)).await;
+        }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence))).await;
+            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence), None)).await;
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
@@ -574,7 +593,7 @@ impl WriterCore {
             self.close_family_hold(&fence).await.map_err(interrupted)?;
             return result;
         }
-        self.resolve_admitted_serial_transaction(request, order, basis, None).await
+        self.resolve_admitted_serial_transaction(request, order, basis, None, None).await
     }
 
     async fn resolve_admitted_serial_transaction(
@@ -583,6 +602,7 @@ impl WriterCore {
         order: TransactionOrder<'_>,
         basis: Option<SpeculativeGeneration>,
         hold: Option<&HoldFence>,
+        firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<SerialReceipt> {
         let scope = order.authority();
         let claims = verify_claims_in(
@@ -592,12 +612,23 @@ impl WriterCore {
             scope.and_then(|authority| authority.labels),
         )
         .await;
-        let planned = match self.writes().decide_fresh(request, order, &claims, None, basis).await {
+        let planned = match self.writes().decide_fresh_gated(request, order, &claims, None, basis, firing).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_one(request, order, &claims, None, basis).await?
+                // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
+                match self.retry_transaction(request, order, basis).await? {
+                    Some(receipt) => Planned::Answer(receipt),
+                    None => {
+                        let regated = self.gate_firing(request).await?;
+                        let firing = match &regated {
+                            super::firing_sources::Gated::Refuse(firing) => Some(firing),
+                            super::firing_sources::Gated::Judge => None,
+                        };
+                        self.writes().decide_fresh_gated(request, order, &claims, None, basis, firing).await?
+                    }
+                }
             }
             planned => planned?,
         };
@@ -636,12 +667,14 @@ impl WriterCore {
         };
         let writer_epoch = self.authority()?;
         let original = write.at;
-        if request.uses_erasure() {
+        // The firing gate's recorded refusal commits no effect, so it erases nothing however the Submit was written.
+        let erases = request.uses_erasure() && firing.is_none();
+        if erases {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
-        if request.uses_erasure() {
+        if erases {
             // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
             // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
             if let Some(fence) = hold

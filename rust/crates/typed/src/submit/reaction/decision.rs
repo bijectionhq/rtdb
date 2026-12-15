@@ -216,6 +216,12 @@ impl ReactionDecision {
 }
 
 impl ReactionSlotEdit {
+    /// The exact pending event this edit consumes and the cursor it consumes through.
+    pub fn consumed(&self) -> Option<(Uuid, Version)> { self.consumed }
+
+    /// Whether this edit observes a matching commit at its version.
+    pub fn observed(&self) -> bool { self.observed }
+
     pub fn apply(&self, version: Version, slots: &mut Slots) -> Result<Option<Armed>> {
         let mut armed = None;
         if self.observed {

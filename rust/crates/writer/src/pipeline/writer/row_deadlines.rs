@@ -17,7 +17,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
-use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
+use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, MemberProgress}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::{Iid, TableRef}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -495,7 +495,7 @@ impl WriterCore {
         Ok(())
     }
 
-    async fn keyed_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
+    pub(super) async fn keyed_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
         self.require_reaction_index()?;
         let authority = self.authority()?;
         let head = self.head();
@@ -845,7 +845,23 @@ impl DeadlineEdits {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
                 };
-                if let Some(armed) = edit.apply(reactions.version(), slots)? {
+                let vacant = slots.get(REACTION_PURPOSE).is_none();
+                let armed = edit.apply(reactions.version(), slots)?;
+                if ReactionAddress::lane_parts(&row.row_key).is_none() {
+                    // A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the
+                    // consuming commit, and a slot created fresh starts it at the commit that created it.
+                    let stored = index.member_progress(roots, address).await?;
+                    let progress = match (edit.consumed(), stored) {
+                        (Some((_, through)), Some(stored)) => Some(stored.consume(through)),
+                        (Some((_, through)), None) => Some(MemberProgress::through(through)),
+                        (None, None) if vacant && edit.observed() => Some(MemberProgress::fresh(reactions.version())),
+                        (None, _) => None,
+                    };
+                    if let Some(progress) = progress.filter(|progress| Some(*progress) != stored) {
+                        roots = index.write_member_progress(roots, address, progress).await?;
+                    }
+                }
+                if let Some(armed) = armed {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
                         target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
                         at_micros: armed.at_micros, event_id: armed.event_id,
@@ -878,7 +894,9 @@ impl DeadlineEdits {
                         let oldest = current.retained_after().version();
                         lane.predecessor.check_not_undone(oldest.0)?;
                         lane.predecessor.check_retained_version(oldest)?;
-                        if !lane.receipts.contains_keyed_firing_cursor(&lane.address.row().table, lane.place_digest, key, current, through) {
+                        if current.is_retired(through)
+                            || !lane.receipts.contains_keyed_firing_cursor(&lane.address.row().table, lane.place_digest, key, current, through)
+                        {
                             return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
                         }
                     } else if let Some(receipt) = through.receipt()
@@ -891,8 +909,7 @@ impl DeadlineEdits {
                     }
                     Ok(())
                 }, |key, successor| {
-                    let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
-                    let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, windows, lane.at);
+                    let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, successor, lane.at);
                     newest.map(|(at, posting)| {
                         let hash = posting.coordinate(key).ok_or_else(invalid_frame)?;
                         Ok((hash, WriterChangeCursor::event(at, posting.writer_receipt)))

@@ -1107,6 +1107,9 @@ rule RefuseIncompatibleDefinition {
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
+-- An Advance or CheckFiring beside any other effect is re-authorized against every source it consumes before its arm is judged.
+-- A refused source of a keyed firing is retired in the frameless recorded ReactionSourcesRetired refusal, which moves the lane guard so a stale arm is refused.
+-- A non-keyed handler progresses past a refused commit only by a bare consume, which publishes no effect derived from it.
 -- R74: Repartition is available only in the selected Publish or PublishPages arm and is that arm's sole reaction edit for its enrollment.
 -- The assembled manifest and terminal intent bind the command, expected generation, desired count and witnessed guard.
 -- A prospective disposition does not move the layout while a part is staged or a branch is refused.

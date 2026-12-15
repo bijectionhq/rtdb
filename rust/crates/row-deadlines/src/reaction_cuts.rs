@@ -157,6 +157,7 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version, edits: &mut TreeEdits,
     ) -> Result<()> {
         self.edit_reaction_registry(roots, historical, edits).await?;
+        self.edit_member_progress_rewind(roots, historical, edits).await?;
         self.edit_reaction_lanes(roots, historical, marker, edits).await
     }
 }

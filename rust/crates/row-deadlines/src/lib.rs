@@ -6,6 +6,8 @@ pub mod errors;
 pub mod enrollments;
 mod lanes;
 pub use lanes::StagedReactionLanes;
+mod member;
+pub use member::GatedLane;
 mod reaction_cuts;
 mod reaction_debt;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};

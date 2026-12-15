@@ -7,7 +7,7 @@
 use rtdb_fold_persisted::history::RetirementObservation;
 use rtdb_format::event::EventAdmission;
 use rtdb_value::{
-    error::{Anomaly, ConflictKind, Kind, Result},
+    error::{Anomaly, Result},
     time::EventPosition,
 };
 
@@ -34,10 +34,13 @@ pub enum SourceEvidence {
     CustodyBusy,
 }
 
-/// One source of a gated arm: the edit that consumes it, its cursor and its key hash (keyed lanes only).
+/// One source of a gated arm: the edit that consumes it, the reaction and firing of that edit, its cursor and its key
+/// hash (keyed lanes only).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GatedSource<C> {
     pub edit: usize,
+    pub enrollment: [u8; 16],
+    pub firing: [u8; 16],
     pub cursor: C,
     pub hash: Option<u32>,
     pub evidence: SourceEvidence,
@@ -47,17 +50,19 @@ pub struct GatedSource<C> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordedSource<'a> {
     pub event: EventPosition,
+    pub enrollment: [u8; 16],
+    pub firing: [u8; 16],
     pub admission: &'a EventAdmission,
     pub labels: &'a [Vec<u8>],
 }
 
-/// The firing whose sources the authority decides.
+/// The gated decision whose sources the authority decides.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FiringTarget<'a> {
+    /// The deciding writer's database.
+    pub database: [u8; 16],
     /// The gated Submit's own recorded admission: the observation must not predate it.
     pub submit_admission: &'a EventAdmission,
-    pub enrollment: [u8; 16],
-    pub firing: [u8; 16],
     /// The digest of the submitted arm the firing would publish.
     pub effect: [u8; 32],
 }
@@ -82,8 +87,9 @@ pub enum Observed {
 
 /// The writer's narrow port to the cell's grant-root observation. One call takes one observation for every recorded
 /// source of a gated decision (L5); an anomalous source or evidence is an error.
+#[async_trait::async_trait]
 pub trait FiringAuthority: Send + Sync {
-    fn decide(&self, target: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed>;
+    async fn decide(&self, target: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed>;
 
     /// The retryable refusal every transient Withhold answers: the grant roots are not yet observed.
     fn withheld(&self) -> Anomaly;
@@ -104,7 +110,7 @@ pub enum GateVerdict<C> {
 
 /// Decides one gated arm from its classified sources (G5): anomaly dominates drift and Withhold, which dominate
 /// Retire, and only an all-Live prefix judges the arm. The authority is consulted at most once.
-pub fn gate<C: Clone>(
+pub async fn gate<C: Clone + Send + Sync>(
     sources: Vec<GatedSource<C>>, target: FiringTarget<'_>, authority: &dyn FiringAuthority,
 ) -> Result<GateVerdict<C>> {
     if sources.is_empty() {
@@ -115,16 +121,19 @@ pub fn gate<C: Clone>(
         return Ok(GateVerdict::Withhold(authority.withheld()));
     }
     let recorded = sources.iter().filter_map(|source| match &source.evidence {
-        SourceEvidence::Recorded { event, admission, labels } => Some(RecordedSource { event: *event, admission, labels }),
+        SourceEvidence::Recorded { event, admission, labels } => Some(RecordedSource {
+            event: *event, enrollment: source.enrollment, firing: source.firing, admission, labels,
+        }),
         _ => None,
     }).collect::<Vec<_>>();
-    let (observation, classes) = match authority.decide(target, &recorded)? {
+    let (observation, classes) = match authority.decide(target, &recorded).await? {
         Observed::Decided { observation, classes } if classes.len() == recorded.len() => (observation, classes),
         Observed::Decided { .. } => return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
             "The firing authority decided a different set of sources")),
         Observed::Withhold => return Ok(GateVerdict::Withhold(authority.withheld())),
         Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),
     };
+    drop(recorded);
     let mut decided = classes.into_iter();
     let mut retired = Vec::new();
     let mut withheld = false;
@@ -150,10 +159,33 @@ pub fn gate<C: Clone>(
     })
 }
 
-/// The recorded, definite refusal of a firing some of whose sources retired: the client re-evaluates.
-pub fn sources_retired() -> Anomaly {
-    Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(),
-        "A source of the reaction firing is no longer authorized; re-evaluate the remaining sources")
+/// A test double of the cell's authority: one observation that classes every recorded source alike.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
+    use rtdb_domain::{admission::AuthorityPosition, names::CellName};
+    use rtdb_value::error::{Kind, UnavailableKind};
+
+    use super::*;
+
+    pub struct Answering(pub SourceClass);
+
+    #[async_trait::async_trait]
+    impl FiringAuthority for Answering {
+        async fn decide(&self, _: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed> {
+            Ok(Observed::Decided {
+                observation: RetirementObservation {
+                    realm: CellName::try_from("cell".to_owned())?,
+                    current: AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
+                    policy: None,
+                },
+                classes: vec![self.0; sources.len()],
+            })
+        }
+
+        fn withheld(&self) -> Anomaly {
+            Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The grant roots are not observed")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -161,7 +193,7 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_domain::{admission::AuthorityPosition, names::CellName};
-    use rtdb_value::{error::UnavailableKind, position::TxId};
+    use rtdb_value::{error::{Kind, UnavailableKind}, position::TxId};
 
     use super::*;
 
@@ -178,8 +210,9 @@ mod tests {
         fn calls(&self) -> Vec<usize> { self.calls.lock().unwrap().clone() }
     }
 
+    #[async_trait::async_trait]
     impl FiringAuthority for Authority {
-        fn decide(&self, _: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed> {
+        async fn decide(&self, _: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed> {
             self.calls.lock().unwrap().push(sources.len());
             self.answer.lock().unwrap().take().expect("the authority is consulted at most once")
         }
@@ -200,7 +233,7 @@ mod tests {
     fn admission() -> EventAdmission { EventAdmission::from_encoded(b"admission").unwrap() }
 
     fn source(cursor: u32, evidence: SourceEvidence) -> GatedSource<u32> {
-        GatedSource { edit: 0, cursor, hash: Some(cursor), evidence }
+        GatedSource { edit: 0, enrollment: [1; 16], firing: [2; 16], cursor, hash: Some(cursor), evidence }
     }
 
     fn recorded(transaction: i64) -> SourceEvidence {
@@ -213,7 +246,7 @@ mod tests {
 
     fn run(sources: Vec<GatedSource<u32>>, authority: &Authority) -> Result<GateVerdict<u32>> {
         let submit = admission();
-        gate(sources, FiringTarget { submit_admission: &submit, enrollment: [1; 16], firing: [2; 16], effect: [3; 32] }, authority)
+        futures::executor::block_on(gate(sources, FiringTarget { database: [4; 16], submit_admission: &submit, effect: [3; 32] }, authority))
     }
 
     fn retired(verdict: GateVerdict<u32>) -> Vec<u32> {
@@ -270,6 +303,6 @@ mod tests {
 
     #[test]
     fn the_retirement_refusal_is_the_recorded_re_evaluate_conflict() {
-        assert_eq!(sources_retired().kind, Kind::Conflict(ConflictKind::ReactionSourcesRetired));
+        assert_eq!(rtdb_tx::transact::firing_sources_retired().kind, Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired));
     }
 }

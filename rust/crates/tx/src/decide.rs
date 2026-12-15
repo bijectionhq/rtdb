@@ -50,6 +50,8 @@ pub struct WriteContext<'a> {
     counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
     committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
+    /// The firing gate's definite verdict on this typed Submit, which replaces its judgment ([`crate::transact::FiringRefusal`]).
+    firing: Option<&'a crate::transact::FiringRefusal>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -69,7 +71,14 @@ impl<'a> WriteContext<'a> {
             counter_epoch: None,
             answer_replays: None,
             committed_fence_head: None,
+            firing: None,
         }
+    }
+
+    /// Decides the Submit as the firing gate refused it, without judging any arm.
+    pub fn with_firing_refusal(mut self, firing: Option<&'a crate::transact::FiringRefusal>) -> Self {
+        self.firing = firing;
+        self
     }
 
     pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
@@ -242,6 +251,7 @@ pub(crate) fn dispatch(
                 typed_places: context.write.typed_places,
                 counter_epoch: context.write.counter_epoch,
                 legal_erasure_bound: context.write.legal_erasure_bound,
+                firing: context.write.firing,
             };
             let mut decision = decide_request(view, input, context.write.adapter_receipt_retention)?;
             state::record_admission(&mut decision, write)?;

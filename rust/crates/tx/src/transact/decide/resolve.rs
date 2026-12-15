@@ -86,6 +86,15 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new(), typed: None })
 }
 
+impl ResolvedTransact {
+    /// Whether this committed record is a family erase resolution, the writer's own order: recognised from its record
+    /// alone (the resolution namespace, which no client's namespace digests to, and its `ResolutionAdmission` canonical
+    /// request), never from timing.
+    pub fn is_family_erase_resolution(&self) -> bool {
+        self.receipt_namespace == Some(resolution_namespace()) && validate_admission(self).is_ok()
+    }
+}
+
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyResolution) -> Result<Option<Receipt>> {
     let (key, fingerprint) = resolution.retry();
