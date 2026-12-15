@@ -152,7 +152,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parse
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_signed_duration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_ingest_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_local_engine	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml_with_environment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_heads	Parses or carries typed host startup configuration.
