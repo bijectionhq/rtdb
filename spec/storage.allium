@@ -7,6 +7,10 @@
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.
 -- The canonical regional header bytes are the committed digest preimage.
+-- A family state root is the domain-separated digest of the canonical family state: every issuer's newest mark, the retirement effects the revision introduces, and the closures it applied, each continuing its issuer's committed chain.
+-- Each region holds the header under its digest, the state under its root and each closure under its issuer and resulting mark as create-only objects, and a header is prepared only after its state is staged in that region.
+-- A closure interval is opened by walking back from the committed target mark to the base mark in one region's material alone.
+-- Family material is immutable and never reclaimed by the family-head owner; a candidate that lost its compare is never named by the witness.
 -- A regional read must open those bytes under the exact witness-selected scope, revision and digest before returning the header.
 -- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
 -- The recovery witness is a DynamoDB global table in multi-Region strong consistency across the serving, recovery and a third region.

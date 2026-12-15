@@ -259,6 +259,12 @@ The hosted provider interfaces mount the recovery journal, scoped opener, writer
 Deploy mounts the witness-backed writer enrollment and coverage read behind the activation gate, and keeps the operator recovery disabled pending the regional key opening, committed tenure and closure evidence, the checked image builder and the checked image installation.
 The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
+The production state root and regional material live in `rtdb-keys` `family_head/recovery/family_state.rs`.
+`FamilyState` is canonical CBOR: every issuer's newest mark at the revision, the retirement effects the revision introduces and the closures it applied, each continuing its issuer's chain from the predecessor; the header's state root is its domain-separated SHA-256.
+`RegionalFamilyMaterial` is the production `FamilyMaterial` and `FamilyMaterialRead` over one region's medium (`RegionalMedium`, a create-only object bucket): the header under its digest, the state under its root and each closure under its issuer and resulting mark.
+`prepare` refuses a header whose state was not staged in that region, a read checks the state custody behind the header, and `settle` reclaims nothing because the material is immutable and content-addressed.
+`FamilyHeads` is the family-head owner over the recovery witness: it founds a family at revision one with the genesis state and advances it by closures and retirements, staging the state in both regions before the compare.
+`MaterialEvidence` is the production `CommittedEvidence`: committed state and closure intervals from its own region's material, so the partner reads them alone, and writer tenure from the `WriterTenures` port that the Logkeeper segment signer supplies.
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut, issuer marks and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
 The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: class and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.

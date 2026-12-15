@@ -15,6 +15,12 @@ It replaces the retired `FamilyHead` TLA+ model with the same obligations.
 
 Each negative control in `verification/cases/lean-FamilyHead.json` comes with a reachability witness here that is independent of the mutated definition, so the controls are not vacuous.
 The model is self-contained so the case runner can check it with `lean` alone.
+
+Proof debt (recorded, not checked): the production witness is a managed DynamoDB MRSC table, so the voter, fresh-identity
+and lease premises above should become one environment premise (linearizable conditional puts per item, strong reads that
+see every acknowledged put, in any two surviving regions). The production state root (`rtdb/recovery/family-state/v1`:
+issuer marks, introduced retirements, applied closures) is content-addressed regional material that the owner never
+reclaims, so the reclamation obligation holds vacuously for it; the model still abstracts the root as an opaque value.
 -/
 namespace RTDB.Erase.FamilyHead
 

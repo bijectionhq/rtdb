@@ -1,0 +1,461 @@
+//! The production family state a family head's state root commits, its regional material, and the committed recovery
+//! evidence opened from it.
+//!
+//! A family state is canonical CBOR: every issuer's newest mark at the revision, the retirement effects the revision
+//! introduces, and the closures it applied, each chaining from the predecessor's mark of its issuer.
+//! The header's state root is the domain-separated SHA-256 of those exact bytes.
+//! Each region holds the family's material in its own medium as create-only, content-addressed objects: the header
+//! under its digest, the state under its root, and each closure under its issuer and the mark it produces, so a
+//! closure interval is opened by walking back from the committed target mark to the base mark.
+//! Material is immutable: an object is created once and counts only if it holds exactly the expected bytes.
+
+use std::{convert::Infallible, sync::Arc};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use logkeeper_proto::{Bucket, Condition, RegisterError};
+use minicbor::{Decoder, Encoder, encode::Error};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use sha2::{Digest, Sha256};
+
+use super::{
+    ClosureLink, ClosureReplay, CommittedRecoveryState, IssuerMark,
+    cose::{array, decode_mark, fixed, list},
+    fault,
+};
+use crate::{
+    errors::KEY_HOME,
+    family_head::{
+        AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterial, FamilyMaterialRead, FamilyWitness,
+        ResolvedPreparation,
+    },
+};
+
+const STATE_DOMAIN: &str = "rtdb/recovery/family-state/v1";
+const STATE_ROOT: &[u8] = b"rtdb.family-state-root/v1\0";
+const CLOSURE_DOMAIN: &str = "rtdb/recovery/family-closure/v1";
+const FOUNDING: &[u8] = b"rtdb.family-founding/v1\0";
+const ROOT: &str = "family/v1";
+
+type Cbor = Encoder<Vec<u8>>;
+
+/// One closure a revision applied: its chain link and the exact effect bytes whose digest the link names.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FamilyClosure {
+    pub link: ClosureLink,
+    pub effect: Vec<u8>,
+}
+
+impl FamilyClosure {
+    fn check(&self) -> Result<IssuerMark> {
+        if <[u8; 32]>::from(Sha256::digest(&self.effect)) != self.link.effect || self.link.before.issuer.is_nil() {
+            return Err(fault("A family closure's bytes disagree with its link"));
+        }
+        self.link.after()
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let mut out = Encoder::new(Vec::new());
+        write_closure(&mut out, self).map_err(|_| fault("A family closure could not be encoded"))?;
+        Ok(out.into_writer())
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Decoder::new(bytes);
+        let closure = (|| {
+            array(&mut input, 2)?;
+            (input.str().ok()? == CLOSURE_DOMAIN).then_some(())?;
+            read_closure(&mut input)
+        })()
+        .filter(|_| input.position() == bytes.len())
+        .ok_or_else(|| fault("A family closure is not canonical"))?;
+        closure.check()?;
+        Ok(closure)
+    }
+}
+
+fn write_closure(out: &mut Cbor, closure: &FamilyClosure) -> std::result::Result<(), Error<Infallible>> {
+    out.array(2)?.str(CLOSURE_DOMAIN)?;
+    write_link(out, closure)
+}
+
+fn write_link(out: &mut Cbor, closure: &FamilyClosure) -> std::result::Result<(), Error<Infallible>> {
+    let before = closure.link.before;
+    out.array(3)?;
+    out.array(3)?.bytes(before.issuer.as_bytes())?.u64(before.position)?.bytes(&before.chain)?;
+    out.u64(closure.link.position)?.bytes(&closure.effect)?;
+    Ok(())
+}
+
+fn read_closure(input: &mut Decoder<'_>) -> Option<FamilyClosure> {
+    array(input, 3)?;
+    let before = decode_mark(input)?;
+    let position = input.u64().ok()?;
+    let effect = input.bytes().ok()?.to_vec();
+    Some(FamilyClosure { link: ClosureLink { before, position, effect: Sha256::digest(&effect).into() }, effect })
+}
+
+/// The state one family revision commits.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FamilyState {
+    /// Every issuer's newest mark at this revision, strictly ordered by issuer.
+    pub issuer_marks: Vec<IssuerMark>,
+    /// The retirement effects this revision introduces, strictly ordered.
+    pub retired_effects: Vec<[u8; 32]>,
+    /// The closures this revision applied, ordered by issuer and then position.
+    pub closures: Vec<FamilyClosure>,
+}
+
+impl FamilyState {
+    /// The state a family is founded with: no issuer has closed anything and nothing is retired.
+    pub fn genesis() -> Self {
+        Self::default()
+    }
+
+    /// The state after `previous` that applies `closures` in order and introduces `retired_effects`.
+    /// Each closure must continue its issuer's chain exactly from `previous` or from the closure before it.
+    pub fn successor(previous: &Self, closures: Vec<FamilyClosure>, mut retired_effects: Vec<[u8; 32]>) -> Result<Self> {
+        let mut marks = previous.issuer_marks.iter().map(|mark| (mark.issuer, *mark)).collect::<std::collections::BTreeMap<_, _>>();
+        let mut ordered = closures;
+        ordered.sort_by_key(|closure| (closure.link.before.issuer, closure.link.position));
+        for closure in &ordered {
+            let issuer = closure.link.before.issuer;
+            let current = marks.get(&issuer).copied().unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] });
+            if closure.link.before != current {
+                return Err(fault("A family closure does not continue its issuer's committed chain"));
+            }
+            marks.insert(issuer, closure.check()?);
+        }
+        retired_effects.sort_unstable();
+        retired_effects.dedup();
+        let state = Self { issuer_marks: marks.into_values().collect(), retired_effects, closures: ordered };
+        state.check()?;
+        Ok(state)
+    }
+
+    fn check(&self) -> Result<()> {
+        if !self.issuer_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
+            || self.issuer_marks.iter().any(|mark| mark.issuer.is_nil())
+            || !self.retired_effects.windows(2).all(|pair| pair[0] < pair[1])
+            || !self.closures.windows(2).all(|pair| {
+                (pair[0].link.before.issuer, pair[0].link.position) < (pair[1].link.before.issuer, pair[1].link.position)
+            })
+        {
+            return Err(fault("A family state has invalid ordering"));
+        }
+        let mut newest = std::collections::BTreeMap::new();
+        for closure in &self.closures {
+            let after = closure.check()?;
+            if newest.insert(after.issuer, after).is_some_and(|previous: IssuerMark| previous != closure.link.before) {
+                return Err(fault("A family state's closures do not chain within their issuer"));
+            }
+        }
+        if newest.values().any(|after| !self.issuer_marks.contains(after)) {
+            return Err(fault("A family state's marks disagree with the closures it applied"));
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.check()?;
+        let mut out = Encoder::new(Vec::new());
+        self.write(&mut out).map_err(|_| fault("A family state could not be encoded"))?;
+        Ok(out.into_writer())
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Decoder::new(bytes);
+        let state = Self::read(&mut input)
+            .filter(|_| input.position() == bytes.len())
+            .ok_or_else(|| fault("A family state is not canonical"))?;
+        state.check()?;
+        Ok(state)
+    }
+
+    /// The root a family header commits for exactly these bytes.
+    pub fn root_of(bytes: &[u8]) -> [u8; 32] {
+        let mut digest = Sha256::new();
+        digest.update(STATE_ROOT);
+        digest.update(bytes);
+        digest.finalize().into()
+    }
+
+    pub fn root(&self) -> Result<[u8; 32]> {
+        Ok(Self::root_of(&self.encode()?))
+    }
+
+    /// What recovery reads at this revision: every issuer's mark and the retirements the revision introduced.
+    pub fn recovery_state(&self) -> CommittedRecoveryState {
+        CommittedRecoveryState {
+            issuer_marks: self.issuer_marks.iter().map(|mark| (mark.issuer, *mark)).collect(),
+            retired_effects: self.retired_effects.clone(),
+        }
+    }
+
+    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
+        out.array(4)?.str(STATE_DOMAIN)?.array(self.issuer_marks.len() as u64)?;
+        for mark in &self.issuer_marks {
+            out.array(3)?.bytes(mark.issuer.as_bytes())?.u64(mark.position)?.bytes(&mark.chain)?;
+        }
+        out.array(self.retired_effects.len() as u64)?;
+        for effect in &self.retired_effects {
+            out.bytes(effect)?;
+        }
+        out.array(self.closures.len() as u64)?;
+        for closure in &self.closures {
+            write_link(out, closure)?;
+        }
+        Ok(())
+    }
+
+    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+        array(input, 4)?;
+        (input.str().ok()? == STATE_DOMAIN).then_some(())?;
+        Some(Self {
+            issuer_marks: list(input, decode_mark)?,
+            retired_effects: list(input, fixed::<32>)?,
+            closures: list(input, read_closure)?,
+        })
+    }
+}
+
+/// One region's recovery medium: create-only objects, read back exactly.
+/// An empty object is a tombstone and is never served.
+pub struct RegionalMedium {
+    region: String,
+    bucket: Arc<dyn Bucket>,
+}
+
+impl RegionalMedium {
+    pub fn new(region: String, bucket: Arc<dyn Bucket>) -> Result<Self> {
+        if region.is_empty() {
+            return Err(fault("A regional recovery medium needs its region"));
+        }
+        Ok(Self { region, bucket })
+    }
+
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+
+    /// Create `bytes` at `key` once. A put that lost or whose outcome is unknown counts only if the object now holds
+    /// exactly these bytes.
+    pub async fn create_exact(&self, key: &str, bytes: &[u8]) -> Result<()> {
+        if bytes.is_empty() {
+            return Err(fault("A regional recovery object cannot be empty"));
+        }
+        match self.bucket.put_if(key, Bytes::copy_from_slice(bytes), Condition::Absent).await {
+            Ok(_) => Ok(()),
+            Err(RegisterError::Lost | RegisterError::Ambiguous) => match self.read(key).await? {
+                Some(stored) if stored == bytes => Ok(()),
+                Some(_) => Err(fault("A regional recovery object holds other bytes")),
+                None => Err(unavailable(&self.region, key, &RegisterError::Ambiguous)),
+            },
+            Err(error) => Err(unavailable(&self.region, key, &error)),
+        }
+    }
+
+    /// Create `bytes` at `key` unless an object already holds the name; the caller settles by reading back.
+    pub async fn create(&self, key: &str, bytes: &[u8]) -> Result<()> {
+        match self.bucket.put_if(key, Bytes::copy_from_slice(bytes), Condition::Absent).await {
+            Ok(_) => Ok(()),
+            Err(RegisterError::Lost) => Err(fault("A regional recovery object already holds this name")),
+            Err(error) => Err(unavailable(&self.region, key, &error)),
+        }
+    }
+
+    /// The exact bytes at `key`, or `None` when nothing was ever created there.
+    pub async fn read(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        match self.bucket.get(key).await.map_err(|error| unavailable(&self.region, key, &error))? {
+            Some((bytes, _)) if bytes.is_empty() => Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::MissingObject).code(), "A regional recovery object was retired",
+            )),
+            Some((bytes, _)) => Ok(Some(bytes.to_vec())),
+            None => Ok(None),
+        }
+    }
+
+    /// The exact bytes at `key`; an absent object is definitively missing.
+    pub async fn require(&self, key: &str) -> Result<Vec<u8>> {
+        self.read(key).await?.ok_or_else(|| Anomaly::from_code(
+            Kind::NotFound(NotFoundKind::MissingObject).code(), "A required regional recovery object is missing",
+        ))
+    }
+}
+
+fn unavailable(region: &str, key: &str, error: &RegisterError) -> Anomaly {
+    Anomaly::from_code(KEY_HOME, format!("Regional recovery medium {region} did not settle {key}: {error:?}"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// One region's family material: the production [`FamilyMaterial`] and [`FamilyMaterialRead`].
+pub struct RegionalFamilyMaterial {
+    medium: RegionalMedium,
+}
+
+impl RegionalFamilyMaterial {
+    pub fn new(medium: RegionalMedium) -> Self {
+        Self { medium }
+    }
+
+    fn family_key(family: &FamilyAddress, kind: &str, digest: &[u8; 32]) -> String {
+        format!("{ROOT}/{}/{}/{kind}/{}", family.domain, family.founder.simple(), hex(digest))
+    }
+
+    fn closure_key(after: IssuerMark) -> String {
+        format!("{ROOT}/closures/{}/{:016x}-{}", after.issuer.simple(), after.position, hex(&after.chain))
+    }
+
+    /// Create the state's closures and then the state itself, before any header names its root.
+    pub async fn stage(&self, family: &FamilyAddress, state: &FamilyState) -> Result<[u8; 32]> {
+        for closure in &state.closures {
+            let after = closure.check()?;
+            self.medium.create_exact(&Self::closure_key(after), &closure.encode()?).await?;
+        }
+        let bytes = state.encode()?;
+        let root = FamilyState::root_of(&bytes);
+        self.medium.create_exact(&Self::family_key(family, "state", &root), &bytes).await?;
+        Ok(root)
+    }
+
+    /// The committed state under `root`, checked against it.
+    pub async fn state(&self, family: &FamilyAddress, root: [u8; 32]) -> Result<FamilyState> {
+        let bytes = self.medium.require(&Self::family_key(family, "state", &root)).await?;
+        if FamilyState::root_of(&bytes) != root {
+            return Err(fault("Regional family state disagrees with its committed root"));
+        }
+        FamilyState::decode(&bytes)
+    }
+
+    /// The closures from `base` to `target` of one issuer, in chain order, opened by walking back from `target`.
+    pub async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>> {
+        if base.issuer != target.issuer || target.position < base.position {
+            return Err(fault("A closure interval names two issuers or runs backwards"));
+        }
+        let mut interval = Vec::new();
+        let mut current = target;
+        while current != base {
+            if current.position <= base.position {
+                return Err(fault("A closure interval does not reach its base mark"));
+            }
+            let closure = FamilyClosure::decode(&self.medium.require(&Self::closure_key(current)).await?)?;
+            if closure.link.after()? != current {
+                return Err(fault("A stored closure does not produce the mark it is named by"));
+            }
+            current = closure.link.before;
+            interval.push(ClosureReplay { link: closure.link, effect: closure.effect });
+        }
+        interval.reverse();
+        Ok(interval)
+    }
+}
+
+#[async_trait]
+impl FamilyMaterialRead for RegionalFamilyMaterial {
+    fn region(&self) -> &str {
+        self.medium.region()
+    }
+
+    async fn read_header(&self, family: &FamilyAddress, head: crate::family_head::HeadIdentity) -> Result<Vec<u8>> {
+        let bytes = self.medium.require(&Self::family_key(family, "header", &head.digest)).await?;
+        let header = FamilyHeader::open(family, head, &bytes)?;
+        self.state(family, header.state_root()).await?;
+        Ok(bytes)
+    }
+}
+
+#[async_trait]
+impl FamilyMaterial for RegionalFamilyMaterial {
+    /// The state must be staged first; the header is then created under its digest.
+    async fn prepare(&self, header: &FamilyHeader) -> Result<()> {
+        self.state(header.family(), header.state_root()).await?;
+        let key = Self::family_key(header.family(), "header", &header.identity().digest);
+        self.medium.create_exact(&key, &header.encode()).await
+    }
+
+    /// Material is immutable and content-addressed, and a header that lost its compare is never read: the witness
+    /// names only committed digests. This owner reclaims nothing.
+    async fn settle(&self, _preparation: &ResolvedPreparation<'_>) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The production family-head owner: founds and advances families over the recovery witness and both regions'
+/// material.
+pub struct FamilyHeads {
+    witness: Arc<dyn FamilyWitness>,
+    serving: Arc<RegionalFamilyMaterial>,
+    recovery: Arc<RegionalFamilyMaterial>,
+}
+
+impl FamilyHeads {
+    pub fn new(
+        witness: Arc<dyn FamilyWitness>, serving: Arc<RegionalFamilyMaterial>, recovery: Arc<RegionalFamilyMaterial>,
+    ) -> Result<Self> {
+        if serving.region() == recovery.region() {
+            return Err(fault("Family heads need two regional placements"));
+        }
+        Ok(Self { witness, serving, recovery })
+    }
+
+    pub fn head(&self, family: FamilyAddress) -> Result<FamilyHead> {
+        FamilyHead::new(family, self.witness.clone(), self.serving.clone(), self.recovery.clone())
+    }
+
+    /// The family's committed head, founding it at revision one with the genesis state if the witness has none.
+    /// A concurrent founder's winning revision is adopted.
+    pub async fn founded(&self, family: &FamilyAddress) -> Result<(Arc<FamilyHead>, FamilyHeader)> {
+        let head = Arc::new(self.head(family.clone())?);
+        if self.witness.read_index(family).await?.is_none() {
+            let genesis = FamilyState::genesis();
+            let root = self.stage(family, &genesis).await?;
+            let header = FamilyHeader::successor(family.clone(), None, founding(family), root)?;
+            head.commit(&header).await?;
+        }
+        let current = head.read().await?;
+        Ok((head, current))
+    }
+
+    /// Commit the successor that applies `closures` and introduces `retired_effects` over the committed head.
+    pub async fn advance(
+        &self, family: &FamilyAddress, operation: [u8; 32], closures: Vec<FamilyClosure>, retired_effects: Vec<[u8; 32]>,
+    ) -> Result<AdvanceOutcome> {
+        let (head, current) = self.founded(family).await?;
+        let previous = self.committed_state(&current).await?;
+        let next = FamilyState::successor(&previous, closures, retired_effects)?;
+        let root = self.stage(family, &next).await?;
+        let header = FamilyHeader::successor(family.clone(), Some(current.identity()), operation, root)?;
+        head.commit(&header).await
+    }
+
+    /// The state the committed `header` names, from the serving region or else the recovery region.
+    pub async fn committed_state(&self, header: &FamilyHeader) -> Result<FamilyState> {
+        match self.serving.state(header.family(), header.state_root()).await {
+            Ok(state) => Ok(state),
+            Err(_) => self.recovery.state(header.family(), header.state_root()).await,
+        }
+    }
+
+    async fn stage(&self, family: &FamilyAddress, state: &FamilyState) -> Result<[u8; 32]> {
+        let (serving, recovery) = tokio::try_join!(self.serving.stage(family, state), self.recovery.stage(family, state))?;
+        if serving != recovery {
+            return Err(fault("The two regions staged different family states"));
+        }
+        Ok(serving)
+    }
+}
+
+fn founding(family: &FamilyAddress) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(FOUNDING);
+    digest.update((family.domain.as_str().len() as u64).to_be_bytes());
+    digest.update(family.domain.as_str().as_bytes());
+    digest.update(family.founder.as_bytes());
+    digest.finalize().into()
+}
+
+#[cfg(test)]
+mod tests;

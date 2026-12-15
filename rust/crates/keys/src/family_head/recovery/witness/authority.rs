@@ -20,6 +20,7 @@ use crate::{
     family_head::{
         FamilyAddress, FamilyHeader, FamilyWitnessRead,
         recovery::{
+            family_state::RegionalFamilyMaterial,
             Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
             LineageKey, RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
             invalid_bucket,
@@ -96,6 +97,45 @@ pub trait CommittedEvidence: Send + Sync {
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
+}
+
+/// The keeper-authenticated writer tenure contract, which the Logkeeper segment signer supplies.
+/// One port carries both halves: the tenure every reader checks a certificate signature against, and the signer of
+/// this process's own serving tenure that signs the certificates its Cell ships.
+#[async_trait]
+pub trait WriterTenures: Send + Sync {
+    /// The keeper-authenticated half-open position interval and signing key of `bucket`'s database at `epoch`.
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
+    /// The signer of `database`'s writer tenure `epoch` held by this process. Refuses a tenure it does not hold.
+    async fn signer(&self, database: Uuid, epoch: NonZeroU64) -> Result<Arc<dyn rtdb_crypto::Signer>>;
+}
+
+/// The production [`CommittedEvidence`]: writer tenure from [`WriterTenures`], and committed family state and closure
+/// intervals from this region's family material, so a partner reads them with its own region alone.
+pub struct MaterialEvidence {
+    tenures: Arc<dyn WriterTenures>,
+    material: Arc<RegionalFamilyMaterial>,
+}
+
+impl MaterialEvidence {
+    pub fn new(tenures: Arc<dyn WriterTenures>, material: Arc<RegionalFamilyMaterial>) -> Self {
+        Self { tenures, material }
+    }
+}
+
+#[async_trait]
+impl CommittedEvidence for MaterialEvidence {
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
+        self.tenures.tenure(bucket, epoch).await
+    }
+
+    async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState> {
+        Ok(self.material.state(header.family(), header.state_root()).await?.recovery_state())
+    }
+
+    async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>> {
+        self.material.closure_interval(base, target).await
+    }
 }
 
 /// One Cell's recovery authority in one region: the witness admits each bucket opening before the key is issued.

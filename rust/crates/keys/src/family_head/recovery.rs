@@ -19,6 +19,7 @@ use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyW
 pub mod witness;
 pub mod buckets;
 pub mod cell;
+pub mod family_state;
 pub mod image;
 mod cose;
 
