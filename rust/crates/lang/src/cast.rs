@@ -2,9 +2,9 @@
 //!
 //! Decides cast legality, conversion, result type, and [`Volatility`] per `(from, to)` at bind
 //! time, and applies over single values and columns under the single non-optional [`EvalContext`].
-//! - Zone-free targets are `Volatility::Immutable`.
-//! - Session-zone temporal targets and `regclass`/`regproc` casts are `Volatility::Stable`.
-//! - `regclass` and `regproc` resolve at run time through `ctx.names`.
+//! - Zone-free targets are `Volatility::Immutable` and eligible for bind-time folding.
+//! - Session-zone temporal targets and `regclass`/`regproc` casts are `Volatility::Stable`, never
+//!   folded at bind, and resolve `regclass`/`regproc` at run time through `ctx.names`.
 
 use std::fmt::Display;
 

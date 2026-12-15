@@ -62,7 +62,7 @@ pub trait Cancellation: Send + Sync {
     }
 }
 
-/// A non-cancelling [`Cancellation`] port for synchronous unit tests.
+/// A non-cancelling [`Cancellation`] port for synchronous unit tests and constant folding.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NeverCancelled;
 

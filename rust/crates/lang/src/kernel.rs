@@ -148,7 +148,7 @@ impl Kernel {
         matches!(self, Self::Elementwise(_) | Self::Column { .. })
     }
 
-    /// Evaluates this kernel on a single row of [`Value`]s.
+    /// Evaluates this kernel on a single row of [`Value`]s (used for bind-time folding and single-row execution).
     pub fn eval_row(self, args: &[Value], result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
         match self {
             Self::Elementwise(f) | Self::Row(f) => f(args, ctx),

@@ -6,7 +6,10 @@
 //! - [`ProgramRun`]: single-owner transient runner over `ColumnBatch` returning `ChargedColumn`,
 //!   with lazy run-constant memoisation (`Slot::{Pending, Ready}`, errors uncached) and
 //!   short-circuiting active-row-mask selection.
+//! - [`fold_unconditional_immutable`]: bind-time constant folding strictly for unconditional
+//!   `Immutable` calls/casts on literals (failed fold is a bind error, zero catch-and-discard).
 
+pub mod fold;
 pub mod parameters;
 pub mod program;
 pub mod regex_cache;
@@ -14,6 +17,7 @@ pub mod run;
 pub mod selection;
 pub mod errors;
 
+pub use fold::fold_unconditional_immutable;
 pub use parameters::{ParameterValues, Parameters};
 pub use program::{
     LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
@@ -104,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn division_by_zero_raises_only_in_the_taken_conditional_branch() {
+    fn untaken_conditional_branch_with_div_zero_never_raises_and_is_not_folded() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let effects = det.effects();
@@ -131,7 +135,9 @@ mod tests {
             )),
         };
 
-        let program = Program::bind(&expr, &schema, &catalog).unwrap();
+        // Bind-time fold must NOT attempt to fold inside CASE.
+        let folded = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap();
+        let program = Program::bind(&folded, &schema, &catalog).unwrap();
         assert!(program.run_const_count() >= 1);
 
         let params = BoundParameters::empty();
@@ -147,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn greatest_with_a_null_operand_skips_division_by_zero() {
+    fn catalog_can_defer_folding_of_a_literal_calls_operands() {
         let catalog = FunctionCatalog::builtins();
         let effects = DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap().effects();
         let budget = MemoryBudget::new(1 << 20);
@@ -165,14 +171,35 @@ mod tests {
                 Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0))),
             ],
         };
-        let program = Program::bind(&expr, &Schema::default(), &catalog).unwrap();
+        let folded = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap();
+        assert_eq!(folded, expr);
+        let program = Program::bind(&folded, &Schema::default(), &catalog).unwrap();
         let params = BoundParameters::empty();
         assert_eq!(ProgramRun::new(&program, &catalog, &params).eval_scalar(&ctx).unwrap(), Value::Null);
     }
 
     #[test]
-    fn strict_null_power_skips_division_by_zero() {
-        use rtdb_lang::ScalarId;
+    fn unconditional_immutable_div_zero_fails_at_bind_fold() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+
+        let expr = Expr::binary(
+            BinaryOp::Divide,
+            Expr::Literal(Value::I64(1)),
+            Expr::Literal(Value::I64(0)),
+        );
+        let err = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap_err();
+        assert_eq!(err.code.name, "rtdb.lang/division-by-zero");
+    }
+
+    #[test]
+    fn scalar_trace_locates_strict_null_fold_divergence() {
+        use rtdb_lang::{ScalarId, errors::DIVISION_BY_ZERO};
 
         let catalog = FunctionCatalog::shared_builtins();
         let det = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
@@ -196,6 +223,9 @@ mod tests {
         let (column, _reservation) = ProgramRun::new(&program, catalog, &params).eval_column(&batch, &ctx).unwrap();
         assert_eq!(column.value(0).unwrap(), Value::Null);
         assert_eq!(column.value(1).unwrap(), Value::Null);
+
+        let failure = fold_unconditional_immutable(&power, catalog, &ctx).unwrap_err();
+        assert_eq!(failure.code, DIVISION_BY_ZERO);
     }
 
     #[test]

@@ -10,7 +10,7 @@
 //! - `FunctionCatalog` is assembled once by the host from builtins and extensions (clashes are
 //!   assembly errors) and resolves names surface-free to `Resolved::{Scalar, Aggregate, Window, Table}`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -605,6 +605,7 @@ pub enum Selected {
 pub struct FunctionCatalog {
     by_name: BTreeMap<String, Resolved>,
     scalars: BTreeMap<ScalarId, FunctionDef>,
+    defer_bind_fold: BTreeSet<ScalarId>,
     aggregates: BTreeMap<AggregateId, AggregateDef>,
     windows: BTreeMap<WindowId, WindowDef>,
     tables: BTreeMap<TableFnId, TableFnDef>,
@@ -627,6 +628,11 @@ impl FunctionCatalog {
     /// Surface-free name lookup (expects already-canonical lowercase snake_case spelling).
     pub fn resolve(&self, name: &str) -> Option<Resolved> {
         self.by_name.get(name).copied()
+    }
+
+    /// Whether folding may descend into this callable and evaluate its literal operands.
+    pub fn permits_bind_fold(&self, id: ScalarId) -> bool {
+        !self.defer_bind_fold.contains(&id)
     }
 
     pub fn scalar(&self, id: ScalarId) -> Option<&FunctionDef> {
@@ -752,6 +758,7 @@ impl FunctionCatalog {
         Self {
             by_name,
             scalars: self.scalars.clone(),
+            defer_bind_fold: self.defer_bind_fold.clone(),
             aggregates: self.aggregates.clone(),
             windows: self.windows.clone(),
             tables: self.tables.clone(),
@@ -829,6 +836,7 @@ fn union_combinations(arg_types: &[LogicalType]) -> Vec<Vec<LogicalType>> {
 #[derive(Default)]
 pub struct FunctionCatalogBuilder {
     scalars: Vec<FunctionDef>,
+    defer_bind_fold: BTreeSet<ScalarId>,
     aggregates: Vec<AggregateDef>,
     windows: Vec<WindowDef>,
     tables: Vec<TableFnDef>,
@@ -842,6 +850,9 @@ impl FunctionCatalogBuilder {
     pub fn with_builtins() -> Self {
         Self {
             scalars: crate::functions::builtin_scalars(),
+            defer_bind_fold: BTreeSet::from([
+                ScalarId::LikeRegex, ScalarId::RegexpReplace, ScalarId::Greatest, ScalarId::Least,
+            ]),
             aggregates: crate::aggregate::builtin_aggregates(),
             windows: crate::functions::builtin_windows(),
             tables: crate::functions::builtin_table_fns(),
@@ -936,6 +947,7 @@ impl FunctionCatalogBuilder {
         Ok(FunctionCatalog {
             by_name,
             scalars,
+            defer_bind_fold: self.defer_bind_fold,
             aggregates,
             windows,
             tables,
