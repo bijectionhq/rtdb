@@ -1,11 +1,11 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
-use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder};
+use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::row_deadline::RowRange;
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes},
+    changes::{ChangeCursor, ChangeLimits, Changes},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
-    interest::Selection,
+    interest::{IndexedSelection, Selection},
     model::TableName,
     place_census::{Request, Start},
     query::{Answer, Query},
@@ -19,7 +19,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Read, ReadAnswer, Receipt, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner};
 
 /// Owns the fixture's parent and optional fork on the caller's task.
 pub struct Memory {
@@ -190,19 +190,53 @@ impl Runner for Memory {
             .flat_map(|group| group.events)
             .map(|event| {
                 let change = event.change;
-                let after = match change.action {
-                    ChangeAction::Put(row) => Some(row),
-                    ChangeAction::Delete => None,
-                    other => return Err(format!("unexpected change action {other:?}").into()),
-                };
-                Ok(Change {
-                    place: change.place,
-                    id: change.id,
-                    before: change.before,
-                    after,
-                })
+                Ok(Change { place: change.place, id: change.id, before: change.before, action: change.action })
             })
             .collect()
+    }
+
+    async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
+        let scope = ReaderScope::Unrestricted;
+        let registration = match interest {
+            Interest::Selection(selection) => {
+                let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
+                self.parent.register_indexed_interest(indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now).await?
+            }
+            Interest::HeldAnswer { sealed, recipe } => self.parent.register_held_witness(sealed, recipe.as_deref(), &scope, true)?,
+        };
+        let mut observed = InterestEvents::default();
+        let mut cursor = ChangeCursor::Commit(Version(after));
+        let mut drained = false;
+        for _ in 0..64 {
+            match self.parent.positioned_witness_changes(&registration, cursor, ChangeLimits::default(), &scope, self.now)? {
+                WitnessChanges::Invalidated(at) => {
+                    observed.invalidated = Some(at.0);
+                    return Ok(observed);
+                }
+                WitnessChanges::Page(Changes::Restored { .. }) => return Err("unexpected restore in an interest feed".into()),
+                WitnessChanges::Page(Changes::Page { cursor: next, groups, range_completeness, .. }) => {
+                    for group in groups {
+                        for event in group.events {
+                            let change = event.change;
+                            observed.events.push((group.at.0, Change {
+                                place: change.place, id: change.id, before: change.before, action: change.action,
+                            }));
+                        }
+                    }
+                    for range in range_completeness {
+                        let through = observed.ranges.entry(range.start).or_default();
+                        *through = (*through).max(range.complete_through.0);
+                    }
+                    let complete = next.ordinal().is_none() && next.version().0 >= through;
+                    if drained && next == cursor {
+                        return Ok(observed);
+                    }
+                    drained = complete;
+                    cursor = next;
+                }
+            }
+        }
+        Err("the interest feed did not settle".into())
     }
 
     async fn global_changes(&mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>) -> Result<global_changes::Page> {

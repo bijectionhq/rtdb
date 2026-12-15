@@ -17,7 +17,6 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_typed::{
-    changes::ChangeAction,
     interest::Selection,
     model::{Defined, TableName},
     place_census::{Next, Start},
@@ -33,7 +32,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Read, ReadAnswer, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, Read, ReadAnswer, Result, Runner};
 
 #[derive(Clone)]
 pub struct Target {
@@ -118,6 +117,95 @@ impl Adapter {
             );
         }
         Ok(reference.writer_epoch)
+    }
+
+    /// Follow one interest from `after` until its feed is complete through `through`, then unregister it.
+    /// Unregistering fences the stream, so an invalidation due at the bound is delivered before the acknowledgement.
+    async fn feed(
+        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool,
+    ) -> Result<InterestEvents> {
+        use wire::{changes_command::Command, changes_reply::Outcome};
+        let (send, receive) = tokio::sync::mpsc::channel(3);
+        send.send(wire::ChangesCommand {
+            command: Some(Command::Open(wire::ChangesOpen {
+                database_id: Bytes::copy_from_slice(&self.target.id),
+                after,
+                limit_groups: 32,
+                require_seal_evidence: false,
+                seal_evidence: wire::SealKind::Covering as i32,
+                database: self.target.name.clone(),
+                event_pages: positioned.then(wire::ChangePageOptions::default),
+                cursor_pin_id: None,
+                owner_scope: None,
+                through: None,
+                pin_id: None,
+            })),
+        })
+        .await?;
+        send.send(typed::changes::register_authority(1, wire::InterestAuthority {
+            capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
+                Bytes::copy_from_slice(value.as_encoded_bytes())
+            }),
+            writer_epoch: self.target.writer_epoch,
+        })).await?;
+        send.send(wire::ChangesCommand {
+            command: Some(Command::RegisterInterest(wire::RegisterInterest {
+                interest: Some(wire::Interest { id: 1, target: Some(target) }),
+                authority_handle: Some(1),
+            })),
+        }).await?;
+        let request = self.request(ReceiverStream::new(receive));
+        let mut feed = self.data.changes(request).await?.into_inner();
+        let mut observed = InterestEvents::default();
+        let mut unregistered = false;
+        loop {
+            let reply = feed.message().await?.ok_or("adapter changes ended before its bound")?;
+            match reply.outcome.ok_or("missing changes outcome")? {
+                Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
+                Outcome::Registered(registered) if registered.id == 1 && registered.after == after => {}
+                Outcome::Ended(ended) if ended.id == 1 => {}
+                Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
+                    let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?;
+                    observed.invalidated = Some(cut.position);
+                }
+                Outcome::Unregistered(1) if unregistered => return Ok(observed),
+                Outcome::Page(page) if !unregistered => {
+                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.position;
+                    for range in &page.range_completeness {
+                        if range.interest != 1 {
+                            return Err("range completeness names another interest".into());
+                        }
+                        let start = range.range.as_ref().ok_or("range completeness lacks its range")?.start.to_vec();
+                        let delivered = observed.ranges.entry(start).or_default();
+                        *delivered = (*delivered).max(range.complete_through.min(through));
+                    }
+                    for group in typed::changes::from_wire(&page, &self.definitions)?.into_iter().filter(|group| group.at.0 <= through) {
+                        for event in group.events {
+                            if event.interest != 1 {
+                                return Err("unexpected changes interest".into());
+                            }
+                            let change = match event.change {
+                                typed::changes::HostedChange::Row(change) => Change {
+                                    place: change.place, id: change.id, before: change.before, action: change.action,
+                                },
+                                typed::changes::HostedChange::ErasedAddress { .. } => Change {
+                                    place: Vec::new(), id: Vec::new(), before: Vec::new(),
+                                    action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                                },
+                                other => return Err(format!("unexpected change {other:?}").into()),
+                            };
+                            observed.events.push((group.at.0, change));
+                        }
+                    }
+                    if end >= through && page.through_event.is_none() {
+                        unregistered = true;
+                        send.send(wire::ChangesCommand { command: Some(Command::Unregister(1)) }).await?;
+                    }
+                }
+                Outcome::Page(_) => {}
+                other => return Err(format!("unexpected changes outcome {other:?}").into()),
+            }
+        }
     }
 
     fn request<T>(&self, body: T) -> Request<T> {
@@ -272,88 +360,25 @@ impl Runner for Adapter {
         through: u64,
         selection: &Selection,
     ) -> Result<Vec<Change>> {
-        use wire::{changes_command::Command, changes_reply::Outcome};
-        let (send, receive) = tokio::sync::mpsc::channel(3);
-        send.send(wire::ChangesCommand {
-            command: Some(Command::Open(wire::ChangesOpen {
-                database_id: Bytes::copy_from_slice(&self.target.id),
-                after,
-                limit_groups: 32,
-                require_seal_evidence: false,
-                seal_evidence: wire::SealKind::Covering as i32,
-                database: self.target.name.clone(),
-                event_pages: None,
-                cursor_pin_id: None,
-                owner_scope: None,
-                through: None,
-                pin_id: None,
-            })),
-        })
-        .await?;
-        send.send(typed::changes::register_authority(1, wire::InterestAuthority {
-            capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
-                Bytes::copy_from_slice(value.as_encoded_bytes())
-            }),
-            writer_epoch: self.target.writer_epoch,
-        })).await?;
-        send.send(wire::ChangesCommand {
-            command: Some(Command::RegisterInterest(wire::RegisterInterest {
-                interest: Some(wire::Interest {
-                    id: 1,
-                    target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))),
-                }),
-                authority_handle: Some(1),
-            })),
-        }).await?;
-        let request = self.request(ReceiverStream::new(receive));
-        let mut feed = self.data.changes(request).await?.into_inner();
-        let mut rows = Vec::new();
-        loop {
-            let reply = feed
-                .message()
-                .await?
-                .ok_or("adapter changes ended before its bound")?;
-            match reply.outcome.ok_or("missing changes outcome")? {
-                Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
-                Outcome::Registered(registered)
-                    if registered.id == 1 && registered.after == after => {}
-                Outcome::Page(page) => {
-                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.position;
-                    for group in typed::changes::from_wire(&page, &self.definitions)?.into_iter().filter(|group| group.at.0 <= through) {
-                        for event in group.events {
-                            if event.interest != 1 {
-                                return Err("unexpected changes interest".into());
-                            }
-                            let typed::changes::HostedChange::Row(change) = event.change else {
-                                return Err("unexpected non-row change".into());
-                            };
-                            if change.table != selection.table {
-                                return Err("change names another table".into());
-                            }
-                            let after = match change.action {
-                                ChangeAction::Put(row) => Some(row),
-                                ChangeAction::Delete => None,
-                                other => {
-                                    return Err(
-                                        format!("unexpected change action {other:?}").into()
-                                    );
-                                }
-                            };
-                            rows.push(Change {
-                                place: change.place,
-                                id: change.id,
-                                before: change.before,
-                                after,
-                            });
-                        }
-                    }
-                    if end >= through && page.through_event.is_none() {
-                        return Ok(rows);
-                    }
-                }
-                other => return Err(format!("unexpected changes outcome {other:?}").into()),
-            }
+        let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
+        let observed = self.feed(after, through, target, false).await?;
+        if observed.invalidated.is_some() {
+            return Err("an ordinary selection was invalidated".into());
         }
+        Ok(observed.events.into_iter().map(|(_, change)| change).collect())
+    }
+
+    async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
+        let target = match interest {
+            Interest::Selection(selection) => wire::interest::Target::Selection(typed::selection_to_wire(selection)),
+            Interest::HeldAnswer { sealed, recipe: None } => wire::interest::Target::HeldAnswer(Bytes::copy_from_slice(sealed)),
+            Interest::HeldAnswer { sealed, recipe: Some(recipe) } => {
+                wire::interest::Target::HeldAnswerWithRecipe(wire::interest::HeldAnswerWithRecipe {
+                    handle: Bytes::copy_from_slice(sealed), answer_recipe: Bytes::copy_from_slice(recipe),
+                })
+            }
+        };
+        self.feed(after, through, target, true).await
     }
 
     async fn global_changes(

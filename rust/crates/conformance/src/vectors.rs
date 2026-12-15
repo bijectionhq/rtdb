@@ -25,7 +25,7 @@ use rtdb_typed::{
 use rtdb_value::{place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 use crate::{
-    Batch, Change, Check, Coverage, Database, Due, Expected, ExpectedDeadline, Mark, Operation, ReadAnswer, Stage, Vector,
+    Batch, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
 };
 
 const HERE: &[u8] = b"tenant\0here";
@@ -55,6 +55,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.bound_prefixes());
     vectors.extend(f.bound_fit());
     vectors.push(f.bound_exact_after_reclaim());
+    vectors.push(f.held_interests());
+    vectors.push(f.held_aggregate_witness());
     vectors.push(f.arm_observations());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
@@ -182,6 +184,106 @@ impl Fixture {
             case("a fit condition selects and replays its alternative", "bound_fit", &["typed.bound-fit-condition"][..], &[("capacity", 5)]),
             case("a multi-bound fit distinguishes one denied group from both", "multi_bound_fit", &["typed.bound-multi-fit-condition"][..], &[("capacity", 5), ("ceiling", 2)]),
         ]
+    }
+
+    fn held_interests(&self) -> Vector {
+        let def = self.def("held_interests");
+        let mut registry = self.def("held_registry");
+        registry.columns = vec![
+            column("rank", ColumnType::Int64, false, None),
+            column("member", ColumnType::Id, false, None),
+        ];
+        registry.indexes.push(IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] },
+        });
+        let registry_place = b"registry";
+        let grant = |id, rank, member: &[u8]| {
+            let mut record = row(registry_place, id, "");
+            record.columns = BTreeMap::from([
+                ("rank".into(), Term::Value(Value::Int64(rank))),
+                ("member".into(), Term::Value(Value::Id(member.to_vec()))),
+            ]);
+            put(&registry, record)
+        };
+        let interval = |family: &[u8], lower, upper| MembershipInterval {
+            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+        };
+        let selector = PlaceSetSelector::IndexedIntervals {
+            registry: MembershipRegistry {
+                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                valid: None, member_column: "member".into(),
+            },
+            intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
+        };
+        let gap = b"other_\0gap";
+        let filter = Some(Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([selector, PlaceSetSelector::ExactDestination(HERE.to_vec())]).unwrap(),
+            residual: None,
+        });
+        let query = Query {
+            predicate: Predicate { places: BTreeSet::new(), filter: filter.clone(), ..predicate(&def, HERE) },
+            ..shape(&def, Shape::Count)
+        };
+        let selection = Selection {
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), filter, ids_only: false,
+        };
+        let follow = |target, invalidated| Check {
+            operation: Operation::InterestEvents { after: "initial", through: "admitted", target },
+            expected: Expected::InterestEvents {
+                events: vec![("row", HERE.to_vec(), vec![1], EventKind::Put)],
+                ranges: vec![(HERE.to_vec(), invalidated), (THERE.to_vec(), invalidated)],
+                invalidated: Some(invalidated),
+            },
+        };
+        Vector {
+            name: "held answers and an indexed union follow the same destinations until membership changes",
+            features: &[
+                "typed.held-answer-interest", "typed.held-answer-interest-recipe", "typed.place-set-indexed-interest",
+                "typed.positioned-witness-events", "typed.range-completeness",
+            ],
+            setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
+            operation: vec![
+                applied(self.batch(2, vec![
+                    put(&def, row(HERE, 1, "first")), put(&def, row(THERE, 2, "second")),
+                    put(&def, row(gap, 3, "in the gap")), grant(1, 1, HERE), grant(2, 5, THERE), grant(3, 4, gap),
+                ]), "initial"),
+                Check {
+                    operation: Operation::RecordedRead { query, save: "held" },
+                    expected: Expected::Read(ReadAnswer::Count(2)),
+                },
+                applied(self.batch(3, vec![put(&def, row(HERE, 1, "changed"))]), "row"),
+                applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
+                follow(InterestTarget::HeldAnswer("held"), "row"),
+                follow(InterestTarget::HeldAnswerWithRecipe("held"), "row"),
+                follow(InterestTarget::Selection(selection), "admitted"),
+            ],
+        }
+    }
+
+    fn held_aggregate_witness(&self) -> Vector {
+        let mut def = self.def("held_aggregate");
+        def.indexes.push(total_index(OnExpire::Drop));
+        Vector {
+            name: "a held complete total follows its place until a contributor changes",
+            features: &["typed.held-aggregate-witness"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, row(HERE, 1, "first"))]), "initial"),
+                Check { operation: Operation::RecordedRead { query: total(&def, None), save: "held" }, expected: count(1) },
+                applied(self.batch(3, vec![put(&def, row(THERE, 2, "elsewhere"))]), "outside"),
+                applied(self.batch(4, vec![put(&def, row(HERE, 2, "second"))]), "inside"),
+                Check {
+                    operation: Operation::InterestEvents {
+                        after: "initial", through: "inside", target: InterestTarget::HeldAnswerWithRecipe("held"),
+                    },
+                    expected: Expected::InterestEvents {
+                        events: vec![("inside", HERE.to_vec(), vec![2], EventKind::Put)],
+                        ranges: vec![(HERE.to_vec(), "inside")],
+                        invalidated: Some("inside"),
+                    },
+                },
+            ],
+        }
     }
 
     fn bound_exact_after_reclaim(&self) -> Vector {
@@ -996,7 +1098,7 @@ impl Fixture {
                             expires: None,
                             columns: BTreeMap::from([("body".into(), Value::Utf8("latest".into()))]),
                         }],
-                        after: None,
+                        action: rtdb_typed::changes::ChangeAction::Delete,
                     }]),
                 },
             ],

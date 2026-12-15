@@ -15,6 +15,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     generation_floor::GenerationLease,
+    changes::ChangeAction,
     interest::Selection,
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
@@ -157,6 +158,9 @@ pub enum Operation {
         witness: Option<Mark>,
     },
     WitnessedRead { query: Query, save: Mark },
+    /// Read at the head and hold the committed answer for a later interest.
+    RecordedRead { query: Query, save: Mark },
+    InterestEvents { after: Mark, through: Mark, target: InterestTarget },
     WitnessGuard {
         check: Batch,
         witness: Mark,
@@ -245,7 +249,54 @@ pub struct Change {
     pub place: Vec<u8>,
     pub id: Vec<u8>,
     pub before: Vec<Row>,
-    pub after: Option<Row>,
+    pub action: ChangeAction,
+}
+
+/// What a live interest follows: a selection, or a committed read's held answer.
+#[derive(Clone, Debug)]
+pub enum InterestTarget {
+    Selection(Selection),
+    HeldAnswer(Mark),
+    HeldAnswerWithRecipe(Mark),
+}
+
+/// A live interest redeemed against the runner's database.
+#[derive(Clone, Debug)]
+pub enum Interest {
+    Selection(Selection),
+    HeldAnswer { sealed: Vec<u8>, recipe: Option<Vec<u8>> },
+}
+
+/// Positioned events of one interest after a cursor, with its range completeness and any invalidation.
+#[derive(Clone, Debug, Default)]
+pub struct InterestEvents {
+    pub events: Vec<(u64, Change)>,
+    /// The inclusive version delivered for each named range, keyed by its start.
+    pub ranges: BTreeMap<Vec<u8>, u64>,
+    pub invalidated: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventKind {
+    Put,
+    Touched,
+    Delete,
+    Erased,
+    ErasedAddress,
+    Schema,
+}
+
+impl EventKind {
+    fn of(action: &ChangeAction) -> Self {
+        match action {
+            ChangeAction::Put(_) => Self::Put,
+            ChangeAction::Touched => Self::Touched,
+            ChangeAction::Delete => Self::Delete,
+            ChangeAction::Erased => Self::Erased,
+            ChangeAction::ErasedAddress => Self::ErasedAddress,
+            ChangeAction::Schema => Self::Schema,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -292,6 +343,11 @@ pub enum Expected {
     },
     Changes(Vec<(Vec<u8>, Vec<u8>)>),
     ChangeImages(Vec<Change>),
+    InterestEvents {
+        events: Vec<(Mark, Vec<u8>, Vec<u8>, EventKind)>,
+        ranges: Vec<(Vec<u8>, Mark)>,
+        invalidated: Option<Mark>,
+    },
     GlobalGenerations(Vec<Option<Mark>>),
     GlobalChanges { through: Mark, edits: Vec<(Vec<u8>, Mark)> },
     CensusPages(Vec<Vec<Vec<u8>>>),
@@ -325,6 +381,12 @@ pub trait Runner {
         through: u64,
         selection: &Selection,
     ) -> impl Future<Output = Result<Vec<Change>>>;
+    fn interest_events(
+        &mut self,
+        after: u64,
+        through: u64,
+        interest: &Interest,
+    ) -> impl Future<Output = Result<InterestEvents>>;
     fn global_generations(
         &mut self,
         at: u64,
@@ -361,6 +423,7 @@ struct Observations {
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
     global_cursors: BTreeMap<Mark, global_changes::Cursor>,
+    answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
 }
 
 impl Observations {
@@ -655,6 +718,37 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let witness = read.witness.filter(|bytes| !bytes.is_empty()).expect("the answer has a sealed witness");
                 assert!(observed.witnesses.insert(*save, witness).is_none());
             }
+            Operation::RecordedRead { query, save } => {
+                let read = runner.read(Database::Parent, None, query).await?;
+                observed.answer(read.answer, expected);
+                let held = read.recorded_answer.expect("the complete read records its answer");
+                assert!(observed.answers.insert(*save, held).is_none());
+            }
+            Operation::InterestEvents { after, through, target } => {
+                let Expected::InterestEvents { events, ranges, invalidated } = expected else {
+                    panic!("expected interest events")
+                };
+                let interest = match target {
+                    InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
+                    InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: observed.answers[mark].sealed.clone(), recipe: None },
+                    InterestTarget::HeldAnswerWithRecipe(mark) => Interest::HeldAnswer {
+                        sealed: observed.answers[mark].sealed.clone(), recipe: Some(observed.answers[mark].recipe.clone()),
+                    },
+                };
+                let actual = runner.interest_events(observed.position(after), observed.position(through), &interest).await?;
+                let actual_events = actual.events.iter()
+                    .map(|(at, change)| (*at, change.place.clone(), change.id.clone(), EventKind::of(&change.action)))
+                    .collect::<Vec<_>>();
+                let expected_events = events.iter()
+                    .map(|(mark, place, id, kind)| (observed.position(mark), place.clone(), id.clone(), *kind))
+                    .collect::<Vec<_>>();
+                assert_eq!(actual_events, expected_events, "{}", vector.name);
+                let expected_ranges = ranges.iter()
+                    .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, observed.position(mark)))
+                    .collect::<BTreeMap<_, _>>();
+                assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
+                assert_eq!(actual.invalidated, invalidated.map(|mark| observed.position(mark)), "{}", vector.name);
+            }
             Operation::WitnessGuard { check, witness } => {
                 let mut check = check.clone();
                 check.guards.push(Guard::Witnessed { sealed: observed.witnesses[witness].clone() });
@@ -701,9 +795,10 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     .await?;
                 let literal = selection.literal_union();
                 let admitted = literal.as_ref().unwrap_or(selection);
-                for change in &rows {
+                for change in rows.iter().filter(|change| change.action != ChangeAction::ErasedAddress) {
                     assert!(admitted.admits_place(&change.place));
-                    for row in change.before.iter().chain(&change.after) {
+                    let after = match &change.action { ChangeAction::Put(row) => Some(row), _ => None };
+                    for row in change.before.iter().chain(after) {
                         assert!(admitted.matches(row));
                         assert_eq!((&row.place, &row.id), (&change.place, &change.id));
                     }
