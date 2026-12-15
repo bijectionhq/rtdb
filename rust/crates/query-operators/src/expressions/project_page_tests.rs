@@ -154,7 +154,7 @@ async fn projection_only_compiles_a_pattern_for_a_reached_row() {
     assert!(absent.next_batch().await.unwrap().is_none());
     drop(absent);
     let mut reached = cursor(Some(vec![1]), vec![invalid_pattern()], &execution);
-    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(reached.next_batch().await.err().unwrap().code, rtdb_lang::errors::INVALID_PATTERN);
     drop(reached);
     assert_eq!(execution.context.memory().used_bytes(), baseline);
 }
@@ -172,7 +172,7 @@ async fn filter_only_compiles_a_pattern_for_a_reached_row() {
     drop(empty);
     let mut reached = BatchFilter::new(Box::new(Input { rows: Some(vec![1]), memory: Arc::clone(memory) }),
         schema, predicate, execution.clone()).unwrap();
-    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(reached.next_batch().await.err().unwrap().code, rtdb_lang::errors::INVALID_PATTERN);
     drop(reached);
     assert_eq!(memory.used_bytes(), baseline);
 }

@@ -62,8 +62,9 @@ fn divide_filter() -> Expr {
 }
 fn bad_regex(source: Expr) -> Expr {
     let source = Expr::cast(source, rtdb_plan::CastTarget::Logical(LogicalType::Scalar(ScalarType::Utf8))).unwrap();
+    let pattern = Expr::binary(BinaryOp::Concat, Expr::Literal(Value::Utf8("[".into())), source.clone());
     Expr::binary(BinaryOp::Eq, Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![
-        source, Expr::Literal(Value::Utf8("[".into())), Expr::Literal(Value::Utf8("x".into())),
+        source, pattern, Expr::Literal(Value::Utf8("x".into())),
     ]).unwrap(), Expr::Literal(Value::Utf8("x".into())))
 }
 fn cursor(execution: &TestExecution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,groups: Vec<NamedExpr>,aggregates: Vec<AggregateExpr>,fail_after: Option<usize>) -> (AggregateCursor<TestExecution>,Arc<AtomicUsize>) {
@@ -1050,7 +1051,7 @@ async fn a_global_count_is_zero_until_a_row_reaches_the_filter() {
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
     let (mut reached, _) = cursor(&execution, schema(), vec![vec![row(1, 1)]], vec![], vec![count(2, Some(bad_regex(schema().fields()[0].expression())))], None);
-    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(reached.next_batch().await.err().unwrap().code, rtdb_lang::errors::INVALID_PATTERN);
     drop(reached);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
     execution.context.spill_release().await;
