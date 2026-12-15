@@ -2,6 +2,7 @@ mod batch_times;
 mod open_basis;
 pub mod history;
 mod page_reader;
+pub(crate) mod point_routes;
 mod read_set;
 mod visible;
 

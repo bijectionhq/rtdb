@@ -141,7 +141,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "projected histories read needed unit attachments and return the requested projection": "let extra: Vec<_> = unit_mask_columns\\(erased, table\\)[\\s\\S]*?let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?masked_stored_event\\(erased, table, event\\)[\\s\\S]*?cells\\.remove\\(\\*column\\);[\\s\\S]*?source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, source_columns\\)[\\s\\S]*?trie_events_in\\([^;]*selected, source_columns, &mut uncapped\\)"
+        "projected histories read needed unit attachments and return the requested projection": "let extra: Vec<_> = unit_mask_columns\\(erased, table\\)[\\s\\S]*?let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?masked_stored_event\\(erased, table, event\\)[\\s\\S]*?cells\\.remove\\(\\*column\\);[\\s\\S]*?source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, source_columns\\)[\\s\\S]*?visit_routed\\(routed, &self\\.memory, &self\\.cancellation, selected, source_columns, learning\\.as_mut\\(\\), &mut uncapped\\)"
       }
     },
     {

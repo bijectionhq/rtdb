@@ -379,6 +379,7 @@ pub struct RoutedPages {
     pub pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>,
     /// Whether the trie's metadata holds a page index; without one, no page is routed and every page may hold any IID.
     indexed: bool,
+    pub(super) branch_depth: usize,
     _compact: Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>,
     _full: Option<OpenedTrieMetadata>,
 }
@@ -412,6 +413,7 @@ pub async fn route_pages(
         None => full.as_ref().and_then(|full| full.file.root_index()),
     };
     let mut pages = BTreeMap::new();
+    let mut branch_depth = 0;
     let mut pending = root.map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
     while let Some((node, path)) = pending.pop() {
         check_cancelled()?;
@@ -424,13 +426,16 @@ pub async fn route_pages(
         match node {
             PointRoute::Nil => {}
             PointRoute::Leaf { page, rows } => { pages.entry(page).or_insert(((lower, upper), rows)); }
-            PointRoute::IidBranch(children) => for (bucket, child) in children.iter().enumerate() {
-                if let Some(child) = child { pending.push((*child, [path.as_slice(), &[bucket as u8]].concat())); }
+            PointRoute::IidBranch(children) => {
+                branch_depth = branch_depth.max(path.len() + 1);
+                for (bucket, child) in children.iter().enumerate() {
+                    if let Some(child) = child { pending.push((*child, [path.as_slice(), &[bucket as u8]].concat())); }
+                }
             },
             PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
-    Ok(RoutedPages { file, pages, indexed: root.is_some(), _compact: compact, _full: full })
+    Ok(RoutedPages { file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
 }
 
 /// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).
@@ -556,13 +561,13 @@ pub async fn trie_events_in(
     visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
-    visit_routed(routed, memory, cancellation, selected, put_columns, visit).await
+    visit_routed(routed, memory, cancellation, selected, put_columns, None, visit).await
 }
 
 pub(super) async fn visit_routed(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    mut learning: Option<&mut super::point_routes::Learning>, mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
@@ -575,6 +580,7 @@ pub(super) async fn visit_routed(
         let iids = events.iids()?;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
+            if let Some(route) = &mut learning { route.observe(iid); }
             if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
         }
     }

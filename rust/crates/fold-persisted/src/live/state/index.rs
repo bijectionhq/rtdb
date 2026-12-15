@@ -13,6 +13,7 @@ pub struct LiveIndex {
     pub(super) batch_times: BTreeMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
     history: Arc<parking_lot::Mutex<BatchHistory>>,
+    pub(crate) point_routes: Arc<crate::persisted::point_routes::PointRoutes>,
 }
 
 /// Raw stream-local batch predecessors for a single flushed prefix.
@@ -208,7 +209,7 @@ impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
-            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config, history: Arc::default() }
+            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }

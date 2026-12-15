@@ -638,6 +638,35 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 }
 
 #[tokio::test]
+async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_files() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let original = put(1, 1, "first");
+    let written = writer.apply_transaction(&original).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+
+    let budget = Arc::clone(writer.buffers.budget());
+    let before = budget.record_batch_requests();
+    assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    let cold = budget.record_batch_requests();
+    assert!(cold > before);
+    for key in 3..16 {
+        assert_eq!(writer.writes().tx_status(&[key; 16]).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    }
+    assert_eq!(budget.record_batch_requests(), cold);
+    let replay = writer.apply_transaction(&original).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis, written.basis);
+    assert!(budget.record_batch_requests() > cold);
+
+    let next = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap().basis, next.basis);
+    writer.flush_writer().flush().await.unwrap();
+    assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap().basis, next.basis);
+}
+
+#[tokio::test]
 async fn a_database_woken_on_a_cold_cache_with_an_empty_tail_reads_its_receipts_and_rows() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

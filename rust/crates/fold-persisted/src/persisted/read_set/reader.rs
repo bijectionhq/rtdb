@@ -99,9 +99,24 @@ impl<'a> Reader<'a> {
             }
         }
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
+        use crate::persisted::{page_reader, point_routes::Files};
+        let evidence = &self.snapshot.live().point_routes;
+        let pool = self.storage.read_memory();
         for trie in self.files(table, selected.point()) {
+            let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
+            check()?;
+            let point = selected.point().zip(Files::of(trie));
+            if point.is_some_and(|(iid, files)| evidence.excludes(pool, files, iid)) { continue; }
+            let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
+                |first, last| selected.meets(first, last)).await?;
+            let mut learning = point.and_then(|(iid, files)| {
+                if !routed.is_indexed() || trie.run_index.is_none() { return None; }
+                let rows = routed.pages.values().try_fold(0usize, |n, (_, rows)| n.checked_add((*rows)?))?;
+                evidence.learn(pool, files, iid, routed.branch_depth, rows)
+            });
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            crate::persisted::page_reader::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, source_columns, &mut uncapped).await?;
+            page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
+            if let Some(route) = learning { evidence.publish(route); }
         }
         Ok(())
     }
