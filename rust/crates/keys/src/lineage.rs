@@ -267,7 +267,7 @@ mod iid_tests {
     fn an_hll_hash_is_keyed_by_the_whole_128_bit_key() {
         let one = derive_stats_seed(&[1; 32]).unwrap();
         let original = lineage_subkey(&[1; 32], b"rtdb/stats/v2").unwrap();
-        let mut first_half = original;
+        let mut first_half = original.clone();
         let mut second_half = original;
         first_half[7] ^= 1;
         second_half[15] ^= 1;

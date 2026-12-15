@@ -1,6 +1,34 @@
 use super::*;
 use rtdb_value::coord::Cut;
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
+use rtdb_crypto::SignatureAlgorithm;
+
+struct TestWriter {
+    key: Ed25519KeyPair,
+    public: PublicKey,
+}
+
+impl Signer for TestWriter {
+    fn sign(&self, _: &[u8]) -> Result<Vec<u8>> {
+        panic!("certificates must use COSE signing")
+    }
+
+    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+        Ok(self.key.sign(message).as_ref().try_into().unwrap())
+    }
+
+    fn public_key(&self) -> &PublicKey { &self.public }
+}
+
+fn test_writer(seed: u8) -> TestWriter {
+    let key = Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap();
+    TestWriter {
+        public: PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap(),
+        key,
+    }
+}
+
 const CERTIFICATE_LOCATOR: &str = "recovery/family/window/certificate";
 const PUBLISHED_CERTIFICATE: &str = "recovery/family/window/database/certificate";
 const PUBLISHED_BASE: &str = "recovery/family/window/database/base";
@@ -150,7 +178,6 @@ fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
 
 #[tokio::test]
 async fn certificate_retry_uses_the_first_regions_exact_envelope() {
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
     use parking_lot::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -219,9 +246,9 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     }
 
     let active = RecoveryActivation(());
-    let signer = Ed25519KeyPair::from_seed_unchecked(&[4; 32]).unwrap();
+    let writer = test_writer(4);
     let opening = Arc::new(Mutex::new((Timestamp(25), 2)));
-    let writer_key = PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, signer.public_key().as_ref()).unwrap();
+    let writer_key = writer.public.clone();
     let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
     let custody = Custody {
         partner_available: AtomicBool::new(false), stored: Mutex::default(), opening, after_partner_read: None,
@@ -235,13 +262,11 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
         base: object(PUBLISHED_BASE, 7, 7, &sealed_base), base_marks: vec![], suffix: vec![], certified: header.identity(),
     };
     let candidate = |body: CertificateBody| {
-        let signature = signer.sign(&canonical(CERTIFICATE, &body).unwrap()).as_ref().to_vec();
-        let certificate = Certificate { body, signature };
-        let sealed = aead::seal(
-            &DataKey::new([7; 32]), &certificate.body.bucket.aad(PUBLISHED_CERTIFICATE).unwrap(),
-            &canonical(CERTIFICATE, &certificate).unwrap(),
+        let certificate = Signed::sign(&body, &writer).unwrap();
+        let sealed = seal_object(
+            &active, &body.bucket, PUBLISHED_CERTIFICATE, &DataKey::new([7; 32]), certificate.as_bytes(),
         ).unwrap();
-        CertifiedShipment { body: certificate.body, locator: PUBLISHED_CERTIFICATE.into(), sealed }
+        CertifiedShipment { body, locator: PUBLISHED_CERTIFICATE.into(), sealed }
     };
 
     let first = candidate(body.clone());
@@ -403,7 +428,7 @@ async fn check_read_of_shipped_certificate(
     regional.reads_with_quorum.store(1, Ordering::SeqCst);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
         CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
-    assert!(matches!(refused, Err(CertificateReadRefusal::Unavailable(error)) if error.is(&KEY_HOME)));
+    assert!(matches!(refused, Err(CertificateReadRefusal::Unavailable(error)) if error.code == KEY_HOME));
 
     *publications.0.lock() = VecDeque::from([same_selection(), same_selection()]);
     regional.reads_with_quorum.store(2, Ordering::SeqCst);
@@ -444,31 +469,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
 
 #[test]
 fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
-    use rtdb_crypto::SignatureAlgorithm;
-
-    struct Writer {
-        key: Ed25519KeyPair,
-        public: PublicKey,
-    }
-
-    impl Signer for Writer {
-        fn sign(&self, _: &[u8]) -> Result<Vec<u8>> {
-            panic!("certificates must use COSE signing")
-        }
-
-        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-            Ok(self.key.sign(message).as_ref().try_into().unwrap())
-        }
-
-        fn public_key(&self) -> &PublicKey { &self.public }
-    }
-
-    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
-    let writer = Writer {
-        public: PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap(),
-        key,
-    };
+    let writer = test_writer(7);
     let active = RecoveryActivation(());
     let bucket = bucket();
     let live = EligibleBucket {
