@@ -71,6 +71,8 @@ pub struct Grpc {
     pub admin: Option<rtdb_adapter_server::admin::AdminRoutes>,
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    /// A cell realm whose recorded configured policy this fixture serves.
+    pub configured_realm: Option<rtdb_domain::names::CellName>,
     pub tls: Option<rustls::ServerConfig>,
     pub auth: Option<AuthConfig>,
 }
@@ -179,7 +181,15 @@ impl Running {
             && matches!(&auth_config, AuthConfig::SingleRootUser { .. } | AuthConfig::UserList { .. } | AuthConfig::OpenIdConnect(_)))
             .then(FixtureTls::new);
         let tls = configured_tls.or_else(|| fixture_tls.as_ref().map(|tls| tls.server.as_ref().clone()));
-        let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        let memory = MemoryBudget::new(64 << 20);
+        let monotonic = rtdb_effects::system::monotonic();
+        let auth = match setup.grpc.as_ref().and_then(|grpc| grpc.configured_realm.as_ref().map(|realm| (grpc, realm))) {
+            Some((grpc, realm)) => Authenticator::open_in_cell(
+                auth_config, memory, monotonic, None, realm.clone(),
+                grpc.trust_roots.clone().expect("a configured realm has recorded policy roots"),
+            ).await,
+            None => Authenticator::open(auth_config, memory, monotonic, None).await,
+        }.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());

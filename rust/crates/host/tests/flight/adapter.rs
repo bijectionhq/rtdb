@@ -145,16 +145,16 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
     running.stop().await;
 }
 
-struct ChangesTrustRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
+struct FixtureTrustRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
 
-impl std::fmt::Debug for ChangesTrustRoots {
+impl std::fmt::Debug for FixtureTrustRoots {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("ChangesTrustRoots")
+        formatter.write_str("FixtureTrustRoots")
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_auth::TrustRootLookup for ChangesTrustRoots {
+impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
     async fn roots_for(
         &self, _: &str, _: rtdb_trust::capability::RootVersions,
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
@@ -227,7 +227,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), root_set, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
-        Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(ChangesTrustRoots(roots))), tls: Some(server_tls), ..Grpc::default() },
+        Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(FixtureTrustRoots(roots))), tls: Some(server_tls), ..Grpc::default() },
         &["tenant"],
     ).await;
     let network = rtdb_net::TcpNetwork::new(monotonic);
@@ -2175,6 +2175,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     async fn start() -> Running {
+        start_with_recorded_policy(false).await
+    }
+
+    async fn start_with_recorded_policy(recorded: bool) -> Running {
         use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
         let password = PasswordHash::bcrypt("secret").unwrap();
@@ -2188,8 +2192,23 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 ("meter".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::ReadFootprint)))].into()),
             ].into(),
         };
-        Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(),
-            super::Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &[]).await
+        let mut grpc = super::Grpc { data: Some(DataRoutes::Catalog), ..Default::default() };
+        if recorded {
+            use rtdb_domain::names::{CellName, PoolName};
+            use rtdb_trust::{capability::{PoolRoots, RootSet, RootStream}, trust_roots::TrustRootFreshness};
+
+            let realm = CellName::try_from("cell".to_owned()).unwrap();
+            let pool = PoolName::try_from("pool".to_owned()).unwrap();
+            let root_set = RootSet::genesis().record_policy(auth.policy_digest(&realm).unwrap()).unwrap();
+            let monotonic = rtdb_effects::system::monotonic();
+            let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
+            roots.install(PoolRoots::new(realm.clone(), pool, root_set, None)
+                .in_stream(RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
+            grpc.configured_realm = Some(realm);
+            grpc.trust_roots = Some(Arc::new(super::FixtureTrustRoots(roots)));
+        }
+        grpc.auth = Some(auth);
+        Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await
     }
 
     #[tokio::test]
@@ -2749,7 +2768,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 
-        let running = start().await;
+        let running = start_with_recorded_policy(true).await;
         let time = Arc::new(AtomicI64::new(10));
         let cell = HostedCell::new(Arc::new({
             let time = Arc::clone(&time);
