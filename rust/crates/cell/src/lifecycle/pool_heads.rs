@@ -704,7 +704,10 @@ mod tests {
         use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_log::keeper::{LogTier, Placement};
-        use rtdb_cell_records::records::{MoveAuthority, QuarantineEvidenceRecord, RouteGeneration, RouteMoveAdmission, RouteStamp};
+        use rtdb_cell_records::records::{
+            MoveAdmission, MoveAuthority, MoveReservation, NamedRecord, QuarantineEvidenceRecord,
+            Relocation, RouteClaim, RouteGeneration,
+        };
         use rtdb_cell_records::standing::Quarantine;
         use uuid::Uuid;
 
@@ -747,13 +750,17 @@ mod tests {
             let destination_db = destination_log.database(db.0);
             source_db.create(Bytes::new()).await.unwrap();
             let before = source_db.observe_head().await.unwrap();
-            let id = Uuid::from_u128(42);
+            let name = format!("orders-{database}");
+            records.create_named(&cell, db, &NamedRecord::new(&name)).await.unwrap();
+            records.bind_name(&cell, &source, &name, db, RouteClaim::Claim).await.unwrap();
+            let order = Relocation::Balance(Uuid::from_u128(42));
+            let MoveReservation::Selected(admission) = records.reserve_route_move(
+                &cell, &source, &destination, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+            ).await.unwrap() else { panic!("expected an admitted route move") };
+            let id = admission.destination();
             let fence = MoveFence {
                 database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
-                authority: MoveAuthority::Route(RouteMoveAdmission {
-                    source: RouteStamp { incarnation: Uuid::from_u128(41), generation: RouteGeneration::FIRST },
-                    destination: id,
-                }),
+                authority: MoveAuthority::Route(admission),
                 predecessor: before.head.version.0,
                 cut: SuspensionCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
                 standing: Standing::default(),
