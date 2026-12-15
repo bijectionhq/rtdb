@@ -649,7 +649,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
-        test_read_relay(&self.writer, origin).map(WriterTarget::Peer)
+        self.writer.relay(origin).await.map(WriterTarget::Peer)
     }
 }
 
@@ -915,7 +915,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for RelayToFollower {
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
-        test_read_relay(&self.follower, origin).map(ReaderTarget::Peer)
+        self.follower.relay(origin).await.map(ReaderTarget::Peer)
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -990,13 +990,6 @@ impl std::fmt::Debug for CertifiedRoute {
     }
 }
 
-fn test_read_relay(server: &FlightServer, origin: RequestOrigin) -> rtdb_value::error::Result<rtdb_net::NetStream> {
-    let (near, far) = tokio::io::duplex(16 << 10);
-    let endpoint = |stream| rtdb_net::NetStream::plain(stream, rtdb_net::NetAddress::memory("read-index"), rtdb_effects::system::monotonic());
-    server.accept_pool_relay(endpoint(far), origin.proof, origin.remote)?;
-    Ok(endpoint(near))
-}
-
 #[async_trait::async_trait]
 impl AdapterIngress for CertifiedRoute {
     fn pool(&self) -> &str { "pool" }
@@ -1011,7 +1004,7 @@ impl AdapterIngress for CertifiedRoute {
 
     async fn writer(&self, name: &str, _: &Principal, origin: RequestOrigin, _: WriterPurpose) -> rtdb_value::error::Result<WriterTarget> {
         match &self.writer {
-            Some(writer) => test_read_relay(writer, origin).map(WriterTarget::Peer),
+            Some(writer) => writer.relay(origin).await.map(WriterTarget::Peer),
             None => Ok(WriterTarget::Local { catalog: name.into(), hold: Box::new(()) }),
         }
     }
@@ -1029,7 +1022,7 @@ impl ReadIndexRouting for CertifiedRoute {
     ) -> rtdb_value::error::Result<rtdb_net::NetStream> {
         assert_eq!(fanout.width.get(), 1);
         self.advance.as_ref().unwrap().maintenance().set_history_window(std::time::Duration::from_secs(120)).await?;
-        test_read_relay(self.follower.as_ref().unwrap(), origin)
+        self.follower.as_ref().unwrap().relay(origin).await
     }
 }
 
@@ -1090,7 +1083,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for CountingNode {
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        test_read_relay(&self.writer, origin).map(WriterTarget::Peer)
+        self.writer.relay(origin).await.map(WriterTarget::Peer)
     }
 }
 
