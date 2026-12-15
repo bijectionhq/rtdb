@@ -1,4 +1,4 @@
-use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation, Result, Timestamp, invalid};
+use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation, Result, SystemProviders, Timestamp, invalid};
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -206,7 +206,7 @@ pub struct CatalogSnapshot {
     pub(super) databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
     pub(super) restricts_schema: bool,
-    pub(crate) system_providers: crate::SystemProviders,
+    pub(crate) system_providers: SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     pub(super) read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
@@ -229,7 +229,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: crate::SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
     pub fn from_read_capture(
@@ -251,7 +251,7 @@ impl CatalogSnapshot {
         Ok(catalog)
     }
 
-    pub fn with_system_providers(mut self, providers: crate::SystemProviders) -> Self {
+    pub fn with_system_providers(mut self, providers: SystemProviders) -> Self {
         self.system_providers = providers;
         self
     }

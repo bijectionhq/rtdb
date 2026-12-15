@@ -22,6 +22,12 @@ use rtdb_fold_persisted::{read::{partition_share::PartitionShare, temporal_basis
 #[cfg(test)]
 use rtdb_query_operators::expression_execution::outer_bindings_size;
 
+/// Non-capture system-relation providers wired at host assembly.
+#[derive(Clone, Default)]
+pub struct SystemProviders {
+    pub metrics: Option<Arc<dyn rtdb_observe::CatalogMetrics>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct QueryOptions {
     pub batch_rows: usize,

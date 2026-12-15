@@ -313,7 +313,7 @@ Its rows identify the table, object, owner, kind, declaration name, generation, 
 `file_size` is the published object's recorded size in bytes, or null when the record has no size.
 `CatalogRelationCursor` computes its allocation bound by borrowing live segments and counting trie catalog entries in place.
 `xt.live_tables` and `xt.live_columns` borrow the same segments to produce rows.
-Metric system relations require their explicit `SystemProviders` entry.
+Metric system relations require their explicit `rtdb_query::context::SystemProviders` entry.
 An absent provider reports an unavailable anomaly when that relation is scanned.
 `CatalogRows` retains each provider result's allocation lease while catalog conversion reserves its own rows.
 The native node source tests retain the upstream catalog fixture identities.

@@ -23,7 +23,7 @@ use rtdb_format::{Addressability, SystemColumn, table_keys::TrieKey};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_lang::pg_catalog::{name_oid, table_oid};
 use rtdb_pg_codec::PgType;
 use rtdb_plan::{
@@ -37,12 +37,6 @@ use rtdb_value::{
 };
 
 use crate::{context::QueryContext, invalid};
-
-/// Non-capture system-relation providers wired at host assembly.
-#[derive(Clone, Default)]
-pub struct SystemProviders {
-    pub metrics: Option<Arc<dyn CatalogMetrics>>,
-}
 
 type TagsBuilder = MapBuilder<StringBuilder, StringBuilder>;
 

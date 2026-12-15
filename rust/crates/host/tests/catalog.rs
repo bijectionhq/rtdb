@@ -26,7 +26,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
     let mut catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));
-        catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
+        catalog = catalog.with_system_providers(rtdb_query::context::SystemProviders {
             metrics: Some(runtime),
         });
     }

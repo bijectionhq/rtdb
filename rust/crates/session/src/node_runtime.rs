@@ -205,7 +205,7 @@ impl Node {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
         let mut catalog = CatalogSnapshot::new(database, snapshots)?;
         if system_reader.is_some() {
-            catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
+            catalog = catalog.with_system_providers(rtdb_query::context::SystemProviders {
                 metrics: Some(Arc::clone(&self.catalog_metrics)),
             });
         }
