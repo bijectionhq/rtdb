@@ -190,7 +190,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         NonZeroTimeout::new(timeout).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
     );
     let credentials = SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test"));
-    let scope = rtdb_outbound::AwsScope::new(http.clone(), sdk_region.to_owned(), credentials.clone());
+    let aws_scope = rtdb_outbound::AwsScope::new(http.clone(), sdk_region.to_owned(), credentials.clone());
     let sdk = aws_config::SdkConfig::builder()
         .behavior_version(aws_config::BehaviorVersion::latest())
         .region(aws_config::Region::new(sdk_region.to_owned()))
@@ -261,7 +261,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         requests.into_iter().skip(4).collect()
     };
     let exercise = async {
-        let (registers, media) = register_spaces(&location, &effects, &scope, &sdk).await.unwrap();
+        let (registers, media) = register_spaces(&location, &effects, &aws_scope, &sdk).await.unwrap();
         assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
         let key = ObjectKey::new(enrollment).unwrap();
         assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");

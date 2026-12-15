@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroU64,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -86,14 +87,15 @@ fn aws_token_file_loads_credentials_and_refuses_an_empty_file() {
             r#"{"access_key_id":"AKIA","secret_access_key":"SEC","session_token":"TOK"}"#,
         )
         .unwrap();
-        let aws = AwsTokenFileSource::new(aws_path, Arc::clone(&wall));
+        let ttl = NonZeroU64::new(3_600).unwrap();
+        let aws = AwsTokenFileSource::new(aws_path, Arc::clone(&wall), ttl);
         let c = aws.credential().await.unwrap();
         assert_eq!(c.access_key_id, "AKIA");
         assert_eq!(c.session_token.as_deref(), Some("TOK"));
 
         let empty_path = dir.path().join("empty.json");
         std::fs::write(&empty_path, "").unwrap();
-        let empty = AwsTokenFileSource::new(empty_path, wall);
+        let empty = AwsTokenFileSource::new(empty_path, wall, ttl);
         assert_eq!(empty.credential().await.unwrap_err().code, crate::errors::TOKEN_FILE);
     });
 }
