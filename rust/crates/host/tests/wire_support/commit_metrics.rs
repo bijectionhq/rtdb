@@ -64,15 +64,14 @@ impl CommitMetrics {
     }
 
     /// The ignored profile runs alone in its test process. All runtime workers report to the same subscriber.
-    pub(super) fn profile() -> Option<&'static Self> {
+    pub(super) fn install() -> &'static Self {
         static METRICS: OnceLock<CommitMetrics> = OnceLock::new();
-        std::env::var_os("RTDB_PROFILE_PHASES")?;
         let metrics = METRICS.get_or_init(|| {
             let metrics = Self::default();
             tracing::subscriber::set_global_default(metrics.clone()).unwrap();
             metrics
         });
         metrics.take();
-        Some(metrics)
+        metrics
     }
 }

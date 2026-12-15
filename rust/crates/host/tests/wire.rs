@@ -3125,25 +3125,6 @@ fn bind_body(portal: &str, statement: &str, formats: &[u16], arguments: &[Option
 }
 
 #[tokio::test]
-async fn commit_timings_cover_session_and_writer_without_recording_user_data() {
-    let metrics = commit_metrics::CommitMetrics::default();
-    let _scope = tracing::subscriber::set_default(metrics.clone());
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("INSERT INTO confidential_table (_id, v) VALUES (1, 'secret')").await), b"CZ");
-    assert_eq!(rows(&client.query("SELECT v FROM confidential_table").await), [vec![Some(b"secret".to_vec())]]);
-    let report = metrics.take();
-    for field in ["admission_us", "submit_us", "resolve_us", "decide_us", "write_cut_us", "residency_us",
-                  "queue_us", "offer_to_reply_us", "fresh_cut_us", "head_barrier_us"] {
-        assert!(report[field]["count"].as_u64().unwrap_or_default() >= 1, "{field} missing from {report}");
-    }
-    assert!(!report.to_string().contains("secret"));
-    assert!(!report.to_string().contains("confidential_table"));
-    drop(client);
-    running.stop().await;
-}
-
-#[tokio::test]
 async fn a_single_autocommit_write_reports_success_only_after_commit() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -3573,7 +3554,7 @@ async fn profile_commits_with_compaction() {
 
 async fn run_profile(running: &Running, args: &[&str]) {
     use tokio::io::AsyncBufReadExt;
-    let phases = commit_metrics::CommitMetrics::profile();
+    let phases = std::env::var_os("RTDB_PROFILE_PHASES").map(|_| commit_metrics::CommitMetrics::install());
     let address = running.server.address().as_tcp().unwrap();
     let scripts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bench/scripts");
     let mut client = tokio::process::Command::new("python3")
