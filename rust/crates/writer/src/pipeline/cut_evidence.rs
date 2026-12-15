@@ -4,6 +4,7 @@ use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

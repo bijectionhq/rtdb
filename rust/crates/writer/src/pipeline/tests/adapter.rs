@@ -4974,7 +4974,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_tx::transact::Outcome;
+    use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 
@@ -5068,7 +5068,7 @@ async fn a_gated_non_keyed_firing_over_admitted_sources_applies_only_when_every_
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_tx::transact::Outcome;
+    use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 

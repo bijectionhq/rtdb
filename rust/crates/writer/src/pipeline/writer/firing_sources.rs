@@ -229,8 +229,11 @@ impl WriterCore {
             },
             _ => None,
         }).filter_map(|cells| visibility.and_then(|visibility| visibility.label(cells)).map(<[u8]>::to_vec)).collect();
+        let transaction = i64::try_from(source.version.0).map(TxId).map_err(|_| {
+            Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "A reaction source version exceeds the event coordinate range")
+        })?;
         Ok(SourceEvidence::Recorded {
-            event: EventPosition { transaction: TxId(source.version.0), ordinal: ordinal.unwrap_or(0) },
+            event: EventPosition { transaction, ordinal: ordinal.unwrap_or(0) },
             admission: admission.clone(),
             labels,
         })
@@ -243,11 +246,7 @@ fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
     let arms = [Some(submit.ops.as_slice()), submit.alternative.as_ref().map(|alternative| alternative.on_false.as_slice())];
     let mut edits = Vec::<SourceConsume<'_>>::new();
     for consume in arms.into_iter().flatten().filter_map(gated_consumes).flatten() {
-        let place = |edit: &SourceConsume<'_>| match edit {
-            SourceConsume::Keyed(mutation) => (mutation.reaction, mutation.place.as_slice()),
-            SourceConsume::Member { interest, place, .. } => (*interest, *place),
-        };
-        match edits.iter().find(|edit| place(edit) == place(&consume)) {
+        match edits.iter().find(|edit| consume_place(edit) == consume_place(&consume)) {
             Some(edit) if *edit == consume => {}
             Some(_) => return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A gated submission consumes one reaction place with one edit")),
@@ -255,6 +254,13 @@ fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
         }
     }
     Ok(edits)
+}
+
+fn consume_place<'a>(edit: &'a SourceConsume<'_>) -> (uuid::Uuid, &'a [u8]) {
+    match edit {
+        SourceConsume::Keyed(mutation) => (mutation.reaction, mutation.place.as_slice()),
+        SourceConsume::Member { interest, place, .. } => (*interest, *place),
+    }
 }
 
 /// The writer's own order that committed `tx`, decided from its committed entry and never from timing.
