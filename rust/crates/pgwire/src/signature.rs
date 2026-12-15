@@ -109,9 +109,19 @@ mod tests {
 
     #[test]
     fn a_null_result_type_admits_only_a_null_runtime_column() {
-        let null = Schema::new(vec![Field::new("m", DataType::Null, true)]);
+        let schema = |data_type| {
+            let arrow = Field::new("m", data_type, true);
+            let logical = rtdb_columnar::from_field(&arrow).unwrap();
+            serde_json::from_value::<rtdb_session::Schema>(serde_json::json!([{
+                "id": 0,
+                "name": "m",
+                "qualifier": null,
+                "data_type": logical
+            }])).unwrap()
+        };
+        let null = schema(DataType::Null);
         assert!(PgSignature::admits_logical(&[PgType::Null], &null).is_ok());
-        let boolean = Schema::new(vec![Field::new("m", DataType::Boolean, true)]);
+        let boolean = schema(DataType::Boolean);
         let err = PgSignature::admits_logical(&[PgType::Null], &boolean).unwrap_err();
         assert_eq!(err.code, PREPARED_QUERY_OUT_OF_DATE);
         assert_eq!(crate::sqlstate::sqlstate(&err.kind).as_str(), "0A000");
