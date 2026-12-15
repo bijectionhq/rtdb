@@ -364,6 +364,7 @@ mod tests {
             (FamilyAddress { domain: domain.clone(), founder: Uuid::from_u128(11) }, installation.bucket.database, 7),
             (FamilyAddress { domain, founder: Uuid::from_u128(2) }, catalog_root.bucket.database, 7),
         ]);
+    }
 
     fn barrier(databases: Vec<BarrierDatabase>) -> CellBarrier {
         CellBarrier {
