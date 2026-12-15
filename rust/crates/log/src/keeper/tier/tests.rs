@@ -9,8 +9,8 @@ use std::{
 use bytes::Bytes;
 use logkeeper::{Objects, LogConfig, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
-    CellId, Clock, DbId, DbRef, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal, Scope,
-    Sealed, WriteError,
+    CellId, Clock, DbId, DbRef, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
+    RootBasis, RootFetch, Scope, Sealed, WriteError, root_digest,
 };
 use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, index_hint, provision_zone};
@@ -33,6 +33,13 @@ fn tier(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &Cel
 }
 
 fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &CellId, placement: Placement) -> LogTier {
+    tier_with_roots(keepers, cell, pool, caller_cell, placement, Arc::new(NoRoots))
+}
+
+fn tier_with_roots(
+    keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &CellId, placement: Placement,
+    roots: Arc<dyn RootFetch>,
+) -> LogTier {
     let port = keepers.port([1; 32], NodeId(1), caller_cell.clone(), pool.clone());
     LogTier::new(
         super::KeeperBoundary::standard(port, placement),
@@ -43,9 +50,25 @@ fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell:
         LogConfig::new(Q),
         keepers.identities(),
         Arc::new(MemorySegmentKeys::new()),
-        Arc::new(NoRoots),
+        roots,
     )
     .unwrap()
+}
+
+/// The roots the test published, as the Cell's root store serves them to a seal that checks a cold basis.
+#[derive(Default)]
+struct PublishedRoots(std::sync::Mutex<Vec<FetchedRoot>>);
+
+impl PublishedRoots {
+    fn publish(&self, root: FetchedRoot) {
+        self.0.lock().unwrap().push(root);
+    }
+}
+
+impl RootFetch for PublishedRoots {
+    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+        self.0.lock().unwrap().iter().find(|root| &root.db == db && root_digest(&root.bytes) == *digest).cloned()
+    }
 }
 
 #[test]
@@ -322,7 +345,8 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(76));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
-    let turn = RestoreTurn { db: log.db.clone(), retry: [7; 32], predecessor_epoch: cold.version.0, parking: false };
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let turn = RestoreTurn { db: log.db.clone(), retry: [7; 32], predecessor_epoch: epoch, parking: false };
     let input = turn.register_input();
     let private = log.for_restore(turn.clone()).unwrap();
     assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
@@ -393,7 +417,8 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
-    let tier = tier(&keepers, &cell, &pool, &cell);
+    let roots = Arc::new(PublishedRoots::default());
+    let tier = tier_with_roots(&keepers, &cell, &pool, &cell, Placement::Static(keepers.members()), roots.clone());
     let registers = tier.scoped_heads();
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(75));
@@ -404,7 +429,9 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
         let segment = hot.value.segment().unwrap();
         let fence = log.maintenance.fence(&segment).await.unwrap();
         let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
-        let park = Next::Park { root: Bytes::from_static(b"root"), through, chain, last_masking: Lsn(0) };
+        let root = Bytes::from(format!("root {cycle}"));
+        roots.publish(FetchedRoot { bytes: root.clone(), db: log.db.clone(), through, chain, basis: RootBasis::Empty });
+        let park = Next::Park { root, through, chain, last_masking: Lsn(0) };
         let parked = log.seal_parked(hot.version, park, RecordedCut::default()).await.unwrap();
         assert_eq!(registers.preparation_counts(&log.db).await, (hot.version.0, 1));
 

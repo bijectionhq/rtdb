@@ -245,10 +245,9 @@ mod tests {
 
     /// Database 9's log, optionally overriding the head reads.
     fn log_of(keepers: &Keepers, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
-        let mut log = DatabaseLog::open(
-            Arc::clone(&keepers.log), Arc::clone(&keepers.verifier), crate::CellLimits::TEST_DEFAULT, &scope(),
-            uuid::Uuid::from_u128(9),
-        );
+        let mut log = crate::PoolLog::new(
+            Arc::clone(&keepers.log), Arc::clone(&keepers.verifier), crate::CellLimits::TEST_DEFAULT, scope(),
+        ).with_scoped_heads(keepers._tier.scoped_heads()).database(uuid::Uuid::from_u128(9));
         if let Some(head_reads) = head_reads {
             log.head_reads = head_reads;
         }
@@ -302,7 +301,7 @@ mod tests {
             assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
             let chain = chain_base(writer.segment().id);
             let park = Next::Park { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) };
-            log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, park)).await.unwrap();
+            log.seal_parked(version, park, crate::scoped_head::RecordedCut::default()).await.unwrap();
             assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
         });
     }
