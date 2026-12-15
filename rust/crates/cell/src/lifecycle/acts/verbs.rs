@@ -10,7 +10,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
-use super::{LifecycleActs, PostSealRecord, PreparedFork};
+use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSeal};
 use rtdb_cell_due::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
 use rtdb_cell_records::records::LifecycleOutcome;
@@ -26,9 +26,17 @@ pub(super) fn ended(db: Db) -> Anomaly {
 }
 
 impl LifecycleActs {
-    /// Runs one admitted [`LifecycleAct`] dispatched by the control process's `LifecycleDesk`.
+    /// Runs one admitted [`LifecycleAct`] on the local desk's authority.
     pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        match act {
+        match self.dispatch_act(act).await? {
+            ActDispatch::Completed(outcome) => Ok(outcome),
+            ActDispatch::SealTerminal(seal) => self.seal_terminal(seal.db, seal.evidence).await,
+        }
+    }
+
+    /// Returns terminal work to the dispatcher before any part of that seal runs.
+    pub(crate) async fn dispatch_act(&self, act: LifecycleAct) -> Result<ActDispatch> {
+        let outcome = match act {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
@@ -62,11 +70,12 @@ impl LifecycleActs {
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
-            LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
+            LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),
             LifecycleAct::DeclareLost { name, db, successor, window, evidence, custody_edep } => {
                 self.declare_lost(db, &name, successor, window, evidence, custody_edep).await
             }
-        }
+        }?;
+        Ok(ActDispatch::Completed(outcome))
     }
 
     /// The disposition `db` stands in on this node: `Serving` while a seat is held, else `Parked`.

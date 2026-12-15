@@ -366,6 +366,17 @@ mod wake;
 pub use birth::Created;
 pub use wake::{Handed, WakeBasis};
 
+/// A terminal seal needs its caller's read authority before it can inspect conflicting evidence.
+pub(crate) struct TerminalSeal {
+    pub(crate) db: Db,
+    pub(crate) evidence: TerminalSealEvidenceRecord,
+}
+
+pub(crate) enum ActDispatch {
+    Completed(LifecycleOutcome),
+    SealTerminal(TerminalSeal),
+}
+
 pub struct LifecycleActs {
     cell: Cell,
     pool: Pool,
