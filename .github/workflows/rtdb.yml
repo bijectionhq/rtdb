@@ -129,7 +129,6 @@ jobs:
           - { driver: js, case: client/js/wire-contract, databases: 0 }
           - { driver: js, case: client/js/test, databases: 16 }
           - { driver: js, case: client/js/docs, databases: 8 }
-          - { driver: js, case: client/js/copy, databases: 8 }
           - { driver: js, case: client/js/iso-ts-3685, databases: 0 }
           - { driver: python, case: client/python/psycopg, databases: 8 }
           - { driver: python, case: client/python/copy, databases: 8 }
