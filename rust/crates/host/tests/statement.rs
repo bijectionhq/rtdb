@@ -863,12 +863,20 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     assert_eq!(prepare(&short_context).err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
     assert_eq!(short.used_bytes(), 0);
 
-    let exact = MemoryBudget::new(source_bytes);
-    let expected = rtdb_sql::parse_in(&source, &exact).unwrap_err();
+    let source_only = MemoryBudget::new(source_bytes);
+    assert_eq!(
+        prepare(&context(None, &source_only)).err().unwrap().code.name,
+        "rtdb/memory-budget-exceeded",
+    );
+    assert_eq!(source_only.peak_bytes(), source_bytes);
+    assert_eq!(source_only.used_bytes(), 0);
+
+    let funded = MemoryBudget::new(1 << 20);
+    let expected = rtdb_sql::parse_in(&source, &funded).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
-    assert_eq!(prepare(&context(None, &exact)).err().unwrap(), expected);
-    assert_eq!(exact.peak_bytes(), source_bytes);
-    assert_eq!(exact.used_bytes(), 0);
+    assert_eq!(prepare(&context(None, &funded)).err().unwrap(), expected);
+    assert!(funded.peak_bytes() > source_bytes);
+    assert_eq!(funded.used_bytes(), 0);
 }
 
 #[test]
@@ -981,7 +989,7 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
     assert!(query.message.as_deref().unwrap().starts_with("Cannot reserve 1024 bytes"));
     assert_eq!(dml.code.name, "rtdb.query-operators/query-cancelled");
     assert_eq!(memory.used_bytes(), 0);
-    assert_eq!(memory.peak_bytes(), 0);
+    assert!(memory.peak_bytes() > 0);
 }
 
 #[test]
@@ -1065,10 +1073,12 @@ fn postgres_rejects_foreign_syntax_budget_even_for_empty_input() {
     let raw = "SELECT REGEXP_REPLACE('abc', 'a', 'x') AS v";
     for source in ["", raw] {
         let syntax = rtdb_sql::parse_syntax_in(source, &origin).unwrap();
+        let syntax_peak = origin.peak_bytes();
         let Err(error) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &[], true)
             else { panic!("expected a budget identity error"); };
         assert_eq!(error.code.name, "rtdb.sql/syntax-budget");
-        assert_eq!(origin.peak_bytes(), 0);
+        assert_eq!(origin.peak_bytes(), syntax_peak);
+        assert_eq!(origin.used_bytes(), 0);
         assert_eq!(foreign.peak_bytes(), 0);
     }
 
