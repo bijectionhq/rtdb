@@ -28,7 +28,7 @@ git config core.hooksPath dev/hooks
 ```
 
 Push directly to `main` from a clean checkout of the commit being sent.
-The hook runs `dev/check-static.sh`, which checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, and unexpected persisted-name disappearances.
+The hook runs `dev/check-static.sh`, which checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, unexpected persisted-name disappearances, and any Logkeeper pin site (lock files, keeper fleet `UPSTREAM`, Lean dependency, persisted-name ledger) that names another commit than `Cargo.toml`.
 The runner reads the working tree and derives crate metadata from the manifests without invoking Cargo.
 Run it directly with `dev/check-static.sh`.
 If the check fails, fix the failure or stop and report it.

@@ -10,6 +10,7 @@ esac
 
 failed=0
 python3 -I -B dev/check-s3e-boundary.py || failed=1
+python3 -I -B dev/check-logkeeper-pin.py || failed=1
 python3 -I -B tools/crate-graph/check.py ${graph_mode:+"$graph_mode"} || failed=1
 python3 -E -B verification/rtdb/shell_gate.py ${shell_mode:+"$shell_mode"} || failed=1
 exit "$failed"

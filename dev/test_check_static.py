@@ -14,6 +14,10 @@ GRAPH = ROOT / "tools/crate-graph"
 sys.path.insert(0, str(GRAPH))
 from ideal import MAP
 
+LOGKEEPER = "https://github.com/bijectionhq/logkeeper"
+PIN = "1" * 40
+OTHER = "2" * 40
+
 
 class StaticChecks(unittest.TestCase):
     @classmethod
@@ -27,17 +31,41 @@ class StaticChecks(unittest.TestCase):
             ROOT / "dev/architecture/README.md",
             ROOT / "dev/check-static.sh",
             ROOT / "dev/check-s3e-boundary.py",
+            ROOT / "dev/check-logkeeper-pin.py",
             ROOT / "verification/rtdb/gate.py",
             ROOT / "verification/rtdb/shell_gate.py",
             ROOT / "verification/rtdb/terraform_outputs.py",
             ROOT / "rust/release/build.py",
+            ROOT / "rust/release/manifest.py",
             ROOT / "rust/release/release_support.py",
         ):
             target = cls.tree / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
 
-        cls.write("Cargo.toml", '[workspace]\nmembers = ["rust/crates/*"]\n')
+        cls.write("Cargo.toml", '[workspace]\nmembers = ["rust/crates/*"]\n\n[workspace.dependencies]\n' + "".join(
+            f'{name} = {{ git = "{LOGKEEPER}.git", rev = "{PIN}" }}\n' for name in ("logkeeper", "logkeeper-contract")
+        ))
+        lock = "version = 4\n" + "".join(
+            f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\nsource = "git+{LOGKEEPER}.git?rev={PIN}#{PIN}"\n'
+            for name in ("logkeeper", "logkeeper-contract")
+        )
+        cls.write("Cargo.lock", lock)
+        cls.write("bench/Cargo.lock", lock)
+        cls.write("aws/terraform/rtdb-cell/keepers.tf", 'module "keepers" {\n  source = "./keeper-fleet"\n}\n')
+        cls.write(
+            "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM",
+            f"git::{LOGKEEPER}.git//deploy/terraform/logkeeper-cluster?ref={PIN}\n",
+        )
+        cls.write(
+            "verification/rtdb/lakefile.lean",
+            f'require logkeeper from git "{LOGKEEPER}" @\n  "{PIN}" / "verification/lean"\n',
+        )
+        cls.write("verification/rtdb/lake-manifest.json", json.dumps({"packages": [{
+            "url": LOGKEEPER, "type": "git", "subDir": "verification/lean", "rev": PIN, "name": "logkeeper",
+            "inputRev": PIN,
+        }]}))
+        cls.write("tools/crate-graph/logkeeper-persisted.json", json.dumps({"revision": PIN, "names": {}}))
         for name in MAP:
             crate = f"rust/crates/{name.removeprefix('rtdb-')}"
             cls.write(f"{crate}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
@@ -112,6 +140,34 @@ class StaticChecks(unittest.TestCase):
             "rust/crates/host/src/lib.rs: remove obsolete rtdb-host entry-point allowance for fn retired",
         ):
             self.assertIn(diagnostic, output)
+
+    def test_every_logkeeper_pin_site_must_name_the_manifest_pin(self):
+        for site, diagnostic in (
+            ("Cargo.lock", "Cargo.lock"),
+            ("bench/Cargo.lock", "bench/Cargo.lock"),
+            ("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"),
+            ("verification/rtdb/lakefile.lean", "verification/rtdb/lakefile.lean and lake-manifest.json"),
+            ("verification/rtdb/lake-manifest.json", "verification/rtdb/lakefile.lean and lake-manifest.json"),
+            ("tools/crate-graph/logkeeper-persisted.json", "tools/crate-graph/logkeeper-persisted.json"),
+        ):
+            with self.subTest(site=site):
+                path = self.tree / site
+                original = path.read_text(encoding="utf-8")
+                try:
+                    path.write_text(original.replace(PIN, OTHER), encoding="utf-8")
+                    result = self.check_tree()
+                finally:
+                    path.write_text(original, encoding="utf-8")
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, output)
+                self.assertIn(f"{diagnostic}: logkeeper-pin:", output)
+
+    def test_a_split_manifest_pin_fails(self):
+        self.edit("Cargo.toml", lambda source: source.replace(PIN, OTHER, 1))
+        result = self.check_tree()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("Cargo.toml: every Logkeeper workspace dependency must name one rev", output)
 
 
 if __name__ == "__main__":
