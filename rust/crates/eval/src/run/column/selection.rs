@@ -226,9 +226,13 @@ impl ProgramRun<'_> {
                     .boolean(len, ctx, message)?;
                 let demand =
                     BooleanBuffer::collect_bool(len, |i| left.is_null(i) || left.value(i) == and);
-                let right = self
-                    .eval_demanded(right, batch, mask, &demand, ctx)?
-                    .boolean(len, ctx, message)?;
+                let active = filtered_mask(mask, &demand, ctx)?;
+                if active.is_empty() {
+                    return boolean_result(left, ctx);
+                }
+                let right = self.eval_vector(right, batch, &active, ctx)?
+                    .boolean(active.len(), ctx, message)?;
+                let right = if active.len() == len { right } else { expand_boolean(&demand, &right) };
                 boolean_result(kleene(&left, &right, and)?, ctx)
             }
             SelectionNode::In {
