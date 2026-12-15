@@ -11,3 +11,10 @@ A cut would require separating the local stager from the reserved-read helpers a
 `opener`, `pipeline`, `reclaim`, and `runtime` assemble and operate the same database writer.
 The opener constructs the ordered pipeline and supplies its reclaim port, while domain reclaim uses the opener to read a parked database's floor and the runtime installs capabilities backed by that same pipeline.
 A cut would require a parked-floor reader that can be built independently of the writer and a runtime installation built from the stream's authenticated opening and follower services after the pipeline is constructed.
+
+## `rtdb-cell`
+
+The remaining cycle joins `agent`, `node_dues`, and `peer` in the serving node's dispatch of admitted peer requests and durable timer work.
+`Agent` assembles the node's due executor and uses peer dispatch for remote writers, while the due executor calls the agent's `Mover` to find and reach the writer that can carry out an already claimed job.
+The peer listener's node handler admits sessions through `Agent` and runs requests against the same writer and residency state.
+A cut requires a node composition boundary that owns authenticated request admission and assembles the peer and due endpoints over writer-job dispatch whose inputs include the claimed job and resolved writer.
