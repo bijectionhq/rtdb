@@ -51,6 +51,10 @@
 -- The original replacement revision settles an ambiguous membership reply even after the quorum advances again.
 -- The old identity is fenced before its replacement may vote.
 
+-- Azure Blob and Google Cloud Storage serve domain objects under the domain root through a pinned HTTPS origin.
+-- Only the node opens the separate retirement handle.
+-- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.
+-- Register, key and recovery media remain independent of the domain object provider.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- S3 multipart completion sends each part's number, ETag and the base64 SHA-256 sent with that part.
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.

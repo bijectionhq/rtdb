@@ -1,0 +1,13 @@
+= RTDB Azure Blob Storage
+
+`rtdb-azure` implements the blob, version inventory, retention, and retirement ports over the Blob Storage REST API.
+The process supplies credentials and an outbound client bound to the storage origin.
+The adapter accepts bearer tokens or signs requests with Shared Key.
+Open probes the existing container and reports the observed immutability and versioning capabilities.
+
+Reads and mutations use native ETags, and retention targets an exact blob version.
+Staging uploads bounded, uniquely named blocks and completes the exact block list under a create-only precondition.
+Azure associates all uncommitted blocks with a blob name.
+Abort verifies that the upload's block IDs are absent from the provider's uncommitted inventory before acknowledging cancellation.
+When a guarded delete cannot remove the blocks safely, the upload remains pending for provider garbage collection.
+A fork upload can still have late block writes in flight, so its cancellation remains unconfirmed.

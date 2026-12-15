@@ -200,7 +200,7 @@ fn a_node_engine_cannot_select_its_cloudwatch_destination() {
 }
 
 #[test]
-fn cloud_documents_refuse_retired_storage_providers() {
+fn cloud_objects_require_workload_credentials_and_pinned_trust() {
     for objects in [
         "azure: {storageAccount: account, container: data}",
         "gcs: {projectId: project, bucket: data}",
@@ -564,4 +564,15 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
     );
     let env_with_host = Environment::from_map(BTreeMap::from([("CONNECTIONS".into(), "8".into())]));
     assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
+}
+
+#[test]
+fn cloud_objects_bind_azure_and_gcs_without_changing_key_media() {
+    for location in ["azure: {storageAccount: account, container: data", "gcs: {projectId: project, bucket: data"] {
+        let document = CLOUD.replace("s3: {bucket: data, prefix: cells/one", &format!("{location}, tokenFile: /run/token, caCertificate: pinned-ca"));
+        let config = Config::decode(&document).unwrap();
+        let Deployment::Cloud(cloud) = config.deployment else { panic!() };
+        assert_eq!(cloud.keys.primary_bucket, "keys");
+        assert!(Config::decode(&document.replace("/run/token", "relative")).is_err());
+    }
 }

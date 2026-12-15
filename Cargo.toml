@@ -78,6 +78,8 @@ rtdb-erasure = { path = "rust/crates/erasure" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-session = { path = "rust/crates/session" }
 rtdb-s3 = { path = "rust/crates/s3" }
+rtdb-gcs = { path = "rust/crates/gcs" }
+rtdb-azure = { path = "rust/crates/azure" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-host = { path = "rust/crates/host" }

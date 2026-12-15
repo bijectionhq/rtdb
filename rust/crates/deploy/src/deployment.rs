@@ -19,7 +19,7 @@ pub enum Deployment {
     Local(Local),
 }
 
-/// A cell in the cloud: registers in an S3 bucket, the storage domain's objects in S3, its key home in key
+/// A cell in the cloud: registers in an S3 bucket, the storage domain's objects in S3, Azure Blob or GCS, its key home in key
 /// buckets under a multi-Region AWS KMS key, and the CloudWatch namespace its nodes publish their metrics to.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -79,7 +79,7 @@ pub struct RecoveryShipping {
 }
 
 impl RecoveryShipping {
-    fn validate(&self, cloud: &Cloud, objects: &str) -> Result<()> {
+    fn validate(&self, cloud: &Cloud, objects: Option<&String>) -> Result<()> {
         let bucket = &self.serving_bucket;
         if self.pool.is_empty() || self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
             || [self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds].contains(&0)
@@ -88,7 +88,7 @@ impl RecoveryShipping {
             return Err(invalid("recoveryShipping needs its designated pool, a class, a history root, positive periods and a window at least its width"));
         }
         if bucket.is_empty() || bucket == &cloud.recovery_history_bucket || bucket == &cloud.registers.bucket
-            || bucket == &cloud.keys.primary_bucket || bucket == &cloud.keys.replica_bucket || bucket == objects
+            || bucket == &cloud.keys.primary_bucket || bucket == &cloud.keys.replica_bucket || Some(bucket) == objects
         {
             return Err(invalid("recoveryShipping.servingBucket must be its own bucket"));
         }
@@ -238,6 +238,10 @@ pub struct Keepers {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum CloudObjects {
     S3(S3Location),
+    #[serde(rename_all = "camelCase")]
+    Azure { storage_account: String, container: String, prefix: Option<String>, token_file: PathBuf, ca_certificate: String },
+    #[serde(rename_all = "camelCase")]
+    Gcs { project_id: String, bucket: String, prefix: Option<String>, token_file: PathBuf, ca_certificate: String },
 }
 
 /// A cloud key home: two key buckets, each beside a replica of the domain's multi-Region KMS key; each medium's S3 and
@@ -294,21 +298,36 @@ impl Deployment {
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Cloud(cloud) => {
-                let CloudObjects::S3(objects) = &cloud.objects;
-                if objects.bucket == cloud.keys.primary_bucket || objects.bucket == cloud.keys.replica_bucket
+                let objects = match &cloud.objects {
+                    CloudObjects::S3(s3) => Some(&s3.bucket),
+                    CloudObjects::Azure { storage_account, container, token_file, ca_certificate, .. } => {
+                        if !(3..=24).contains(&storage_account.len()) || !storage_account.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                            || container.is_empty() || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
+                            return Err(invalid("Azure needs an account, container, absolute token file and CA bundle"));
+                        }
+                        None
+                    }
+                    CloudObjects::Gcs { project_id, bucket, token_file, ca_certificate, .. } => {
+                        if project_id.is_empty() || bucket.is_empty() || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
+                            return Err(invalid("GCS needs a project, bucket, absolute token file and CA bundle"));
+                        }
+                        None
+                    }
+                };
+                if objects == Some(&cloud.keys.primary_bucket) || objects == Some(&cloud.keys.replica_bucket)
                 {
                     return Err(invalid("The key home's buckets must not be the domain's object bucket"));
                 }
                 let recovery = &cloud.recovery_history_bucket;
                 if recovery.is_empty() || recovery == &cloud.registers.bucket
                     || recovery == &cloud.keys.primary_bucket || recovery == &cloud.keys.replica_bucket
-                    || recovery == &objects.bucket
+                    || Some(recovery) == objects
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
                 cloud.recovery_witness.validate()?;
                 if let Some(shipping) = &cloud.recovery_shipping {
-                    shipping.validate(cloud, &objects.bucket)?;
+                    shipping.validate(cloud, objects)?;
                 }
                 if let Some(partner) = &cloud.recovery_partner {
                     partner.validate(cloud)?;

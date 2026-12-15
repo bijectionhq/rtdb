@@ -3551,6 +3551,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-azure"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "http 1.5.0",
+ "quick-xml",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-crypto",
+ "rtdb-effects",
+ "rtdb-net",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-blob"
 version = "0.1.0"
 dependencies = [
@@ -3958,12 +3985,14 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
+ "rtdb-azure",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-cell-records",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-gcs",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-identity-aws",
@@ -4260,6 +4289,29 @@ dependencies = [
  "tokio",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "rtdb-gcs"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "http 1.5.0",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-net",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "zeroize",
 ]
 
 [[package]]

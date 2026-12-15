@@ -1,0 +1,31 @@
+= Deployment providers
+
+== Azure Blob and Google Cloud Storage
+
+Choose one domain object location under `deployment.cloud.objects`.
+Registers, recovery history and key buckets still use AWS.
+Supply the PEM CA bundle for the storage endpoint and an absolute path to a bearer access token.
+A workload agent must replace this file atomically before expiry.
+The token must grant access to the configured container or bucket.
+
+[source,yaml]
+----
+objects:
+  azure:
+    storageAccount: exampleaccount
+    container: data
+    tokenFile: /run/azure/access-token
+    caCertificate: |
+      <PEM CA bundle>
+----
+
+[source,yaml]
+----
+objects:
+  gcs:
+    projectId: example-project
+    bucket: example-data
+    tokenFile: /run/gcs/access-token
+    caCertificate: |
+      <PEM CA bundle>
+----

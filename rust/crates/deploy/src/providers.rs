@@ -24,6 +24,7 @@ use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySour
 use crate::secret::Environment;
 
 mod key_home;
+mod object_token;
 mod keepers;
 mod recovery;
 mod registers;
@@ -479,17 +480,46 @@ async fn cloud_objects(
 ) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
-    let CloudObjects::S3(location) = objects;
-    let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
-    let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
-    config.prefix = location.prefix.clone();
-    config.region = Some(scope.region().to_owned());
-    let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-        Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
-    let http = scope.http().clone();
-    let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-    let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
-    Ok(OpenedObjects { opened, retirement })
+    match objects {
+        CloudObjects::S3(location) => {
+            let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
+            let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
+            config.prefix = location.prefix.clone();
+            config.region = Some(scope.region().to_owned());
+            let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
+                Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
+            let http = scope.http().clone();
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            Ok(OpenedObjects { opened, retirement })
+        }
+        CloudObjects::Azure { storage_account, container, prefix, token_file, ca_certificate } => {
+            let mut config = rtdb_azure::AzureConfig::new(storage_account, container);
+            config.prefix = prefix.clone();
+            let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
+            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> = Arc::new(object_token::ObjectToken(token_file.clone()));
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            Ok(OpenedObjects { opened, retirement })
+        }
+        CloudObjects::Gcs { project_id, bucket, prefix, token_file, ca_certificate } => {
+            let mut config = rtdb_gcs::GcsConfig::new(project_id, bucket);
+            config.prefix = prefix.clone();
+            let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
+            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(object_token::ObjectToken(token_file.clone()));
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            Ok(OpenedObjects { opened, retirement })
+        }
+    }
+}
+
+fn object_http(url: &str, ca: &str, effects: &Effects) -> Result<rtdb_outbound::HttpClient<rtdb_outbound::Infrastructure>> {
+    use rtdb_outbound::{InfrastructureEndpoint, Infrastructure, TrustAnchors, HttpClient};
+    let network = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let endpoint = InfrastructureEndpoint::new(url, Some(TrustAnchors::from_pem(ca.as_bytes())?))?;
+    let grant = Infrastructure::new(network, vec![endpoint], None)?;
+    Ok(HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(128 << 20)))
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.
