@@ -1,22 +1,10 @@
-//! Framed operator administration: the actor an admitted Cell control channel proved and the exact typed operation
-//! of each Admin request, which [`rtdb_trust::operator::authorize`] joins into one Permit.
+//! The typed operation of each framed Admin request, which [`rtdb_trust::operator::authorize`] joins with the
+//! actor its channel proved.
 
-use rtdb_effects::WallTime;
-use rtdb_identity::network_caps::ControlOperator;
-use rtdb_trust::operator::{FramedOperator, OperatorEffect, OperatorOperation, OperatorTarget};
+use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget};
 use sha2::{Digest, Sha256};
 
 use crate::admin::Request;
-
-/// The operator actor that an admitted Cell control channel proved, framed or HTTP/2.
-pub(crate) fn actor(operator: &ControlOperator) -> FramedOperator {
-    FramedOperator::authenticated_control_member(
-        operator.cell().clone(),
-        *operator.node().as_uuid().as_bytes(),
-        operator.key(),
-        WallTime::from_system_time(operator.not_after()),
-    )
-}
 
 /// The exact typed target, effect and canonical request digest of one Admin request.
 pub(super) fn operation(request: &Request) -> OperatorOperation {
@@ -40,12 +28,6 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     };
     OperatorOperation { target, effect, request: digest(request) }
-}
-
-/// A fixture actor standing in for one admitted control channel.
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn fixture_actor(cell: rtdb_domain::names::CellName, node: u8, key: u8, not_after: WallTime) -> FramedOperator {
-    FramedOperator::authenticated_control_member(cell, [node; 16], [key; 32], not_after)
 }
 
 fn digest(request: &Request) -> [u8; 32] {

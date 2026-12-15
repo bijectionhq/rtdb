@@ -506,7 +506,7 @@ class ControlPlaneShellTests(ShellCase):
             ("one authorize decision admits the framed request for the channel's operator",
              "let writes = operator.permit.writes();", "let writes = false;"),
             ("one authorize decision admits the framed request for the channel's operator",
-             "let (actor, operation) = (framed::actor(&operator), framed::operation(&request));",
+             "let (actor, operation) = (peer::operator::actor(&operator), framed::operation(&request));",
              "let (actor, operation) = (forged_actor(), framed::operation(&request));"),
             ("both receipts and the lifecycle desk use the certified actor",
              "principal: self.caller.principal().to_owned()", 'principal: "operator".into()'),
@@ -531,7 +531,7 @@ class ControlPlaneShellTests(ShellCase):
             root = Path(directory)
             manifest = root / "framed-admin-authority.json"
             manifest.write_text(json.dumps({"checks": [forbid]}))
-            for relative in ("rust/crates/cell/src/control/framed.rs", "rust/crates/trust/src/operator.rs",
+            for relative in ("rust/crates/cell/src/peer/operator.rs", "rust/crates/trust/src/operator.rs",
                              "rust/crates/cell/src/control.rs"):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -3936,8 +3936,8 @@ class ControlPlaneShellTests(ShellCase):
             ("an unborn member settles only from its head: born drops, retired records, absent refuses",
              "Err(Refusal::NotFound) => Err(census_unsettled(", ("Err(Refusal::NotFound) => Ok(UnbornSettlement::Retired).or(Err(census_unsettled(",)),
             ("the operator listener hands each call the control member its handshake proved",
-             "let operator = crate::control::framed::actor(&channel.control_operator()?);",
-             ("let operator = crate::control::framed::fixture_actor(channel.peer().scope.cell.clone(), 0, 0, WallTime::from_micros(i64::MAX));",)),
+             "let operator = crate::peer::operator::actor(&channel.control_operator()?);",
+             ("let operator = crate::peer::operator::fixture_actor(channel.peer().scope.cell.clone(), 0, 0, WallTime::from_micros(i64::MAX));",)),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 

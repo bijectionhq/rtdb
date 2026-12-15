@@ -378,7 +378,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the operator listener hands each call the control member its handshake proved": "let operator = crate::control::framed::actor\\(&channel\\.control_operator\\(\\)\\?\\);\\s*let _ = incoming\\.try_send\\(AdmittedOperatorStream \\{ operator, stream: channel\\.into_stream\\(\\) \\}\\);"
+        "the operator listener hands each call the control member its handshake proved": "let operator = crate::peer::operator::actor\\(&channel\\.control_operator\\(\\)\\?\\);\\s*let _ = incoming\\.try_send\\(AdmittedOperatorStream \\{ operator, stream: channel\\.into_stream\\(\\) \\}\\);"
       }
     },
     {

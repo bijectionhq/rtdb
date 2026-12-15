@@ -5,7 +5,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "only same-cell control peers can enter the operator listener": "fn admits_operator_http2\\([^)]*\\) -> bool \\{\\s*own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell\\s*\\}[\\s\\S]+?if admits_operator_http2\\(&identity\\.scope\\(\\), &channel\\.peer\\(\\)\\.scope\\)\\s*&& let Some\\(incoming\\) = handler\\.operator_http2\\(\\)\\s*\\{\\s*let operator = crate::control::framed::actor\\(&channel\\.control_operator\\(\\)\\?\\);\\s*let _ = incoming\\.try_send\\(AdmittedOperatorStream \\{ operator, stream: channel\\.into_stream\\(\\) \\}\\)"
+        "only same-cell control peers can enter the operator listener": "fn admits_operator_http2\\([^)]*\\) -> bool \\{\\s*own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell\\s*\\}[\\s\\S]+?if admits_operator_http2\\(&identity\\.scope\\(\\), &channel\\.peer\\(\\)\\.scope\\)\\s*&& let Some\\(incoming\\) = handler\\.operator_http2\\(\\)\\s*\\{\\s*let operator = crate::peer::operator::actor\\(&channel\\.control_operator\\(\\)\\?\\);\\s*let _ = incoming\\.try_send\\(AdmittedOperatorStream \\{ operator, stream: channel\\.into_stream\\(\\) \\}\\)"
       }
     },
     {

@@ -5,7 +5,7 @@
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
-pub(crate) mod framed;
+mod framed;
 mod fence_recovery;
 mod partner_node;
 use std::collections::BTreeSet;
@@ -743,7 +743,7 @@ impl ControlPlane {
 
     async fn handle_framed_admin(&self, operator: ControlOperator, request: Request) -> Result<FramedAdminRelease> {
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
-        let (actor, operation) = (framed::actor(&operator), framed::operation(&request));
+        let (actor, operation) = (peer::operator::actor(&operator), framed::operation(&request));
         let permit = self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
             rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())
         }).await?;
@@ -1470,7 +1470,7 @@ mod tests {
 
     fn admitted(node: u8, key: u8) -> FramedOperator {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
-        let actor = framed::fixture_actor(cell.clone(), node, key, WallTime::from_micros(2_000_000));
+        let actor = peer::operator::fixture_actor(cell.clone(), node, key, WallTime::from_micros(2_000_000));
         let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
         let accepted = rtdb_domain::principal_revocation::PrincipalRevocations::empty(cell.to_string());
         let permit = rtdb_trust::operator::authorize(

@@ -24,10 +24,17 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/peer/operator.rs"
+      ],
+      "require": {
+        "the actor is the admitted channel's control member and certificate cutoff": "pub\\(crate\\) fn actor\\(operator: &ControlOperator\\) -> FramedOperator \\{\\s*FramedOperator::authenticated_control_member\\(\\s*operator\\.cell\\(\\)\\.clone\\(\\),\\s*\\*operator\\.node\\(\\)\\.as_uuid\\(\\)\\.as_bytes\\(\\),\\s*operator\\.key\\(\\),\\s*WallTime::from_system_time\\(operator\\.not_after\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/control/framed.rs"
       ],
       "require": {
-        "the actor is the admitted channel's control member and certificate cutoff": "pub\\(crate\\) fn actor\\(operator: &ControlOperator\\) -> FramedOperator \\{\\s*FramedOperator::authenticated_control_member\\(\\s*operator\\.cell\\(\\)\\.clone\\(\\),\\s*\\*operator\\.node\\(\\)\\.as_uuid\\(\\)\\.as_bytes\\(\\),\\s*operator\\.key\\(\\),\\s*WallTime::from_system_time\\(operator\\.not_after\\(\\)\\),",
         "each framed operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};.*?OperatorOperation \\{ target, effect, request: digest\\(request\\) \\}"
       }
     },
@@ -36,7 +43,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "one authorize decision admits the framed request for the channel's operator": "(?s)async fn handle_framed_admin\\(&self, operator: ControlOperator, request: Request\\) -> Result<FramedAdminRelease> \\{.*?let \\(actor, operation\\) = \\(framed::actor\\(&operator\\), framed::operation\\(&request\\)\\);\\s*let permit = self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*rtdb_trust::operator::authorize\\(&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\)\\s*\\}\\)\\.await\\?;\\s*let operator = FramedOperator::admit\\(permit\\);.*?operator = %operator\\.caller\\.principal\\(\\).*?let writes = operator\\.permit\\.writes\\(\\);.*?self\\.execute_framed_admin\\(&operator, request, budget\\)\\.await.*?peer::Request::Admin\\(request\\) => \\{\\s*let admitted = match channel\\.control_operator\\(\\) \\{\\s*Ok\\(operator\\) => boxed_send\\(self\\.plane\\.handle_framed_admin\\(operator, request\\)\\)\\.await,",
+        "one authorize decision admits the framed request for the channel's operator": "(?s)async fn handle_framed_admin\\(&self, operator: ControlOperator, request: Request\\) -> Result<FramedAdminRelease> \\{.*?let \\(actor, operation\\) = \\(peer::operator::actor\\(&operator\\), framed::operation\\(&request\\)\\);\\s*let permit = self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*rtdb_trust::operator::authorize\\(&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\)\\s*\\}\\)\\.await\\?;\\s*let operator = FramedOperator::admit\\(permit\\);.*?operator = %operator\\.caller\\.principal\\(\\).*?let writes = operator\\.permit\\.writes\\(\\);.*?self\\.execute_framed_admin\\(&operator, request, budget\\)\\.await.*?peer::Request::Admin\\(request\\) => \\{\\s*let admitted = match channel\\.control_operator\\(\\) \\{\\s*Ok\\(operator\\) => boxed_send\\(self\\.plane\\.handle_framed_admin\\(operator, request\\)\\)\\.await,",
         "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: permit\\.actor\\(\\)\\.principal\\(\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_framed_admin\\(&self, operator: &FramedOperator, request: Request, budget: DispatchBudget\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
         "Move admits the certified actor before its desk can answer a no-op": "(?s)Request::Move \\{ name, to_pool \\} => \\{[^}]*self\\.require_framed_operator\\(operator\\)\\.await\\?;[^}]*self\\.desk\\.move_named\\(caller, db_name, to_pool, now, budget\\).await",
         "framed administration checks current terminal membership at dispatch and release": "(?s)let prepared = rtdb_cell_membership::peer_protocol::PreparedFrame::encode\\(peer::CELL_PEER_PROTOCOL, &answer\\);\\s*self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\)\\?;\\s*prepared\\.map\\(FramedAdminRelease\\)\\s*\\}\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*if writes \\{ error\\.with_prior_use_unknown\\(\\) \\}.*?async fn require_framed_operator\\(&self, operator: &FramedOperator\\) -> Result<\\(\\)> \\{\\s*operator\\.permit\\.require_live\\(self\\.wall\\.now\\(\\)\\)\\?;\\s*self\\.desk\\.records\\(\\)\\.claim_with_terminal_revocations\\(&self\\.control\\.cell, \\|current\\| \\{\\s*operator\\.permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\)",
@@ -57,7 +64,7 @@
         "rust/crates/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/cell/src/control/framed.rs",
+        "rust/crates/cell/src/peer/operator.rs",
         "rust/crates/trust/src/operator.rs"
       ],
       "forbid": {

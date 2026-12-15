@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
+pub(crate) mod operator;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
 pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
@@ -508,7 +509,7 @@ pub struct AdmittedOperatorStream {
 impl AdmittedOperatorStream {
     /// A stream standing in for one admitted control member of `cell`, for operator transport tests.
     pub fn fixture(cell: rtdb_domain::names::CellName, stream: NetStream) -> Self {
-        let operator = crate::control::framed::fixture_actor(cell, 1, 2, rtdb_effects::WallTime::from_micros(i64::MAX));
+        let operator = crate::peer::operator::fixture_actor(cell, 1, 2, rtdb_effects::WallTime::from_micros(i64::MAX));
         Self { operator, stream }
     }
 }
@@ -581,7 +582,7 @@ pub async fn serve(
                     if admits_operator_http2(&identity.scope(), &channel.peer().scope)
                         && let Some(incoming) = handler.operator_http2()
                     {
-                        let operator = crate::control::framed::actor(&channel.control_operator()?);
+                        let operator = crate::peer::operator::actor(&channel.control_operator()?);
                         let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: channel.into_stream() });
                     }
                     return Ok(());
