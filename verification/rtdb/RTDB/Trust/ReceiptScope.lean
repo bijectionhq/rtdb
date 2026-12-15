@@ -152,7 +152,43 @@ theorem unreadable_original_history_preserves_indeterminacy (index : ControlInde
     settle index actor named candidate history receipts disclose = .indeterminate := by
   simp [settle, bound, unknown]
 
+/-- The position belongs to the original database log. Only a fresh quorum
+    round can supply a confirmed position for its receipt directory. -/
+inductive DirectoryCut where
+  | unconfirmed
+  | confirmed (position : Nat)
+
+def settleConfirmed (index : ControlIndex) (actor : Actor) (named : Birth) (candidate : Namespace)
+    (history : BirthHistory) (receipts : Receipts) (disclose : Birth → Bool)
+    (firstClaim : Nat) (cut : DirectoryCut) : Decision :=
+  match cut with
+  | .unconfirmed => .indeterminate
+  | .confirmed position =>
+    if firstClaim ≤ position then settle index actor named candidate history receipts disclose
+    else .indeterminate
+
+theorem unconfirmed_or_stale_preserves_the_key (index : ControlIndex) (actor : Actor)
+    (named : Birth) (candidate : Namespace) (history : BirthHistory) (receipts : Receipts)
+    (disclose : Birth → Bool) (floor position : Nat) (old : position < floor) :
+    settleConfirmed index actor named candidate history receipts disclose floor .unconfirmed = .indeterminate ∧
+    settleConfirmed index actor named candidate history receipts disclose floor (.confirmed position) = .indeterminate := by
+  simp [settleConfirmed, Nat.not_le.mpr old]
+
+theorem confirmed_absence_releases_at_or_above_claim (index : ControlIndex)
+    (actor : Actor) (named original : Birth) (candidate : Namespace) (history : BirthHistory)
+    (receipts : Receipts) (disclose : Birth → Bool) (horizon : Option Int)
+    (bound : index actor = .present ⟨original, horizon⟩) (different : original ≠ named)
+    (absent : history original = .absent) (allowed : disclose original = true)
+    (floor position : Nat) (covers : floor ≤ position) :
+    settleConfirmed index actor named candidate history receipts disclose floor (.confirmed position) = .rebound := by
+  simpa [settleConfirmed, covers] using
+    rebind_with_proved_original_absence_releases_the_key index actor named original candidate history
+      receipts disclose horizon bound different absent allowed
+
 end RTDB.Trust.ReceiptScope
+
+#print axioms RTDB.Trust.ReceiptScope.unconfirmed_or_stale_preserves_the_key
+#print axioms RTDB.Trust.ReceiptScope.confirmed_absence_releases_at_or_above_claim
 
 #print axioms RTDB.Trust.ReceiptScope.first_claim_selects_birth
 #print axioms RTDB.Trust.ReceiptScope.original_birth_is_immutable

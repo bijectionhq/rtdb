@@ -57,6 +57,17 @@ impl ControlLifecycleClient {
         }
     }
 
+    pub async fn retire_original_receipt_birth(
+        &self, actor: TenantMember<'_>, issued_key: &[u8], birth: ReceiptBirth, position: u64, lower: rtdb_value::timestamp::Timestamp,
+    ) -> Result<Option<ReceiptBirth>> {
+        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
+        let request = peer::Request::RetireReceiptBirth { owner, birth, position, lower };
+        match self.ask(key.as_str(), request).await.map_err(Anomaly::with_prior_use_unknown)? {
+            Answer::ReceiptBirth(birth) => Ok(birth),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
     pub async fn bind_original_receipt_birth(
         &self, actor: TenantMember<'_>, issued_key: &[u8], birth: ReceiptBirth,
     ) -> Result<ReceiptBirth> {

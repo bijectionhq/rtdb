@@ -402,3 +402,10 @@ A consumer discovers pending wakes using Cell FiredDeadlines with its source tab
 The remainder of the row key is the member place, and the due event carries the exact generation.
 The handler advances the cursor in the guarded Submit that records its own writes, naming the event and the consumed version.
 The enroller can withdraw its interest through the same Submit route.
+
+### Native retries after a name rebind
+
+Both Native keyed entry points settle a rebound through the host's original receipt port before calling the attached writer.
+Only a complete lookup of the recorded namespace and anchor within retention can produce the definite conflict 150.
+A receipt replays through the ordinary Native conversion and an attachment recheck.
+Any unresolved lookup keeps prior use unknown.

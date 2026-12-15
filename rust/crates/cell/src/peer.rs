@@ -132,6 +132,10 @@ pub enum Request {
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
+    RetireReceiptBirth {
+        owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth,
+        position: u64, lower: rtdb_value::timestamp::Timestamp,
+    },
     BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
 }
 
@@ -234,7 +238,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } =>
+        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RetireReceiptBirth { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
@@ -647,6 +651,27 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn receipt_birth_retirement_is_only_a_live_pool_to_control_request() {
+        use rtdb_cell_records::records::{ReceiptBirth, ReceiptBirthOwner};
+        use rtdb_domain::{names::CellName, tenant::TenantSelector};
+        use rtdb_value::{timestamp::Timestamp, id::Place};
+
+        let owner = ReceiptBirthOwner::new(TenantSelector::Local {
+            realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
+        }, vec![1; 16]);
+        let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], Some(Timestamp(10)), 3, [2; 32], Place::Home).unwrap();
+        let request = Request::RetireReceiptBirth { owner, birth, position: 4, lower: Timestamp(11) };
+        let pool = certified("pool-a");
+        let control = certified(CONTROL_POOL);
+        assert!(admits(&control.scope, &pool, &request));
+        assert!(!admits(&pool.scope, &pool, &request));
+        assert!(!admits(&control.scope, &certified(INGRESS_POOL), &request));
+        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..pool };
+        assert!(!admits(&control.scope, &follower, &request));
+        assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&request).unwrap()).unwrap(), request);
+    }
 
     #[test]
     fn a_cell_ingress_certificate_can_only_open_the_routed_client_listener() {

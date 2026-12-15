@@ -266,3 +266,9 @@ The writer rechecks each matching transaction in the sealed member prefix at the
 It selects signed writer events for the enrolled table and place and checks their exact slots in the lineage masks before consulting authority.
 This catches an erasure ordered after the handler read its input.
 An unavailable prefix blocks an effect-bearing advance, while a bare consume can still pass it.
+
+### Original receipt directory
+
+The domain opener creates a passive reader over the original database log and confirms a fresh read before exposing the directory.
+The reader keeps the confirmed log position, witnessed lower time and receipt lookup on the same applied state.
+It refuses incomplete ownership coverage and projects a recorded answer under the caller's current labels.

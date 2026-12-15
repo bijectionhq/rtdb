@@ -6333,3 +6333,12 @@ No shell law duplicates a `tools/crate-graph` rule: the only shell that reads a 
 | `authz-copy-publication` · the publication permit binds the consented ceilings | **NEW** | `CopyAttachPermit::source` compares the ceilings with the audience. A mutant drops the comparison. |
 | `authz-copy-publication` · a consent opens only under its own key for exactly the requested publication | **NEW** | `CopyPublication::open` verifies under the relayed SubjectPublicKeyInfo and compares the whole statement. A mutant compares only the child. |
 | `authz-copy-publication` · a fresh audience and its publication consent are given together | **NEW** | Decoding refuses either without the other. A mutant inherits the audience when a consent arrives alone. |
+
+## Original receipt lookup and member erasure
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| REBOUND | Both admitted Native calls settle a rebound at the stored birth before current work. Controls skip resolution or substitute the current birth. | `authz-receipt-birth`, `view-cache` |
+| NEW | A quorum-confirmed directory covers the first claim and only a complete miss releases the caller's key. Controls use a local head, exclude equality or collapse an error into a miss. | `authz-receipt-birth`, `lean-AuthzReceiptScope.json` |
+| NEW | Retirement requires strictly later witnessed time and conditional deletion of the original claim. The control retires at equality. | `authz-receipt-birth` |
+| NEW | Every matching member transaction checks signed writer events for masks before authority. The control admits a masked member as owner. | `authz-firing-gate` |

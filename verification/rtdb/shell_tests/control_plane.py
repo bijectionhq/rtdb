@@ -75,13 +75,13 @@ class ControlPlaneShellTests(ShellCase):
         shell = "authz-receipt-birth"
         for law, original, mutant in (
             ("a name-only Native Transact binds its key to the named birth before the writer admits it",
-             "super::key_births::admit_origin(origin).map_err(rtdb_wire::grpc::anomaly)?;\n        }\n        let receipt = admitted.transact(transaction)",
-             "let _ = origin;\n        }\n        let receipt = admitted.transact(transaction)"),
+             "super::key_births::admit_origin(origin, births.as_ref(), &call.caller.principal, &key).await",
+             "Ok(None)"),
             ("a name-only TxStatus resolves its key's original birth before reading a receipt",
              "let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await",
              "let origin = Ok::<_, rtdb_value::error::Anomaly>(super::key_births::KeyOrigin::Unbound)"),
-            ("a key bound to another birth of the name is indeterminate, never fresh work",
-             "KeyOrigin::Current | KeyOrigin::Unbound => Ok(()),", "KeyOrigin::Current | KeyOrigin::Unbound | KeyOrigin::Rebound => Ok(()),"),
+            ("a rebound always settles the original receipt and never admits fresh work",
+             "KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),", "KeyOrigin::Current | KeyOrigin::Unbound | KeyOrigin::Rebound { .. } => Ok(None),"),
             ("a pool node binds the exact Control birth of the named database for its principal's stable actor",
              "let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;",
              "let original = current.clone();"),
@@ -96,10 +96,18 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_original_receipt_birth_mutants(self):
         for law, original, mutant in (
+            ("only a confirmed fresh round opens the receipt directory",
+             "reader.seat_lifecycle().confirm_fresh_read().await?.0", "reader.state().head.0"),
+            ("only complete absence releases a rebound key and unreadability preserves prior use unknown",
+             "Ok(OriginalReceipt::Absent) => Err", "Ok(OriginalReceipt::Absent) | Err(_) => Err"),
+            ("the original namespace and anchor are read only at or above the recorded first claim",
+             "position < birth.first_claim()", "position <= birth.first_claim()"),
+            ("retirement is strict, conditional on the original claim and ordered against revocation",
+             "lower > end", "lower >= end"),
             ("the proposed horizon explicitly records a cutoff or the original omission",
              "not_after.map_or(RetryHorizon::Unbounded, RetryHorizon::At)", "RetryHorizon::Unbounded"),
             ("the horizon is required by the current private binding format",
-             'OWNER, "principal-receipt-birth", 2', 'OWNER, "principal-receipt-birth", 1'),
+             'OWNER, "principal-receipt-birth", 3', 'OWNER, "principal-receipt-birth", 1'),
             ("the register address includes the realm-checked actor and full issued key",
              "&[&hex_bytes(&owner), &hex_bytes(&self.issued_key)]", "&[&hex_bytes(&self.issued_key)]"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
@@ -121,7 +129,7 @@ class ControlPlaneShellTests(ShellCase):
             ("binding a directory key claims its resulting reply after the CAS",
              "}.await;\n        owner.claim(self, cell, prepared).await", "}.await;\n        prepared"),
             ("unreadable or mismatched Control rows give no evidence of vacancy",
-             "return Err(unknown_birth());", "return Ok(None);"),
+             "return Err(unknown_birth());\n    }\n    Ok(Some(row.value.birth))", "return Ok(None);\n    }\n    Ok(Some(row.value.birth))"),
             ("the protected peer checks the live data node before reading or binding",
              "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
              "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
@@ -142,8 +150,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
         self.check_forbidden_replacements(
             "authz-receipt-birth", "receipt birth lookup and creation use no timer",
-            "let register = self.receipt_births();",
-            ("let register = self.receipt_births(); tokio::time::sleep(retention).await;",),
+            "let register = self.receipt_births();\n        let prepared = async {\n            if let Some(original)",
+            ("let register = self.receipt_births(); tokio::time::sleep(retention).await;\n        let prepared = async {\n            if let Some(original)",),
         )
         self.check_forbidden_replacements(
             "authz-receipt-birth", "member list does not include a wildcard cell ancestor",

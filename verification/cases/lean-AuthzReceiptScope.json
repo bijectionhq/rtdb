@@ -12,7 +12,7 @@
     {
       "name": "lean-authz-receipt-scope-baseline",
       "expect": {
-        "axiom_reports": 11
+        "axiom_reports": 13
       }
     },
     {
@@ -132,6 +132,52 @@
           "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
           "find": "    | .unreadable => .indeterminate\n    | .absent =>\n      if original",
           "replace": "    | .unreadable => .order ⟨named, candidate⟩\n    | .absent =>\n      if original"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-unconfirmed",
+      "expect": {
+        "failed_theorems": [
+          "unconfirmed_or_stale_preserves_the_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "| .unconfirmed => .indeterminate",
+          "replace": "| .unconfirmed => .rebound"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-stale",
+      "expect": {
+        "failed_theorems": [
+          "unconfirmed_or_stale_preserves_the_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "if firstClaim ≤ position then settle",
+          "replace": "if True then settle"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-at-claim",
+      "expect": {
+        "failed_theorems": [
+          "unconfirmed_or_stale_preserves_the_key",
+          "confirmed_absence_releases_at_or_above_claim"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "if firstClaim ≤ position then settle",
+          "replace": "if firstClaim < position then settle"
         }
       ]
     }

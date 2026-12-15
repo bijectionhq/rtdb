@@ -10113,6 +10113,7 @@
    "Request::Read",
    "Request::ReadReceiptBirth",
    "Request::RefreshParkRecovery",
+   "Request::RetireReceiptBirth",
    "Request::RootsRotated",
    "Request::RotateGrantRoot",
    "Request::RunScopeJob",

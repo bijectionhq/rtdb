@@ -288,3 +288,10 @@ Both the typed Unauthorized refusal and the ingress error can identify a refused
 The pool signer also reports the pool named by the chain.
 A known current version comes from the same fresh observation used to check the chain.
 A caller can refresh the public root set when the current version differs from the refused version.
+
+### Original receipt disclosure
+
+The pool node rechecks the principal's tenant admission and write authority against the original birth.
+A fresh quorum round must cover the first claim in that log.
+The recorded slot fixes the lookup coordinates while current visibility governs projection.
+Control reclaims the actor's binding and the node rechecks disclosure before returning the result.

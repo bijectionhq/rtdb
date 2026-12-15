@@ -272,12 +272,18 @@ impl NativeService {
                 database.validate_index_spec(kind, table, name, columns, partition_columns, options)
             },
         )?;
+        let anchor = request.anchor.clone();
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
         // Bind-then-admit: the key's original birth is fixed before the writer can admit anything under it.
         if let Some(births) = &self.key_births {
-            let origin = births.bind(&call.caller.principal, &key, database.database_id(), not_after).await
+            let origin = births.bind(&call.caller.principal, &key, database.database_id(), not_after, anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            super::key_births::admit_origin(origin).map_err(rtdb_wire::grpc::anomaly)?;
+            if let Some(receipt) = super::key_births::admit_origin(origin, births.as_ref(), &call.caller.principal, &key).await
+                .map_err(rtdb_wire::grpc::anomaly)?
+            {
+                admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
+                return transact::receipt(receipt);
+            }
         }
         let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
         transact::receipt(receipt)
@@ -295,7 +301,12 @@ impl NativeService {
         if let Some(births) = &self.key_births {
             let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            super::key_births::admit_origin(origin).map_err(rtdb_wire::grpc::anomaly)?;
+            if let Some(receipt) = super::key_births::admit_origin(origin, births.as_ref(), &call.caller.principal, &request.key).await
+                .map_err(rtdb_wire::grpc::anomaly)?
+            {
+                admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
+                return transact::receipt(receipt);
+            }
         }
         let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
         transact::receipt(receipt)

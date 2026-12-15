@@ -446,6 +446,14 @@ impl DatabaseOpener {
         self.open(db_id).await
     }
 
+    /// The reader has applied the round's position and refreshed its erasure ledgers before any lookup.
+    pub async fn receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<ReceiptDirectory> {
+        let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
+        let mut reader = self.reader_state_at_head(log, head, self.units(), None).await?;
+        let position = reader.seat_lifecycle().confirm_fresh_read().await?.0;
+        Ok(ReceiptDirectory { reader, position })
+    }
+
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
@@ -547,6 +555,34 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.dispose_ended(self, pool, ended).await
     }
 
+}
+
+/// An immutable original-birth directory at a quorum-confirmed position.
+pub struct ReceiptDirectory {
+    reader: WriterCore,
+    position: u64,
+}
+
+impl ReceiptDirectory {
+    pub fn position(&self) -> u64 { self.position }
+
+    pub fn lower(&self) -> Option<rtdb_value::timestamp::Timestamp> {
+        self.reader.head().meta.witnessed_lo()
+    }
+
+    pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
+        anchor.map_or(rtdb_value::id::Place::Home, |anchor| anchor.place(self.reader.head().snapshot().lineage_keys()))
+    }
+
+    pub async fn lookup(
+        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        labels: Option<&rtdb_value::labels::LabelScope>,
+    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+        if self.reader.head().meta.placed() {
+            return Err(rtdb_log::no_writer());
+        }
+        self.reader.write_view().original_receipt(key, namespace, anchor, labels).await
+    }
 }
 
 fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, store: Arc<UnitStore>) {

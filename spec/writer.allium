@@ -41,6 +41,8 @@
 -- PublicOnly removes read labels from Read admission and preserves the configured label coverage for Write admission.
 -- The namespace is invariant across verbs and travels with comparisons, in-flight joins, fresh decisions, folded receipts and ordinary or anchored status.
 -- Native receipt lookup uses only that admitted namespace, including when a legacy unnamespaced row has the same raw key.
+-- An original receipt reader opens the original log at its durable head and applies a fresh quorum cut before reading its directory.
+-- The reader exposes the confirmed log position and the ordered witnessed lower bound from that same read.
 -- The single-log writer compares retained Submit and granted transaction receipts before requiring the bound epoch, granted scope or grant expiry for fresh work.
 -- After a miss, a stale order gate preserves its typed reason and leaves prior use of the key unknown.
 -- The Submit session routes to the serving writer while preserving the requested epoch for that writer's fresh-order check.

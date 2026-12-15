@@ -994,3 +994,11 @@ The Cell listener authenticates the peer and verifies its cell and pool before a
 The service is available without a follower attachment.
 Its request reserves a Beacon through the seated writer only when an idle page needs a witnessed time bound.
 Opening a retired owner or issuing a retired request returns a typed refusal.
+
+### Receipt claim retirement
+
+The private principal receipt register records the original log position, namespace, anchor and immutable horizon in format 3.
+A routed data node reports the original birth's quorum position and witnessed lower time through the private retirement request.
+Control checks the peer, actor and exact row before deleting under its observed tag.
+The ensuing read selects any concurrent winner.
+An omitted horizon never retires.

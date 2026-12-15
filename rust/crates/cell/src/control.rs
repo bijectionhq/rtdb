@@ -1175,6 +1175,17 @@ impl ControlHandler {
         records.receipt_birth(cell, &owner).await
     }
 
+    async fn retire_receipt_birth(
+        &self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth, position: u64, lower: rtdb_value::timestamp::Timestamp,
+    ) -> Result<Option<ReceiptBirth>> {
+        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        let cell = self.plane.desk.cell();
+        let records = self.plane.desk.records();
+        records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        records.retire_receipt_birth(cell, &owner, &pool, &birth, position, lower).await
+    }
+
     async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
@@ -1294,6 +1305,11 @@ impl Handler for ControlHandler {
                 Ok(birth) => Answer::ReceiptBirth(birth),
                 Err(error) => Answer::refused(&error),
             },
+            peer::Request::RetireReceiptBirth { owner, birth, position, lower } =>
+                match self.retire_receipt_birth(peer, owner, birth, position, lower).await {
+                    Ok(birth) => Answer::ReceiptBirth(birth),
+                    Err(error) => Answer::refused(&error),
+                },
             peer::Request::BindReceiptBirth { owner, birth } => match self.bind_receipt_birth(peer, owner, birth).await {
                 Ok(birth) => Answer::ReceiptBirth(Some(birth)),
                 Err(error) => Answer::refused(&error),

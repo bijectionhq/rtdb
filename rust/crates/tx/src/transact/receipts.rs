@@ -249,6 +249,15 @@ impl TransactState {
         ReceiptRow::read_key_at(anchor, namespace, key)
     }
 
+    /// Only a complete lookup of the recorded original slot can yield absence.
+    pub fn original_receipt(
+        &self, set: &ReadSet, key: &[u8], namespace: [u8; 32], anchor: Place,
+    ) -> Result<Lookup<Option<Receipt>>> {
+        lookup(set, self.head(), self.record_facts(), |reads| {
+            Ok(find_receipt_at(reads, anchor, key, Some(namespace))?.map(|stored| replay(&stored.receipt)))
+        })
+    }
+
     /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
     /// pending yields a pending error.
     pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {

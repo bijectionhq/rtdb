@@ -96,6 +96,11 @@
 -- The same row records the Native key's first not_after as a required selection between a bounded horizon and an omitted horizon.
 -- The winner's horizon follows the original birth through every subsequent lookup, including after Control reopens the directory.
 -- Later requests cannot extend, remove or introduce that horizon.
+-- The same immutable claim records the first quorum position of the original log, the authenticated receipt namespace and the lineage-derived anchor.
+-- A certified serving node can present a later confirmed position and the original log's witnessed lower time to Control.
+-- Only the exact claim can retire, at or above its first position and strictly past its bounded cutoff.
+-- Control verifies the serving route and current actor, deletes under the observed tag and claims the resulting read again.
+-- A replacement under a different tag survives a delayed retirement.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
 -- The directory is independent of database disposal.

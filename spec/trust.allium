@@ -698,6 +698,10 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A retry resolves the original birth before interpreting the current name or deriving a candidate slot.
 -- Within that birth the existing slot survives a change in raw grant coverage.
 -- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
+-- Only a fresh quorum round covering the binding's first-claim position in that birth's log can establish this absence.
+-- The directory must still cover the receipt's retention window.
+-- An older cut, an unconfirmed read or an unreadable original preserves prior use unknown.
+-- The node checks current disclosure authority at the exact original birth and rechecks the actor's binding before returning a result.
 -- Unreadable original evidence preserves indeterminacy.
 -- A cell node binds a Native Transact key to the named database's exact birth through Control after validation and before the writer can admit it.
 -- A Native Transact or TxStatus whose key is bound to another birth of the name is never admitted as fresh work or answered as a miss at the new birth.

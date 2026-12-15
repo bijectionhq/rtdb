@@ -6,6 +6,8 @@
 //! register), and every keyed path resolves that binding before it constructs a receipt identity.
 
 use rtdb_auth::Principal;
+use rtdb_tx::transaction_api::{NativeReceipt, request::Anchor};
+use rtdb_value::{coord::DatabaseId as Db, error::ConflictKind};
 use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
 
 /// Where a key's original birth lies relative to the database a request names.
@@ -16,7 +18,7 @@ pub enum KeyOrigin {
     /// The key has no binding: its first use, which a TxStatus answers as an ordinary miss at the named database.
     Unbound,
     /// The key is bound to another birth: the name was rebound since its first admission.
-    Rebound,
+    Rebound { original: Db },
 }
 
 /// The cell's principal-scoped `(actor, key) -> birth` bindings, which a node consults on behalf of its authenticated
@@ -25,20 +27,39 @@ pub enum KeyOrigin {
 pub trait KeyBirths: Send + Sync {
     /// Binds `key` in `principal`'s namespace to the current birth of `database` on its first use, before admission
     /// (bind-then-admit), and answers where the key's original birth lies.
-    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], not_after: Option<Timestamp>) -> Result<KeyOrigin>;
+    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], not_after: Option<Timestamp>, anchor: Option<&Anchor>) -> Result<KeyOrigin>;
 
     /// Where the key's original birth lies, without binding it.
     async fn resolve(&self, principal: &Principal, key: &[u8], database: [u8; 16]) -> Result<KeyOrigin>;
+
+    /// A complete lookup of the bound slot. A failure supplies no evidence of absence.
+    async fn original_receipt(&self, principal: &Principal, key: &[u8], original: Db) -> Result<OriginalReceipt>;
 }
 
-/// Admission of a keyed request at `origin`: never fresh work and never a fresh miss at a rebound name. The original
-/// birth's receipt is not readable from this attachment, so the answer is indeterminate and the key stays bound.
-pub(crate) fn admit_origin(origin: KeyOrigin) -> Result<()> {
+pub enum OriginalReceipt {
+    Recorded(NativeReceipt),
+    Absent,
+}
+
+pub(crate) async fn admit_origin(
+    origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &[u8],
+) -> Result<Option<NativeReceipt>> {
     match origin {
-        KeyOrigin::Current | KeyOrigin::Unbound => Ok(()),
-        KeyOrigin::Rebound => Err(Anomaly::from_code(
+        KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),
+        KeyOrigin::Rebound { original } => settle(births.original_receipt(principal, key, original).await).map(Some),
+    }
+}
+
+fn settle(read: Result<OriginalReceipt>) -> Result<NativeReceipt> {
+    match read {
+        Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
+        Ok(OriginalReceipt::Absent) => Err(Anomaly::from_code(
+            Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
+            "The original database has no receipt for this key and the name has been rebound",
+        )),
+        Err(_) => Err(Anomaly::from_code(
             Kind::Unavailable(UnavailableKind::Unavailable).code(),
-            "The key was first admitted at an earlier birth of this name; its outcome is not readable here",
+            "The original transaction outcome cannot be established",
         ).with_prior_use_unknown()),
     }
 }
@@ -48,11 +69,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_rebound_key_is_never_admitted_as_fresh_work_and_its_outcome_stays_indeterminate() {
-        assert!(admit_origin(KeyOrigin::Current).is_ok());
-        assert!(admit_origin(KeyOrigin::Unbound).is_ok());
-        let rebound = admit_origin(KeyOrigin::Rebound).unwrap_err();
-        assert_eq!(rebound.kind, Kind::Unavailable(UnavailableKind::Unavailable));
-        assert!(rebound.prior_use_unknown());
+    fn only_a_proved_rebound_miss_releases_the_key() {
+        let absent = settle(Ok(OriginalReceipt::Absent)).err().unwrap();
+        assert_eq!(absent.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
+        assert!(!absent.prior_use_unknown());
+        let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();
+        assert_eq!(unreadable.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+        assert!(unreadable.prior_use_unknown());
     }
 }

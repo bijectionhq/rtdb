@@ -2081,6 +2081,17 @@ impl Writes<'_> {
 }
 
 impl WriteView<'_> {
+    pub(crate) async fn original_receipt(
+        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+    ) -> Result<Option<Receipt>> {
+        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, Some(namespace), anchor)]);
+        let (found, _) = self.durable_lookup(first, |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
+        let Some(receipt) = found else { return Ok(None) };
+        let receipt = self.disclose_admission(receipt).await?;
+        let scope = WriteAuthority { labels, receipt_namespace: namespace };
+        Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
+    }
+
     /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
     pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);

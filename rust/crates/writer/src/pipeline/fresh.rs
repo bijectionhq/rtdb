@@ -23,7 +23,7 @@ impl SeatLifecycle<'_> {
 
     /// Makes this database's state cover every commit up to now, or refuses: what a linearizable read and a lookup
     /// that must see every commit wait on. It never guesses; a database with no probe refuses.
-    pub(super) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
+    pub(crate) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
         let Some(probe) = self.database.seat.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
         self.confirm_cut(cut).await

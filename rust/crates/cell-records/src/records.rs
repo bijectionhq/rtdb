@@ -305,7 +305,7 @@ impl ControlFamily {
                 GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
             Self::PrincipalReceiptBirth => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 2,
+                GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 3,
             ),
             Self::AuthorityCut => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,

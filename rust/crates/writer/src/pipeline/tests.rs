@@ -617,6 +617,27 @@ async fn a_disposed_child_cannot_be_forked() {
 }
 
 #[tokio::test]
+async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its_slot() {
+    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let before = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
+    let namespace = [4; 32];
+    assert!(before.lookup(&[1; 16], namespace, Place::Home, None).await.unwrap().is_none());
+    let visibility = DecisionVisibility::unrestricted();
+    let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, None).await.unwrap().receipt;
+    let after = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
+    assert!(after.position() > before.position());
+    let replay = after.lookup(&[1; 16], namespace, Place::Home, None).await.unwrap().unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis, written.basis);
+    assert!(after.lookup(&[1; 16], [5; 32], Place::Home, None).await.unwrap().is_none());
+    assert!(cell.storage.receipt_directory(cell.logs.observer(OTHER)).await.is_err());
+}
+
+#[tokio::test]
 async fn a_database_woken_on_a_cold_cache_with_an_empty_tail_reads_its_receipts_and_rows() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
