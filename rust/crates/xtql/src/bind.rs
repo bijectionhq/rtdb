@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
-use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, Identifier, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
+use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -30,7 +30,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
         next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
     }
     let mut binder = Binder::default();
-    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone, symbols: Symbols::Xtql };
+    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone };
     let mut parameters = Parameters::default();
     for (name, (index, data_type)) in &options.named_parameters {
         parameters.named.insert(normal(name), compiler.binder.parameter(*index, data_type.clone()));
@@ -62,7 +62,7 @@ pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binde
         }
         body.as_ref()
     } else { query };
-    let mut compiler = Compiler { catalog, binder, next_parameter, timezone, symbols: Symbols::Xtql };
+    let mut compiler = Compiler { catalog, binder, next_parameter, timezone };
     Ok(compiler.query(body, &parameters)?.relation)
 }
 
@@ -78,23 +78,8 @@ impl Parameters {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Symbols { Xtql, Relational }
-
-impl Symbols {
-    fn out_of_scope(self, name: &str) -> Anomaly {
-        match self {
-            Self::Xtql => error(crate::errors::INVALID_EXPRESSION, format!("Not all variables in expression are in scope: {name}")),
-            Self::Relational => error(crate::errors::RTDB_LANG_UNKNOWN_SYMBOL, format!("Unknown symbol: '{name}'")).with_context("symbol", name.into()),
-        }
-    }
-
-    fn column(self, name: &str) -> std::borrow::Cow<'_, str> {
-        match self {
-            Self::Xtql => std::borrow::Cow::Owned(normal(name)),
-            Self::Relational => std::borrow::Cow::Borrowed(name),
-        }
-    }
+fn out_of_scope(name: &str) -> Anomaly {
+    error(crate::errors::INVALID_EXPRESSION, format!("Not all variables in expression are in scope: {name}"))
 }
 
 struct Compiler<'a, 'b> {
@@ -102,7 +87,6 @@ struct Compiler<'a, 'b> {
     binder: &'b mut Binder,
     next_parameter: &'b mut usize,
     timezone: &'a str,
-    symbols: Symbols,
 }
 
 #[derive(Clone, Copy)]
@@ -471,17 +455,12 @@ impl Compiler<'_, '_> {
                 PExpr::cast_target(expr, target.bind_timezone(self.timezone))
             }
             Expr::Variable(name) => {
-                let parameter = match self.symbols {
-                    Symbols::Xtql => parameters.xtql(name),
-                    Symbols::Relational if name.starts_with('?') => parameters.named.get(&relational_parameter(name)),
-                    Symbols::Relational => None,
-                };
-                parameter.cloned()
-                    .or_else(|| bound.variables.get(self.symbols.column(name).as_ref()).map(Field::expression))
-                    .ok_or_else(|| self.symbols.out_of_scope(name))?
+                parameters.xtql(name).cloned()
+                    .or_else(|| bound.variables.get(&normal(name)).map(Field::expression))
+                    .ok_or_else(|| out_of_scope(name))?
             }
-            Expr::LogicVariable(name) => bound.variables.get(self.symbols.column(name).as_ref()).map(Field::expression)
-                .ok_or_else(|| self.symbols.out_of_scope(name))?,
+            Expr::LogicVariable(name) => bound.variables.get(&normal(name)).map(Field::expression)
+                .ok_or_else(|| out_of_scope(name))?,
             Expr::Get { object, field } => {
                 let object = self.expr(object, bound, parameters)?;
                 let name = field.clone();
@@ -491,13 +470,11 @@ impl Compiler<'_, '_> {
             Expr::List(values) => PExpr::List(values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<_>>()?),
             Expr::Set(values) => {
                 let args = values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
-                let types: Vec<_> = args.iter().map(PExpr::data_type).collect();
                 PExpr::call(rtdb_plan::ScalarId::Set, args)?
             }
             Expr::Map(values) => PExpr::Struct(values.iter().map(|(name, value)| Ok((normal(name), self.expr(value, bound, parameters)?))).collect::<Result<_>>()?),
             Expr::Call { function, arguments } => {
-                if matches!(self.symbols, Symbols::Xtql)
-                    && ["percentile-cont", "percentile_cont", "percentile-disc", "percentile_disc"]
+                if ["percentile-cont", "percentile_cont", "percentile-disc", "percentile_disc"]
                         .iter().any(|name| function.eq_ignore_ascii_case(name))
                 {
                     return Err(error(crate::errors::INVALID_EXPRESSION, "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
@@ -568,7 +545,7 @@ impl Compiler<'_, '_> {
                 _ => {}
             }
         }
-        rtdb_plan::bind_clock_timezone(scalar_call(function, args, matches!(self.symbols, Symbols::Xtql))?, Some(self.timezone))
+        rtdb_plan::bind_clock_timezone(scalar_call(function, args)?, Some(self.timezone))
     }
 
     fn aggregate(&mut self, mut bound: Bound, bindings: &[Binding], parameters: &Parameters) -> Result<Bound> {
@@ -657,7 +634,6 @@ pub(crate) fn normalize_xtql_ident(name: &str) -> String {
 }
 
 fn normal(name: &str) -> String { normalize_xtql_ident(name) }
-fn relational_parameter(name: &str) -> String { normal(name.strip_prefix('?').unwrap_or(name)) }
 fn binding_variable<'a>(expr: &'a Expr, parameters: &Parameters) -> Option<&'a str> {
     match expr {
         Expr::LogicVariable(name) => Some(name),
@@ -693,7 +669,7 @@ fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
     PExpr::call(ScalarId::Boolean, vec![expr])
 }
 
-fn scalar_call(name: &str, mut args: Vec<PExpr>, xtql: bool) -> Result<PExpr> {
+fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
     let binary = match name { "+" => Some(BinaryOp::Add), "-" => Some(BinaryOp::Subtract), "*" => Some(BinaryOp::Multiply), "/" => Some(BinaryOp::Divide),
         "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
     if let Some(op) = binary {
@@ -756,9 +732,6 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>, xtql: bool) -> Result<PExpr> {
     }
     if name == "generate_series" {
         return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args);
-    }
-    if !xtql {
-        return PExpr::call_named(&name, args);
     }
     use ScalarId as S;
     let method = match FunctionCatalog::shared_builtins().resolve(&name) {

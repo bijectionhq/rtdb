@@ -69,7 +69,6 @@ struct AzureUploadTokenPayload {
 #[derive(Clone)]
 pub struct AzureBlobStore {
     client: HttpClient<Infrastructure>,
-    account: String,
     container: String,
     container_url: Url,
     prefix: Option<ObjectKey>,
@@ -490,12 +489,11 @@ async fn open_probed(
     let azure_namespace = ObjectNamespace {
         bucket: config.container.clone(),
         endpoint: Some(resolved.endpoint.to_string()),
-        region: Some(resolved.account.clone()),
+        region: Some(resolved.account),
     };
 
     let store = Arc::new(AzureBlobStore {
         client,
-        account: resolved.account,
         container: config.container.clone(),
         container_url,
         prefix,

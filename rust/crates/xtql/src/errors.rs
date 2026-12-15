@@ -14,10 +14,6 @@ pub const RTDB_LANG_ARITY_ERROR: Code = Code::new(
     "rtdb.lang/arity-error",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RTDB_LANG_UNKNOWN_SYMBOL: Code = Code::new(
-    "rtdb.lang/unknown-symbol",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const RTDB_VALUE_INVALID_TYPE: Code = Code::new(
     "rtdb.value/invalid-type",
     Kind::Incorrect(IncorrectKind::Invalid),

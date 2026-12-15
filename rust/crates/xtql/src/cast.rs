@@ -187,19 +187,6 @@ fn decimal_longs(text: &str) -> Result<(i64, Option<i64>)> {
     Ok((planning, execution))
 }
 
-fn option_text(form: &Edn) -> Result<String> {
-    match &form.kind {
-        EdnKind::Tagged { tag, value } => Ok(format!("#{tag} {}", option_text(value)?)),
-        EdnKind::AnonymousFunction(value) => Ok(format!("#{}", option_text(value)?)),
-        EdnKind::Vector(values) | EdnKind::List(values) | EdnKind::Set(values) => {
-            let (open,close) = match &form.kind { EdnKind::Vector(_) => ("[","]"), EdnKind::List(_) => ("(",")"), _ => ("#{","}") };
-            Ok(format!("{open}{}{close}",values.iter().map(option_text).collect::<Result<Vec<_>>>()?.join(" ")))
-        }
-        EdnKind::Map(fields) => Ok(format!("{{{}}}", fields.iter().map(|(key,value)| Ok(format!("{} {}", option_text(key)?,option_text(value)?))).collect::<Result<Vec<_>>>()?.join(", "))),
-        _ => field_text(form,true),
-    }
-}
-
 fn integer(form: &Edn) -> Result<i64> {
     if let EdnKind::Integer(value) = form.kind { Ok(value) } else { Err(error(crate::errors::MALFORMED_CAST, "Type and cast numeric options require integers")) }
 }
