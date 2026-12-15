@@ -177,6 +177,11 @@ The verifier needs an independently authenticated replacement signer and birth d
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
 It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.
 A retry returns the recorded receipt; a different fence or mapping for that source is refused as fenced.
+`ImportedHistory` (`region_recovery/history.rs`) is the production `ReplacementHistory`.
+It refuses a ledger and an image or point that disagrees with the source, takes the replacement's tenant access only from the checked image renamed into its own realm, and records each birth once in the `region-import` registers, so an exact retry returns the first committed digest and any other cut or birth facts are fenced.
+After its storage plane (`ReplacementRoot`) bears the replacement, the replacement must found its own lineage in this Cell's domain, so its keys are never the source's.
+The born replacement has no Control birth record, so no route, attachment or capability reaches it until `admit` records one from the facts its birth fixed, against the signed receipt's replacement, source and birth digest.
+`ReplacementRoot` has no production implementation yet: projecting a foreign plaintext closure into a replacement-owned catalog under a fresh lineage needs a fold-persisted owner and a birth-root basis that names no source keeper checkpoint.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
@@ -237,6 +242,7 @@ A replacement inherits them only from the checked image: `ImageBirth::rebased` r
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
 The source Cell's `ImageShipper` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`) is its caller: each pass reserves a witness barrier, captures every database at its barrier cut through the `ImageSource` port, ships and publishes each certificate, then publishes the Cell manifest.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
+`WriterImageSource` (`region_recovery/source.rs`) is the production `ImageSource`: it takes the closure and suffix from the writer's durable `export_image` and the birth facts from this Cell's Control birth record, and the witness-backed `CaptureBinding` port supplies the family revision, live bucket, writer tenure signer, issuer marks and retirement effects.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.
 Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.

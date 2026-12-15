@@ -26,8 +26,10 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
+pub mod history;
 pub mod installer;
 pub mod shipping;
+pub mod source;
 
 pub struct ImportRequest {
     pub certificate: CellCertificate,

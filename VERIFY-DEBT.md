@@ -44,7 +44,7 @@ Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
   The S1 contract's 7 `visible_rows` columns (`_id`, `body`, `divisor` and the four temporal columns) come from reading the source, not from a run.
   Process series without a database tag still reflect every attachment's work for an unrestricted reader; the suite does not compare them across tenants.
 - [ ] **Whole-Cell recovery (RG-833) before production use** [L7759].
-  Production still requires qualification of the DynamoDB MRSC recovery witness, production `RecoveryKeys` (regional bucket-key opening) and `CommittedEvidence` (keeper tenure, committed family state, closure intervals) ports, a production `FamilyMaterialRead` for the partner region, barrier reservation, concrete regional custody, and the two data-plane ports the image shipper and installer consume: `ImageSource` (the serving writer's plaintext catalog closure and committed suffix at a barrier cut) and `ReplacementHistory` (sealing a checked image under fresh replacement keys and bearing its `SucceedsLoss` birth).
+  Production still requires qualification of the DynamoDB MRSC recovery witness, production `RecoveryKeys` (regional bucket-key opening) and `CommittedEvidence` (keeper tenure, committed family state, closure intervals) ports, a production `FamilyMaterialRead` for the partner region, barrier reservation, concrete regional custody, the witness-backed `CaptureBinding` behind `WriterImageSource`, and a production `ReplacementRoot` behind `ImportedHistory`: projecting the checked plaintext closure and suffix into a replacement-owned catalog under a fresh lineage, with a birth-root basis that names no source keeper checkpoint. Deploy and host still select `OperatorRecovery::Disabled`.
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
@@ -918,6 +918,16 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (idempotent replay of the same birth, a second birth against a different fence, generation or replacement refused as fenced, an image or intent that disagrees with the certificate refused before any claim).
 - Written and unrun: `cargo test --locked -p rtdb-cell-records every_control_family_has_unique_name_and_rtdb_cell_owner`, `cargo test --locked -p rtdb-deploy --lib iam` and `cargo test --locked -p rtdb-cell --lib agent::disposal` for the new `region-import` family.
 - `ImageShipper` has no unit test and no host wiring: nothing constructs a `RecoveryActivation`, so it stays unreachable until the gate opens.
+
+## RG-833 recovery image data plane, birth facts and replacement history
+
+- Built: no. Run `cargo check --locked -p rtdb-domain -p rtdb-keys -p rtdb-writer -p rtdb-cell --tests` (`ImageBirth`, `root_publish` in `ImageBase`, the `rtdb-keys -> rtdb-domain` edge with its hand-edited Cargo.lock line, `rtdb_writer::image_export`, `region_recovery::{source, history}`).
+- Written and unrun: `cargo test --locked -p rtdb-domain --lib tenant::tests` (a rebuilt Cell keeps every stable key ceiling and its erase grant).
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::image` (birth round trip for every access and class, a ceiling outside its audience and a missing publication refused, a replacement keeping the source's explicit ceilings and erase grant).
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib image_export` (an uncommitted cut and a cut at another recorded time refused, a cut below the first root refused, an export equal to what a reader at that cut sees).
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (exact retry of bear idempotent and a later cut fenced, nothing served before admit, the source's explicit ceilings and erase grant kept, fresh lineage required, a ledger refused) and `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (updated image fixture).
+- `WriterImageSource` has no unit test: its `CaptureBinding` port is the witness lane's, and no production binding exists.
+- `ReplacementRoot` has no production implementation, so `ImportedHistory` cannot bear a real replacement yet; deploy stays `OperatorRecovery::Disabled`.
 ## fence-rebuild · operator lineage rebuild, frozen census and disposal receipts
 
 - Built: no. Run `cargo check --locked -p rtdb-value -p rtdb-wire -p rtdb-typed -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-pgwire -p rtdb-host` (new kinds `Busy(FenceCensusUnsettled)`, `NotFound(FenceRebuildUnknown)`, `Conflict(FenceRebuildConflict)`; new cell.v1 messages and RPCs; `AdmittedOperatorStream` replaces the raw operator `NetStream` queue; the framed `Request::RebuildFenceRegisters` and `Reply::FenceRegistersRebuilt` are gone).

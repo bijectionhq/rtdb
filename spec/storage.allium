@@ -230,6 +230,9 @@ entity PublicationReceipt {
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
 -- Exposure checks the reader and settled loss fence and records the replacement's exact custody before the image can be installed.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.
+-- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
+-- A ledger is never succeeded from regional history, and the replacement must found its own lineage in the replacement Cell, never the source's.
+-- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 
 -- A registered checkpoint reaches the recovery bucket only after its verified catalog closure has been copied.
