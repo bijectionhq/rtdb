@@ -610,7 +610,7 @@ impl ProgramRun<'_> {
             return Ok(BatchValue::Scalar(Value::Null));
         }
         if op == BinaryOp::Concat
-            && let Some(result) = text::concat_input_columns(left, right, batch, mask, ctx)?
+            && let Some(result) = text::concat_text_inputs(left, right, batch, mask, ctx)?
         {
             return Ok(result);
         }

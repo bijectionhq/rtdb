@@ -7,27 +7,45 @@ use rtdb_plan::ColumnId;
 
 use super::*;
 
-/// Concatenates direct text columns without materializing either selected input.
-pub(super) fn concat_input_columns(
+enum TextInput<'a> {
+    Column(&'a Column),
+    Literal(&'a str),
+}
+
+impl<'a> TextInput<'a> {
+    fn direct(node: &'a ProgramNode, batch: &'a ColumnBatch) -> Option<Self> {
+        match node {
+            ProgramNode::Lowered(LoweredNode::Column { index, data_type })
+                if matches!(rtdb_columnar::plain_scalar(data_type), Some(ScalarType::Utf8)) => {
+                    batch.columns.get(*index).map(Self::Column)
+                }
+            ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(text), .. }) => {
+                Some(Self::Literal(text))
+            }
+            _ => None,
+        }
+    }
+
+    fn read(&self, row: usize) -> Option<Option<&'a str>> {
+        match self {
+            Self::Column(column) => input_text(column, row),
+            Self::Literal(text) => Some(Some(*text)),
+        }
+    }
+}
+
+/// Concatenates direct text operands without materializing selections or repeating literals.
+pub(super) fn concat_text_inputs(
     left: &ProgramNode,
     right: &ProgramNode,
     batch: &ColumnBatch,
     mask: &RowMask,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    let source = |node: &ProgramNode| {
-        let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = node else {
-            return None;
-        };
-        if !matches!(rtdb_columnar::plain_scalar(data_type), Some(ScalarType::Utf8)) {
-            return None;
-        }
-        batch.columns.get(*index)
-    };
-    let (Some(left), Some(right)) = (source(left), source(right)) else { return Ok(None); };
+    let (Some(left), Some(right)) = (TextInput::direct(left, batch), TextInput::direct(right, batch)) else { return Ok(None); };
     let parts = |row| {
-        let Some(left) = input_text(left, row)? else { return Some(None); };
-        Some(input_text(right, row)?.map(|right| [left, right]))
+        let Some(left) = left.read(row)? else { return Some(None); };
+        Some(right.read(row)?.map(|right| [left, right]))
     };
     let mut bytes = 0usize;
     for (index, row) in mask.iter().enumerate() {
