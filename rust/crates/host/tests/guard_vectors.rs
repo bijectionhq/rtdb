@@ -149,12 +149,16 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             database_id, retry_key: vec![retry; 16], guards, ops, alternative: None, within: None,
         };
 
-        clock.store(1, Ordering::SeqCst);
+        let advance = |time| {
+            clock.store(time, Ordering::SeqCst);
+            cell.set_keeper_interval(time, time + 1);
+        };
+        advance(1);
         let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Mutation::Define(definition(None))]),
             adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0;
         let mut positions = vec![defined.basis.position()];
         for (index, json) in case["steps"].as_array().expect("steps").iter().enumerate() {
-            clock.store(10 * (index as i64 + 1), Ordering::SeqCst);
+            advance(10 * (index as i64 + 1));
             let receipt = writer.adapter_submit(epoch, [4; 32], submit(2 + index as u8, Vec::new(), vec![step(json)]),
                 adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{name}: step {index} applies: {:?}", receipt.adapter);
@@ -166,7 +170,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             (_, Some(json)) => Guard::Absent { predicate: predicate(json) },
             _ => panic!("{name}: a guard is unchanged or absent"),
         };
-        clock.store(case["time"].as_i64().expect("a guard time"), Ordering::SeqCst);
+        advance(case["time"].as_i64().expect("a guard time"));
         let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
             .await.unwrap().0;
         let holds = match judged.adapter {
