@@ -32,8 +32,16 @@ use rtdb_fold_core::erasure::{
     EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, admit_publication,
 };
+use rtdb_keys::{
+    StorageDomain,
+    family_head::{
+        FamilyAddress,
+        erase_seal::{AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPreparation, SealRefusal, SourceIssuance},
+        recovery::family_state::{FamilyEraseEffect, FamilyHeads},
+    },
+};
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -95,6 +103,23 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Projects only the effect other members owe from an issuer's erase by unit.
+    fn family_erase(&self, position: Version) -> Result<Option<FamilyErase>> {
+        if self.units.is_empty() || !self.resolves.is_empty() || self.bulk_closure.is_some() {
+            return Ok(None);
+        }
+        self.inflight()?;
+        Ok(Some(FamilyErase {
+            position,
+            effect: FamilyEraseEffect {
+                t_e: self.t_e,
+                erase_by: self.erase_by,
+                inflight_micros: self.inflight_micros,
+                units: self.units.iter().copied().collect(),
+            },
+        }))
+    }
+
     /// Reads this entry, `issuer`'s at `position`, into `erased`, the masks of `issuer`'s ledger: its subjects and exact
     /// versions, the units it closed, and, for an erase `issuer` issued itself, the family erase every other member
     /// owes a resolution; for a member's resolution, the family erases it resolves.
@@ -806,6 +831,30 @@ impl EraseLedger {
                 .ok_or_else(|| corrupt("The masking mark omitted the published erase"));
         }
         Ok(position)
+    }
+
+    /// Prepare the gated E4 seal for this issuer's published ledger entry.
+    /// Read the create-only winner so racing writes cannot change the effect the family head commits.
+    /// The caller retains the preparation until the family witness settles its exact revision.
+    pub async fn prepare_family_erase_seal(
+        &self, active: &EraseActivation, heads: &FamilyHeads, material: &dyn SealMaterial, group: AppendGroup,
+        position: Version, sources: BTreeSet<SourceIssuance>,
+    ) -> std::result::Result<SealPreparation, SealRefusal> {
+        if group.database.uuid() != self.database || position.0 == 0 {
+            return Err(SealRefusal::InvalidGroup);
+        }
+        let entry = match &self.marks {
+            Some(marks) => marks.committed_entry(&self.store, self.database, position.0).await,
+            None => written_entry(&self.store, &self.domain, self.database, position.0).await,
+        }.map_err(SealRefusal::AuthorityUnavailable)?.ok_or(SealRefusal::InvalidGroup)?;
+        let erase = entry.family_erase(position).map_err(SealRefusal::AuthorityUnavailable)?
+            .ok_or(SealRefusal::InvalidGroup)?;
+        let family = FamilyAddress {
+            domain: StorageDomain::new(self.domain.as_str()).map_err(SealRefusal::AuthorityUnavailable)?,
+            founder: rtdb_lineage::lineage_secrets::lineage_of(&self.store, self.database)
+                .await.map_err(SealRefusal::AuthorityUnavailable)?,
+        };
+        heads.prepare_erase_seal(active, &family, material, group, sources, Some(erase)).await
     }
 
     /// Fresh evidence that no ledger of the captured chain has advanced, independent of any ancestor mark lease.

@@ -991,6 +991,15 @@ async fn check_recovery_image<B: RecoveryImageBuilder>(
     Ok(image)
 }
 
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub async fn check_recovery_image_for_test<B: RecoveryImageBuilder>(
+    body: &CertificateBody, chain: &[FamilyHeader], objects: Vec<Zeroizing<Vec<u8>>>,
+    builder: &B, authority: &dyn RecoveryAuthority,
+) -> Result<B::Image> {
+    check_recovery_image(body, chain, objects, builder, authority).await
+}
+
 async fn apply_closures(
     authority: &dyn RecoveryAuthority, image: &mut dyn RecoveryImage,
     marks: &mut BTreeMap<Uuid, IssuerMark>, target: BTreeMap<Uuid, IssuerMark>,

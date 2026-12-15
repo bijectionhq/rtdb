@@ -4,10 +4,15 @@ use std::num::NonZeroU64;
 
 use futures::StreamExt;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::recovery::{
-    Bucket, Generation, Object, RecoveryImage as _, RecoveryImageBuilder, RegionalKey,
-    family_state::FamilyEraseEffect,
-    image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
+use rtdb_keys::family_head::{
+    FamilyAddress, FamilyHeader, HeadIdentity,
+    erase_seal::{AppendGroup, SealMaterial, SealPreparation, SealRefusal, SourceIssuance, TargetClosure, TargetEvidence},
+    recovery::{
+        Bucket, CertificateBody, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
+        Object, RecoveryAuthority, RecoveryExposure, RecoveryImage as _, RecoveryImageBuilder, RegionalKey, Tenure,
+        family_state::{FamilyEraseEffect, RegionalFamilyMaterial},
+        image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
+    },
 };
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{coord::TimedCut, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -54,6 +59,13 @@ async fn committed_cut(cell: &Cell) -> ExportCut {
 
 /// The certified image of the source at `at`, as the replacement Cell's builder opens it from the shipped objects.
 async fn certified(cell: &Cell, at: ExportCut) -> CertifiedImage {
+    let (body, objects) = image_objects(cell, at, HeadIdentity { revision: 1, digest: [0; 32] }).await;
+    CertifiedImageBuilder.build(&body.bucket, &body.base, &body.suffix, objects).await.unwrap()
+}
+
+async fn image_objects(
+    cell: &Cell, at: ExportCut, certified: HeadIdentity,
+) -> (CertificateBody, Vec<zeroize::Zeroizing<Vec<u8>>>) {
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.unwrap();
     let exported = cell.storage.export_image(log, head, at).await.unwrap();
@@ -94,7 +106,13 @@ async fn certified(cell: &Cell, at: ExportCut) -> CertifiedImage {
         }),
         escrow: Generation { database: DATABASE, number: 3 },
     };
-    CertifiedImageBuilder.build(&bucket, &base_entry, &entries, objects).await.unwrap()
+    let through_version = exported.suffix.last().and_then(|extent| extent.records.last())
+        .map_or(exported.base.cut.basis.version().0, |record| record.version);
+    (CertificateBody {
+        bucket, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(),
+        through: at.position.0, through_version, through_time: at.recorded_time,
+        base: base_entry, base_marks: vec![], suffix: entries, certified,
+    }, objects)
 }
 
 /// A source with a flushed base and a committed suffix above it, certified at its committed head.
@@ -339,14 +357,114 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     }).await, expected, "the partner's own root keeps the imported history at the cut");
 }
 
+struct SealAdmission;
+
+#[async_trait::async_trait]
+impl SealMaterial for SealAdmission {
+    async fn open_target(&self, _: &FamilyHeader, _: &AppendGroup) -> std::result::Result<TargetEvidence, SealRefusal> {
+        Ok(TargetEvidence { retired_through: None, witnessed_lower: Some(Timestamp(10)), closure: TargetClosure::Open })
+    }
+
+    async fn prepare_sources(
+        &self, _: &FamilyHeader, _: &AppendGroup, _: &std::collections::BTreeSet<SourceIssuance>,
+    ) -> std::result::Result<[u8; 32], SealRefusal> { unreachable!() }
+}
+
+struct PartnerEvidence(Arc<RegionalFamilyMaterial>);
+
+#[async_trait::async_trait]
+impl RecoveryAuthority for PartnerEvidence {
+    async fn eligible_bucket(&self, _: &Bucket) -> Result<EligibleBucket> { unreachable!() }
+    async fn open_regional_bucket(&self, _: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> { unreachable!() }
+    async fn tenure(&self, _: &Bucket, _: NonZeroU64, _: u64) -> Result<Tenure> { unreachable!() }
+    async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState> {
+        Ok(self.0.state(header.family(), header.state_root()).await?.recovery_state())
+    }
+    async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>> {
+        self.0.closure_interval(base, target).await
+    }
+    async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
+    async fn inherited_lineage(&self, _: &Bucket) -> Result<rtdb_keys::keyrings::LineageKey> { unreachable!() }
+}
+
 #[tokio::test]
-async fn a_replacement_born_owing_its_images_family_erases_resolves_them_before_it_serves() {
-    let (_source_cell, mut image, _) = source().await;
+async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owes_it_from_birth() {
+    use std::{collections::BTreeSet, time::Duration};
+    use rtdb_erase_ledger::erase_ledger::entry;
+    use rtdb_keys::{
+        StorageDomain,
+        family_head::{
+            erase_seal::{SealPoint, activation_for_test},
+            recovery::{
+                RegionalFamilyRead, check_recovery_image_for_test,
+                family_state::{FamilyHeads, RegionalMedium},
+                witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable},
+            },
+        },
+    };
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, unit_digest::UnitDigest};
+
+    let (source_cell, _, _) = source().await;
+    let at = committed_cut(&source_cell).await;
+    let table = MemoryWitnessTable::new(["east", "west", "third"]);
+    let witness = |region| Arc::new(RecoveryWitness::new(
+        table.replica(region),
+        WitnessTime::new(rtdb_effects::manual::SharedWall::over(source_cell.time.clone()), Duration::ZERO),
+    ));
+    let material = |region: &str| Arc::new(RegionalFamilyMaterial::new(
+        RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap(),
+    ));
+    let recovery = material("west");
+    let heads = FamilyHeads::new(witness("east"), material("east"), recovery.clone()).unwrap();
+    let domain = source_cell.storage.domain_name();
+    let family = FamilyAddress { domain: StorageDomain::new(domain).unwrap(), founder: DATABASE };
+    let active = activation_for_test();
+    let (_, before) = heads.founded(&family).await.unwrap();
+
+    let mut issuer = source_cell.writer(DATABASE, 1).await;
+    let database = DatabaseId::from(DATABASE);
+    let log = LogId::of(database);
+    let epoch = issuer.writes().adapter_writer().await.unwrap().epoch;
+    let raw_units = [b"unit/erase-seal".to_vec(), b"unit/erase-seal-other".to_vec()];
+    let unit = UnitDigest::of(&raw_units[0]).0;
+    let other = UnitDigest::of(&raw_units[1]).0;
+    source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
+    let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
+        fence_lineage: None, database_id: log.bytes(), retry_key: vec![9; 16], guards: vec![],
+        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None })],
+        alternative: None, within: None,
+    }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    let ledger = issuer.erasure_work().ledger();
+    let position = Version(*ledger.listed().await.unwrap().last().unwrap());
+    let recorded = entry(source_cell.store.as_ref(), domain, DATABASE, position.0).await.unwrap();
+    let first = issuer.state().stream.lsn(position).unwrap().0;
+    let group = AppendGroup {
+        database, log, tenure: WriterEpoch(epoch),
+        first: RootLsn(first), end_exclusive: RootLsn(first + 1), admit_before: Timestamp(30),
+        effect: [42; 32], units: [UnitDigest(unit), UnitDigest(other)].into(),
+    };
+    let prepared = ledger.prepare_family_erase_seal(&active, &heads, &SealAdmission, group, position, BTreeSet::new())
+        .await.unwrap();
+    let SealPreparation::Commit(prepared) = prepared else { panic!("the erase must commit a family closure") };
+    let SealPoint::Committed { predecessor, committed } = heads.commit_erase_seal(&active, &prepared).await.unwrap().point()
+    else { panic!("the witness must settle the erase seal") };
+    assert_eq!(predecessor, before.identity());
+
+    let (body, objects) = image_objects(&source_cell, at, committed).await;
+    let chain = RegionalFamilyRead::new(family, witness("west"), recovery.clone()).recovery_chain(body.certified).await.unwrap();
+    let image = check_recovery_image_for_test(&body, &chain, objects, &CertifiedImageBuilder, &PartnerEvidence(recovery))
+        .await.unwrap();
+    let [closure] = image.closures() else { panic!("the image must replay the family erase") };
+    assert_eq!((closure.issuer, closure.position), (DATABASE, position.0));
+    assert_eq!(closure.erase, FamilyEraseEffect {
+        t_e: recorded.t_e, erase_by: recorded.erase_by, inflight_micros: recorded.inflight_micros,
+        units: [other, unit].into(),
+    });
+    assert_eq!(recorded.units, BTreeSet::from([other, unit]).into_iter().collect::<Vec<_>>());
+
     let cell = partner().await;
-    let issuer = Uuid::from_u128(0x5eed);
-    let unit = [0x0c; 32];
-    let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
-    image.apply_closure(issuer, 7, &erase.encode().unwrap()).unwrap();
     let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
     assert_eq!(imported.owed, image.closures().to_vec(), "the birth root carries the erases the image applied");

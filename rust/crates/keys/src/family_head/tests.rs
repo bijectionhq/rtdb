@@ -4,12 +4,14 @@ use parking_lot::Mutex;
 
 use super::*;
 use super::erase_seal::{
-    AppendGroup, EraseActivation, SealMaterial, SealPoint, SealPreparation, SealRefusal, SourceIssuance,
+    AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPoint, SealPreparation, SealRefusal, SourceIssuance,
     TargetClosure, TargetEvidence,
     activation_for_test,
 };
 use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, timestamp::Timestamp, unit_digest::UnitDigest};
 use std::collections::BTreeSet;
+
+use super::recovery::family_state::{FamilyEraseEffect, FamilyHeads, RegionalFamilyMaterial, RegionalMedium};
 
 struct Journal {
     family: FamilyAddress,
@@ -186,30 +188,40 @@ fn source_issuance() -> SourceIssuance {
     }
 }
 
+fn erase_heads() -> (FamilyHeads, Arc<Journal>, Arc<RegionalFamilyMaterial>) {
+    let (_, journal, _, _) = family_head();
+    let material = |region: &str| Arc::new(RegionalFamilyMaterial::new(
+        RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap(),
+    ));
+    let recovery = material("recovery");
+    let heads = FamilyHeads::new(journal.clone(), material("serving"), recovery.clone()).unwrap();
+    (heads, journal, recovery)
+}
+
 #[tokio::test]
 async fn erase_seal_admission_uses_the_quorum_selected_closure() {
     assert!(EraseActivation::require().is_err());
     let active = activation_for_test();
-    let (home, journal, _, _) = family_head();
-    let start = successor(&home, None, 1);
-    home.commit(&start).await.unwrap();
+    let (heads, journal, _) = erase_heads();
+    let family = &journal.family;
+    let (_, start) = heads.founded(family).await.unwrap();
     let group = erase_group();
-    let result = home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::new()).await.unwrap();
-    let SealPreparation::Sealed(seal) = result else { panic!("ordinary group needs a source CAS") };
-    assert_eq!(seal.family(), &home.family);
+    let result = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), BTreeSet::new(), None)
+        .await.unwrap();
+    let SealPreparation::Sealed(seal) = result else { panic!("ordinary group needs only a head read") };
+    assert_eq!(seal.family(), family);
     assert_eq!(seal.group(), &group);
     assert_eq!(seal.point(), SealPoint::Target { observed: start.identity() });
     assert_eq!(journal.entries.lock().len(), 1);
 
-    let closure = successor(&home, Some(start.identity()), 2);
-    home.commit(&closure).await.unwrap();
+    heads.advance(family, [2; 32], vec![], vec![]).await.unwrap();
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::new()).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), BTreeSet::new(), None).await,
         Err(SealRefusal::Closed)
     ));
     journal.unavailable.store(true, SeqCst);
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, group, BTreeSet::new()).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group, BTreeSet::new(), None).await,
         Err(SealRefusal::AuthorityUnavailable(_))
     ));
 }
@@ -217,63 +229,63 @@ async fn erase_seal_admission_uses_the_quorum_selected_closure() {
 #[tokio::test]
 async fn erase_seal_rejects_expiry_at_the_committed_retirement_floor() {
     let active = activation_for_test();
-    let (home, journal, _, _) = family_head();
-    let floor = successor(&home, None, 4);
-    home.commit(&floor).await.unwrap();
+    let (heads, journal, _) = erase_heads();
+    let family = &journal.family;
+    heads.advance(family, [4; 32], vec![], vec![]).await.unwrap();
     let group = erase_group();
     let sources = BTreeSet::from([source_issuance()]);
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::new()).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), BTreeSet::new(), None).await,
         Err(SealRefusal::Expired)
     ));
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), sources).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), sources, None).await,
         Err(SealRefusal::Expired)
     ));
     let live = AppendGroup { admit_before: Timestamp(201), ..group };
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, live.clone(), BTreeSet::new()).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, live.clone(), BTreeSet::new(), None).await,
         Ok(SealPreparation::Sealed(_))
     ));
-    let no_time = successor(&home, Some(floor.identity()), 5);
-    home.commit(&no_time).await.unwrap();
+    heads.advance(family, [5; 32], vec![], vec![]).await.unwrap();
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, live, BTreeSet::new()).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, live, BTreeSet::new(), None).await,
         Err(SealRefusal::AuthorityUnavailable(_))
     ));
-    assert_eq!(journal.entries.lock().len(), 2);
+    assert_eq!(journal.entries.lock().len(), 3);
 }
 
 #[tokio::test]
 async fn source_seal_recovers_the_exact_registration_after_a_lost_reply_and_later_close() {
     let active = activation_for_test();
-    let (home, journal, _, _) = family_head();
-    let start = successor(&home, None, 1);
-    home.commit(&start).await.unwrap();
+    let (heads, journal, _) = erase_heads();
+    let family = &journal.family;
+    let (home, start) = heads.founded(family).await.unwrap();
     let group = erase_group();
     let source = source_issuance();
-    let result = home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::from([source.clone()]))
+    let result = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), BTreeSet::from([source.clone()]), None)
         .await.unwrap();
-    let SealPreparation::RegisterSources(prepared) = result else { panic!("source registration must precede sealing") };
+    let SealPreparation::Commit(prepared) = result else { panic!("source registration must precede sealing") };
     assert_eq!(home.read().await.unwrap(), start);
 
     let changed = SourceIssuance { proof: [82; 32], ..source };
-    let result = home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::from([changed]))
+    let result = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), BTreeSet::from([changed]), None)
         .await.unwrap();
-    let SealPreparation::RegisterSources(other) = result else { panic!("expected a distinct registration") };
+    let SealPreparation::Commit(other) = result else { panic!("expected a distinct registration") };
     assert_ne!(other.header().identity(), prepared.header().identity());
 
     journal.lose_reply.store(true, SeqCst);
-    assert!(matches!(home.commit_source_seal(&active, &prepared).await, Err(SealRefusal::AuthorityUnavailable(_))));
+    assert!(matches!(heads.commit_erase_seal(&active, &prepared).await, Err(SealRefusal::AuthorityUnavailable(_))));
     journal.unavailable.store(false, SeqCst);
     let identity = prepared.header().identity();
-    let closure = successor(&home, Some(identity), 2);
-    home.commit(&closure).await.unwrap();
-    let seal = home.commit_source_seal(&active, &prepared).await.unwrap();
+    let committed = home.read().await.unwrap();
+    assert_eq!(heads.committed_state(&committed).await.unwrap().source_registration, Some([7; 32]));
+    heads.advance(family, [2; 32], vec![], vec![]).await.unwrap();
+    let seal = heads.commit_erase_seal(&active, &prepared).await.unwrap();
     assert_eq!(seal.group(), &group);
-    assert_eq!(seal.point(), SealPoint::SourcesRegistered { predecessor: start.identity(), committed: identity });
+    assert_eq!(seal.point(), SealPoint::Committed { predecessor: start.identity(), committed: identity });
     assert!(matches!(
-        home.commit_source_seal(&active, &other).await,
+        heads.commit_erase_seal(&active, &other).await,
         Err(SealRefusal::HeadMoved { winner }) if winner == identity
     ));
 }
@@ -281,25 +293,71 @@ async fn source_seal_recovers_the_exact_registration_after_a_lost_reply_and_late
 #[tokio::test]
 async fn earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_seal() {
     let active = activation_for_test();
-    let (home, journal, _, _) = family_head();
-    let start = successor(&home, None, 1);
-    home.commit(&start).await.unwrap();
+    let (heads, journal, _) = erase_heads();
+    let family = &journal.family;
     let group = erase_group();
     let sources = BTreeSet::from([source_issuance()]);
-    let result = home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), sources.clone()).await.unwrap();
-    let SealPreparation::RegisterSources(prepared) = result else { panic!("expected an uncommitted registration") };
+    let result = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), sources.clone(), None)
+        .await.unwrap();
+    let SealPreparation::Commit(prepared) = result else { panic!("expected an uncommitted registration") };
 
-    let disposal = successor(&home, Some(start.identity()), 3);
-    home.commit(&disposal).await.unwrap();
+    let AdvanceOutcome::Committed(disposal) = heads.advance(family, [3; 32], vec![], vec![]).await.unwrap()
+    else { panic!("source disposal must commit") };
     assert!(matches!(
-        home.commit_source_seal(&active, &prepared).await,
-        Err(SealRefusal::HeadMoved { winner }) if winner == disposal.identity()
+        heads.commit_erase_seal(&active, &prepared).await,
+        Err(SealRefusal::HeadMoved { winner }) if winner == disposal
     ));
     assert!(matches!(
-        home.prepare_erase_seal(&active, &EraseMaterial, group, sources).await,
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, group, sources, None).await,
         Err(SealRefusal::SourceUnproven)
     ));
     assert_eq!(journal.entries.lock().len(), 2);
+}
+
+#[tokio::test]
+async fn family_erase_seal_commits_the_issuer_position_and_recovers_the_original_winner() {
+    let active = activation_for_test();
+    let (heads, journal, recovery) = erase_heads();
+    let family = &journal.family;
+    let (home, start) = heads.founded(family).await.unwrap();
+    let group = erase_group();
+    let issuer = group.database.uuid();
+    let effect = FamilyEraseEffect { t_e: Timestamp(120), erase_by: Timestamp(180), inflight_micros: 10, units: [[50; 32]].into() };
+    let erase = || FamilyErase { position: Version(31), effect: effect.clone() };
+    let sources = BTreeSet::from([source_issuance()]);
+    let result = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), sources.clone(), Some(erase()))
+        .await.unwrap();
+    let SealPreparation::Commit(prepared) = result else { panic!("the family closure has to commit") };
+    assert_eq!(home.read().await.unwrap(), start);
+
+    journal.lose_reply.store(true, SeqCst);
+    assert!(matches!(heads.commit_erase_seal(&active, &prepared).await, Err(SealRefusal::AuthorityUnavailable(_))));
+    journal.unavailable.store(false, SeqCst);
+    let committed = home.read().await.unwrap();
+    let state = heads.committed_state(&committed).await.unwrap();
+    let mark = state.issuer_marks[0];
+    assert_eq!((mark.issuer, mark.position), (issuer, 31));
+    assert_eq!(state.source_registration, Some([7; 32]));
+    assert_eq!(state.closures.len(), 1);
+    let closure = &state.closures[0];
+    let replay = recovery.closure_interval(closure.link.before, mark).await.unwrap();
+    assert_eq!(replay[0].link, closure.link);
+    assert_eq!(FamilyEraseEffect::decode(&replay[0].effect).unwrap(), effect);
+
+    heads.advance(family, [2; 32], vec![], vec![]).await.unwrap();
+    let expected = SealPoint::Committed { predecessor: start.identity(), committed: committed.identity() };
+    assert_eq!(heads.commit_erase_seal(&active, &prepared).await.unwrap().point(), expected);
+    let retry = heads.prepare_erase_seal(&active, family, &EraseMaterial, group.clone(), sources.clone(), Some(erase()))
+        .await.unwrap();
+    let SealPreparation::Sealed(seal) = retry else { panic!("the exact closure is already settled") };
+    assert_eq!(seal.point(), expected);
+
+    let different = AppendGroup { effect: [72; 32], ..group };
+    assert!(matches!(
+        heads.prepare_erase_seal(&active, family, &EraseMaterial, different, sources, Some(erase())).await,
+        Err(SealRefusal::Closed)
+    ));
+    assert_eq!(journal.entries.lock().len(), 3);
 }
 
 #[tokio::test]

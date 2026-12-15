@@ -15,6 +15,7 @@ ciborium.workspace = true
 rtdb-blob.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-index.workspace = true
+rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-layout.workspace = true
 rtdb-store.workspace = true
@@ -26,7 +27,6 @@ sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-keys.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

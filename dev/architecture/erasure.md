@@ -170,3 +170,10 @@ The PC-D10 scenario shares the witness with source registration and closure reti
 Fresh admission checks both the source and target scopes and retains the original mint expiry across a bound raise.
 Historical verification can read the carried issuance proof after loss of the source suffix.
 This scenario prepares the E4 proof and keeps the E1 dated-work activation separate.
+
+The gated E4 erase seal opens the issuer's published ledger entry at its logical history position.
+For an issuer's erase by unit, the first create-only ledger entry supplies the admission time, legal deadline, recorded in-flight bound and sorted unit digests.
+The family transition appends that exact effect to the issuer's closure chain through `FamilyHeads`, together with any source registration prepared against the same predecessor.
+Both regions stage the canonical `FamilyState` before the witness compares that predecessor.
+The erase seal settles only after the witness records the closure's successor.
+Retrying a retained preparation consults its original witness revision, and reconstructing an exact retry from the ledger returns the same committed seal even after the family head moves.

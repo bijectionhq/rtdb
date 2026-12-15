@@ -11,7 +11,10 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use super::{AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, HeadIdentity};
+use super::{
+    AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, HeadIdentity,
+    recovery::family_state::{FamilyClosure, FamilyEraseEffect, FamilyHeads, FamilyState},
+};
 use crate::errors::{KEY_HOME, KEY_HOME_FAULT};
 
 /// Released at the joint format cut after the qualifications in VERIFY-DEBT.
@@ -46,6 +49,13 @@ pub struct SourceIssuance {
     pub effect: [u8; 32],
     pub proof: [u8; 32],
     pub unit: UnitDigest,
+}
+
+/// One issuer ledger entry's family erase by unit. Its position is on the issuer's logical history,
+/// while the append group's range is in its keeper log.
+pub struct FamilyErase {
+    pub position: Version,
+    pub effect: FamilyEraseEffect,
 }
 
 #[derive(Debug)]
@@ -83,9 +93,9 @@ pub trait SealMaterial: Send + Sync {
 
     /// Check every named source's scope and its unreplaced issuance at this
     /// head, including its qualified History basis and surviving custody.
-    /// Return the immutable successor root containing the exact registrations,
-    /// accumulated reachability additions and invalidated purge proof leaves.
-    /// Preparing this root has no authority to make the registrations visible.
+    /// Stage the exact registrations, reachability additions and purge proof invalidations in both regions, and
+    /// return their digest for the successor family state to commit.
+    /// These effects become visible only through the witness-selected family state.
     async fn prepare_sources(
         &self, head: &FamilyHeader, group: &AppendGroup, sources: &BTreeSet<SourceIssuance>,
     ) -> std::result::Result<[u8; 32], SealRefusal>;
@@ -94,13 +104,13 @@ pub trait SealMaterial: Send + Sync {
 #[derive(Debug)]
 pub enum SealPreparation {
     Sealed(EraseSeal),
-    RegisterSources(PreparedSourceSeal),
+    Commit(PreparedEraseSeal),
 }
 
-/// The caller retains the exact preparation in the group's custody across
-/// uncertain replies and resolves it before sending or preparing another attempt.
+/// The caller retains the exact preparation in the group's custody across uncertain replies
+/// and resolves it before relying on the seal or preparing another attempt.
 #[derive(Debug)]
-pub struct PreparedSourceSeal {
+pub struct PreparedEraseSeal {
     header: FamilyHeader,
     group: AppendGroup,
 }
@@ -108,7 +118,7 @@ pub struct PreparedSourceSeal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SealPoint {
     Target { observed: HeadIdentity },
-    SourcesRegistered { predecessor: HeadIdentity, committed: HeadIdentity },
+    Committed { predecessor: HeadIdentity, committed: HeadIdentity },
 }
 
 #[derive(Debug)]
@@ -118,7 +128,7 @@ pub struct EraseSeal {
     point: SealPoint,
 }
 
-impl PreparedSourceSeal {
+impl PreparedEraseSeal {
     pub fn header(&self) -> &FamilyHeader { &self.header }
 }
 
@@ -128,10 +138,10 @@ impl EraseSeal {
     pub fn point(&self) -> SealPoint { self.point }
 }
 
-impl FamilyHead {
+impl FamilyHeads {
     pub async fn prepare_erase_seal(
-        &self, _active: &EraseActivation, material: &dyn SealMaterial, group: AppendGroup,
-        sources: BTreeSet<SourceIssuance>,
+        &self, _active: &EraseActivation, family: &FamilyAddress, material: &dyn SealMaterial, group: AppendGroup,
+        sources: BTreeSet<SourceIssuance>, erase: Option<FamilyErase>,
     ) -> std::result::Result<SealPreparation, SealRefusal> {
         if group.database.0 == [0; 16] || group.tenure.0 == 0 || group.first >= group.end_exclusive
             || group.admit_before == Timestamp::MIN || group.admit_before == Timestamp::MAX
@@ -141,44 +151,101 @@ impl FamilyHead {
         {
             return Err(SealRefusal::InvalidGroup);
         }
-        let head = self.read().await.map_err(SealRefusal::AuthorityUnavailable)?;
+        let issuer = group.database.uuid();
+        let erase = erase.map(|erase| {
+            if erase.position.0 == 0 || !erase.effect.units.iter().all(|unit| group.units.contains(&UnitDigest(*unit))) {
+                return Err(SealRefusal::InvalidGroup);
+            }
+            let bytes = erase.effect.encode().map_err(|_| SealRefusal::InvalidGroup)?;
+            Ok((erase, bytes))
+        }).transpose()?;
+        let operation = seal_operation(&group, &sources, erase.as_ref().map(|(erase, bytes)| (erase.position, bytes.as_slice())));
+        let (home, head) = self.founded(family).await.map_err(SealRefusal::AuthorityUnavailable)?;
+        let previous = self.committed_state(&head).await.map_err(SealRefusal::AuthorityUnavailable)?;
+        if let Some((erase, bytes)) = &erase
+            && previous.issuer_mark(issuer).position >= erase.position.0
+        {
+            let committed = self.committed_erase(&home, head, issuer, erase.position, operation, bytes).await?;
+            return Ok(SealPreparation::Sealed(committed_seal(&committed, group)?));
+        }
         let target = material.open_target(&head, &group).await?;
         check_target(group.admit_before, target)?;
-        if sources.is_empty() {
+        if sources.is_empty() && erase.is_none() {
             return Ok(SealPreparation::Sealed(EraseSeal {
-                family: self.family.clone(),
+                family: family.clone(),
                 group,
                 point: SealPoint::Target { observed: head.identity() },
             }));
         }
 
-        let state_root = material.prepare_sources(&head, &group, &sources).await?;
-        if state_root == head.state_root() {
+        let closures = erase.map(|(erase, _)| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
+            .transpose().map_err(SealRefusal::AuthorityUnavailable)?.into_iter().collect();
+        let mut next = FamilyState::successor(&previous, closures, Vec::new()).map_err(SealRefusal::AuthorityUnavailable)?;
+        if !sources.is_empty() {
+            next.source_registration = Some(material.prepare_sources(&head, &group, &sources).await?);
+        }
+        if next == previous {
             return Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
-                KEY_HOME_FAULT, "Source registration does not change the family state root",
+                KEY_HOME_FAULT, "Source registration does not change the family state",
             )));
         }
-        let operation = source_operation(&group, &sources);
-        let header = FamilyHeader::successor(self.family.clone(), Some(head.identity()), operation, state_root)
-            .map_err(SealRefusal::AuthorityUnavailable)?;
-        Ok(SealPreparation::RegisterSources(PreparedSourceSeal { header, group }))
+        let header = self.prepare_successor(&head, operation, &next).await.map_err(SealRefusal::AuthorityUnavailable)?;
+        Ok(SealPreparation::Commit(PreparedEraseSeal { header, group }))
     }
 
     /// Resolve the exact candidate at its original revision. A different
     /// winner obliges a new seal attempt against the live committed head.
-    pub async fn commit_source_seal(
-        &self, _active: &EraseActivation, prepared: &PreparedSourceSeal,
+    pub async fn commit_erase_seal(
+        &self, _active: &EraseActivation, prepared: &PreparedEraseSeal,
     ) -> std::result::Result<EraseSeal, SealRefusal> {
-        let predecessor = prepared.header.predecessor().ok_or(SealRefusal::InvalidGroup)?;
-        match self.commit(&prepared.header).await.map_err(SealRefusal::AuthorityUnavailable)? {
-            AdvanceOutcome::Committed(committed) => Ok(EraseSeal {
-                family: self.family.clone(),
-                group: prepared.group.clone(),
-                point: SealPoint::SourcesRegistered { predecessor, committed },
-            }),
+        let head = self.head(prepared.header.family().clone()).map_err(SealRefusal::AuthorityUnavailable)?;
+        match head.commit(&prepared.header).await.map_err(SealRefusal::AuthorityUnavailable)? {
+            AdvanceOutcome::Committed(_) => committed_seal(&prepared.header, prepared.group.clone()),
             AdvanceOutcome::Superseded { winner } => Err(SealRefusal::HeadMoved { winner }),
         }
     }
+
+    /// A reconstructed retry finds the first witnessed revision whose issuer mark reaches the
+    /// ledger position. Issuer marks only advance, so unrelated revisions need not be walked.
+    async fn committed_erase(
+        &self, home: &FamilyHead, tip: FamilyHeader, issuer: uuid::Uuid, position: Version, operation: [u8; 32],
+        effect: &[u8],
+    ) -> std::result::Result<FamilyHeader, SealRefusal> {
+        let mut candidate = tip;
+        let mut first = 2;
+        while first < candidate.identity().revision {
+            let revision = first + (candidate.identity().revision - first) / 2;
+            let identity = home.witness.committed_at(&home.family, revision).await.map_err(SealRefusal::AuthorityUnavailable)?;
+            if identity.revision != revision {
+                return Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
+                    KEY_HOME_FAULT, "Family witness returned a different journal revision",
+                )));
+            }
+            let header = home.open_witnessed(identity).await.map_err(SealRefusal::AuthorityUnavailable)?;
+            let state = self.committed_state(&header).await.map_err(SealRefusal::AuthorityUnavailable)?;
+            if state.issuer_mark(issuer).position < position.0 {
+                first = revision + 1;
+            } else {
+                candidate = header;
+            }
+        }
+        let state = self.committed_state(&candidate).await.map_err(SealRefusal::AuthorityUnavailable)?;
+        if candidate.operation() == operation && state.closures.iter().any(|closure| {
+            closure.link.before.issuer == issuer && closure.link.position == position.0 && closure.effect.as_slice() == effect
+        }) {
+            return Ok(candidate);
+        }
+        Err(SealRefusal::Closed)
+    }
+}
+
+fn committed_seal(header: &FamilyHeader, group: AppendGroup) -> std::result::Result<EraseSeal, SealRefusal> {
+    let predecessor = header.predecessor().ok_or(SealRefusal::InvalidGroup)?;
+    Ok(EraseSeal {
+        family: header.family().clone(),
+        group,
+        point: SealPoint::Committed { predecessor, committed: header.identity() },
+    })
 }
 
 fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result::Result<(), SealRefusal> {
@@ -196,9 +263,9 @@ fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result:
     }
 }
 
-fn source_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>) -> [u8; 32] {
+fn seal_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, erase: Option<(Version, &[u8])>) -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb.family-source-use/v2\0");
+    digest.update(b"rtdb.family-erase-seal/v1\0");
     digest.update(group.database.0);
     digest.update(group.log.bytes());
     digest.update(group.tenure.0.to_be_bytes());
@@ -219,10 +286,18 @@ fn source_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>) -> 
         digest.update(source.proof);
         digest.update(source.unit.0);
     }
+    if let Some((position, effect)) = erase {
+        digest.update([1]);
+        digest.update(position.0.to_be_bytes());
+        digest.update(Sha256::digest(effect));
+    } else {
+        digest.update([0]);
+    }
     digest.finalize().into()
 }
 
-#[cfg(test)]
-pub(super) fn activation_for_test() -> EraseActivation {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn activation_for_test() -> EraseActivation {
     EraseActivation(())
 }

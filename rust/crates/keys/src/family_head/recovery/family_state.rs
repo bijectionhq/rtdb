@@ -36,8 +36,8 @@ use crate::{
     },
 };
 
-const STATE_DOMAIN: &str = "rtdb/recovery/family-state/v1";
-const STATE_ROOT: &[u8] = b"rtdb.family-state-root/v1\0";
+const STATE_DOMAIN: &str = "rtdb/recovery/family-state/v2";
+const STATE_ROOT: &[u8] = b"rtdb.family-state-root/v2\0";
 const CLOSURE_DOMAIN: &str = "rtdb/recovery/family-closure/v1";
 const ERASE_EFFECT_DOMAIN: &str = "rtdb/recovery/family-erase/v1";
 const FOUNDING: &[u8] = b"rtdb.family-founding/v1\0";
@@ -184,6 +184,8 @@ pub struct FamilyState {
     pub retired_effects: Vec<[u8; 32]>,
     /// The closures this revision applied, ordered by issuer and then position.
     pub closures: Vec<FamilyClosure>,
+    /// The prepared source effects this revision registers, together with the exact seal operation in its header.
+    pub source_registration: Option<[u8; 32]>,
 }
 
 impl FamilyState {
@@ -208,9 +210,17 @@ impl FamilyState {
         }
         retired_effects.sort_unstable();
         retired_effects.dedup();
-        let state = Self { issuer_marks: marks.into_values().collect(), retired_effects, closures: ordered };
+        let state = Self {
+            issuer_marks: marks.into_values().collect(), retired_effects, closures: ordered, source_registration: None,
+        };
         state.check()?;
         Ok(state)
+    }
+
+    pub(in crate::family_head) fn issuer_mark(&self, issuer: Uuid) -> IssuerMark {
+        self.issuer_marks.binary_search_by_key(&issuer, |mark| mark.issuer)
+            .map(|index| self.issuer_marks[index])
+            .unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] })
     }
 
     fn check(&self) -> Result<()> {
@@ -273,7 +283,7 @@ impl FamilyState {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(4)?.str(STATE_DOMAIN)?.array(self.issuer_marks.len() as u64)?;
+        out.array(5)?.str(STATE_DOMAIN)?.array(self.issuer_marks.len() as u64)?;
         for mark in &self.issuer_marks {
             out.array(3)?.bytes(mark.issuer.as_bytes())?.u64(mark.position)?.bytes(&mark.chain)?;
         }
@@ -285,16 +295,26 @@ impl FamilyState {
         for closure in &self.closures {
             write_link(out, closure)?;
         }
+        match self.source_registration {
+            Some(digest) => out.bytes(&digest)?,
+            None => out.null()?,
+        };
         Ok(())
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 4)?;
+        array(input, 5)?;
         (input.str().ok()? == STATE_DOMAIN).then_some(())?;
         Some(Self {
             issuer_marks: list(input, decode_mark)?,
             retired_effects: list(input, fixed::<32>)?,
             closures: list(input, read_closure)?,
+            source_registration: if input.datatype().ok()? == minicbor::data::Type::Null {
+                input.null().ok()?;
+                None
+            } else {
+                Some(fixed::<32>(input)?)
+            },
         })
     }
 }
@@ -507,9 +527,16 @@ impl FamilyHeads {
         let (head, current) = self.founded(family).await?;
         let previous = self.committed_state(&current).await?;
         let next = FamilyState::successor(&previous, closures, retired_effects)?;
-        let root = self.stage(family, &next).await?;
-        let header = FamilyHeader::successor(family.clone(), Some(current.identity()), operation, root)?;
+        let header = self.prepare_successor(&current, operation, &next).await?;
         head.commit(&header).await
+    }
+
+    /// Stage the exact successor of the head used for admission, leaving the witness compare to the caller.
+    pub(in crate::family_head) async fn prepare_successor(
+        &self, current: &FamilyHeader, operation: [u8; 32], next: &FamilyState,
+    ) -> Result<FamilyHeader> {
+        let root = self.stage(current.family(), next).await?;
+        FamilyHeader::successor(current.family().clone(), Some(current.identity()), operation, root)
     }
 
     /// The state the committed `header` names, from the serving region or else the recovery region.
