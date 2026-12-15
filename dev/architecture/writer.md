@@ -259,3 +259,10 @@ The runtime factory is the extension boundary for future installations.
 Any future scale-out must retain one ordering authority that assigns every version, with additional stores deriving their state from it.
 Additional stores must never assign versions.
 Row and unit addresses still use logical cells, and the standalone Home unit prefix keeps its existing encoding.
+
+### Member firing after erasure
+
+The writer rechecks each matching transaction in the sealed member prefix at the ordered predecessor.
+It selects signed writer events for the enrolled table and place and checks their exact slots in the lineage masks before consulting authority.
+This catches an erasure ordered after the handler read its input.
+An unavailable prefix blocks an effect-bearing advance, while a bare consume can still pass it.

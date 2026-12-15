@@ -5061,6 +5061,15 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
 
 #[tokio::test]
 async fn a_gated_non_keyed_firing_over_admitted_sources_applies_only_when_every_source_is_live() {
+    non_keyed_firing(false).await;
+}
+
+#[tokio::test]
+async fn a_gated_non_keyed_firing_cannot_publish_after_its_source_is_erased() {
+    non_keyed_firing(true).await;
+}
+
+async fn non_keyed_firing(erase_source: bool) {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use crate::writer::firing_gate::{SourceClass, test_support::Answering};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
@@ -5133,8 +5142,19 @@ async fn a_gated_non_keyed_firing_over_admitted_sources_applies_only_when_every_
     assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
+    if erase_source {
+        let erase = request(42, RowEffect::Erase {
+            table: table.table_ref(), ids: vec![EntityId::Binary(adapter_key(b"a"))], permit_digest: None,
+        });
+        assert!(matches!(writer.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+    }
     let live = admitted(submission(&cell, &writer, 99, vec![], vec![put_value(b"derived", b"effect"), advance]));
     let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    if erase_source {
+        assert!(matches!(&applied.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+        assert!(adapter_rows(&writer).await.is_empty());
+        return;
+    }
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "an all-live prefix judges the arm exactly as ungated");
     assert_eq!(adapter_rows(&writer).await,
         [(b"a".to_vec(), b"source".to_vec()), (b"derived".to_vec(), b"effect".to_vec())]);

@@ -50,8 +50,12 @@ struct Source {
     hash: Option<u32>,
     table: TableRef,
     version: Version,
-    /// The keyed posting's event; `None` for a whole non-keyed commit.
-    event: Option<KeyedEvent>,
+    event: SourceEvent,
+}
+
+enum SourceEvent {
+    Keyed(KeyedEvent),
+    Member { transaction: usize, place: Iid },
 }
 
 struct KeyedEvent {
@@ -118,7 +122,7 @@ impl WriterCore {
                         prefix.push(Source {
                             edit, enrollment: mutation.reaction.into_bytes(), firing: firing.into_bytes(), cursor, hash: Some(hash),
                             table: table.clone(), version,
-                            event: Some(KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash }),
+                            event: SourceEvent::Keyed(KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash }),
                         });
                         if prefix.len() > limit { return Err(over_budget()); }
                     }
@@ -135,17 +139,16 @@ impl WriterCore {
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
                     let table = entry.interest.table.table_ref();
                     for version in (after.0 + 1..=through.0).map(Version) {
-                        // A commit beyond this log's retention is unreadable to the handler too: it contributes nothing.
-                        let Some(transactions) = self.retained_transactions(version).await? else { continue; };
-                        let matched = transactions.iter().map(|tx| matcher.decide(tx, keys).map(|decision| {
-                            decision.slots().contains_key(&address)
-                        })).collect::<Result<Vec<_>>>()?;
-                        if !matched.contains(&true) { continue; }
-                        prefix.push(Source {
-                            edit, enrollment: interest.into_bytes(), firing: event.into_bytes(),
-                            cursor: WriterChangeCursor::commit(version), hash: None, table: table.clone(), version, event: None,
-                        });
-                        if prefix.len() > limit { return Err(over_budget()); }
+                        let transactions = self.retained_transactions(version).await?.ok_or_else(authority_unavailable)?;
+                        for (transaction, tx) in transactions.iter().enumerate() {
+                            if !matcher.decide(tx, keys)?.slots().contains_key(&address) { continue; }
+                            prefix.push(Source {
+                                edit, enrollment: interest.into_bytes(), firing: event.into_bytes(),
+                                cursor: WriterChangeCursor::commit(version), hash: None, table: table.clone(), version,
+                                event: SourceEvent::Member { transaction, place: keys.change_place(&table, place) },
+                            });
+                            if prefix.len() > limit { return Err(over_budget()); }
+                        }
                     }
                 }
             }
@@ -207,14 +210,32 @@ impl WriterCore {
             Err(error) => return Err(error),
         };
         let tx = match &source.event {
-            Some(event) => transactions.iter().find(|tx| tx.row_addresses().is_some_and(|addresses| {
+            SourceEvent::Keyed(event) => transactions.iter().find(|tx| tx.row_addresses().is_some_and(|addresses| {
                 addresses.keyed_rows().any(|(table, row)| *table == source.table && row.writer_receipt == event.writer_receipt)
             })),
-            None => transactions.first(),
+            SourceEvent::Member { transaction, .. } => transactions.get(*transaction),
         }.ok_or_else(|| Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
             "A retained reaction source has no stored event at its posting"))?;
-        let ordinal = source.event.as_ref().and_then(|event| writer_ordinal(tx, &source.table, event));
-        if let (Some(event), Some(ordinal)) = (&source.event, ordinal)
+        let keyed = match &source.event {
+            SourceEvent::Keyed(event) => Some(event),
+            SourceEvent::Member { place, .. } => {
+                if masks.table(&source.table).is_some() {
+                    let Some(addresses) = tx.row_addresses() else { return Ok(SourceEvidence::Absent) };
+                    for (table, row) in addresses.keyed_rows() {
+                        if *table != source.table || row.place_digest != *place
+                            || !rtdb_format::event::is_writer_change_key(&row.writer_receipt) { continue; }
+                        let event = KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash };
+                        let ordinal = writer_ordinal(tx, table, &event).ok_or_else(invalid_posting)?;
+                        if masks.slot(table, row.iid, tx.receipt().system_time, source.version.0, ordinal).is_some() {
+                            return Ok(SourceEvidence::Masked);
+                        }
+                    }
+                }
+                None
+            }
+        };
+        let ordinal = keyed.and_then(|event| writer_ordinal(tx, &source.table, event));
+        if let (Some(event), Some(ordinal)) = (keyed, ordinal)
             && masks.slot(&source.table, event.iid, tx.receipt().system_time, source.version.0, ordinal).is_some()
         {
             return Ok(SourceEvidence::Masked);
@@ -227,7 +248,7 @@ impl WriterCore {
         let visibility = head.meta.visibility_at(&source.table, tx.receipt().system_time);
         let labels = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == source.table => match cells.get(rtdb_typed::model::ID) {
-                Some(Value::Binary(key)) if source.event.as_ref()
+                Some(Value::Binary(key)) if keyed
                     .is_none_or(|event| keys.row_coordinate(table, key) == event.row_hash) => Some(cells),
                 _ => None,
             },

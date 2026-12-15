@@ -658,6 +658,9 @@ invariant SpeculativeReadObservesDecided {
 -- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
 -- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
 -- An arm computed before a retirement of its lane carries the old guard and is refused by the structural check before the gate.
+-- A non-keyed prefix includes every matching transaction at each version.
+-- Before owner or admission classification the gate tests the member's signed writer events against predecessor masks by table, place, IID and ordinal.
+-- A masked event refuses the entire firing, and unavailable prefix history withholds judgment.
 -- A non-keyed gated firing with a refused source commits the same frameless recorded refusal with no retirement, so its refused commit stays in every later sealed prefix until a consume passes it.
 -- A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the consuming commit, a fresh slot starts it at the commit that created it, a restore takes it from the selected cut, a fork resets it and a withdrawal removes it.
 -- A gated non-keyed arm whose sealed prefix after its member progress is empty is refused before the authority is consulted.
