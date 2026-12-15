@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::{Authenticator, TrustRootLookup};
-use rtdb_net::{NetAddress, NetStream};
+use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::AsyncWrite;
@@ -30,7 +30,6 @@ pub struct ServerStatus { pub active_connections: usize, pub pending_connections
 
 #[derive(Clone)]
 pub struct ServerHandle {
-    address: NetAddress,
     shutdown: CancellationToken,
     status: watch::Receiver<ServerStatus>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -38,7 +37,6 @@ pub struct ServerHandle {
     pooled: mpsc::Sender<NetStream>,
 }
 impl ServerHandle {
-    pub fn address(&self) -> &NetAddress { &self.address }
     pub fn shutdown(&self) { self.shutdown.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
@@ -71,12 +69,11 @@ impl ServerDriver {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive"));
         }
-        let address = config.address.clone();
         let shutdown = host.node().cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
         let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: host.execution_observer() });
-        let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
+        let handle = ServerHandle { shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
         Ok((handle, Self { pooled, config: Arc::new(config), host, auth, roots, shutdown, status, registry }))
     }
     /// Request shutdown through the handle, then await this future through every connection join.

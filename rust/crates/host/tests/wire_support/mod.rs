@@ -34,7 +34,7 @@ impl WallClock for TickClock { fn now(&self) -> WallTime { WallTime::from_micros
 pub struct Running {
     pub node: Node,
     node_task: JoinHandle<Result<()>>,
-    pub server: ServerHandle,
+    pub server: Served,
     server_task: JoinHandle<Result<()>>,
     pub(super) multi: Arc<Attachment>,
     seat: Seat,
@@ -129,18 +129,29 @@ impl Running {
     }
 }
 
+/// A pgwire server and the loopback address its fixture listener bound.
+#[derive(Clone)]
+pub struct Served { handle: ServerHandle, address: rtdb_net::NetAddress }
+impl Served {
+    pub fn address(&self) -> &rtdb_net::NetAddress { &self.address }
+}
+impl std::ops::Deref for Served {
+    type Target = ServerHandle;
+    fn deref(&self) -> &ServerHandle { &self.handle }
+}
+
 pub async fn listen(
-    mut config: ServerConfig,
+    config: ServerConfig,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
     roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     memory: Arc<MemoryBudget>,
-) -> (ServerHandle, JoinHandle<Result<()>>) {
+) -> (Served, JoinHandle<Result<()>>) {
     use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
     let clock_port = sessions.monotonic();
     let network = TcpNetwork::new(clock_port.clone());
-    let listener = network.bind(config.address.clone()).await.unwrap();
-    config.address = listener.local_addr();
+    let listener = network.bind(rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 0).into())).await.unwrap();
+    let address = listener.local_addr();
     let permits = config.maximum_connections.saturating_add(config.pending_connections);
     let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
     let listening = Listening::new(
@@ -161,21 +172,21 @@ pub async fn listen(
             result = listening => result,
         }
     });
-    (server, server_task)
+    (Served { handle: server, address }, server_task)
 }
 
 pub struct Client<S = TcpStream> { pub stream: S, pub process: i32 }
 impl Client {
-    pub async fn connect(server: &ServerHandle, password: Option<&str>) -> Self {
+    pub async fn connect(server: &Served, password: Option<&str>) -> Self {
         Self::connect_named(server, password, None).await
     }
-    pub async fn connect_named(server: &ServerHandle, password: Option<&str>, name: Option<&str>) -> Self {
+    pub async fn connect_named(server: &Served, password: Option<&str>, name: Option<&str>) -> Self {
         Self::startup(server, "rtdb", "rtdb", password, name).await
             .unwrap_or_else(|error| panic!("Startup failed: {}", String::from_utf8_lossy(&error)))
     }
 
     pub async fn startup(
-        server: &ServerHandle, user: &str, database: &str, password: Option<&str>, name: Option<&str>,
+        server: &Served, user: &str, database: &str, password: Option<&str>, name: Option<&str>,
     ) -> std::result::Result<Self, Vec<u8>> {
         let stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         Self::startup_on(stream, user, database, password, name).await

@@ -10,11 +10,11 @@ use std::time::Duration;
 use rtdb_auth::AuthConfig;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_crypto::signed::Signed;
-use rtdb_pgwire::{ServerConfig, ServerHandle};
+use rtdb_pgwire::ServerConfig;
 use rtdb_trust::capability::{Chain, Coverage, Delegation, Leaf, PoolSigner, RootRef};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_domain::{names::{CellName, RootId}};
-use support::{Client, Running, cstring, error_fields, rows, tags};
+use support::{Client, Running, Served, cstring, error_fields, rows, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use rustls::pki_types::CertificateDer;
@@ -1276,7 +1276,7 @@ fn tls_for_wire() -> (ServerConfig, Arc<rustls::ClientConfig>) {
     (config, Arc::new(client))
 }
 
-async fn upgrade_wire(server: &ServerHandle, client: Arc<rustls::ClientConfig>) -> rtdb_net::NetStream {
+async fn upgrade_wire(server: &Served, client: Arc<rustls::ClientConfig>) -> rtdb_net::NetStream {
     use rustls::pki_types::ServerName;
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
     let timeout = Duration::from_secs(5);
@@ -2144,7 +2144,7 @@ async fn an_extended_execute_describes_the_rows_of_the_statement_it_names() {
 }
 
 /// A trusted startup as `user` on the primary database: the client, or the error the startup was refused with.
-async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Client, String> {
+async fn start_as(server: &Served, user: &str) -> std::result::Result<Client, String> {
     let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
     let mut bytes = 196608i32.to_be_bytes().to_vec();
     for field in ["user", user, "database", "rtdb"] { bytes.extend_from_slice(&cstring(field)); }
@@ -2509,7 +2509,7 @@ async fn show_transaction_isolation_reads_session_parameter_unlike_isolation_lev
 
 #[tokio::test]
 async fn startup_sends_default_application_name_before_server_parameters() {
-    async fn connect_params(server: &ServerHandle, extra: &[(&str, &str)]) -> (Client, Vec<(String, String)>) {
+    async fn connect_params(server: &Served, extra: &[(&str, &str)]) -> (Client, Vec<(String, String)>) {
         let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
         for (key, value) in [("user", "rtdb"), ("database", "rtdb")].into_iter().chain(extra.iter().copied()) {
@@ -2692,7 +2692,7 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
 
 /// Opens a real pgwire socket carrying `rtdb.capability_chain` in its TLS startup.
 async fn chain_client(
-    server: &ServerHandle, certificate: CertificateDer<'static>, client: ClientKey,
+    server: &Served, certificate: CertificateDer<'static>, client: ClientKey,
     chain_for_key: impl FnOnce(rtdb_crypto::KeyDigest) -> Chain,
 ) -> std::result::Result<Client<rtdb_net::NetStream>, (u8, Vec<u8>)> {
     use rtdb_crypto::ConnectionProof;

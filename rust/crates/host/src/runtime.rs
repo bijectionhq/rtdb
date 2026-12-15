@@ -253,14 +253,14 @@ impl ServerDriver {
                 let listener = network.bind(address(network.as_ref(), &settings.host, port).await?).await?;
                 let bound = listener.local_addr();
                 config.require_bound_local_root_loopback(bound.as_tcp())?;
-                let mut configuration = rtdb_pgwire::ServerConfig { address: bound, maximum_connections: settings.connections,
+                let mut configuration = rtdb_pgwire::ServerConfig { maximum_connections: settings.connections,
                     pending_connections: settings.connections, read_only, transport, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
-                if read_only { addresses.read_only_pgwire = Some(handle.address().clone()); } else { addresses.pgwire = Some(handle.address().clone()); }
+                if read_only { addresses.read_only_pgwire = Some(bound); } else { addresses.pgwire = Some(bound); }
                 let accept_metrics = Arc::new(AcceptMetrics::default());
                 registrations.push(metrics.register_accept(if read_only { "pgwire_ro" } else { "pgwire" }, Arc::clone(&accept_metrics))?);
                 let accept = Listening::new(
@@ -283,7 +283,7 @@ impl ServerDriver {
             let listener = network.bind(address(network.as_ref(), &settings.host, settings.port).await?).await?;
             let bound = listener.local_addr();
             config.require_bound_local_root_loopback(bound.as_tcp())?;
-            let (handle, driver) = rtdb_grpc::server::ServerDriver::new(bound, cancellation.child_token());
+            let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share the
             // gRPC listener, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
@@ -342,7 +342,7 @@ impl ServerDriver {
                 flight_driver.register_flight(&mut router);
                 flight = Some((flight_handle, flight_driver));
             }
-            addresses.grpc = Some(handle.address().clone());
+            addresses.grpc = Some(bound);
             // Flight SQL shares this listener, so its connections are counted under `grpc`.
             let accept_metrics = Arc::new(AcceptMetrics::default());
             registrations.push(metrics.register_accept("grpc", Arc::clone(&accept_metrics))?);
@@ -377,8 +377,8 @@ impl ServerDriver {
                 return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
             }
         };
-        let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire.as_ref())
-            .map(|(listener, _)| listener.clone());
+        // The primary port binds before the read-only one, so it is the first server when it is bound at all.
+        let primary_pgwire = addresses.pgwire.as_ref().and(pgwire.first()).map(|(listener, _)| listener.clone());
         let handle = ServerHandle {
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
             node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,

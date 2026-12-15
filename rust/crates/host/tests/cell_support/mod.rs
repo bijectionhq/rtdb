@@ -614,7 +614,7 @@ impl Cell {
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
-        let pgwire = server.primary_pgwire().and_then(|listener| listener.address().as_tcp())
+        let pgwire = server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp())
             .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let installation = rtdb_host::database_runtime::install();

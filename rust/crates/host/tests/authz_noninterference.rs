@@ -109,7 +109,7 @@ fn auth_config() -> AuthConfig {
 
 struct World {
     running: Running,
-    pg: rtdb_pgwire::ServerHandle,
+    pg: wire::Served,
     pg_task: JoinHandle<rtdb_value::error::Result<()>>,
     pg_tls: Arc<rustls::ClientConfig>,
     grpc: Channel,
@@ -432,7 +432,7 @@ fn pg_tls() -> (rtdb_pgwire::ServerConfig, Arc<rustls::ClientConfig>) {
 }
 
 async fn pg_startup(
-    server: &rtdb_pgwire::ServerHandle,
+    server: &wire::Served,
     tls: &Arc<rustls::ClientConfig>,
     user: &str,
     database: &str,

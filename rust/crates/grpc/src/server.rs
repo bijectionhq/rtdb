@@ -10,7 +10,7 @@ use futures::StreamExt as _;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::ConnectionProof;
 use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
-use rtdb_net::{NetAddress, NetStream, listen::Listening};
+use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc};
@@ -33,13 +33,11 @@ pub const MAXIMUM_CONCURRENT_CALLS: usize = 256;
 /// cell ingress, fences each one's answer egress, and hands it to the serving loop its [`ServerDriver`] runs.
 #[derive(Clone)]
 pub struct ServerHandle {
-    address: NetAddress,
     cancellation: CancellationToken,
     ingress: ConnectionIngress<GuardedTransport>,
 }
 
 impl ServerHandle {
-    pub fn address(&self) -> &NetAddress { &self.address }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 
     /// Serves a connection a pool member relayed on behalf of its client.
@@ -91,10 +89,10 @@ pub struct ServerDriver {
 }
 
 impl ServerDriver {
-    /// A listener at `address` that stops when `cancellation` fires or its handle shuts it down.
-    pub fn new(address: NetAddress, cancellation: CancellationToken) -> (ServerHandle, Self) {
+    /// A server that stops when `cancellation` fires or its handle shuts it down.
+    pub fn new(cancellation: CancellationToken) -> (ServerHandle, Self) {
         let (ingress, incoming) = Incoming::channel(cancellation.clone());
-        (ServerHandle { address, cancellation, ingress }, Self { incoming })
+        (ServerHandle { cancellation, ingress }, Self { incoming })
     }
 
     /// Serves every accepted connection through `router` until the listener stops.

@@ -337,11 +337,12 @@ impl Running {
 pub struct FlightServer {
     pub grpc: rtdb_grpc::server::ServerHandle,
     pub flight: rtdb_flight_sql::ServerHandle,
+    address: rtdb_net::NetAddress,
     fixture_tls: Option<FixtureTls>,
 }
 
 impl FlightServer {
-    pub fn address(&self) -> &rtdb_net::NetAddress { self.grpc.address() }
+    pub fn address(&self) -> &rtdb_net::NetAddress { &self.address }
     /// Opens a fixture channel over the listener's selected transport.
     pub async fn channel(&self) -> tonic::transport::Channel {
         use rtdb_net::{Network, TcpNetwork};
@@ -445,11 +446,12 @@ pub async fn bind_flight(
     let network = TcpNetwork::new(clock.clone());
     let bound = network.bind("127.0.0.1:0".parse().unwrap()).await?;
     let cancellation = sessions.node().cancellation().child_token();
-    let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(bound.local_addr(), cancellation);
+    let address = bound.local_addr();
+    let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(cancellation);
     let (flight, flight_driver) = rtdb_flight_sql::ServerDriver::with_clock(transport, ports, sessions, auth, wall)?;
     let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());
-    Ok((FlightServer { grpc, flight, fixture_tls: None }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
+    Ok((FlightServer { grpc, flight, address, fixture_tls: None }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
 }
 
 /// Serves `router`, with Flight SQL mounted on it, until the server shuts down, then waits for Flight SQL to drain.

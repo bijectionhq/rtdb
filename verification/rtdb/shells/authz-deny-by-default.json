@@ -80,7 +80,7 @@
       ],
       "require": {
         "listeners validate authentication and log the explicit insecure root mode": "config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);",
-        "both pgwire and gRPC check the actual listener bind": "let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+mut\\s+configuration\\s+=\\s+rtdb_pgwire::ServerConfig[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+\\(handle,\\s+driver\\)\\s+=\\s+rtdb_grpc::server::ServerDriver::new\\(bound,"
+        "both pgwire and gRPC check the actual listener bind": "let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+mut\\s+configuration\\s+=\\s+rtdb_pgwire::ServerConfig[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+\\(handle,\\s+driver\\)\\s+=\\s+rtdb_grpc::server::ServerDriver::new\\(cancellation\\.child_token\\(\\)\\)"
       }
     },
     {
