@@ -6,7 +6,7 @@
 //! family, a database or a due-queue shard, so no node grant can reach exactly the registers of the shards it owns. The
 //! control role holds the `cell-create` delete, so the node that claims a `register_disposal` invitation asks a control
 //! replica to dispose for it, and the control replica disposes only for the node holding the invitation's claim, from a
-//! shard that node ranks first for ([`crate::agent::disposal::RegisterDisposer::fire_register_disposal`]).
+//! shard that node ranks first for ([`crate::disposal::RegisterDisposer::fire_register_disposal`]).
 
 use std::sync::Arc;
 

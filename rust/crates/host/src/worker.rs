@@ -6,7 +6,7 @@
 //! `worker` role, which writers dispatch jobs over (`databases::MemberWorkers`) and the zone's peers read for its disk
 //! cache, refreshed with `expires_at`; and its verified peer listener, which serves the domain's jobs
 //! (`crate::jobs::serve` over `rtdb_maintenance::jobs::DomainJobs`). A worker never collects: its role cannot delete, so the domain's nodes collect
-//! (`agent::disposal`).
+//! (`disposal`).
 
 use std::{sync::Arc, time::Duration};
 

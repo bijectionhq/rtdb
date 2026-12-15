@@ -1442,12 +1442,12 @@ impl ControlHandler {
 
     async fn dispose_registers(&self, peer: Certified, key: String) -> Result<()> {
         let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));
-        let requester = crate::agent::disposal::DisposalRequester { pool: &pool, node: &node };
+        let requester = crate::disposal::DisposalRequester { pool: &pool, node: &node };
         let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
         let registers = self.plane.registers();
-        let heads = crate::agent::disposal::HeadRegisters::new(self.plane.control.cell.clone(), registers.directory().shared().objects().clone(), registers.control_records());
+        let heads = crate::disposal::HeadRegisters::new(self.plane.control.cell.clone(), registers.directory().shared().objects().clone(), registers.control_records());
         let membership = self.plane.membership();
-        crate::agent::disposal::RegisterDisposer(registers)
+        crate::disposal::RegisterDisposer(registers)
             .fire_register_disposal(&self.plane.control.cell, &requester, membership.as_ref(), &heads, now, &key)
             .await
     }

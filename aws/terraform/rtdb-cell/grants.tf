@@ -11,7 +11,7 @@
 #
 # Deletes in the data bucket (SPEC R5, OD-SP14): only the node may remove objects, for disposal and the domain's
 # collection, granted in its own `node_disposal` statements. Nodes collect: the first node by `rank` of each pool
-# runs `collect` (rust/crates/cell/src/agent/disposal.rs). Workers are denied every delete and never collect.
+# runs `collect` (rust/crates/cell/src/disposal.rs). Workers are denied every delete and never collect.
 #
 # The key home (Logkeeper's `keyhome` crate, pinned in Cargo.toml: home.rs, keyring.rs, lineage.rs, custody.rs,
 # aws_kms.rs, object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`key_buckets`), each a

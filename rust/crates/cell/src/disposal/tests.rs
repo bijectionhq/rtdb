@@ -299,7 +299,7 @@ mod drop_record_tests {
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
-    use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
+    use crate::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use rtdb_cell_records::timing::RETRY_FOR;
     use rtdb_cell_records::records::DropRecord;
     use rtdb_cell_due::due_queue::DueKind;

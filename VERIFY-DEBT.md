@@ -922,7 +922,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Built: no. Run `cargo check --locked -p rtdb-keys -p rtdb-cell-records -p rtdb-cell --tests` (new `family_head::recovery::image`, `lifecycle::region_recovery::{installer, shipping}`, `ControlFamily::RegionImport`, `OperatorRecovery::commissioned`).
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::image` (exact round trip, the builder's certified cut, image/certificate mismatch refusals, closure ordering, per-attempt scopes) and `cargo test --locked -p rtdb-keys --lib a_stale_cell_certificate_is_refused_for_recovery`.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (idempotent replay of the same birth, a second birth against a different fence, generation or replacement refused as fenced, an image or intent that disagrees with the certificate refused before any claim).
-- Written and unrun: `cargo test --locked -p rtdb-cell-records every_control_family_has_unique_name_and_rtdb_cell_owner`, `cargo test --locked -p rtdb-deploy --lib iam` and `cargo test --locked -p rtdb-cell --lib agent::disposal` for the new `region-import` family.
+- Written and unrun: `cargo test --locked -p rtdb-cell-records every_control_family_has_unique_name_and_rtdb_cell_owner`, `cargo test --locked -p rtdb-deploy --lib iam` and `cargo test --locked -p rtdb-cell --lib disposal` for the new `region-import` family.
 - `ImageShipper` has no unit test and no host wiring: nothing constructs a `RecoveryActivation`, so it stays unreachable until the gate opens.
 
 ## RG-833 recovery image data plane, birth facts and replacement history

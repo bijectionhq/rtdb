@@ -19,7 +19,7 @@ use rtdb_cell_due::due_runner::{
     DueExecutor, Disposal, FireOutcome, MaintenanceWork, HeadFireState,
     row_deadlines,
 };
-use crate::agent::disposal::DisposalRunner;
+use crate::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;

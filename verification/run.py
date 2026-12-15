@@ -591,7 +591,7 @@ def main():
         "rust/crates/log/src/terminal_register.rs",
         "rust/crates/session/src/node_runtime.rs",
         "rust/crates/cell/src/agent.rs",
-        "rust/crates/cell/src/agent/disposal.rs",
+        "rust/crates/cell/src/disposal.rs",
         "rust/crates/cell-membership/src/membership/agent.rs",
         "rust/crates/cell/src/agent/mover.rs",
         "rust/crates/cell/src/agent/pool_acts.rs",

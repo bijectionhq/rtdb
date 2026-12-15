@@ -2190,7 +2190,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
-            "&heads, now, &key)", ("&crate::agent::disposal::Dropped, now, &key)",),
+            "&heads, now, &key)", ("&crate::disposal::Dropped, now, &key)",),
         )
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (

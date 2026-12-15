@@ -36,6 +36,7 @@ pub mod agent;
 pub mod control;
 pub mod databases;
 pub mod decide;
+mod disposal;
 pub mod erasure_bridge;
 pub(crate) mod fresh;
 pub mod head_access;
