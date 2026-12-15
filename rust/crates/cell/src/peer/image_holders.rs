@@ -13,11 +13,9 @@ use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
 };
 
-use super::shipping::{HeldShipment, ImageHolders};
-use crate::{
-    peer::{self, Answer, Dialer},
-    pool_reads::HomeRoute,
-};
+use super::{Answer, Dialer, Request};
+use crate::lifecycle::region_recovery::shipping::{HeldShipment, ImageHolders};
+use crate::pool_reads::HomeRoute;
 
 /// Passive Object: one shipment per call, each to the database's current holder.
 pub struct PeerImageHolders {
@@ -43,7 +41,7 @@ impl ImageHolders for PeerImageHolders {
                 "No live node holds the barrier database's writer seat; the next barrier retries it",
             ));
         };
-        let request = peer::Request::ShipRecoveryImage(shipment.clone());
+        let request = Request::ShipRecoveryImage(shipment.clone());
         match self.dialer.request_writer_peer(&holder, &request, budget).await? {
             Answer::RecoveryImageShipped(cut) => Ok(cut),
             Answer::Refused(error) => Err(error),

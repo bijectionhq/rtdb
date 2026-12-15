@@ -30,6 +30,7 @@ use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
 pub mod idle_owner;
+pub mod image_holders;
 pub mod node;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).

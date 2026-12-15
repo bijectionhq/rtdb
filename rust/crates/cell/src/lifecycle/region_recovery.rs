@@ -29,7 +29,6 @@ pub mod assembly;
 pub mod barrier;
 pub mod buckets;
 pub mod history;
-pub mod holders;
 pub mod installer;
 pub mod partner;
 pub mod root;

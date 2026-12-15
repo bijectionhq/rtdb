@@ -874,8 +874,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         (Some(shipping), Some(databases)) => {
             use rtdb_cell::lifecycle::region_recovery::{
                 assembly::{ShippingRecoveryPorts, ShippingRole, SourceRecovery}, barrier::CellDatabaseLogs,
-                holders::PeerImageHolders, source::ResidentTenures,
+                source::ResidentTenures,
             };
+            use rtdb_cell::peer::image_holders::PeerImageHolders;
             let ShippingRecoveryPorts { source, role } = shipping;
             let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
             let tenures = Arc::new(ResidentTenures::new(Arc::clone(&source.keeper), Arc::clone(agent.residency().table())));
