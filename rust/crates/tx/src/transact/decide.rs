@@ -33,6 +33,12 @@ pub(crate) struct TypedArtifacts {
     pub(crate) publication_intent: Option<[u8; 32]>,
 }
 
+fn session_resolution(request: &GuardedWrite) -> bool {
+    request.request_digest.is_some()
+        && matches!(request.guards.as_slice(), [Guard::Unchanged(_)])
+        && request.otherwise.is_empty()
+}
+
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
     validate_key(&request.key)?;
@@ -116,6 +122,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let (outcome, decided) = match result {
         Ok(decision) => decision,
         Err(error) if db_writer::needs_reads(&error)
+            || error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
             || error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) => return Err(error),
         Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),
         Err(error) => return Err(error),
@@ -125,10 +132,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
-    let resolution_missed = request.request_digest.is_some()
-        && matches!(request.guards.as_slice(), [Guard::Unchanged(_)])
-        && request.otherwise.is_empty()
-        && matches!(&outcome, Outcome::Otherwise { .. });
+    let resolution_missed = session_resolution(request) && matches!(&outcome, Outcome::Otherwise { .. });
     let answer_cut = if resolution_missed { head } else { cut };
     let receipt = Receipt {
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
@@ -199,7 +203,18 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
 
     let mut failed = Vec::new();
     for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !guard.after()) {
-        if !evaluate(guard, view)? { failed.push(i); }
+        let holds = if let Guard::Unchanged(token) = guard && session_resolution(request) {
+            let claim = claims.verify(token)?;
+            match claim_unchanged(view, &claim, time, visibility) {
+                // A verified resolution without a usable local cut cannot establish that its inputs still hold.
+                Err(error) if error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
+                    && claim.basis.database_id() == view.cut.basis.database_id() => false,
+                result => result?,
+            }
+        } else {
+            evaluate(guard, view)?
+        };
+        if !holds { failed.push(i); }
     }
     if failed.is_empty() {
         let mut then = Candidate::new(view, cut, scope)?;

@@ -78,6 +78,8 @@
 -- The writer checks a session resolution's claim at the ordered predecessor. A missed claim writes no effects
 -- and saves no receipt under the session's logical intent key. An unread transaction may resolve again with
 -- the same key. An observed transaction reports a serialization failure.
+-- When a verified session resolution names an unknown basis of this database, its sole Unchanged guard misses.
+-- A foreign basis or a non-session guard with an unknown basis returns UnknownBasis without storing a refusal.
 -- System relations describe SQL metadata, storage inventory, authorization, and metrics.
 -- SQL GRANT and REVOKE return Unsupported during syntax admission before binding or ordering any statement in the batch.
 -- pg_user and pg_roles return Unsupported until they can be projected through the caller's admitted catalog.
