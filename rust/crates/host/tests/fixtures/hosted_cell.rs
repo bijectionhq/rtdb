@@ -97,6 +97,14 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
+        Self::from_settings(settings, lease, keyrings, fence_registers)
+    }
+
+    fn from_settings(
+        settings: DatabaseSettings, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
+        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+    ) -> Self {
+        let memory = Arc::clone(&settings.memory);
         let leaf = MemoryBlobStore::new("test");
         let (opened, retirement) = leaf
             .open_with_retirement(&StorageRoot::root())
