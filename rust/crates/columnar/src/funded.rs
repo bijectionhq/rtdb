@@ -675,7 +675,6 @@ impl FundedColumn {
     ) -> Result<Arc<MemoryReservation>> {
         match &*self.owners {
             [] => memory.reserve(metadata),
-            [owner] if metadata == 0 => Ok(Arc::clone(owner.reservation())),
             owners => memory.reserve_with_backing(
                 metadata,
                 owners.iter().map(|owner| Arc::clone(owner.reservation())),
