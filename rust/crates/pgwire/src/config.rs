@@ -1,28 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
-
-/// Transport security mode of a PostgreSQL listener (N-4).
-/// Reusable-secret authentication methods are only permitted on [`ListenerTransport::Tls`].
-#[derive(Clone, Default)]
-pub enum ListenerTransport {
-    #[default]
-    Plain,
-    Tls(Arc<rustls::ServerConfig>),
-}
-
-impl ListenerTransport {
-    pub fn tls(&self) -> Option<&Arc<rustls::ServerConfig>> {
-        match self {
-            Self::Plain => None,
-            Self::Tls(config) => Some(config),
-        }
-    }
-
-    pub fn is_tls(&self) -> bool {
-        matches!(self, Self::Tls(_))
-    }
-}
 
 #[derive(Clone)]
 pub struct ServerConfig {
@@ -33,7 +10,6 @@ pub struct ServerConfig {
     /// Maximum authenticated message body length, excluding the tag and four-byte length prefix.
     pub maximum_message_bytes: usize,
     pub maximum_copy_bytes: u64,
-    pub transport: ListenerTransport,
     pub parameters: BTreeMap<String, String>,
 }
 
@@ -46,7 +22,6 @@ impl Default for ServerConfig {
             drain_timeout: Duration::from_secs(5),
             maximum_message_bytes: 0x3fff_ffff,
             maximum_copy_bytes: 1024 * 1024 * 1024,
-            transport: ListenerTransport::Plain,
             parameters: BTreeMap::from([
                 ("server_version".into(), "16".into()),
                 ("server_encoding".into(), "UTF8".into()),

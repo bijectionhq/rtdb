@@ -1248,7 +1248,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedCertificate {
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> { rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes() }
 }
 
-fn tls_for_wire() -> (ServerConfig, Arc<rustls::ClientConfig>) {
+fn tls_for_wire() -> (Arc<rustls::ServerConfig>, Arc<rustls::ClientConfig>) {
     use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
@@ -1256,38 +1256,35 @@ fn tls_for_wire() -> (ServerConfig, Arc<rustls::ClientConfig>) {
     let server = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions().unwrap()
         .with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
-    let config = ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(server)), ..Default::default() };
     let client = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions().unwrap()
         .dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate)))
         .with_no_client_auth();
-    (config, Arc::new(client))
+    (Arc::new(server), Arc::new(client))
 }
 
-async fn upgrade_wire(server: &Served, client: Arc<rustls::ClientConfig>) -> rtdb_net::NetStream {
+async fn direct_tls(server: &Served, client: Arc<rustls::ClientConfig>) -> rtdb_net::NetStream {
     use rustls::pki_types::ServerName;
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
     let timeout = Duration::from_secs(5);
-    let mut socket = rtdb_net::Network::dial(&network, server.address(), timeout).await.unwrap();
-    socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
-    assert_eq!(socket.read_u8().await.unwrap(), b'S');
+    let socket = rtdb_net::Network::dial(&network, server.address(), timeout).await.unwrap();
     socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), client, timeout).await.unwrap()
 }
 
 async fn start_catalog_wire() -> (Running, Client<rtdb_net::NetStream>) {
-    let (config, client) = tls_for_wire();
-    let running = Running::start_with(config, fixtures::authz::catalog_authentication()).await;
-    let socket = upgrade_wire(&running.server, client).await;
+    let (tls, client) = tls_for_wire();
+    let running = Running::start_behind_tls(ServerConfig::default(), tls, fixtures::authz::catalog_authentication(), None).await;
+    let socket = direct_tls(&running.server, client).await;
     let client = Client::startup_on(socket, "rtdb", "rtdb", Some(fixtures::authz::CATALOG_PASSWORD), None)
         .await.unwrap_or_else(|error| panic!("Catalog startup failed: {}", String::from_utf8_lossy(&error)));
     (running, client)
 }
 
 #[tokio::test]
-async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
-    let (config, client) = tls_for_wire();
-    let running = Running::start(config, None).await;
-    let mut socket = upgrade_wire(&running.server, client).await;
+async fn pgwire_authenticates_and_queries_behind_a_direct_tls_front() {
+    let (tls, client) = tls_for_wire();
+    let running = Running::start_behind_tls(ServerConfig::default(), tls, AuthConfig::InsecureLocalRoot, None).await;
+    let mut socket = direct_tls(&running.server, client).await;
     let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0\0");
     socket.write_i32(startup.len() as i32 + 4).await.unwrap(); socket.write_all(&startup).await.unwrap();
     async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) { let tag = socket.read_u8().await.unwrap(); let length = socket.read_i32().await.unwrap(); let mut bytes = vec![0; (length - 4) as usize]; socket.read_exact(&mut bytes).await.unwrap(); (tag, bytes) }
@@ -2671,9 +2668,8 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
     let monotonic = rtdb_effects::system::monotonic();
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     freshness.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), set, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
-    let running = Running::start_with_roots(
-        ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() },
-        authentication, Some(Arc::new(FixedRoots(freshness))), |_| {},
+    let running = Running::start_behind_tls(
+        ServerConfig::default(), Arc::new(tls), authentication, Some(Arc::new(FixedRoots(freshness))),
     ).await;
     (running, certificate)
 }
@@ -2708,9 +2704,7 @@ async fn chain_client(
         builder.with_no_client_auth()
     };
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-    let mut socket = rtdb_net::Network::dial(&network, server.address(), Duration::from_secs(5)).await.unwrap();
-    socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
-    assert_eq!(socket.read_u8().await.unwrap(), b'S');
+    let socket = rtdb_net::Network::dial(&network, server.address(), Duration::from_secs(5)).await.unwrap();
     let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0workload\0database\0rtdb\0rtdb.capability_chain\0");

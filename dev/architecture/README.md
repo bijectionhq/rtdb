@@ -358,7 +358,7 @@ Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
-`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams and SSLRequest TLS upgrades.
+`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams; it terminates no TLS and declines an SSLRequest.
 
 ## 10. Roots
 

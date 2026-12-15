@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, TrustRootLookup};
-use rtdb_net::{Acceptance, NetStream};
+use rtdb_net::NetStream;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
@@ -180,29 +180,10 @@ impl ConnectionDriver {
     }
 }
 
-fn require_tls(transport: &crate::ListenerTransport, encrypted: bool) -> Result<()> {
-    if transport.is_tls() && !encrypted {
-        return Err(protocol("This PostgreSQL listener requires TLS"));
-    }
-    Ok(())
-}
-
-async fn ssl_request(
-    transport: &mut Option<NetStream>,
-    config: &ServerConfig,
-    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-) -> Result<()> {
-    let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
-    let tls = config.transport.tls().filter(|_| !stream.is_tls());
-    Writer::new(stream, memory.clone())
-        .raw(if tls.is_some() { b"S" } else { b"N" })
-        .await.map_err(Failure::into_anomaly)?;
-    if let Some(tls) = tls {
-        let stream = transport.take().expect("SSLRequest has an open transport");
-        let secure = stream.secure_server(&Acceptance::Tls(tls.clone()), config.authentication_timeout).await?;
-        *transport = Some(secure);
-    }
-    Ok(())
+/// pgwire terminates no TLS: a node's client front has already terminated it, and a local deployment's loopback
+/// listener serves plaintext. An SSLRequest is declined, and the client continues on the stream it has.
+async fn decline_ssl_request(stream: &mut NetStream, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+    Writer::new(stream, memory.clone()).raw(b"N").await.map_err(Failure::into_anomaly)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -224,7 +205,7 @@ async fn startup(
         match version {
             80877103 => {
                 input.end()?;
-                ssl_request(transport, config, host.memory()).await?;
+                decline_ssl_request(stream, host.memory()).await?;
             }
             80877104 => return Err(protocol("GSSAPI is not supported")),
             80877102 => {
@@ -236,7 +217,6 @@ async fn startup(
             }
             196608 => {
                 let encrypted = stream.is_tls();
-                require_tls(&config.transport, encrypted)?;
                 let proof = stream.connection_proof()?;
                 let raw = input.startup()?;
                 input.end()?;
@@ -411,41 +391,12 @@ fn client_credentials(value: &str) -> Result<(&str, &str)> {
 #[cfg(test)]
 mod transport_tests {
     use super::*;
-    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_crypto::ConnectionProof;
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
-    use rustls::{ClientConfig, RootCertStore, ServerConfig as TlsConfig, pki_types::{PrivatePkcs8KeyDer, ServerName}};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
-    async fn ssl_request_upgrades_a_memory_stream_and_preserves_the_client_proof() {
-        let mut ca_params = CertificateParams::default();
-        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let ca_key = KeyPair::generate().unwrap();
-        let ca = ca_params.self_signed(&ca_key).unwrap();
-        let issuer = Issuer::new(ca_params, ca_key);
-        let server_key = KeyPair::generate().unwrap();
-        let server_cert = CertificateParams::new(vec!["pg.test".into()]).unwrap().signed_by(&server_key, &issuer).unwrap();
-        let client_key = KeyPair::generate().unwrap();
-        let client_cert = CertificateParams::default().signed_by(&client_key, &issuer).unwrap();
-        let expected = ConnectionProof::from_x509_der(client_cert.der().as_ref()).unwrap();
-
-        let mut roots = RootCertStore::empty();
-        roots.add(ca.der().clone()).unwrap();
-        let roots = Arc::new(roots);
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let verify_client = rustls::server::WebPkiClientVerifier::builder_with_provider(roots.clone(), provider.clone()).build().unwrap();
-        let server = TlsConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
-            .with_client_cert_verifier(verify_client)
-            .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
-        let client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
-            .with_root_certificates(roots)
-            .with_client_auth_cert(vec![client_cert.der().clone()], PrivatePkcs8KeyDer::from(client_key.serialize_der()).into()).unwrap();
-
-        let config = ServerConfig { transport: crate::ListenerTransport::Tls(Arc::new(server)), ..Default::default() };
-        assert!(require_tls(&config.transport, false).is_err());
-        let within = config.authentication_timeout;
+    async fn an_ssl_request_is_declined_and_the_stream_stays_as_it_arrived() {
         let net = MemoryNetwork::new(rtdb_effects::system::monotonic());
         let mut listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr();
@@ -454,16 +405,12 @@ mod transport_tests {
             let mut stream = listener.accept().await.unwrap();
             let frame = Reader::new(&mut stream, memory.clone()).startup(0).await.unwrap();
             assert_eq!(frame.body.as_slice(), &80877103_i32.to_be_bytes());
-            let mut stream = Some(stream);
-            ssl_request(&mut stream, &config, &memory).await.unwrap();
-            let stream = stream.unwrap();
-            assert!(require_tls(&config.transport, stream.is_tls()).is_ok());
-            assert_eq!(stream.connection_proof().unwrap(), expected);
+            decline_ssl_request(&mut stream, &memory).await.unwrap();
+            assert!(!stream.is_tls());
         });
-        let mut client_stream = net.dial(&addr, within).await.unwrap();
-        client_stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
-        assert_eq!(client_stream.read_u8().await.unwrap(), b'S');
-        let _stream = client_stream.secure_client(ServerName::try_from("pg.test").unwrap(), Arc::new(client), within).await.unwrap();
+        let mut client = net.dial(&addr, std::time::Duration::from_secs(5)).await.unwrap();
+        client.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), b'N');
         serving.await.unwrap();
     }
 }

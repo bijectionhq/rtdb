@@ -46,6 +46,7 @@ async fn tenant_membership_requires_proof_of_the_account() {
             .unwrap();
     let (listener, task) = wire::listen(
         Default::default(),
+        wire::Front::Plain,
         pool_sessions(&world.running.node),
         auth,
         None,
@@ -66,8 +67,10 @@ async fn tenant_membership_requires_proof_of_the_account() {
 
 #[tokio::test]
 async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
-    let (config, tls) = pg_tls();
-    let running = wire::Running::start(config, Some(PASSWORD)).await;
+    let (front, tls) = pg_tls();
+    let running = wire::Running::start_behind_tls(
+        Default::default(), front, AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new(PASSWORD) }, None,
+    ).await;
     let mut writer = pg_startup(&running.server, &tls, MAIN, MAIN).await.ok().expect("root login");
     for statement in [
         "GRANT tenant_b TO tenant_a",

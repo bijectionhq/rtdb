@@ -36,10 +36,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
 use rtdb_value::labels::LabelScope;
 use rtdb_wire::v1 as native;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    task::JoinHandle,
-};
+use tokio::task::JoinHandle;
 use tonic::transport::Channel;
 
 const MAIN: &str = "rtdb";
@@ -147,9 +144,10 @@ impl World {
         let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.monotonic(), None)
             .await
             .unwrap();
-        let (pg_config, pg_tls) = pg_tls();
-        let (pg, pg_task) =
-            wire::listen(pg_config, pool_sessions(&running.node), auth, None, running.node.memory().clone()).await;
+        let (pg_front, pg_tls) = pg_tls();
+        let (pg, pg_task) = wire::listen(
+            Default::default(), wire::Front::Tls(pg_front), pool_sessions(&running.node), auth, None, running.node.memory().clone(),
+        ).await;
         let grpc = running.server.channel().await;
         let mut world = Self { running, pg, pg_task, pg_tls, grpc, tenant: None };
         world.seed_main(difference == Difference::HiddenLabels && varied).await;
@@ -402,7 +400,7 @@ impl World {
     }
 }
 
-fn pg_tls() -> (rtdb_pgwire::ServerConfig, Arc<rustls::ClientConfig>) {
+fn pg_tls() -> (Arc<rustls::ServerConfig>, Arc<rustls::ClientConfig>) {
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
     let keys = rcgen::generate_simple_self_signed(vec![TLS_NAME.to_owned()]).unwrap();
@@ -423,10 +421,7 @@ fn pg_tls() -> (rtdb_pgwire::ServerConfig, Arc<rustls::ClientConfig>) {
         .with_root_certificates(roots)
         .with_no_client_auth();
     (
-        rtdb_pgwire::ServerConfig {
-            transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(server)),
-            ..Default::default()
-        },
+        Arc::new(server),
         Arc::new(client),
     )
 }
@@ -441,11 +436,7 @@ async fn pg_startup(
 
     let timeout = Duration::from_secs(10);
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-    let mut stream = network.dial(server.address(), timeout).await.unwrap();
-    stream.write_i32(8).await.unwrap();
-    stream.write_i32(80877103).await.unwrap();
-    stream.flush().await.unwrap();
-    assert_eq!(stream.read_u8().await.unwrap(), b'S');
+    let stream = network.dial(server.address(), timeout).await.unwrap();
     let stream = stream.secure_client(TLS_NAME.try_into().unwrap(), tls.clone(), timeout).await.unwrap();
     PgClient::startup_on(stream, user, database, Some(PASSWORD), None).await
 }

@@ -61,11 +61,19 @@ impl Running {
         config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices),
     ) -> Self {
-        Self::start_with_databases(config, authentication, roots, configure, 0).await
+        Self::start_with_databases(config, Front::Plain, authentication, roots, configure, 0).await
+    }
+
+    /// Serves pgwire behind a direct-TLS front, as a node's client front terminates TLS before pgwire startup.
+    pub async fn start_behind_tls(
+        config: ServerConfig, tls: Arc<rustls::ServerConfig>, authentication: AuthConfig,
+        roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    ) -> Self {
+        Self::start_with_databases(config, Front::Tls(tls), authentication, roots, |_| {}, 0).await
     }
 
     pub async fn start_with_databases(
-        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        config: ServerConfig, front: Front, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
@@ -105,7 +113,7 @@ impl Running {
         }
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
-        let (server, server_task) = listen(config, sessions, auth, roots, node.memory().clone()).await;
+        let (server, server_task) = listen(config, front, sessions, auth, roots, node.memory().clone()).await;
         Self { node, node_task, server, server_task, multi, seat, extra_seats, _cell: cell }
     }
 
@@ -140,14 +148,26 @@ impl std::ops::Deref for Served {
     fn deref(&self) -> &ServerHandle { &self.handle }
 }
 
+/// How the fixture's listener hands pgwire its connections: in plaintext, as a local deployment's loopback listener
+/// does, or after terminating direct TLS, as a node's client front does.
+pub enum Front {
+    Plain,
+    Tls(Arc<rustls::ServerConfig>),
+}
+
 pub async fn listen(
     config: ServerConfig,
+    front: Front,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
     roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     memory: Arc<MemoryBudget>,
 ) -> (Served, JoinHandle<Result<()>>) {
     use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+    let mode = match front {
+        Front::Plain => ListenerMode::Plain,
+        Front::Tls(tls) => ListenerMode::Tls { acceptance: rtdb_net::Acceptance::Tls(tls), alpn_protocols: Vec::new() },
+    };
     let clock_port = sessions.monotonic();
     let network = TcpNetwork::new(clock_port.clone());
     let listener = network.bind(rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 0).into())).await.unwrap();
@@ -155,7 +175,7 @@ pub async fn listen(
     let permits = config.maximum_connections.saturating_add(config.pending_connections);
     let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
     let listening = Listening::new(
-        listener, ListenerMode::Plain, AcceptConfig { max_connections: permits, ..Default::default() },
+        listener, mode, AcceptConfig { max_connections: permits, ..Default::default() },
         Arc::new(AcceptMetrics::default()), clock_port, tokio_util::sync::CancellationToken::new(),
     );
     let serve = server.clone();
