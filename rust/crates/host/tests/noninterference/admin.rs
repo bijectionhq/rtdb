@@ -89,7 +89,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_in
         let running = Running::start_with_grpc(None, Default::default(), Default::default(), Grpc {
             auth: Some(AuthConfig::UserList { users, grants, rules }), admin: Some(routes), ..Default::default()
         }, &[]).await;
-        let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+        let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
         let create = proto::CreateInstallationRequest { installation: TENANT.into(), ..Default::default() };
         let delete = proto::DeleteInstallationRequest { installation: TENANT.into() };

@@ -150,8 +150,7 @@ impl World {
         let (pg_config, pg_tls) = pg_tls();
         let (pg, pg_task) =
             wire::listen(pg_config, pool_sessions(&running.node), auth, None, running.node.memory().clone()).await;
-        let grpc =
-            Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+        let grpc = running.server.channel().await;
         let mut world = Self { running, pg, pg_task, pg_tls, grpc, tenant: None };
         world.seed_main(difference == Difference::HiddenLabels && varied).await;
         if difference == Difference::OtherDatabase {
