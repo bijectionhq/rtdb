@@ -16,6 +16,9 @@
 -- Other stale revisions return the current record without writing.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
+-- Lifecycle receipt owners occupy one register key component each.
+-- Assigned members, installed administrators and pool retirement holders use distinct prefixes followed by a dot and the full hexadecimal digest.
+-- An assigned owner binds the stable member and authenticated actor, while retirement binds the proved holder key.
 -- The pool Admin endpoint authorizes the creator and sends installation Create to Control with the original receipt key and exact typed actor.
 -- Control admits installation Create in the authenticated live member's own pool.
 -- Control derives the restricted founder audience from the current actor whose canonical identity owns the supplied receipt key.

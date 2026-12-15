@@ -170,6 +170,31 @@ fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Reque
     request
 }
 
+#[test]
+fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
+    use rtdb_cell_records::{records::ControlRecords, standing::ReceiptKey};
+    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_store::register::{Pool, RegisterStore};
+    use rtdb_trust::actor::{installation_principal, lifecycle_principal, retirement_principal};
+
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("pool-a");
+    let actor = TenantSelector::CapabilityKey {
+        cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), key_digest: [7; 32],
+    };
+    let address = |principal| records.receipt_key(&pool, &ReceiptKey {
+        issued_at_millis: 1, principal, key: "01".into(),
+    }).unwrap();
+    let assigned = address(lifecycle_principal([7; 32], &actor));
+    let retirement = address(retirement_principal([7; 32]));
+    let installation = address(installation_principal(&actor));
+    assert_ne!(assigned, retirement);
+    assert_ne!(assigned, installation);
+    assert_ne!(retirement, installation);
+    assert_ne!(assigned, address(lifecycle_principal([8; 32], &actor)));
+    assert_ne!(retirement, address(retirement_principal([8; 32])));
+}
+
 #[tokio::test]
 async fn control_retirement_refuses_the_same_unauthorized_order_before_membership() {
     use rtdb_cell::lifecycle::desk::PoolRetirement;

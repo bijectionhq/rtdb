@@ -585,7 +585,7 @@ impl ControlPlane {
             .map(i64::from_be_bytes)
             .filter(|issued| *issued > 0 && (16..=64).contains(&retry_key.len()))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
-        let principal = format!("retire-pool:{}", rtdb_value::ordered_hex::hex_bytes(&proved_key));
+        let principal = rtdb_trust::actor::retirement_principal(proved_key);
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
         let live = budget.run(self.require_live_node(&peer, &forwarding_pool)).await;
         let now = self.admit_pool_retirement(&source_pool, &target_pool, &chain, proved_key).await?;

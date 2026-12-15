@@ -101,7 +101,12 @@ pub fn authority_revocation(cell: &CellName, origin: &PermitOrigin) -> ActorDige
 pub fn lifecycle_principal(member: ActorDigest, actor: &TenantSelector) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/lifecycle-reservation/v1\0")
         .chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
-    format!("assigned:{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+    format!("assigned.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+}
+
+/// Pool retirement binds the retry to the proved holder key.
+pub fn retirement_principal(proved_key: ActorDigest) -> String {
+    format!("retire-pool.{}", rtdb_value::ordered_hex::hex_bytes(&proved_key))
 }
 
 pub fn installation_principal(actor: &TenantSelector) -> String {
