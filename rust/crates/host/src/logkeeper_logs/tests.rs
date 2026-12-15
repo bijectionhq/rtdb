@@ -60,7 +60,7 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
 
     let path = format!("db/{:032x}/seg/{:032x}", source.db.0, first.0);
     let stored = home.read(&path).await.unwrap().unwrap();
-    let mut legacy = stored.payload.to_vec();
+    let mut legacy = stored.payload().to_vec();
     assert_eq!(legacy[0], 4);
     legacy[0] = 2;
     home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await.unwrap();

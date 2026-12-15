@@ -48,7 +48,7 @@ async fn a_process_over_memory_media_is_a_node_of_the_memory_cell_whose_keeper_b
     };
     assert_eq!(providers.identity.scope().cell.as_str(), MEMORY_CELL);
     assert_eq!(providers.identity.scope().pool(), "pool-a");
-    assert_eq!(providers.log.port.key(), providers.identity.key().digest());
+    assert_eq!(providers.log.key(), providers.identity.key().digest());
     assert!(matches!(providers.domain.storage.keys, Keys::Retiring(_)), "a node disposes of its databases' key series");
 }
 
