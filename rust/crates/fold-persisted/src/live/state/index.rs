@@ -228,6 +228,16 @@ impl LiveIndex {
             .collect()
     }
 
+    /// Declarations in absorbed segments that carry no rows for the table.
+    pub(crate) fn schema_only_through(&self, through: rtdb_value::position::TxId)
+        -> impl Iterator<Item = (&TableRef, &StructFields<LogicalType>)> {
+        self.segments()
+            .filter(move |segment| segment.span.is_some_and(|(_, last)| last.tx_id <= through))
+            .flat_map(|segment| &segment.tables)
+            .filter(|(_, table)| table.row_count() == 0 && !table.declared_columns().is_empty())
+            .map(|(table, live)| (table, live.declared_columns()))
+    }
+
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
         if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
         let mut next = self.clone();

@@ -722,6 +722,17 @@ impl HeadState {
             }
             _ => catalog,
         }.without_absorbed_sketches();
+        let catalog = if let Some(flushed) = absorbed.as_ref().and_then(LiveIndex::flushed) {
+            let mut declarations = self.live().schema_only_through(flushed.tx_id).peekable();
+            if declarations.peek().is_some() {
+                let registry = catalog.table_catalog().with_declarations(declarations)?;
+                catalog.with_table_catalog(Arc::new(registry))
+            } else {
+                catalog
+            }
+        } else {
+            catalog
+        };
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot().live_ref()), Arc::new);
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));

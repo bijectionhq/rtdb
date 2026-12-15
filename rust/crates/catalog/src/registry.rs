@@ -1,4 +1,4 @@
-use {rtdb_value::ordered::StructFields, rtdb_format::relation_types::{absent_type, add_declarations, merge_column_types}};
+use {rtdb_value::ordered::StructFields, rtdb_format::relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types}};
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
@@ -516,6 +516,22 @@ impl TableCatalog {
             .with_seeded_table(TableRef::new("rtdb", "batches"), ["_id", "pos", "t", "labels"].map(str::to_owned))?
             .with_seeded_table(TableRef::new("rtdb", "receipts"), ["_id"].map(str::to_owned))
     }
+    /// Fold schema-only writes whose flush has no table file to publish.
+    pub fn with_declarations<'a>(
+        &self, declarations: impl IntoIterator<Item = (&'a TableRef, &'a StructFields<LogicalType>)>,
+    ) -> Result<Self> {
+        let mut next = self.clone();
+        for (table, declarations) in declarations {
+            if !next.entries.contains_key(table) {
+                return Err(invalid(format!("A flushed declaration names an unregistered table {table}")));
+            }
+            let metadata = next.tables.entry(table.clone()).or_default();
+            add_declarations(&mut metadata.declared_columns, declarations);
+            metadata.column_types = declare_column_types(&metadata.column_types, declarations);
+        }
+        Ok(next)
+    }
+
     pub fn fold(&self, delta: &BTreeMap<TableRef, TableMeta>) -> Result<Self> {
         let mut next = self.with_entries_for(delta.keys().cloned())?;
         for (table, metadata) in delta {
