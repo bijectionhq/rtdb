@@ -58,8 +58,9 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
 fn patch_all_valid_time_is_rejected() {
     for clause in ["FOR ALL VALID_TIME", "FOR VALID_TIME ALL"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1}}");
-        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name,"rtdb.sql/sql-error");
-        assert!(lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
+        let error = lower_sql(&sql, &EmptyCatalog, &PrepareOptions::default()).unwrap_err();
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
+        assert_eq!(error.message.as_deref(), Some("Invalid temporal clause for RECORDS"));
     }
     assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
 }
@@ -151,9 +152,9 @@ fn update_evaluates_each_set_expression_once_per_row() {
         }
         count + relation.children().into_iter().map(|child| count_calls(child, target)).sum::<usize>()
     }
-    let mutation = lower_sql_in("UPDATE foo SET price = RANDOM() WHERE _id = 1", &Docs, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+    let mutation = lower_sql_in("UPDATE foo SET region = CAST(GEN_RANDOM_UUID() AS TEXT) WHERE _id = 1", &Docs, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let Lowered::Rows(RowWrite { input, kind: RowKind::Put { .. }, .. }) = mutation else { panic!("expected put mutation") };
-    assert_eq!(count_calls(&input, "random"), 1, "SET RHS must be evaluated once before change detection and projection");
+    assert_eq!(count_calls(&input, "gen_random_uuid"), 1, "SET RHS must be evaluated once before change detection and projection");
 }
 
 fn period_context() -> Arc<QueryContext> {
