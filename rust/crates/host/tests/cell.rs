@@ -1564,7 +1564,7 @@ async fn rolled_past(node: &Node, db: Db, from: SegmentId) -> SegmentId {
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
             assert!(
                 [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_database::errors::DATABASE_NOT_HELD].contains(&error.code)
-                    || ["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.name),
+                    || roll_refusal(&error),
                 "{error:?}"
             );
         }
@@ -1706,11 +1706,20 @@ async fn write_through_roll(node: &Node, db: Db, rows: &[(i64, &str)], key: [u8;
     }
 }
 
+fn reseal_refusal(error: &rtdb_value::error::Anomaly) -> bool {
+    use rtdb_log::errors::{LOG_UNAVAILABLE, NO_WRITER, WRITER_FENCED};
+    use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect};
+
+    [NO_WRITER, WRITER_FENCED, LOG_UNAVAILABLE].contains(&error.code)
+        || (error.is(&Kind::Interrupted(InterruptedKind::Withdrawn)) && error.effect() == OutcomeEffect::NotApplied)
+}
+
+fn roll_refusal(error: &rtdb_value::error::Anomaly) -> bool {
+    error.code == rtdb_log::errors::SEGMENT_EXPIRED || reseal_refusal(error)
+}
+
 fn retryable_roll_write(error: &rtdb_value::error::Anomaly) -> bool {
-    error.is_not_here()
-        || error.code == rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN
-        || ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"]
-            .contains(&error.code.name)
+    error.is_not_here() || error.code == rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN || roll_refusal(error)
 }
 
 /// Whether `segment`'s K_S is deleted within 10s.
@@ -1800,7 +1809,6 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     use rtdb_cell::agent::residency::WakeKind;
     use rtdb_value::coord::DatabaseId;
 
-    const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
@@ -1867,7 +1875,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
             match residency.wake(db_id, WakeKind::Demand).await {
                 Ok((Verdict::Accept { .. }, Some(hold))) => break hold,
                 Ok(_) => {}
-                Err(error) if error.is_not_here() || RETRIED.contains(&error.code.name) => {}
+                Err(error) if error.is_not_here() || reseal_refusal(&error) => {}
                 Err(error) => panic!("{error:?}"),
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1878,7 +1886,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     for _ in 0..100 {
         match node.put_keyed(db, &[(2, "two")], key).await {
             Ok(()) => { landed = true; break; }
-            Err(error) if RETRIED.contains(&error.code.name) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) if reseal_refusal(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
             Err(error) => panic!("{error:?}"),
         }
     }
@@ -1942,8 +1950,7 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
     );
     let _ = forked.unwrap();
     if let Err(error) = &written_first {
-        assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
-            .contains(&error.code.name), "a definite refusal or an unknown outcome: {error:?}");
+        assert!(roll_refusal(error), "a definite refusal or an unknown outcome: {error:?}");
     }
     for _ in 0..100 {
         match node.put_keyed(parent, &[(2, "in flight")], key).await {
