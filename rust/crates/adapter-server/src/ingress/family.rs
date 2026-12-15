@@ -60,7 +60,7 @@ impl RoutedIngress {
         hint: Arc<str>,
         remote: Option<SocketAddr>,
         home: PoolName,
-        fence: Arc<ConnectionEgress>,
+        fence: Arc<StreamEgress>,
         report_deadline: bool,
     ) -> BoxFuture<'static, http::Response<Body>> {
         type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
@@ -153,7 +153,7 @@ impl RoutedIngress {
         request: http::Request<Body>,
         target: PoolName,
         hint: Arc<str>,
-        fence: Arc<ConnectionEgress>,
+        fence: Arc<StreamEgress>,
         report_deadline: bool,
     ) -> BoxFuture<'static, http::Response<Body>> {
         Box::pin(async move {
@@ -207,7 +207,7 @@ impl RoutedIngress {
     fn forward_member_answer<T>(
         &self,
         mut reply: Response<T>,
-        fence: &ConnectionEgress,
+        fence: &StreamEgress,
         report_deadline: bool,
     ) -> Result<Response<T>, Status> {
         self.fence_family_answer(
@@ -276,7 +276,7 @@ impl RoutedIngress {
         })
     }
 
-    fn fence_family_answer(&self, fence: &ConnectionEgress, deadline: u64) -> Result<(), Status> {
+    fn fence_family_answer(&self, fence: &StreamEgress, deadline: u64) -> Result<(), Status> {
         let cutoff = DeliveryCutoff::from_wire_nanos(
             deadline,
             self.effects.monotonic().clone(),

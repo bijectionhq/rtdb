@@ -4285,6 +4285,7 @@ dependencies = [
  "bytes",
  "futures",
  "http 1.5.0",
+ "http-body 1.1.0",
  "prost",
  "rtdb-adapter-api",
  "rtdb-auth",

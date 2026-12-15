@@ -75,7 +75,7 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Arc<rtdb_database::delivery::egress::ConnectionEgress>,
+    egress: Arc<rtdb_database::delivery::egress::StreamEgress>,
     routed_delivery: bool,
 }
 
@@ -203,7 +203,7 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let egress = rtdb_grpc::router::require_egress::<Arc<rtdb_database::delivery::egress::ConnectionEgress>>(request.extensions())?.clone();
+        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
         if transport.is_some_and(|transport| transport.relayed) {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));

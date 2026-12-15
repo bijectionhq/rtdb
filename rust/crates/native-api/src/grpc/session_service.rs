@@ -25,7 +25,7 @@ use futures::Stream;
 use prost::Message;
 use rtdb_auth::{AnswerRelease, Principal, ROW_VISIBILITY, Right, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
@@ -74,7 +74,7 @@ pub struct NativeCall {
     pub database: String,
     pub cancellation: CancellationToken,
     admitted: admission::Admitted,
-    egress: Arc<ConnectionEgress>,
+    egress: Arc<StreamEgress>,
     reservation: Arc<MemoryReservation>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
@@ -82,7 +82,7 @@ pub struct NativeCall {
 
 impl NativeCall {
     /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
-    fn new(admitted: admission::Admitted, egress: Arc<ConnectionEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
+    fn new(admitted: admission::Admitted, egress: Arc<StreamEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
         if database.is_empty() {
             return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
@@ -368,7 +368,7 @@ impl NativeService {
 
     fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
         let admitted = admission::Admitted::of(request)?;
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         NativeCall::new(admitted, egress, database, request_bytes, self.node())
     }
 
@@ -502,7 +502,7 @@ impl Service<http::Request<Body>> for NativeService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        if let Err(status) = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions()) {
+        if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
         let service = self.clone();

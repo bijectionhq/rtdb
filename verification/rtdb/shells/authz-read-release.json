@@ -33,7 +33,7 @@
       ],
       "require": {
         "a grant delivers a page only by consuming its release": "pub async fn deliver<T>\\(\\s*&self,\\s*release: AnswerRelease,[\\s\\S]+?let release = self\\.release_deadline\\(release\\)\\?;\\s*self\\.0\\.deliver\\(release, &handoff\\.0, work\\)\\.await",
-        "the connection egress admits a page only by consuming its release": "pub fn admit\\(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>\\) -> Result<\\(\\)> \\{\\s*let relay = match \\(relay, grant\\.release_cutoff\\(release\\)\\?\\) \\{\\s*\\(Some\\(relay\\), Some\\(release\\)\\) => Some\\(relay\\.earlier\\(&release\\)\\),"
+        "a stream's egress admits a page only by consuming its release": "pub fn admit\\(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>\\) -> Result<\\(\\)> \\{\\s*let relay = match \\(relay, grant\\.release_cutoff\\(release\\)\\?\\) \\{\\s*\\(Some\\(relay\\), Some\\(release\\)\\) => Some\\(relay\\.earlier\\(&release\\)\\),"
       }
     },
     {
@@ -136,6 +136,24 @@
       "require": {
         "a unary answer leaves only by spending its release": "let \\(reply, release\\) = answer\\.into_parts\\(\\);\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)",
         "sealed reads and changes reply through their release": "let answer = verbs::sealed_changes_reply\\(range, response\\)\\?;\\s*return Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_changes\\(&backend, body\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_read\\(&backend, body, report\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery/egress.rs"
+      ],
+      "require": {
+        "a stream's body hands a frame on only through its gate, which closes the stream's egress when dropped": "pub fn check\\(&mut self, cx: &mut Context<'_>\\) -> io::Result<\\(\\)> \\{\\s*if let Some\\(cutoff\\) = self\\.egress\\.cutoff\\(cx\\)\\? \\{[\\s\\S]*?if timer\\.as_mut\\(\\)\\.poll\\(cx\\)\\.is_ready\\(\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*impl Drop for EgressGate \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.egress\\.close\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/egress.rs",
+        "rust/crates/grpc/src/router.rs"
+      ],
+      "require": {
+        "every frame of a call's body is checked against its stream's egress before and after it is produced": "if let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}\\s*let frame = ready!\\(Pin::new\\(&mut this\\.body\\)\\.poll_frame\\(cx\\)\\);\\s*if frame\\.is_some\\(\\) && let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}",
+        "the router serves every call under an answer egress of its own and fences its body": "let egress = Arc::new\\(StreamEgress::default\\(\\)\\);\\s*request\\.extensions_mut\\(\\)\\.insert\\(Arc::clone\\(&egress\\)\\);\\s*let call = service\\.call\\(request\\.map\\(Body::new\\)\\);\\s*Box::pin\\(async move \\{ call\\.await\\.map\\(\\|response\\| crate::egress::fenced\\(response, egress\\)\\) \\}\\)"
       }
     }
   ]

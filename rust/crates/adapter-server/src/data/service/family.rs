@@ -48,7 +48,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let egress =
-            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?
+            rtdb_grpc::router::require_egress(request.extensions())?
                 .clone();
         let (metadata, _, mut commands) = request.into_parts();
         let (steps, responses) = mpsc::channel(1);
@@ -128,7 +128,7 @@ impl DataService {
         admitted: Admitted,
         metadata: MetadataMap,
         body: proto::ReadRequest,
-        egress: Arc<ConnectionEgress>,
+        egress: Arc<StreamEgress>,
         charged: Arc<MemoryReservation>,
         report: &ReadReport,
         relay: Option<FamilyRelay>,
@@ -154,7 +154,7 @@ impl DataService {
     ) -> Result<Response<proto::FamilyMemberPageReply>, Status> {
         let family = self.family_subjects().ok_or_else(incomplete)?;
         let egress =
-            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+            rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let query = request.get_ref().query.as_ref().ok_or_else(protected)?;
         query.check_bytes(query.encoded_len())?;
         let (selection, _) = Selection::open(query)?;
@@ -186,7 +186,7 @@ impl DataService {
     pub(in crate::data::service) async fn descendant_binding_probe(
         &self, request: Request<proto::DescendantBindingProbeRequest>,
     ) -> Result<Response<proto::DescendantBindingProbeReply>, Status> {
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let body_bytes = request.get_ref().encoded_len();
         let page = if request.get_ref().routed.is_some() {
             let UnaryRequest { admitted, metadata, body, _charge } =

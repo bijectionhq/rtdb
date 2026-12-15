@@ -1,8 +1,8 @@
 //! The per-stream release of a long-lived answer on a multiplexed HTTP/2 connection.
 //!
-//! A long-lived answer stream (a change feed) cannot admit its releases to the connection's [`super::ConnectionEgress`]:
-//! that cutoff is shared by every stream on the connection and only moves earlier, so a feed's first page would end
-//! the connection at its window although later pages carry fresh ones.
+//! A long-lived answer stream (a change feed) cannot admit its releases to its stream's [`super::StreamEgress`]: that
+//! cutoff only moves earlier, so a feed's first page would end the feed at its window although later pages carry fresh
+//! ones.
 //! Each batch of its frames is instead released by the [`AnswerRelease`] minted for it, and no frame of the batch enters
 //! its HTTP/2 stream once the release's earliest window, or one answer window from the release, has lapsed.
 //! A frame enters its stream when the stream's response body pulls it, which hyper does only once h2 has accepted the

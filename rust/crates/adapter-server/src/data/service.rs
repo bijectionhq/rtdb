@@ -41,7 +41,7 @@ use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff, stream::ReleasedFrames}};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
@@ -265,7 +265,7 @@ async fn read_grant(admitted: &Admitted, view: &dyn AdapterReadDelivery) -> Resu
 /// Hands a page to the connection's answer egress under its custody grant, consuming the `release` authority for it,
 /// and, on a routed call, under the routed cutoff.
 fn handoff(
-    egress: &ConnectionEgress, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>,
+    egress: &StreamEgress, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>,
 ) -> Result<(), Status> {
     egress.admit(grant, release, cutoff).map_err(pre)
 }
@@ -582,7 +582,7 @@ impl DataService {
         use rtdb_typed::place_census::{Next, ObservedPage, Start};
         use proto::{place_census_reply, place_census_request};
 
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let UnaryRequest { admitted, metadata, body, _charge } = self.unary_request(request, UnaryBudget::Read(2))?;
         if body.writer_epoch.is_none() {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
@@ -825,7 +825,7 @@ impl DataService {
         if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
             return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
@@ -1095,7 +1095,7 @@ impl DataService {
 
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
     async fn relay_read(
-        &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
+        &self, admitted: Admitted, egress: &StreamEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
         body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let mut client = relay_to_peer(peer).await?;
@@ -1528,7 +1528,7 @@ crate::dispatch::http_service!(DataService);
 
 impl DataService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        if let Err(status) = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions()) {
+        if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
             return Box::pin(async move { Ok(Self::refusal(status).into_http()) });
         }
         let service = self.clone();

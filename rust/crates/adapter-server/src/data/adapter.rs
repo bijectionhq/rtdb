@@ -1583,8 +1583,8 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn an_exact_read_permit_bounds_queued_transport_bytes() {
-            use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
+        async fn an_exact_read_permit_bounds_the_frames_of_its_stream() {
+            use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
             use rtdb_effects::WallTime;
             use rtdb_trust::{
                 capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},
@@ -1593,7 +1593,6 @@ mod tests {
             use rtdb_database::delivery::AnswerRead;
             use rtdb_unit_store::{HeldView, ReadLease};
             use rtdb_domain::names::{CellName, PoolName};
-            use tokio::io::AsyncWriteExt;
 
             struct FixedWall;
             impl WallClock for FixedWall {
@@ -1630,18 +1629,15 @@ mod tests {
             let custody_end = custody.transport_deadline().unwrap();
             assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
 
-            let egress = Arc::new(ConnectionEgress::default());
+            let egress = Arc::new(StreamEgress::default());
             egress.admit(custody, release, None).unwrap();
-            let mut bytes = Vec::new();
-            let mut output = EgressIo::new(&mut bytes, egress);
-            output.write_all(b"first").await.unwrap();
+            let mut gate = EgressGate::new(egress);
+            let mut check = || gate.check(&mut std::task::Context::from_waker(futures::task::noop_waker_ref()));
+            check().unwrap();
             tokio::time::advance(authority.instant().duration_since(monotonic.now())).await;
             assert!(!authority.is_live());
             assert!(call.answer_release().await.is_err());
-            let error = output.write_all(b"queued").await.unwrap_err();
-            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-            drop(output);
-            assert_eq!(bytes.as_slice(), b"first");
+            assert_eq!(check().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
         }
 
         /// A read call starting at the writer's confirmed cut under `epoch`.

@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
-use rtdb_database::delivery::egress::ConnectionEgress;
 use rtdb_effects::WallClock;
 use rtdb_grpc::router::GrpcPathRouter;
 use rtdb_session::host::SessionHost;
@@ -50,7 +49,7 @@ impl ServerDriver {
         let flight = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
-        router.register_flight::<_, Arc<ConnectionEgress>>(flight);
+        router.register_flight(flight);
     }
 
     pub async fn run(self) -> Result<()> {

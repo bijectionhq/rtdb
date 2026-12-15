@@ -4,6 +4,7 @@
 
 pub mod admission;
 pub mod arrow;
+pub mod egress;
 mod errors;
 pub mod login;
 pub mod origin;

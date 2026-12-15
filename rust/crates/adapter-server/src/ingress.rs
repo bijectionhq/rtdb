@@ -9,7 +9,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
 use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
-use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, EgressIo}};
+use rtdb_database::delivery::{DeliveryCutoff, egress::StreamEgress};
 use rtdb_effects::{Effects, Tick};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
@@ -91,14 +91,14 @@ impl RoutedIngress {
         })?;
         let remote = stream.peer_addr().as_tcp();
         let hint: Arc<str> = format!("{}:{}", stream.server_name().unwrap_or_default(), stream.peer_addr()).into();
-        let fence = Arc::new(ConnectionEgress::default());
-        let socket = TokioIo::new(EgressIo::new(stream, fence.clone()));
-        // HTTP/2 can poll each forwarding path on a separate task.
+        let socket = TokioIo::new(stream);
+        // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
         let service = service_fn(move |request| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
-            let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), fence.clone());
+            let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
             Box::pin(async move {
-                let response = ingress.forward(request, client, hint, remote, fence).await;
-                Ok(response.unwrap_or_else(|status| rtdb_grpc::status::map_status(status).into_http()))
+                let response = ingress.forward(request, client, hint, remote, Arc::clone(&fence)).await;
+                let response = response.unwrap_or_else(|status| rtdb_grpc::status::map_status(status).into_http());
+                Ok(rtdb_grpc::egress::fenced(response, fence))
             })
         });
         http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
@@ -108,7 +108,7 @@ impl RoutedIngress {
 
     fn forward(
         self: Arc<Self>, mut request: http::Request<Incoming>, client: Arc<IngressClient>, hint: Arc<str>,
-        remote: Option<SocketAddr>, fence: Arc<ConnectionEgress>,
+        remote: Option<SocketAddr>, fence: Arc<StreamEgress>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
@@ -150,7 +150,7 @@ impl RoutedIngress {
     }
 
     fn admit_answer(
-        &self, response: &http::Response<Body>, read: bool, fence: &ConnectionEgress, after_handoff: RefusalEffect,
+        &self, response: &http::Response<Body>, read: bool, fence: &StreamEgress, after_handoff: RefusalEffect,
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The pool did not supply a usable answer cutoff", after_handoff);
         let Some(value) = response.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER) else {

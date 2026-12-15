@@ -154,7 +154,7 @@
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
         },
-        "rtdb_database::delivery::egress::ConnectionEgress::admit": {
+        "rtdb_database::delivery::egress::StreamEgress::admit": {
           "effect": "release",
           "spends": "rtdb_trust::release::AnswerRelease"
         },

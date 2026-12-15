@@ -30,7 +30,7 @@ use rtdb_domain::{
 use sha2::{Digest, Sha256};
 
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
-use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::delivery::{DeliveryCutoff, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_database::serving::ServingCatalog;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
@@ -274,7 +274,7 @@ impl Delivery {
 
     pub(super) fn handoff(
         self,
-        egress: &ConnectionEgress,
+        egress: &StreamEgress,
         cutoff: Option<DeliveryCutoff>,
     ) -> Result<(), Status> {
         match self {

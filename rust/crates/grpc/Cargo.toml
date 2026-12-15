@@ -20,6 +20,7 @@ rtdb-format.workspace = true
 futures.workspace = true
 tokio-stream = "=0.1.19"
 http.workspace = true
+http-body = "=1.1.0"
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
@@ -37,6 +38,7 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-tx.workspace = true
 

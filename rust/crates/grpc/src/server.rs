@@ -1,15 +1,14 @@
 //! The node's one HTTP/2 gRPC listener: streams accepted from its own socket, a pool member's relay or the cell
-//! ingress, each with its answer-egress fence, served through the assembled [`GrpcPathRouter`].
+//! ingress, served through the assembled [`GrpcPathRouter`], which fences each call's answer egress.
 
 use std::{
-    future::Future, io, net::SocketAddr, pin::Pin, sync::Arc,
+    future::Future, io, net::SocketAddr, pin::Pin,
     task::{Context, Poll},
 };
 
 use futures::StreamExt as _;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::ConnectionProof;
-use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
@@ -23,18 +22,15 @@ use crate::{origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRout
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
 
-/// The guarded transport every accepted connection is served over: the answer-egress fence wraps the stream.
-type GuardedTransport = EgressIo<NetStream>;
-
 /// The calls one gRPC listener admits at once across every service it serves.
 pub const MAXIMUM_CONCURRENT_CALLS: usize = 256;
 
 /// The node's one HTTP/2 gRPC listener: it accepts streams from its own socket, from a pool member's relay or from the
-/// cell ingress, fences each one's answer egress, and hands it to the serving loop its [`ServerDriver`] runs.
+/// cell ingress, and hands each to the serving loop its [`ServerDriver`] runs.
 #[derive(Clone)]
 pub struct ServerHandle {
     cancellation: CancellationToken,
-    ingress: ConnectionIngress<GuardedTransport>,
+    ingress: ConnectionIngress<NetStream>,
 }
 
 impl ServerHandle {
@@ -57,11 +53,8 @@ impl ServerHandle {
         self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
     }
 
-    fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, extensions: http::Extensions) -> Result<()> {
         origin.listener = ListenerAuth::from_tls(stream.is_tls());
-        let fence = Arc::new(ConnectionEgress::default());
-        let stream = EgressIo::new(stream, Arc::clone(&fence));
-        extensions.insert(fence);
         self.ingress.serve(stream, origin, extensions)
     }
 
@@ -85,7 +78,7 @@ impl ServerHandle {
 
 /// Runs the HTTP/2 serving loop for one [`ServerHandle`] over the services its router holds.
 pub struct ServerDriver {
-    incoming: Incoming<GuardedTransport>,
+    incoming: Incoming<NetStream>,
 }
 
 impl ServerDriver {

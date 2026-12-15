@@ -1,25 +1,24 @@
-//! The answer-egress fence of one accepted HTTP/2 connection, whatever protocol it serves (Pass N §3.3).
+//! The answer-egress fence of one HTTP/2 stream, whatever protocol it serves (Pass N §3.3).
 //!
-//! A [`ConnectionEgress`] is the connection's shared fence: every protected answer admits its
-//! [`DeliveryGrant`] (and the relayed cutoff it inherits) before the reply leaves its handler, and the
-//! [`EgressIo`] wrapping the socket refuses each later read, write or flush once the earliest admitted cutoff,
-//! or any admitted grant, has lapsed.
-//! A multiplexed connection keeps its earliest cutoff until it closes.
-//! A long-lived answer stream is released per stream instead, by [`stream::ReleasedFrames`].
+//! A [`StreamEgress`] is one call's fence: every protected answer the call hands off admits its [`DeliveryGrant`]
+//! (and the relayed cutoff it inherits) before its frames leave the handler, and the [`EgressGate`] the call's response
+//! body polls refuses each later frame once the earliest admitted cutoff, or any admitted grant, has lapsed.
+//! A stream keeps its earliest cutoff, and its admitted grants, until its response body is dropped; the other streams of
+//! its connection are not bound by it.
+//! A long-lived answer stream releases each batch of its frames by its own release instead, by [`stream::ReleasedFrames`].
 
 use std::{
     future::Future,
-    io::{self, IoSlice},
+    io,
     pin::Pin,
     sync::{Arc, Mutex},
-    task::{Context, Poll},
+    task::Context,
 };
 
 use futures::task::AtomicWaker;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_trust::release::AnswerRelease;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::{DeliveryCutoff, DeliveryGrant};
 
@@ -41,11 +40,12 @@ pub fn routed_answer_cutoff(
     Some(grant.map_or(window.clone(), |grant| grant.earlier(&window)))
 }
 
-/// One connection's answer-egress fence, shared by every call multiplexed on it.
+/// One stream's answer-egress fence, shared by the call's handler, which admits its answers, and its response body,
+/// which polls it through an [`EgressGate`].
 #[derive(Default)]
-pub struct ConnectionEgress {
+pub struct StreamEgress {
     state: Mutex<EgressState>,
-    socket: AtomicWaker,
+    body: AtomicWaker,
 }
 
 #[derive(Default)]
@@ -55,7 +55,7 @@ struct EgressState {
     grants: Vec<DeliveryGrant>,
 }
 
-impl ConnectionEgress {
+impl StreamEgress {
     /// Admits one answer page's grant, consuming the `release` authority for it, under the cutoff relayed with the
     /// request when there is one and the release's own window when it has one.
     pub fn admit(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<()> {
@@ -79,19 +79,19 @@ impl ConnectionEgress {
         grant.observe_answer();
         state.grants.push(grant);
         drop(state);
-        self.socket.wake();
+        self.body.wake();
         Ok(())
     }
 
     /// Retains the issuer's exclusive cutoff for downstream socket writes.
     pub fn restrict(&self, cutoff: DeliveryCutoff) -> io::Result<()> {
         self.state.lock().expect("answer egress state").restrict(cutoff)?;
-        self.socket.wake();
+        self.body.wake();
         Ok(())
     }
 
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
-        self.socket.register(cx.waker());
+        self.body.register(cx.waker());
         let state = self.state.lock().expect("answer egress state");
         let cutoff_live = state.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
         let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
@@ -129,23 +129,21 @@ fn transport(error: io::Error) -> Anomaly {
     Anomaly::from_code(crate::errors::ANSWER_EGRESS, error.to_string())
 }
 
-/// Guards the connection after HTTP/2 accepts a protected reply into its own queues.
-pub struct EgressIo<W> {
-    stream: W,
-    egress: Arc<ConnectionEgress>,
+/// The gate one stream's response body polls before and after each frame it hands to HTTP/2: it refuses once the
+/// stream's earliest admitted cutoff, or any admitted grant, has lapsed, and wakes the body when the cutoff passes.
+/// Dropping it, with the body, closes the stream's egress and releases the grants it admitted.
+pub struct EgressGate {
+    egress: Arc<StreamEgress>,
     timer: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
-impl<W> EgressIo<W> {
-    pub fn new(stream: W, egress: Arc<ConnectionEgress>) -> Self {
-        Self { stream, egress, timer: None }
+impl EgressGate {
+    pub fn new(egress: Arc<StreamEgress>) -> Self {
+        Self { egress, timer: None }
     }
 
-    pub fn egress(&self) -> &Arc<ConnectionEgress> {
-        &self.egress
-    }
-
-    fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
+    /// Whether the stream may still hand a frame to HTTP/2; registers `cx` to be woken when its cutoff passes.
+    pub fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
             let cutoff = cutoff.instant().into_tokio();
             let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
@@ -160,38 +158,9 @@ impl<W> EgressIo<W> {
     }
 }
 
-impl<W> Drop for EgressIo<W> {
+impl Drop for EgressGate {
     fn drop(&mut self) {
         self.egress.close();
-    }
-}
-
-impl<W: AsyncRead + Unpin> AsyncRead for EgressIo<W> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_read(cx, buffer)
-    }
-}
-
-impl<W: AsyncWrite + Unpin> AsyncWrite for EgressIo<W> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_write(cx, bytes)
-    }
-    fn is_write_vectored(&self) -> bool {
-        self.stream.is_write_vectored()
-    }
-    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[IoSlice<'_>]) -> Poll<io::Result<usize>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_write_vectored(cx, bytes)
-    }
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_flush(cx)
-    }
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
 
@@ -205,12 +174,15 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_unit_store::{HeldView, ReadLease};
     use rtdb_delivery::delivery::PlaintextView;
-    use tokio::io::AsyncWriteExt;
 
     use super::*;
 
+    fn checked(gate: &mut EgressGate) -> io::Result<()> {
+        gate.check(&mut Context::from_waker(futures::task::noop_waker_ref()))
+    }
+
     #[tokio::test]
-    async fn queued_answer_bytes_require_the_original_grant_at_the_socket() {
+    async fn a_stream_frame_requires_the_original_grant_at_its_body() {
         let time = Arc::new(AtomicI64::new(0));
         let clock = {
             let time = time.clone();
@@ -220,14 +192,33 @@ mod tests {
         let grant = view.grant().await.unwrap().holding(
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
-        let egress = Arc::new(ConnectionEgress::default());
+        let egress = Arc::new(StreamEgress::default());
         egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
-        let mut output = Vec::new();
+        let mut gate = EgressGate::new(egress);
+        checked(&mut gate).unwrap();
 
         time.store(2_000_000, Ordering::Relaxed);
-        let error = EgressIo::new(&mut output, egress).write_all(b"queued HTTP/2 body").await.unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(output.is_empty());
+        assert_eq!(checked(&mut gate).unwrap_err().kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[tokio::test]
+    async fn one_streams_lapsed_answer_leaves_another_stream_of_its_connection_open() {
+        let time = Arc::new(AtomicI64::new(0));
+        let clock = {
+            let time = time.clone();
+            Arc::new(move || time.load(Ordering::Relaxed))
+        };
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
+        let grant = view.grant().await.unwrap().holding(
+            HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
+        );
+        let answered = Arc::new(StreamEgress::default());
+        answered.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
+        let (mut answered, mut other) = (EgressGate::new(answered), EgressGate::new(Arc::new(StreamEgress::default())));
+
+        time.store(2_000_000, Ordering::Relaxed);
+        assert!(checked(&mut answered).is_err());
+        checked(&mut other).unwrap();
     }
 
     #[tokio::test]
@@ -252,18 +243,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_admitted_answer_keeps_its_held_view_after_the_terminal_reply_until_the_connection_closes() {
+    async fn an_admitted_answer_keeps_its_held_view_until_its_stream_body_is_dropped() {
         let monotonic = rtdb_effects::system::monotonic();
         let owner = Arc::new(());
         let lifetime = Arc::downgrade(&owner);
         let view = PlaintextView::new(MemoryBudget::new(64 << 10), Arc::clone(&monotonic), Some(rtdb_effects::system::wall()));
         let grant = view.grant().await.unwrap().holding(HeldView::new(owner),
             Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(30)), Arc::clone(&monotonic)))));
-        let egress = Arc::new(ConnectionEgress::default());
+        let egress = Arc::new(StreamEgress::default());
+        let gate = EgressGate::new(Arc::clone(&egress));
         egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
         drop(view);
-        assert!(lifetime.upgrade().is_some(), "the connection's egress keeps the view after the answer is admitted");
-        drop(egress);
-        assert!(lifetime.upgrade().is_none(), "the view is released with the connection");
+        assert!(lifetime.upgrade().is_some(), "the stream's egress keeps the view after the answer is admitted");
+        drop(gate);
+        assert!(lifetime.upgrade().is_none(), "the view is released with the stream's body");
+        assert!(egress.restrict(DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall())).is_err(),
+            "a closed stream admits nothing more");
     }
 }
