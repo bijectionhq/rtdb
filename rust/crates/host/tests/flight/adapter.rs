@@ -145,7 +145,18 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
     running.stop().await;
 }
 
-struct FixtureTrustRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
+struct FixtureTrustRoots(
+    Arc<rtdb_trust::trust_roots::TrustRootFreshness>,
+    Option<rtdb_trust::capability::PoolRoots>,
+);
+
+impl FixtureTrustRoots {
+    fn refresh_recorded_policy(&self) {
+        if let Some(roots) = &self.1 {
+            self.0.install(roots.clone(), rtdb_effects::system::monotonic().now());
+        }
+    }
+}
 
 impl std::fmt::Debug for FixtureTrustRoots {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -158,10 +169,12 @@ impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
     async fn roots_for(
         &self, _: &str, _: rtdb_trust::capability::RootVersions,
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+        self.refresh_recorded_policy();
         Ok(Arc::clone(&self.0))
     }
 
     fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+        self.refresh_recorded_policy();
         self.0.observed()?.configured_position(digest)
     }
 }
@@ -227,7 +240,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), root_set, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
-        Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(FixtureTrustRoots(roots))), tls: Some(server_tls), ..Grpc::default() },
+        Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(FixtureTrustRoots(roots, None))), tls: Some(server_tls), ..Grpc::default() },
         &["tenant"],
     ).await;
     let network = rtdb_net::TcpNetwork::new(monotonic);
@@ -2202,10 +2215,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let root_set = RootSet::genesis().record_policy(auth.policy_digest(&realm).unwrap()).unwrap();
             let monotonic = rtdb_effects::system::monotonic();
             let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
-            roots.install(PoolRoots::new(realm.clone(), pool, root_set, None)
-                .in_stream(RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
+            let recorded = PoolRoots::new(realm.clone(), pool, root_set, None)
+                .in_stream(RootStream::new([9; 32], [9; 16]).unwrap());
+            roots.install(recorded.clone(), monotonic.now());
             grpc.configured_realm = Some(realm);
-            grpc.trust_roots = Some(Arc::new(super::FixtureTrustRoots(roots)));
+            grpc.trust_roots = Some(Arc::new(super::FixtureTrustRoots(roots, Some(recorded))));
         }
         grpc.auth = Some(auth);
         Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await
