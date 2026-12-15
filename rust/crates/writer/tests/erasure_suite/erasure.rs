@@ -1814,14 +1814,17 @@ async fn history_request(cell: &Cell, writer: &WriterHandle) -> Option<rtdb_main
             if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str() && *offered == table()))
 }
 
-/// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
-async fn build_history(cell: &Cell, writer: &WriterHandle) {
+/// Publishes one missing entity history and returns its owner trie.
+async fn build_history(cell: &Cell, writer: &WriterHandle) -> String {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let request = history_request(cell, writer).await.expect("the file lacks its entity history");
+    let rtdb_maintenance::jobs::JobKind::Artefact { tries, .. } = &request.job else { unreachable!() };
+    let [owner] = tries.as_slice() else { panic!("one history owner per job: {tries:?}") };
     let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
     assert_eq!(writer.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     writer.retained_root(None).await.unwrap();
+    owner.clone()
 }
 
 /// The entity histories `file` carries.
@@ -1838,7 +1841,7 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     writer.transact(put_many(1, 1..=3)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let [data]: [Stored; 1] = published_data(&writer).await.try_into().ok().expect("one source file before the erase");
-    build_history(&cell, &mut writer).await;
+    let original = build_history(&cell, &mut writer).await;
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await, &data).await.0), 1);
 
     cell.at(2_000);
@@ -1850,7 +1853,11 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await, &data).await.0), 0);
 
     writer.retained_root(None).await.unwrap();
-    build_history(&cell, &mut writer).await;
+    // The erase flush adds its own trie alongside the patched source.
+    let first_owner = build_history(&cell, &mut writer).await;
+    let second_owner = build_history(&cell, &mut writer).await;
+    assert_ne!(first_owner, second_owner);
+    assert!(first_owner == original || second_owner == original);
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await, &data).await.0), 1, "the history published after the patch is read");
     assert!(history_request(&cell, &writer).await.is_none(), "so it is not built again");
 
