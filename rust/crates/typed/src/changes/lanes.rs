@@ -90,6 +90,8 @@ pub struct Lane<C> {
     range: KeyHashRange,
     guard: LaneGuard,
     frontiers: Vec<(KeyHashRange, C)>,
+    /// Retired event cursors inside this lane, each with its key hash. No walker over the lane yields one.
+    retired: Vec<(C, u32)>,
 }
 
 impl<C: Copy + Ord> Lane<C> {
@@ -98,6 +100,7 @@ impl<C: Copy + Ord> Lane<C> {
             range,
             guard: LaneGuard { start: range.start(), layout_generation: at, revised_at: at },
             frontiers: vec![(range, after)],
+            retired: Vec::new(),
         }
     }
 
@@ -112,8 +115,16 @@ impl<C: Copy + Ord> Lane<C> {
     pub fn windows(&self) -> impl Iterator<Item = (KeyHashRange, C)> + '_ { self.frontiers.iter().copied() }
 
     pub fn owes_receipt(&self, hash: u32, receipt: C) -> bool {
-        self.windows().any(|(range, after)| range.contains(hash) && receipt > after)
+        self.windows().any(|(range, after)| range.contains(hash) && receipt > after) && !self.is_retired(receipt)
     }
+
+    /// Whether `cursor` names a source that a definite refusal retired from this lane.
+    pub fn is_retired(&self, cursor: C) -> bool {
+        self.retired.binary_search_by(|(retired, _)| retired.cmp(&cursor)).is_ok()
+    }
+
+    /// The retired event cursors inside this lane, in cursor order, with their key hashes.
+    pub fn retired(&self) -> impl Iterator<Item = (C, u32)> + '_ { self.retired.iter().copied() }
 }
 
 /// Place progress has no layout boundaries. A layout change preserves this value verbatim.
@@ -121,6 +132,11 @@ impl<C: Copy + Ord> Lane<C> {
 pub struct LaneProgress<C> {
     frontiers: Vec<(KeyHashRange, C)>,
     revisions: Option<LaneRevisions>,
+    /// Each retired event cursor with its key hash under the enrollment's selector, ascending by cursor. A retired
+    /// cursor lies strictly above the frontier of the window containing its hash until an advance consumes it.
+    /// Absent when empty, so progress without retirements keeps its bytes.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<(C, u32)>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -131,7 +147,7 @@ struct LaneRevisions {
 
 impl<C: Copy + Ord> LaneProgress<C> {
     pub fn new(after: C) -> Self {
-        Self { frontiers: vec![(LaneCount::ONE.covering(0), after)], revisions: None }
+        Self { frontiers: vec![(LaneCount::ONE.covering(0), after)], revisions: None, retired: Vec::new() }
     }
 
     pub fn retained_after(&self) -> C {
@@ -149,10 +165,12 @@ impl<C: Copy + Ord> LaneProgress<C> {
             .take_while(|(window, _)| u64::from(window.start()) < range.end())
             .map(|&(window, cursor)| (intersection(window, range).expect("the selected run intersects the lane"), cursor))
             .collect();
+        let retired = self.retired.iter().copied().filter(|&(_, hash)| range.contains(hash)).collect();
         Some(Lane {
             range,
             guard: LaneGuard { start, layout_generation: layout.generation, revised_at },
             frontiers,
+            retired,
         })
     }
 
@@ -184,7 +202,16 @@ impl<C: LaneCursor> LaneProgress<C> {
                 revisions.layout.count.range(start).is_some()
                     && at_revision > revisions.layout.generation && at_revision <= at
             })
-        })
+        }) && self.retired.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            && self.retired.iter().all(|&(cursor, hash)| {
+                cursor.is_event() && cursor.version() <= at && cursor > self.frontier_at(hash)
+            })
+    }
+
+    /// The frontier of the window that contains `hash`.
+    fn frontier_at(&self, hash: u32) -> C {
+        self.frontiers.iter().find(|(window, _)| window.contains(hash)).map(|&(_, after)| after)
+            .expect("progress covers the entire domain")
     }
 
     fn require_consumed_prefix(lane: &Lane<C>, through: C, at: Version) -> Result<()> {
@@ -214,11 +241,36 @@ impl<C: LaneCursor> LaneProgress<C> {
                 push_run(&mut frontiers, right, after);
             }
         }
+        let revisions = Some(self.revision(layout, lane.guard.start, at));
+        let mut advanced = Self { frontiers, revisions, retired: Vec::new() };
+        advanced.retired = self.retired.iter().copied().filter(|&(cursor, hash)| cursor > advanced.frontier_at(hash)).collect();
+        Ok(advanced)
+    }
+
+    /// Retires the exact refused sources of one pending firing without consuming any frontier. The lane's guard moves
+    /// to `at`, so every arm computed before the retirement fails the guard check.
+    pub fn retire(&self, layout: Layout, lane: &Lane<C>, sources: &BTreeMap<C, u32>, at: Version) -> Result<Self> {
+        if sources.is_empty() || lane.guard().revised_at >= at {
+            return Err(invalid("A retirement names at least one source before its committing version"));
+        }
+        for (&cursor, &hash) in sources {
+            if !cursor.is_event() || cursor.version() >= at || !lane.range().contains(hash) || !lane.owes_receipt(hash, cursor) {
+                return Err(invalid("A retired source must be an owed event of its lane"));
+            }
+        }
+        let mut retired = self.retired.clone();
+        retired.extend(sources.iter().map(|(&cursor, &hash)| (cursor, hash)));
+        retired.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        let revisions = Some(self.revision(layout, lane.guard.start, at));
+        Ok(Self { frontiers: self.frontiers.clone(), revisions, retired })
+    }
+
+    fn revision(&self, layout: Layout, start: u32, at: Version) -> LaneRevisions {
         let mut revisions = self.revisions.clone()
             .filter(|revisions| revisions.layout == layout)
             .unwrap_or_else(|| LaneRevisions { layout, overrides: BTreeMap::new() });
-        revisions.overrides.insert(lane.guard.start, at);
-        Ok(Self { frontiers, revisions: Some(revisions) })
+        revisions.overrides.insert(start, at);
+        revisions
     }
 }
 
@@ -258,14 +310,31 @@ impl<C: Copy> LaneCommit<C> {
 
 pub trait LaneCursor: Copy + Ord {
     fn version(self) -> Version;
+
+    /// Whether the cursor names one event rather than a whole commit.
+    fn is_event(self) -> bool;
 }
 
 impl LaneCursor for ChangeCursor {
     fn version(self) -> Version { ChangeCursor::version(self) }
+
+    fn is_event(self) -> bool { self.ordinal().is_some() }
 }
 
 impl LaneCursor for WriterChangeCursor {
     fn version(self) -> Version { WriterChangeCursor::version(self) }
+
+    fn is_event(self) -> bool { self.receipt().is_some() }
+}
+
+/// The owner's retirement of the refused sources of one pending firing of a keyed lane. Only the firing gate builds
+/// one: no request decodes it, and the submitted lane edit stays the two-arm [`LaneCommit`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LaneRetirement<C> {
+    pub lane: LaneGuard,
+    pub firing: Uuid,
+    /// Each retired event cursor with its key hash under the enrollment's selector.
+    pub sources: BTreeMap<C, u32>,
 }
 
 pub struct LanePublication<C> {
@@ -283,6 +352,14 @@ impl<C: LaneCursor> LanePublication<C> {
                 "The exact lane firing is no longer pending"));
         }
         Ok(lane)
+    }
+
+    /// Applies a retirement to the pending firing it names. The slot stays pending and no frontier moves.
+    pub fn retire(
+        layout: Layout, prior: &LaneProgress<C>, retirement: &LaneRetirement<C>, at: Version, slot: Option<Slot>,
+    ) -> Result<LaneProgress<C>> {
+        let lane = Self::pending_lane(layout, prior, retirement.lane, retirement.firing, slot)?;
+        prior.retire(layout, &lane, &retirement.sources, at)
     }
 
     pub fn stage(
@@ -311,6 +388,36 @@ impl<C: LaneCursor> LanePublication<C> {
                 .map_err(|error| invalid(format!("The successor lane could not arm its reaction: {error:?}")))?;
         }
         Ok(Some(Self { progress, successor }))
+    }
+}
+
+/// A non-keyed reaction's owner-held consumed position at one member place. It holds no retired set: a refused commit
+/// stays in every later sealed prefix until a consume passes it, and it survives the removal of the reaction's slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct MemberProgress {
+    after: Version,
+}
+
+impl MemberProgress {
+    /// A slot created by its first matching commit at `changed_at`: every earlier matching commit was consumed.
+    pub fn fresh(changed_at: Version) -> Self { Self { after: Version(changed_at.0.saturating_sub(1)) } }
+
+    /// The conservative start of a slot that existed before member progress: a superset of the owed prefix.
+    pub fn existing(enrolled_at: Version, retained_floor: Version) -> Self {
+        Self { after: Version(enrolled_at.0.saturating_sub(1).max(retained_floor.0.saturating_sub(1))) }
+    }
+
+    pub fn after(self) -> Version { self.after }
+
+    /// Every consume, bare or gated, moves the position to at least its cursor in the consuming commit.
+    pub fn consume(self, through: Version) -> Self { Self { after: self.after.max(through) } }
+
+    /// The sealed prefix `(after, through]` of a gated firing, refused when empty.
+    pub fn sealed(self, through: Version) -> Result<(Version, Version)> {
+        if through <= self.after {
+            return Err(invalid("The firing cursor does not bind an unconsumed reaction prefix"));
+        }
+        Ok((self.after, through))
     }
 }
 
@@ -404,5 +511,127 @@ mod tests {
         let restored = Layout { generation: Version(5), ..layout };
         assert!(LanePublication::stage(restored, &progress, check, Version(6), slots.get(REACTION_PURPOSE),
             |_, _| panic!("a check never advances"), |_| panic!("a stale check never seeks receipts")).err().unwrap().is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
+    }
+
+    fn retiring_lane() -> (Layout, LaneProgress<WriterChangeCursor>, LaneGuard, Uuid, Slots) {
+        let layout = Layout { generation: Version(3), count: LaneCount::ONE };
+        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(4)));
+        let guard = progress.lane(layout, 0).unwrap().guard();
+        let firing = Uuid::from_u128(5);
+        let mut slots = Slots::default();
+        slots.observe_reaction(9, || firing).unwrap();
+        slots.fire(REACTION_PURPOSE, firing, 100).unwrap();
+        (layout, progress, guard, firing, slots)
+    }
+
+    #[test]
+    fn a_retirement_bumps_the_guard_and_hides_only_its_sources_while_the_slot_stays_pending() {
+        let (layout, progress, lane, firing, slots) = retiring_lane();
+        let refused = WriterChangeCursor::event(Version(6), [1; 32]);
+        let live = WriterChangeCursor::event(Version(7), [2; 32]);
+        let retirement = LaneRetirement { lane, firing, sources: BTreeMap::from([(refused, 7)]) };
+        let retired = LanePublication::retire(layout, &progress, &retirement, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        assert!(retired.validates(Version(10)));
+        assert_eq!(retired.retained_after(), progress.retained_after(), "no frontier moves");
+        let current = retired.lane(layout, 0).unwrap();
+        assert_eq!(current.guard().revised_at, Version(10));
+        assert!(current.is_retired(refused) && !current.owes_receipt(7, refused));
+        assert!(current.owes_receipt(7, live));
+        assert_eq!(current.retired().collect::<Vec<_>>(), [(refused, 7)]);
+        assert!(slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(firing)), "the wake stays pending");
+        let stale = retired.guarded(layout, lane).unwrap_err();
+        assert!(stale.is(&Kind::Conflict(ConflictKind::Conflict)), "an arm computed before the retirement is stale");
+        assert!(LanePublication::retire(layout, &retired, &retirement, Version(11), slots.get(REACTION_PURPOSE)).is_err(),
+            "a retirement under the old guard is refused");
+        let again = LaneRetirement { lane: current.guard(), firing, sources: BTreeMap::from([(refused, 7)]) };
+        assert!(LanePublication::retire(layout, &retired, &again, Version(11), slots.get(REACTION_PURPOSE)).is_err(),
+            "a retired cursor is no longer owed");
+    }
+
+    #[test]
+    fn a_retirement_names_only_owed_events_of_a_pending_firing() {
+        let (layout, progress, lane, firing, slots) = retiring_lane();
+        let retire = |sources: BTreeMap<WriterChangeCursor, u32>, at: Version, slot: Option<Slot>| {
+            LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, at, slot)
+        };
+        let owed = WriterChangeCursor::event(Version(6), [1; 32]);
+        assert!(retire(BTreeMap::new(), Version(10), slots.get(REACTION_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(WriterChangeCursor::commit(Version(6)), 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(WriterChangeCursor::event(Version(4), [1; 32]), 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(6), slots.get(REACTION_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), None).unwrap_err().is(&Kind::Conflict(ConflictKind::ReactionFiringNotPending)));
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_ok());
+    }
+
+    #[test]
+    fn an_advance_prunes_a_retired_cursor_at_or_below_its_windows_new_frontier() {
+        let (layout, progress, lane, firing, slots) = retiring_lane();
+        let first = WriterChangeCursor::event(Version(6), [1; 32]);
+        let second = WriterChangeCursor::event(Version(7), [2; 32]);
+        let sources = BTreeMap::from([(first, 7), (second, 9)]);
+        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        let current = retired.lane(layout, 0).unwrap();
+        let advanced = retired.advance(layout, &current, first, Version(11)).unwrap();
+        assert!(advanced.validates(Version(11)), "a cursor equal to the new frontier is pruned");
+        assert_eq!(advanced.lane(layout, 0).unwrap().retired().collect::<Vec<_>>(), [(second, 9)]);
+        let through = advanced.lane(layout, 0).unwrap();
+        let consumed = advanced.advance(layout, &through, WriterChangeCursor::commit(Version(8)), Version(12)).unwrap();
+        assert_eq!(consumed.lane(layout, 0).unwrap().retired().count(), 0);
+        let mut unpruned = consumed.clone();
+        unpruned.retired = vec![(second, 9)];
+        assert!(!unpruned.validates(Version(12)), "a retired cursor at or below its frontier is invalid");
+    }
+
+    #[test]
+    fn a_split_lane_prunes_each_retired_cursor_against_its_own_window() {
+        let layout = Layout { generation: Version(3), count: LaneCount::try_from(2).unwrap() };
+        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(4)));
+        let left = progress.lane(layout, 0).unwrap();
+        let right_start = 1 << 31;
+        let right = progress.lane(layout, right_start).unwrap();
+        let firing = Uuid::from_u128(5);
+        let mut slots = Slots::default();
+        slots.observe_reaction(9, || firing).unwrap();
+        slots.fire(REACTION_PURPOSE, firing, 100).unwrap();
+        let low = WriterChangeCursor::event(Version(6), [1; 32]);
+        let high = WriterChangeCursor::event(Version(6), [2; 32]);
+        let retired = LanePublication::retire(layout, &progress,
+            &LaneRetirement { lane: right.guard(), firing, sources: BTreeMap::from([(high, right_start + 1)]) }, Version(10),
+            slots.get(REACTION_PURPOSE)).unwrap();
+        assert!(!retired.lane(layout, 0).unwrap().is_retired(high), "another lane does not see the retirement");
+        let retired = retired.retire(layout, &left, &BTreeMap::from([(low, 1)]), Version(10)).unwrap();
+        let left = retired.lane(layout, 0).unwrap();
+        let advanced = retired.advance(layout, &left, WriterChangeCursor::commit(Version(7)), Version(11)).unwrap();
+        assert!(advanced.validates(Version(11)));
+        assert_eq!(advanced.retired, vec![(high, right_start + 1)], "only the left window's frontier passed its cursor");
+    }
+
+    #[test]
+    fn progress_without_retirements_keeps_its_encoding() {
+        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(4)));
+        let encoded = serde_json::to_value(&progress).unwrap();
+        assert!(encoded.get("retired").is_none());
+        let decoded: LaneProgress<WriterChangeCursor> = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, progress);
+        let (layout, progress, lane, firing, slots) = retiring_lane();
+        let sources = BTreeMap::from([(WriterChangeCursor::event(Version(6), [1; 32]), 7)]);
+        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        let round: LaneProgress<WriterChangeCursor> = serde_json::from_slice(&serde_json::to_vec(&retired).unwrap()).unwrap();
+        assert_eq!(round, retired);
+    }
+
+    #[test]
+    fn member_progress_starts_safely_and_refuses_an_empty_gated_prefix() {
+        let fresh = MemberProgress::fresh(Version(9));
+        assert_eq!(fresh.after(), Version(8));
+        assert_eq!(fresh.sealed(Version(9)).unwrap(), (Version(8), Version(9)));
+        assert_eq!(MemberProgress::existing(Version(5), Version(2)).after(), Version(4));
+        assert_eq!(MemberProgress::existing(Version(5), Version(12)).after(), Version(11));
+        let consumed = fresh.consume(Version(12));
+        assert_eq!(consumed.consume(Version(10)), consumed, "a consume never moves the position back");
+        for empty in [Version(12), Version(3)] {
+            assert!(consumed.sealed(empty).is_err());
+        }
+        assert_eq!(consumed.sealed(Version(13)).unwrap(), (Version(12), Version(13)));
     }
 }
