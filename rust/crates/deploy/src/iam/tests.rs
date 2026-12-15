@@ -338,8 +338,21 @@ fn a_worker_writes_membership_only_in_its_pool() {
     let member = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
     let other_pool = member.replace("/p1/", "/p2/");
     let mut policy = section(Some("p1"), "worker");
-    assert_eq!(policy.len(), 4, "{policy:?}");
+    let profile = statement(&policy, "WorkerRegistersBucketProfile");
+    assert_eq!(strings(&profile["Action"]), [
+        "s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration",
+    ]);
+    assert_eq!(strings(&profile["Resource"]), [REGISTERS]);
     policy.extend(section(None, "bucket"));
+    for (prefix, allowed) in [
+        ("registers/rtdb/pool/p1/self/", true),
+        ("registers/rtdb/pool/p2/self/", false),
+        ("registers/rtdb/pool/p1/", false),
+        ("", false),
+    ] {
+        let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
+        assert_eq!(s3_allowed(&policy, "s3:ListBucket", REGISTERS, &context), allowed, "{prefix}");
+    }
     let etag = [("s3:if-match", "observed"), ("aws:SecureTransport", "true")];
     let create = [("s3:if-none-match", "*"), ("aws:SecureTransport", "true")];
     let unconditional = [("aws:SecureTransport", "true")];
@@ -689,7 +702,7 @@ fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
     let scoped = format!("registers/{scoped}");
     for (prefix, recovery_grant, bucket_grant) in [
         ("head/", true, false),
-        (exact.trim_end_matches('/'), true, false),
+        (exact.trim_end_matches('/'), true, true),
         (exact.as_str(), true, true),
         (scoped.as_str(), true, true),
         ("head/d1/", false, false),

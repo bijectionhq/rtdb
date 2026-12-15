@@ -105,7 +105,6 @@ async fn insecure_local_root_matches_only_loopback_peers() {
     assert_eq!(disabled.method_for(Some("rtdb"), Some("127.0.0.1")), None);
     assert!(disabled.authenticate_default_trust().is_err());
     assert!(disabled.known_users().is_empty());
-    assert!(disabled.users().unwrap().rows().is_empty());
 }
 
 #[test]

@@ -358,7 +358,7 @@ mod tests {
             proto::PurgeSurface::IndexHead, proto::PurgeSurface::IndexRouters].map(|surface| surface as i32));
         assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
         let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();
-        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
+        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
         assert_eq!(receipt.surfaces[3].deleted_count, 2, "the backups line counts the pins the erase reached");
         assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
         assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));
