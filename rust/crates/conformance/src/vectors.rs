@@ -69,6 +69,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
+    vectors.push(f.erased_address());
+    vectors.push(f.held_unit_erasure());
     vectors.push(f.purge_family_mask());
     vectors.push(f.retention());
     vectors
@@ -1932,6 +1934,72 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn erased_address(&self) -> Vector {
+        let def = self.def("erased_address");
+        let subject = table_unit("erased_address_subject");
+        let mut erased = row(HERE, 1, "closed unit");
+        erased.units.insert(subject.clone());
+        let selection = Selection {
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+        };
+        let changes = |expected| Check {
+            operation: Operation::Changes { after: "put", through: "deleted", selection: selection.clone() }, expected,
+        };
+        Vector {
+            name: "a delete whose replaced image is erased delivers only its receipted address",
+            features: &["typed.change-erased-address"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, erased)]), "put"),
+                applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] }]), "deleted"),
+                changes(Expected::ChangeImages(vec![Change {
+                    place: HERE.to_vec(), id: vec![1],
+                    before: vec![Row {
+                        id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+                        expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
+                    }],
+                    action: rtdb_typed::changes::ChangeAction::Delete,
+                }])),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None })]), "erased"),
+                changes(Expected::ChangeImages(vec![Change {
+                    place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                }])),
+            ],
+        }
+    }
+
+    fn held_unit_erasure(&self) -> Vector {
+        let def = self.def("held_unit_erasure");
+        let subject = table_unit("held_unit_subject");
+        let hold = b"conformance-held-unit".to_vec();
+        let mut protected = row(HERE, 1, "protected");
+        protected.units.insert(subject.clone());
+        let held = |unit: Vec<u8>| Query {
+            predicate: Predicate {
+                filter: Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit) }),
+                ..predicate(&rtdb_typed::model::legal_hold_definition(), HERE)
+            },
+            ..shape(&def, Shape::Count)
+        };
+        let held = held(rtdb_typed::erase::hold_unit(&hold));
+        let erase = |units: Vec<u8>, hold| Mutation::Erase(EraseUnits { units: [units].into(), permit: [1; 32], hold });
+        Vector {
+            name: "an erase's held copy survives its subject and disappears when the hold unit is erased",
+            features: &["typed.held-unit-erasure"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, protected)]), "protected"),
+                applied(self.batch(3, vec![erase(subject, Some(rtdb_typed::submit::Hold {
+                    id: hold.clone(), at: rtdb_typed::submit::HoldAt::Source,
+                }))]), "held"),
+                read(Some("held"), held.clone(), Expected::Read(ReadAnswer::Count(1))),
+                read(Some("held"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),
+                applied(self.batch(4, vec![erase(rtdb_typed::erase::hold_unit(&hold), None)]), "released"),
+                read(Some("released"), held, Expected::Read(ReadAnswer::Count(0))),
+            ],
+        }
     }
 
     fn purge_family_mask(&self) -> Vector {
