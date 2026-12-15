@@ -519,6 +519,12 @@ fn finite_identity_selection(input: &Relation, predicate: &Expr) -> Result<Optio
     Ok(Some(Arc::new(filtered.extend(vec![NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) }])?)))
 }
 
+fn selection_order(predicate: &Expr) -> (usize, usize) {
+    let mut nodes = 0;
+    predicate.visit(&mut |_| nodes += 1);
+    (predicate.referenced_columns().len(), nodes)
+}
+
 fn select(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || select_at(input, predicate))
 }
@@ -543,7 +549,7 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
         let mut conjuncts = conjuncts(predicate);
         let implied = equality_constants(&conjuncts, input.schema());
         conjuncts.extend(implied);
-        conjuncts.sort_by_cached_key(|atom| atom.referenced_columns().len());
+        conjuncts.sort_by_cached_key(selection_order);
         return conjuncts.into_iter().try_fold(input, select);
     }
     let columns = predicate.referenced_columns();
@@ -575,8 +581,10 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             Ok(Arc::new(Relation::new(input.schema().clone(), node)?))
         }
         RelationNode::Filter { predicate: existing, .. }
-            if existing.volatility().is_volatile() || matches!(existing, Expr::Literal(Value::Bool(false))) =>
-            Ok(Arc::new(input.filter(predicate)?)),
+            if existing.volatility().is_volatile()
+                || matches!(existing, Expr::Literal(Value::Bool(false)))
+                || selection_order(existing) <= selection_order(&predicate) =>
+            filter(input, predicate),
         RelationNode::Filter { input: child, predicate: existing } => filter(select(Arc::clone(child), predicate)?, existing.clone()),
         RelationNode::Join { left, right, kind, condition } => {
             if condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()) {
