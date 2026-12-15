@@ -27,7 +27,7 @@
         "rust/crates/cell/src/control/framed.rs"
       ],
       "require": {
-        "the actor is the admitted channel's control member and certificate cutoff": "pub\\(super\\) fn actor\\(operator: &ControlOperator\\) -> FramedOperator \\{\\s*FramedOperator::authenticated_control_member\\(\\s*operator\\.cell\\(\\)\\.clone\\(\\),\\s*\\*operator\\.node\\(\\)\\.as_uuid\\(\\)\\.as_bytes\\(\\),\\s*operator\\.key\\(\\),\\s*WallTime::from_system_time\\(operator\\.not_after\\(\\)\\),",
+        "the actor is the admitted channel's control member and certificate cutoff": "pub\\(crate\\) fn actor\\(operator: &ControlOperator\\) -> FramedOperator \\{\\s*FramedOperator::authenticated_control_member\\(\\s*operator\\.cell\\(\\)\\.clone\\(\\),\\s*\\*operator\\.node\\(\\)\\.as_uuid\\(\\)\\.as_bytes\\(\\),\\s*operator\\.key\\(\\),\\s*WallTime::from_system_time\\(operator\\.not_after\\(\\)\\),",
         "each framed operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};.*?OperatorOperation \\{ target, effect, request: digest\\(request\\) \\}"
       }
     },

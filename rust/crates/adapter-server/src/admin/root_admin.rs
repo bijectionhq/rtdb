@@ -13,6 +13,7 @@ use std::{
 
 use futures::StreamExt;
 use rtdb_net::NetStream;
+use rtdb_trust::operator::FramedOperator;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
 use crate::protocol::status::{RefusalEffect, internal_status};
 
@@ -111,11 +112,12 @@ impl RootAdminService {
     }
 }
 
-struct OperatorConnection(NetStream);
+/// One admitted operator connection; tonic places its proved actor in every request's extensions.
+struct OperatorConnection(NetStream, FramedOperator);
 
 impl Connected for OperatorConnection {
-    type ConnectInfo = ();
-    fn connect_info(&self) {}
+    type ConnectInfo = FramedOperator;
+    fn connect_info(&self) -> FramedOperator { self.1.clone() }
 }
 
 impl AsyncRead for OperatorConnection {
@@ -213,10 +215,11 @@ pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
     cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_domain::cell_account::AccountId>)>,
     recovery: OperatorRecovery,
-    incoming: mpsc::Receiver<NetStream>,
+    incoming: mpsc::Receiver<rtdb_cell::peer::AdmittedOperatorStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
-    let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));
+    let incoming = ReceiverStream::new(incoming)
+        .map(|admitted| Ok::<_, io::Error>(OperatorConnection(admitted.stream, admitted.operator)));
     let fence_control = cell.as_ref().map(|(plane, _)| Arc::clone(plane));
     Server::builder()
         .http2_max_header_list_size(8192)
@@ -265,13 +268,14 @@ mod tests {
         let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
         let mut listener = network.bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
         let address = listener.local_addr();
-        let (admitted, incoming) = mpsc::channel::<NetStream>(1);
+        let (admitted, incoming) = mpsc::channel::<rtdb_cell::peer::AdmittedOperatorStream>(1);
         let cancellation = CancellationToken::new();
         let server = tokio::spawn(serve_operator(backend.clone(), None, OperatorRecovery::Disabled, incoming, cancellation.clone()));
         let acceptor = admitted.clone();
         let connection = tokio::spawn(async move {
             let stream = listener.accept().await.unwrap();
-            assert!(acceptor.send(stream).await.is_ok());
+            let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
+            assert!(acceptor.send(rtdb_cell::peer::AdmittedOperatorStream::fixture(cell, stream)).await.is_ok());
         });
         let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
             .unwrap()

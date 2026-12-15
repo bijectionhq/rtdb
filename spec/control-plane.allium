@@ -124,13 +124,30 @@
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.
 -- Fork and loss births enroll the inherited ledger scopes before adopting the cold head.
 -- A move with a fence enrollment is admissible only within the source cell.
--- A declared loss names the fence actor digest and one lineage name and fences only that lineage's reads behind a separate admission record before the recovery scan.
+-- A declared loss names the fence actor digest, one lineage name and a rebuild identity, and fences only that lineage's reads behind a separate admission record before the recovery scan.
+-- The declaration, the census read and member disposal are served only on the authenticated same-Cell HTTP/2 operator listener, and the framed peer protocol carries no rebuild.
+-- Each call is authorized for the exact lineage it names, under the Cell's accepted terminal principal revocations, before any effect, and the same permit is advanced again before its answer is released.
+-- The operator connection carries the certified control member its mTLS handshake proved, and each call authorizes that member.
+-- Before any rebuild effect the rebuild identity is bound to exactly one fence actor and lineage name, and an identity already bound to another lineage is refused rebuild-conflict.
 -- Recovery has a thirty-minute deadline and reads up to thirty-two heads concurrently during its cell census.
 -- The census verifies each observed home against its registered pool binding.
 -- The rebuild drains each live writer through its pool and waits for positively absent evidence before sealing any unresponsive writer.
 -- It reads ledger roots marked for the namespace at or beyond the settled drain points and advances the recovered store epoch once.
--- It restores the enrollment projection from readable databases and releases the admission only after the new lineage register exists.
--- The operator supplies a rebuild identity on the authenticated control peer, and a retry observes or resumes the same rebuild.
+-- An ordinary enrollment writes its disposal entry and its namespace entry, then reads the lineage's rebuild admission, and is refused while that admission drains.
+-- A fork or loss birth inheriting the lineage enrolls through the same path before adopting its head, so it is refused during the drain as well.
+-- Under the drain admission the rebuild takes the lineage's member census at one cut: the union of every disposal entry of the lineage and the directory of every observed born, unended head, routed or not.
+-- Over one linearizable register store, either an enrollment's admission read observes the drain and the enrollment never takes effect, or its disposal entry precedes the drain and the census reads it, so no member can join after the freeze and be missed.
+-- An observed head whose directory cannot be read refuses the census unsettled and keeps the lineage frozen; no member is omitted.
+-- Each member records its standing at the cut: routed with its pool and writer epoch, unrouted with its pool and writer epoch, unborn, or ended with its pool.
+-- The census freezes before the directory is restored from it and before the recovered lineage is published, and a frozen census never takes again.
+-- Each take claims a fresh take number and writes its members under it, and only the take whose claim is still current freezes.
+-- It releases the admission only after the new lineage register exists.
+-- The operator supplies a rebuild identity on the authenticated control listener, and a retry observes or resumes the same rebuild and answers the same census.
+-- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
+-- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the first issuance time.
+-- A routed or unrouted member, or an unborn member observed born, is dropped at its census writer epoch in the pool that routes it.
+-- An ended member records already-ended, a reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
+-- The first disposal receipt is durable and retained with the census for the life of the Cell, terminal disposal of the database never removes it, a retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 -- The same caller deadline bounds the Home census, the membership observation, and each recovery exchange.
 -- Exhausting the caller deadline while reading an enrollment page withholds the directory result, so the rebuild cannot publish it as a settled scan.
 -- The recovery peer rechecks Absent against fresh pool membership and seals the observed writer epoch.
@@ -421,6 +438,35 @@ rule FenceRecoveryPeerDispatched {
 
     ensures:
         frame.destination = peer
+}
+
+rule FenceCensusAdmitsNoLateMember {
+    -- An ordinary enrollment of a lineage reads the rebuild admission after writing its disposal entry.
+    -- The rebuild writes the drain admission before its census reads the disposal index.
+    when: FenceEnrollmentAttempt(lineage, database, admission_read)
+    requires: admission_read.draining == false
+
+    ensures:
+        database in census_candidates(lineage)
+}
+
+rule FenceCensusFreezesBeforePublication {
+    -- A rebuild publishes its recovered lineage only after its census froze under the drain admission.
+    when: FenceLineagePublished(rebuild)
+    requires: rebuild.census.state == frozen
+
+    ensures:
+        rebuild.admission = released
+}
+
+rule FenceCensusDisposalKeepsFirstReceipt {
+    -- A disposal retry with the bound caller label returns the first receipt; another label changes nothing.
+    when: FenceCensusDisposal(rebuild, member, caller_label)
+    requires: member.receipt != null
+        and caller_label == member.receipt.caller_label
+
+    ensures:
+        result.receipt = member.receipt
 }
 
 rule NamedWriterAbsenceSettled {

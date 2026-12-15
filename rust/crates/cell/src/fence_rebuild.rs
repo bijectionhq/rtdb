@@ -1,10 +1,11 @@
-//! Rebuilds fence registers after an operator declares their loss.
+//! Rebuilds fence registers after an operator declares their loss, and freezes the lineage's member census.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::Lsn;
 use rtdb_cell_records::fences::{
     FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable, rebuild::FenceRebuild,
+    census::{CensusMember, CensusState, FenceCensus, FenceRebuildIdentity, MemberStanding},
 };
 use rtdb_store::register::Pool;
 use rtdb_typed::fence::{FenceAuthority, FenceIssuer, FenceNamespace, FenceRegister, LineageStamp};
@@ -49,8 +50,13 @@ pub trait FenceRebuildPools: Send + Sync {
         &self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>,
     ) -> Result<Vec<FenceLedgerListing>>;
 
-    /// Projects enrollment from all readable heads. An inaccessible data log is omitted.
-    async fn readable_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>>;
+    /// Projects enrollment from every observed born, unended head, routed or not.
+    /// An observed head whose directory cannot be read refuses the census unsettled; none is omitted.
+    async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>>;
+
+    /// The standing of every observed head the Cell's route does not place elsewhere, by database.
+    /// A database with no observed head is absent from the answer.
+    async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>>;
 
     async fn resume(&self, home: &FenceHome, namespace: FenceNamespace, rebuild: Uuid) -> Result<()>;
 }
@@ -59,18 +65,36 @@ pub trait FenceRebuildPools: Send + Sync {
 pub struct FenceRebuilder<'a> {
     pub lineages: &'a FenceLineages,
     pub directory: &'a FenceEnrollments,
+    pub census: &'a FenceCensus,
     pub pools: &'a dyn FenceRebuildPools,
 }
 
+/// What one rebuild settled: the published lineage and its census state.
+#[derive(Clone, Debug)]
+pub struct FenceRebuildOutcome {
+    pub stamp: LineageStamp,
+    pub census: CensusState,
+}
+
+/// The census members and the directory entries a rebuild restores from them.
+struct TakenCensus {
+    members: Vec<CensusMember>,
+    directory: Vec<FenceEnrollment>,
+}
+
 impl FenceRebuilder<'_> {
-    pub async fn rebuild_declared_loss(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<LineageStamp> {
+    /// Binds the rebuild identity, freezes the lineage, drains it, freezes its census at one ordered cut, then
+    /// publishes the recovered lineage. A retry under the same identity observes or resumes the same rebuild.
+    pub async fn rebuild_declared_loss(&self, identity: &FenceRebuildIdentity, now_millis: i64) -> Result<FenceRebuildOutcome> {
+        let (namespace, rebuild) = (identity.namespace(), identity.rebuild);
+        let bound = self.census.bind(identity).await?;
         let rebuild_state = self.lineages.begin_rebuild(namespace, rebuild).await?;
         let homes = self.pools.homes().await?;
         let drain = match rebuild_state {
             FenceRebuild::Draining(drain) => drain,
             FenceRebuild::Published(lineage) => {
                 self.resume_live(&homes, namespace, rebuild).await?;
-                return lineage.stamp();
+                return Ok(FenceRebuildOutcome { stamp: lineage.stamp()?, census: bound });
             }
         };
         let mut drained = BTreeMap::<_, Lsn>::new();
@@ -84,13 +108,24 @@ impl FenceRebuilder<'_> {
         }
         let scanned = self.pools.marked_ledgers(namespace, &drained).await?;
         let stamp = recover_lineage(namespace, &drained, &scanned)?;
+        let taken = self.take_census(namespace).await?;
+        let census = self.census.freeze(identity, taken.members, now_millis).await?;
         drain.prepare_directory(self.directory).await?;
-        for enrollment in self.pools.readable_enrollments(namespace).await? {
+        for enrollment in taken.directory {
             drain.enroll(self.directory, enrollment).await?;
         }
         drain.publish(&stamp).await?;
         self.resume_live(&homes, namespace, rebuild).await?;
-        Ok(stamp)
+        Ok(FenceRebuildOutcome { stamp, census })
+    }
+
+    /// The union of the disposal index, which holds every enrollment attempt made before the drain admission, and
+    /// the complete fold projection of every observed head, with each member's standing at this cut.
+    async fn take_census(&self, namespace: FenceNamespace) -> Result<TakenCensus> {
+        let indexed = self.directory.indexed_enrollments(namespace).await?;
+        let projected = self.pools.census_enrollments(namespace).await?;
+        let standings = self.pools.standings().await?;
+        Ok(census_of(indexed.into_iter().chain(projected), &standings))
     }
 
     async fn resume_live(&self, homes: &[FenceHome], namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
@@ -103,6 +138,23 @@ impl FenceRebuilder<'_> {
         }
         Ok(())
     }
+}
+
+fn census_of(
+    enrollments: impl IntoIterator<Item = FenceEnrollment>, standings: &BTreeMap<DatabaseId, MemberStanding>,
+) -> TakenCensus {
+    let mut ledgers = BTreeMap::<DatabaseId, BTreeSet<DatabaseId>>::new();
+    for enrollment in enrollments {
+        ledgers.entry(enrollment.database).or_default().insert(enrollment.ledger);
+    }
+    let directory = ledgers.iter()
+        .flat_map(|(database, ledgers)| ledgers.iter().map(|ledger| FenceEnrollment { ledger: *ledger, database: *database }))
+        .collect();
+    let members = ledgers.into_iter().map(|(database, ledgers)| {
+        let standing = standings.get(&database).cloned().unwrap_or(MemberStanding::Unborn);
+        CensusMember::pending(database, standing, ledgers)
+    }).collect();
+    TakenCensus { members, directory }
 }
 
 fn recover_lineage(
@@ -137,6 +189,29 @@ mod tests {
     use super::*;
     use std::{collections::BTreeSet, num::NonZeroU64};
     use rtdb_typed::fence::{FenceLineage, FenceWrite};
+
+    #[test]
+    fn the_census_is_the_union_of_the_index_and_the_projection_in_database_order() {
+        let (ledger, other) = (DatabaseId([1; 16]), DatabaseId([9; 16]));
+        let enrollment = |database: u8, ledger| FenceEnrollment { ledger, database: DatabaseId([database; 16]) };
+        let routed = MemberStanding::Routed { pool: Pool::new("blue"), writer_epoch: 2 };
+        let parked = MemberStanding::Unrouted { pool: Pool::new("blue"), writer_epoch: 1 };
+        let ended = MemberStanding::Ended { pool: Pool::new("blue") };
+        let standings = BTreeMap::from([
+            (DatabaseId([3; 16]), routed.clone()), (DatabaseId([4; 16]), parked.clone()), (DatabaseId([5; 16]), ended.clone()),
+        ]);
+        let index = [enrollment(5, ledger), enrollment(6, ledger), enrollment(3, ledger)];
+        let projection = [enrollment(4, ledger), enrollment(3, other), enrollment(3, ledger)];
+        let taken = census_of(index.into_iter().chain(projection), &standings);
+        let members: Vec<_> = taken.members.iter().map(|member| (member.database, member.standing.clone(), member.ledgers.len())).collect();
+        assert_eq!(members, vec![
+            (DatabaseId([3; 16]), routed, 2),
+            (DatabaseId([4; 16]), parked, 1),
+            (DatabaseId([5; 16]), ended, 1),
+            (DatabaseId([6; 16]), MemberStanding::Unborn, 1),
+        ], "an index-only member with no observed head is unborn, and every enrolled database is a member once");
+        assert_eq!(taken.directory.len(), 5);
+    }
 
     #[test]
     fn fence_rebuild_reads_through_the_drain_and_uses_the_highest_complete_stamp() {

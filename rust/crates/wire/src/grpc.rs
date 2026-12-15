@@ -36,7 +36,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,
         Kind::Busy(BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => Code::Unavailable,
+            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled) => Code::Unavailable,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
         | Kind::Route(
@@ -140,6 +140,7 @@ mod tests {
             (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable"),
             (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind"),
             (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt"),
+            (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled"),
             (BusyKind::SpanBusy, "rtdb/span-busy"),
         ] {
             let kind = Kind::Busy(leaf);

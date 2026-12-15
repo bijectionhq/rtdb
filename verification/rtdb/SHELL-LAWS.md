@@ -6201,3 +6201,36 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | `authz-reaction-authority` · only the recorded policy preimage decides configured write coverage | **ADDED** | Skipping the recorded-digest comparison fails. |
 | `authz-reaction-authority` · configured write coverage needs Write and every written label | **ADDED** | Dropping the Write right or the per-label check fails. |
 | Verus `capability_admission` · `reaction_decision` | **REBOUND** | The pure decision splits `Unverified` into `Anomalous` (other event, realm, or authority) and `Lagging` (an observation below the admitted position), and adds `grant_withdrawn`. Controls: `fire_other_event`, `fire_other_realm`, `fire_other_authority`, `wait_for_other_authority`, `fire_after_rollback`, `revoke_on_lagging_observation`, `fire_after_actor_revoke`, `fire_after_grant_revoke`, `fire_after_grant_withdrawn`, `attribute_revocation_to_unverified_authority`. |
+
+## Operator fence rebuild, frozen lineage census and disposal receipts (lane fence-rebuild)
+
+The register rebuild moves from the framed `peer::Request::Admin` arm to `Cell.RebuildFenceRegisters` on the HTTP/2 operator listener, which now carries the proved control member to each call.
+The rebuild freezes a complete member census before publication, and `Cell.DisposeFenceRebuildMember` records one durable receipt per member.
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `tenure-fences` · the admitted operator passes the same deadline into the rebuild | **REBOUND** | Binds `ControlPlane::rebuild_fence_lineage`: the permit is admitted before the rebuild, which receives the thirty-minute budget. Mutants drop the admission or pass a standard budget. The framed lineage-derivation mutant is GONE BY DESIGN with the framed arm; the identity now comes from the census binding. |
+| `tenure-fences` · an expired directory lookup cannot turn into a partial success | **REBOUND** | Binds the same expiry check ahead of the census directory match in `census_enrollments`. |
+| `tenure-fences` · an unreadable member directory refuses the census instead of omitting the member | **ADDED, STRENGTHENED** | The old projection skipped an unreadable data log. Mutant: an unreadable page yields an empty directory. |
+| `tenure-fences` · the census reads every born head the route does not place elsewhere, routed or not | **ADDED** | Mutant: skip unrouted heads. |
+| `tenure-fences` · every operator fence call is authorized for its exact lineage before any effect and re-advanced before release | **ADDED** | Mutant: release a disposal answer without advancing the permit. |
+| `tenure-fences` · an operator fence operation targets the named lineage and only a census read is a read | **ADDED** | Mutant: classify a disposal as a read. |
+| `tenure-fences` · a census disposal drops at the census writer epoch under a receipt key fixed by the rebuild and database | **ADDED** | Mutant: a fresh random receipt key per retry. |
+| `tenure-fences` · an unborn member settles only from its head: born drops, retired records, absent refuses | **ADDED** | Mutant: an absent head settles as retired. |
+| `tenure-fences` · an ordinary enrollment rechecks the rebuild admission after writing its directory entries | **ADDED** | Mutant: drop the recheck. |
+| `tenure-fences` · a draining lineage refuses ordinary enrollment | **ADDED** | Mutant: admit enrollment while draining. |
+| `tenure-fences` · the indexed census keeps every enrollment attempt of the lineage | **ADDED** | Mutant: skip the disposal-index backfill. |
+| `tenure-fences` · a rebuild identity binds its lineage before any rebuild effect | **ADDED** | Mutant: skip the binding. |
+| `tenure-fences` · the census freezes under the drain admission before the directory is restored and the lineage published | **ADDED** | Mutant: restore the directory before freezing. |
+| `tenure-fences` · the census is the union of the disposal index and the complete projection | **ADDED** | Mutants: census from the projection alone or the index alone. |
+| `tenure-fences` · a rebuild identity bound to another lineage is refused | **ADDED** | Mutant: accept any binding. |
+| `tenure-fences` · a frozen census never takes again and only the current take freezes | **ADDED** | Mutant: freeze against the pre-claim tag. |
+| `tenure-fences` · each take writes its members under its own take number | **ADDED** | Mutant: share one member key space across takes. |
+| `tenure-fences` · a disposal keeps its first receipt and refuses another caller label | **ADDED** | Mutant: answer any label with the first receipt. |
+| `tenure-fences` · no member is disposed before its census freezes | **ADDED** | Mutant: dispose from a census still taking. |
+| `tenure-fences` · the operator listener hands each call the control member its handshake proved | **ADDED** | Mutant: a fixture actor instead of the proved member. |
+| `tenure-fences` · the framed admin protocol carries no fence register rebuild | **ADDED** (forbid) | Any `RebuildFenceRegisters` or `FenceRegistersRebuilt` in the framed admin, control or framed modules fails. |
+| `terminal-principal-revocations` · only same-cell control peers can enter the operator listener | **REBOUND** | Binds the same predicate followed by the hand-off of the proved actor with the stream. The raw-stream mutant still fails. |
+| `member-account-readback` · the operator service consumes the admitted connection queue | **REBOUND** | The queue now yields `AdmittedOperatorStream`, whose actor becomes the connection's tonic connect info. Existing mutation applies. |
+| `framed-admin-authority` · the actor is the admitted channel's control member and certificate cutoff | **REBOUND** | The same conversion, now `pub(crate)` so the listener hand-off uses it. The `authenticated_control_member` forbid is unchanged; the operator-transport test builds its stream from `AdmittedOperatorStream::fixture` under the `test-support` feature. |
+| `typed-busy` · hosted Busy names its producer and only a dimensioned overload uses Overloaded | **REBOUND** | The generic Busy arm also carries `FenceCensusUnsettled`. |

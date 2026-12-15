@@ -138,7 +138,7 @@ message SwapFenceLineageReply {
   bytes namespace = 4;
   // The 32-byte stable fence actor digest that owns the lineage: the authenticated caller's on the data listener, the
   // operator-named one on the control listener. It is the value an operator's forced swap names in
-  // SwapFenceLineageRequest.namespace and that admin rebuild_fence_registers names as its actor.
+  // SwapFenceLineageRequest.namespace and that Cell.RebuildFenceRegisters names as its actor.
   bytes fence_actor = 5;
 }
 

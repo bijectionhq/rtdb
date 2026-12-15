@@ -15,10 +15,6 @@ use rtdb_cell_records::extension::ExtensionPayload;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// Declare loss of one lineage's register and enrollment objects and recover them from settled heads.
-    /// `actor` is the installation's 32-byte stable fence actor digest (`rtdb_auth::Principal::fence_actor`), the
-    /// same one its own swaps and fence writes use; only its lineage named `lineage` is rebuilt.
-    RebuildFenceRegisters { actor: rtdb_typed::fence::FenceActor, lineage: rtdb_typed::fence::FenceLineageName, rebuild: uuid::Uuid },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
     /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {
@@ -103,7 +99,7 @@ impl Request {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
             | Self::ReadStaleWorkBound { .. } => false,
-            Self::RebuildFenceRegisters { .. } | Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
+            Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::Extension(_) => true,
@@ -116,7 +112,6 @@ impl Request {
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Reply {
     Done,
-    FenceRegistersRebuilt { issuer: rtdb_typed::fence::FenceIssuer },
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
     Created { name: String, db: Db, scope: rtdb_cell_records::records::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
@@ -198,23 +193,16 @@ mod tests {
     }
 
     #[test]
-    fn a_fence_register_rebuild_names_one_actor_and_one_lineage() {
+    fn the_framed_fence_register_rebuild_is_retired_to_the_operator_listener() {
         let rebuild = uuid::Uuid::from_u128(7);
-        let request = serde_json::json!({
-            "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild,
-        });
-        assert_eq!(serde_json::from_value::<Request>(request).unwrap(), Request::RebuildFenceRegisters {
-            actor: rtdb_typed::fence::FenceActor::new([5; 32]), lineage: rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap(), rebuild,
-        });
-        for (key, value) in [("lineage", serde_json::json!("not a name")), ("lineage", serde_json::json!(""))] {
-            let mut request = serde_json::json!({
-                "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild,
-            });
-            request[key] = value;
-            assert!(serde_json::from_value::<Request>(request).is_err());
+        for retired in [
+            serde_json::json!({ "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild }),
+            serde_json::json!({ "operation": "rebuild_fence_registers", "namespace": vec![5u8; 32], "rebuild": rebuild }),
+        ] {
+            assert!(serde_json::from_value::<Request>(retired).is_err(), "the operator listener is the one rebuild surface");
         }
-        let retired = serde_json::json!({ "operation": "rebuild_fence_registers", "namespace": vec![5u8; 32], "rebuild": rebuild });
-        assert!(serde_json::from_value::<Request>(retired).is_err(), "a rebuild never names a bare namespace");
+        let reply = serde_json::json!({ "outcome": "fence_registers_rebuilt", "issuer": {} });
+        assert!(serde_json::from_value::<Reply>(reply).is_err());
     }
 
     use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange};

@@ -67,6 +67,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             NotFoundKind::Table => SqlState("42P01"),
             NotFoundKind::NotFound
             | NotFoundKind::FounderUndeclared
+            | NotFoundKind::FenceRebuildUnknown
             | NotFoundKind::MissingObject
             | NotFoundKind::KeyExpired
             | NotFoundKind::CutRetired
@@ -135,6 +136,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardLate
             | ConflictKind::HoldGated
+            | ConflictKind::FenceRebuildConflict
             | ConflictKind::RetryUnverifiable { .. } => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
@@ -155,6 +157,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | BusyKind::FenceRegistersUnavailable
             | BusyKind::FenceRegisterBehind
             | BusyKind::FenceRegisterRebuilt
+            | BusyKind::FenceCensusUnsettled
             | BusyKind::UncertifiedCoverage
             | BusyKind::ParkUnsettled => SqlState("55000"),
         },

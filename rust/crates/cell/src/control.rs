@@ -6,7 +6,7 @@
 
 mod balancer;
 mod copy_export;
-mod framed;
+pub(crate) mod framed;
 mod fence_recovery;
 pub(crate) use copy_export::CopyAttachPermit;
 use std::collections::BTreeSet;
@@ -855,11 +855,7 @@ impl ControlPlane {
             rtdb_trust::operator::authorize(&cell, actor, operation, current, self.wall.now())
         }).await?;
         let operator = FramedOperator::admit(permit);
-        let budget = if matches!(&request, Request::RebuildFenceRegisters { .. }) {
-            DispatchBudget::until(tokio::time::Instant::now() + fence_recovery::FENCE_RECOVERY_BUDGET)
-        } else {
-            DispatchBudget::standard()
-        };
+        let budget = DispatchBudget::standard();
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), ?request, "Admin request");
         let writes = operator.permit.writes();
         let answer = match self.execute_framed_admin(&operator, request, budget).await {
@@ -918,13 +914,6 @@ impl ControlPlane {
                 self.require_framed_operator(operator).await?;
                 let authority = self.raise_stale_work_bound(caller, founder, expected_revision, bound_micros, &receipt).await?;
                 Ok(authority.into())
-            }
-            Request::RebuildFenceRegisters { actor, lineage, rebuild } => {
-                self.require_framed_operator(operator).await?;
-                let namespace = rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage);
-                let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;
-                let issuer = stamp.issuer();
-                Ok(Reply::FenceRegistersRebuilt { issuer })
             }
             Request::Create { name, pool, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
@@ -1385,7 +1374,7 @@ fn unexpected_read(answer: &LifecycleReadAnswer) -> Anomaly {
 /// The control process answers the operator API.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
-    pub operator_http2: tokio::sync::mpsc::Sender<rtdb_net::NetStream>,
+    pub operator_http2: tokio::sync::mpsc::Sender<peer::AdmittedOperatorStream>,
 }
 
 impl ControlHandler {
@@ -1512,7 +1501,7 @@ fn boxed_send<'a, T>(
 
 #[async_trait]
 impl Handler for ControlHandler {
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<rtdb_net::NetStream>> {
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<peer::AdmittedOperatorStream>> {
         Some(&self.operator_http2)
     }
 

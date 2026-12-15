@@ -1,14 +1,21 @@
 //! Constructs the recovery census from durable home heads and dispatches pool work as control.
+//! Serves the operator's lineage rebuild, census read and member disposal on the authenticated HTTP/2 operator
+//! listener, each under one permit for the exact lineage it names.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
 use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
+use rtdb_trust::operator::{FramedOperator as OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
-use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
+use rtdb_cell_records::fences::census::{
+    CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberStanding,
+    census_unsettled,
+};
+use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildOutcome, FenceRebuildPools, FenceRebuilder};
 use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest};
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
@@ -17,18 +24,178 @@ use super::*;
 pub(super) const FENCE_RECOVERY_BUDGET: Duration = Duration::from_secs(30 * 60);
 const RECOVERY_HEAD_READS: usize = 32;
 
+/// One operator fence rebuild request, digested into its permit's exact operation.
+#[derive(Serialize)]
+enum OperatorFenceRequest<'a> {
+    Rebuild { identity: &'a FenceRebuildIdentity, limit: usize },
+    Read { rebuild: Uuid, after: Option<DatabaseId>, limit: usize },
+    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8] },
+}
+
+fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceRequest<'_>) -> OperatorOperation {
+    let effect = match request {
+        OperatorFenceRequest::Rebuild { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Write,
+        OperatorFenceRequest::Read { .. } => OperatorEffect::Read,
+    };
+    let canonical = serde_json::to_vec(request).expect("an operator fence request always encodes");
+    OperatorOperation {
+        target: OperatorTarget::FenceLineage { actor: identity.actor.digest(), lineage: identity.lineage.as_str().to_owned() },
+        effect,
+        request: Sha256::new_with_prefix(b"rtdb.authz/operator-fence-rebuild/v1\0").chain_update(canonical).finalize().into(),
+    }
+}
+
+/// How an unborn census member's reservation has settled since the cut.
+enum UnbornSettlement {
+    Born { pool: Pool, writer_epoch: u64 },
+    Ended,
+    Retired,
+}
+
 impl ControlPlane {
-    pub(super) async fn rebuild_fence_registers(
-        &self, namespace: FenceNamespace, rebuild: Uuid, budget: DispatchBudget,
-    ) -> Result<LineageStamp> {
+    fn fence_census(&self) -> FenceCensus {
+        FenceCensus::new(self.registers().directory().shared().objects().clone(), self.desk.cell().clone())
+    }
+
+    /// Admits one operator fence operation under the cell's accepted terminal revocations, as the framed path does.
+    async fn admit_fence_operator(&self, operator: OperatorActor, operation: OperatorOperation) -> Result<Permit> {
+        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            rtdb_trust::operator::authorize(&cell, operator, operation, current, self.wall.now())
+        }).await
+    }
+
+    /// Advances the same permit against a fresh observation before releasing a successful answer.
+    async fn release_fence_operator<T>(&self, permit: &Permit, answer: Result<T>) -> Result<T> {
+        let answer = answer?;
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            permit.advance(current, self.wall.now())
+        }).await.map_err(|error| if permit.writes() { error.with_prior_use_unknown() } else { error })?;
+        Ok(answer)
+    }
+
+    /// Rebuilds one declared-lost fence lineage for the operator and answers the first page of its frozen census.
+    /// A retry under the same rebuild identity observes or resumes the same rebuild; an identity bound to another
+    /// lineage is refused.
+    pub async fn rebuild_fence_lineage(
+        &self, operator: OperatorActor, identity: FenceRebuildIdentity, limit: usize,
+    ) -> Result<(FenceRebuildOutcome, CensusPage)> {
+        let request = OperatorFenceRequest::Rebuild { identity: &identity, limit };
+        let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + FENCE_RECOVERY_BUDGET);
+        let answer = async {
+            let outcome = self.rebuild_fence_registers(&identity, budget).await?;
+            let page = self.fence_census().page(identity.rebuild, None, limit).await?;
+            Ok::<_, Anomaly>((outcome, page))
+        }.await;
+        self.release_fence_operator(&permit, answer).await
+    }
+
+    /// Reads one page of a rebuild's census and receipts by rebuild identity. It changes nothing.
+    pub async fn read_fence_rebuild(
+        &self, operator: OperatorActor, rebuild: Uuid, after: Option<DatabaseId>, limit: usize,
+    ) -> Result<CensusPage> {
+        let census = self.fence_census();
+        let identity = census.identity(rebuild).await?;
+        let request = OperatorFenceRequest::Read { rebuild, after, limit };
+        let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
+        let answer = census.page(rebuild, after, limit).await;
+        self.release_fence_operator(&permit, answer).await
+    }
+
+    /// Disposes one member of a frozen census and records its first receipt.
+    /// An identical retry under the same rebuild, database and caller label returns that receipt; another label is
+    /// refused.
+    pub async fn dispose_fence_rebuild_member(
+        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>,
+    ) -> Result<(FenceRebuildIdentity, CensusMember)> {
+        let census = self.fence_census();
+        let identity = census.identity(rebuild).await?;
+        let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label };
+        let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
+        let answer = self.dispose_member(&census, rebuild, database, &caller_label).await;
+        self.release_fence_operator(&permit, answer.map(|member| (identity, member))).await
+    }
+
+    async fn rebuild_fence_registers(&self, identity: &FenceRebuildIdentity, budget: DispatchBudget) -> Result<FenceRebuildOutcome> {
         if budget.expired() { return Err(registers_unavailable()); }
         let store = self.registers().directory().shared().objects();
         let cell = self.desk.cell();
         let lineages = FenceLineages::new(store.clone(), cell.clone());
         let directory = FenceEnrollments::new(store.clone(), cell.clone());
+        let census = self.fence_census();
         let pools = PoolRecovery { plane: self, budget };
-        FenceRebuilder { lineages: &lineages, directory: &directory, pools: &pools }
-            .rebuild_declared_loss(namespace, rebuild).await
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools }
+            .rebuild_declared_loss(identity, now).await
+    }
+
+    async fn dispose_member(
+        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8],
+    ) -> Result<CensusMember> {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let (member, issued_at_millis) = match census.begin_disposal(rebuild, database, caller_label, now).await? {
+            DisposalStep::Settled(member) => return Ok(member),
+            DisposalStep::Run { member, issued_at_millis } => (member, issued_at_millis),
+        };
+        let drop_member = |pool, writer_epoch| self.drop_census_member(rebuild, database, pool, writer_epoch, caller_label, issued_at_millis);
+        let (kind, unreadable_by_micros) = match member.standing {
+            MemberStanding::Ended { .. } => (DisposalKind::AlreadyEnded, None),
+            MemberStanding::Routed { pool, writer_epoch } | MemberStanding::Unrouted { pool, writer_epoch } =>
+                drop_member(pool, writer_epoch).await?,
+            MemberStanding::Unborn => match self.unborn_settlement(database).await? {
+                UnbornSettlement::Born { pool, writer_epoch } => drop_member(pool, writer_epoch).await?,
+                UnbornSettlement::Ended => (DisposalKind::AlreadyEnded, None),
+                UnbornSettlement::Retired => (DisposalKind::RetiredUnborn, None),
+            },
+        };
+        census.settle_disposal(rebuild, database, DisposalReceipt {
+            kind, unreadable_by_micros, caller_label: caller_label.to_vec(), disposed_at_millis: now,
+        }).await
+    }
+
+    /// Drops a born member at the writer epoch it held at the cut, in the pool that routes it now.
+    /// The lifecycle receipt key is fixed by the rebuild, database and first issuance, so any control member's retry
+    /// replays the same Drop.
+    async fn drop_census_member(
+        &self, rebuild: Uuid, database: DatabaseId, census_pool: Pool, writer_epoch: u64, caller_label: &[u8],
+        issued_at_millis: i64,
+    ) -> Result<(DisposalKind, Option<i64>)> {
+        let db = Db(database.uuid());
+        let pool = self.desk.records().read_route(self.desk.cell(), db).await?
+            .map_or(census_pool, |route| route.value.pool);
+        let principal = format!("control.fence-rebuild.{}", rebuild.simple());
+        let caller = CallerScope::Control { principal: principal.clone() };
+        let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool, db, writer_epoch, caller_label.to_vec()).await {
+            Ok(LifecycleOutcome::Dropped { record, .. }) => Ok((DisposalKind::Dropped, Some(record.unreadable_by_micros))),
+            Ok(other) => Err(unexpected_outcome(&other)),
+            Err(error) if error.is_gone() => Ok((DisposalKind::AlreadyEnded, None)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Reads an unborn member's head in the pool that routes or reserves it.
+    async fn unborn_settlement(&self, database: DatabaseId) -> Result<UnbornSettlement> {
+        let (records, cell) = (self.desk.records(), self.desk.cell());
+        let db = Db(database.uuid());
+        let pool = match records.read_route(cell, db).await? {
+            Some(route) => route.value.pool,
+            None => records.named(cell, db).await?.and_then(|named| named.value.fork_reservation_pool)
+                .ok_or_else(|| census_unsettled("The unborn member names no routed or reserved pool yet"))?,
+        };
+        let cell_id = CellId::new(cell.as_str()).ok_or_else(invalid_record)?;
+        let address = DbRef { cell: cell_id, pool: records.log_pool(&pool).await?, db: DbId(database.uuid().as_u128()) };
+        match self.heads.read(&address).await {
+            Ok(observed) => Ok(match observed.head.value {
+                Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { pool, writer_epoch: observed.writer_epoch },
+                Head::End { .. } => UnbornSettlement::Ended,
+            }),
+            Err(Refusal::RetiredUnborn { .. }) => Ok(UnbornSettlement::Retired),
+            Err(Refusal::NotFound) => Err(census_unsettled("The unborn member's birth or reservation discard has not settled")),
+            Err(error) => Err(rtdb_log::log_error(error)),
+        }
     }
 }
 
@@ -269,7 +436,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         Ok(listings)
     }
 
-    async fn readable_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
+    async fn census_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
         let records = self.plane.desk.records();
         let cell = self.plane.desk.cell();
         let candidates: Vec<_> = self.observed_homes().await?.into_iter()
@@ -278,14 +445,18 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let mut scans = stream::iter(candidates).map(|home| async move {
             let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
-            if route.is_none_or(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }
+            if route.is_some_and(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }
             let mut found = Vec::new();
             let mut after = None;
             loop {
                 let request = FenceRecoveryRequest::Directory { database: home.database, namespace, after };
                 let page = self.ask_pool(&home.pool, home.database, request).await;
                 if self.budget.expired() { return Err(registers_unavailable()); }
-                let Ok(FenceRecoveryAnswer::Directory { ledgers, next }) = page else { break };
+                let (ledgers, next) = match page {
+                    Ok(FenceRecoveryAnswer::Directory { ledgers, next }) => (ledgers, next),
+                    Ok(_) => return Err(invalid_record()),
+                    Err(_) => return Err(census_unsettled("A census member's directory is unreadable")),
+                };
                 if next.is_some_and(|next| Some(&next) != ledgers.last() || after.is_some_and(|after| next <= after)) {
                     return Err(invalid_record());
                 }
@@ -300,6 +471,35 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             entries.extend(found?);
         }
         Ok(entries)
+    }
+
+    async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>> {
+        let records = self.plane.desk.records();
+        let cell = self.plane.desk.cell();
+        let observed = self.observed_homes().await?;
+        let mut checks = stream::iter(observed).map(|home| async move {
+            let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
+                .ok_or_else(registers_unavailable)??;
+            let routed = match route {
+                Some(route) if route.value.pool != home.pool => return Ok::<_, Anomaly>(None),
+                Some(_) => true,
+                None => false,
+            };
+            let (pool, writer_epoch) = (home.pool, home.observed.writer_epoch);
+            let standing = match home.observed.head.value {
+                Head::End { .. } => MemberStanding::Ended { pool },
+                Head::Hot { .. } | Head::Cold(_) if routed => MemberStanding::Routed { pool, writer_epoch },
+                Head::Hot { .. } | Head::Cold(_) => MemberStanding::Unrouted { pool, writer_epoch },
+            };
+            Ok(Some((home.database, standing)))
+        }).buffered(RECOVERY_HEAD_READS);
+        let mut standings = BTreeMap::new();
+        while let Some(checked) = checks.next().await {
+            if let Some((database, standing)) = checked? && standings.insert(database, standing).is_some() {
+                return Err(invalid_record());
+            }
+        }
+        Ok(standings)
     }
 
     async fn resume(&self, home: &FenceHome, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {

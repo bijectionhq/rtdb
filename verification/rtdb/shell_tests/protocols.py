@@ -240,7 +240,7 @@ class ProtocolsShellTests(ShellCase):
              "if admits_operator_http2(&identity.scope(), &channel.peer().scope)\n                        && let Some(incoming) = handler.operator_http2()",
              ("if let Some(incoming) = handler.operator_http2()",)),
             ("the operator service consumes the admitted connection queue",
-             "let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));",
+             "let incoming = ReceiverStream::new(incoming)\n        .map(|admitted| Ok::<_, io::Error>(OperatorConnection(admitted.stream, admitted.operator)));",
              ("let incoming = listener.incoming();",)),
             ("the operator server registers the cell account service",
              ".add_service(super::cell_operator::CellOperatorService { accounts: cell, recovery })", ("",)),

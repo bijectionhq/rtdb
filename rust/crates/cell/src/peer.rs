@@ -435,7 +435,7 @@ pub trait ExtensionProtocol: Send + Sync {
 pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, request: Request, channel: CellChannel);
 
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<NetStream>> { None }
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<AdmittedOperatorStream>> { None }
 
     fn pool_membership(&self) -> Option<&rtdb_cell_membership::membership::Membership> { None }
 
@@ -449,6 +449,22 @@ pub trait Handler: Send + Sync + 'static {
 
     fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &[] }
 
+}
+
+/// One HTTP/2 operator connection with the certified control-pool member its admitted mTLS handshake proved.
+/// Only the control listener's accept loop builds it, so every operator RPC authorizes against that same actor.
+pub struct AdmittedOperatorStream {
+    pub operator: rtdb_trust::operator::FramedOperator,
+    pub stream: NetStream,
+}
+
+#[cfg(feature = "test-support")]
+impl AdmittedOperatorStream {
+    /// A stream standing in for one admitted control member of `cell`, for operator transport tests.
+    pub fn fixture(cell: rtdb_domain::names::CellName, stream: NetStream) -> Self {
+        let operator = crate::control::framed::fixture_actor(cell, 1, 2, rtdb_effects::WallTime::from_micros(i64::MAX));
+        Self { operator, stream }
+    }
 }
 
 fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
@@ -519,7 +535,8 @@ pub async fn serve(
                     if admits_operator_http2(&identity.scope(), &channel.peer().scope)
                         && let Some(incoming) = handler.operator_http2()
                     {
-                        let _ = incoming.try_send(channel.into_stream());
+                        let operator = crate::control::framed::actor(&channel.control_operator()?);
+                        let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: channel.into_stream() });
                     }
                     return Ok(());
                 }

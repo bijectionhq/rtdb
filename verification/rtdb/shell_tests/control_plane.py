@@ -551,7 +551,8 @@ class ControlPlaneShellTests(ShellCase):
             ("cell-ingress", "the ingress dials an authenticated member of the exact pool in its own cell",
              "self.admission.admit(stream, Usage::Server)", "unchecked_channel(stream)"),
             ("terminal-principal-revocations", "only same-cell control peers can enter the operator listener",
-             "let _ = incoming.try_send(channel.into_stream());", "let _ = incoming.try_send(raw_stream);"),
+             "let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: channel.into_stream() });",
+             "let _ = incoming.try_send(AdmittedOperatorStream { operator, stream: raw_stream });"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -3860,16 +3861,15 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
         branch = (
-            "Request::RebuildFenceRegisters { actor, lineage, rebuild } => {\n"
-            "                self.require_framed_operator(operator).await?;\n"
-            "                let namespace = rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage);\n"
-            "                let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;"
+            "let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;\n"
+            "        let budget = DispatchBudget::until(tokio::time::Instant::now() + FENCE_RECOVERY_BUDGET);\n"
+            "        let answer = async {\n"
+            "            let outcome = self.rebuild_fence_registers(&identity, budget).await?;"
         )
         self.check_rejected_replacements(
             "tenure-fences", "the admitted operator passes the same deadline into the rebuild", branch, (
-                branch.replace("                self.require_framed_operator(operator).await?;\n", ""),
-                branch.replace("namespace, rebuild, budget", "namespace, rebuild, DispatchBudget::standard()"),
-                branch.replace("FenceNamespace::of_lineage(actor, &lineage)", "FenceNamespace(actor)"),
+                branch.replace("let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;\n", ""),
+                branch.replace("rebuild_fence_registers(&identity, budget)", "rebuild_fence_registers(&identity, DispatchBudget::standard())"),
             ),
         )
         for law, original, mutant in (
@@ -3886,6 +3886,60 @@ class ControlPlaneShellTests(ShellCase):
              "issuer.store_epoch.checked_add(1)", "issuer.store_epoch.checked_add(0)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
+    def test_tenure_fence_census_is_frozen_complete_and_disposed_once(self):
+        for law, original, mutants in (
+            ("an ordinary enrollment rechecks the rebuild admission after writing its directory entries",
+             "        if rebuild.is_none() {\n            self.require_unfrozen(namespace).await?;\n        }\n", ("",)),
+            ("a draining lineage refuses ordinary enrollment",
+             "Some(Tagged { value: rebuild::RebuildStatus::Draining { .. }, .. }) => Err(registers_unavailable()),",
+             ("Some(Tagged { value: rebuild::RebuildStatus::Draining { .. }, .. }) => Ok(()),",)),
+            ("the indexed census keeps every enrollment attempt of the lineage",
+             "        self.complete_disposal_index().await?;\n        let wanted", ("        let wanted",)),
+            ("a rebuild identity binds its lineage before any rebuild effect",
+             "let bound = self.census.bind(identity).await?;\n        let rebuild_state",
+             ("let bound = CensusState::Taking;\n        let rebuild_state",)),
+            ("the census freezes under the drain admission before the directory is restored and the lineage published",
+             "let census = self.census.freeze(identity, taken.members, now_millis).await?;\n        drain.prepare_directory(self.directory).await?;",
+             ("drain.prepare_directory(self.directory).await?;\n        let census = self.census.freeze(identity, taken.members, now_millis).await?;",)),
+            ("the census is the union of the disposal index and the complete projection",
+             "census_of(indexed.into_iter().chain(projected), &standings)",
+             ("census_of(projected, &standings)", "census_of(indexed, &standings)")),
+            ("a rebuild identity bound to another lineage is refused",
+             "                if held.value.identity != *identity {\n                    return Err(rebuild_conflict(\"The rebuild identity names another fence lineage\"));\n                }\n                return Ok(held.value.state);",
+             ("                return Ok(held.value.state);",)),
+            ("a frozen census never takes again and only the current take freezes",
+             "self.heads.cas(&key, Some(&claimed), &frozen)", ("self.heads.cas(&key, Some(&held.tag), &frozen)",)),
+            ("each take writes its members under its own take number",
+             "&[CENSUS, &rebuild.simple().to_string(), TAKE, &Self::take_segment(take), &database.hex()]",
+             ("&[CENSUS, &rebuild.simple().to_string(), TAKE, &database.hex()]",)),
+            ("a disposal keeps its first receipt and refuses another caller label",
+             "MemberDisposal::Disposed(receipt) if receipt.caller_label == caller_label => {",
+             ("MemberDisposal::Disposed(receipt) => {",)),
+            ("no member is disposed before its census freezes",
+             "let CensusState::Frozen { .. } = held.state else { return Err(census_unsettled(",
+             ("let (CensusState::Frozen { .. } | CensusState::Taking) = held.state else { return Err(census_unsettled(",)),
+            ("an unreadable member directory refuses the census instead of omitting the member",
+             "Err(_) => return Err(census_unsettled(\"A census member's directory is unreadable\")),",
+             ("Err(_) => (Vec::new(), None),",)),
+            ("the census reads every born head the route does not place elsewhere, routed or not",
+             "if route.is_some_and(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }",
+             ("if route.is_none_or(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }",)),
+            ("every operator fence call is authorized for its exact lineage before any effect and re-advanced before release",
+             "let answer = self.dispose_member(&census, rebuild, database, &caller_label).await;\n        self.release_fence_operator(&permit, answer.map",
+             ("let answer = self.dispose_member(&census, rebuild, database, &caller_label).await;\n        Ok::<_, Anomaly>(permit).and(answer.map",)),
+            ("an operator fence operation targets the named lineage and only a census read is a read",
+             "OperatorFenceRequest::Rebuild { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Write,\n        OperatorFenceRequest::Read { .. } => OperatorEffect::Read,",
+             ("OperatorFenceRequest::Rebuild { .. } => OperatorEffect::Write,\n        OperatorFenceRequest::Read { .. } | OperatorFenceRequest::Dispose { .. } => OperatorEffect::Read,",)),
+            ("a census disposal drops at the census writer epoch under a receipt key fixed by the rebuild and database",
+             "key: format!(\"dispose-{}\", database.hex()) };", ("key: Uuid::new_v4().to_string() };",)),
+            ("an unborn member settles only from its head: born drops, retired records, absent refuses",
+             "Err(Refusal::NotFound) => Err(census_unsettled(", ("Err(Refusal::NotFound) => Ok(UnbornSettlement::Retired).or(Err(census_unsettled(",)),
+            ("the operator listener hands each call the control member its handshake proved",
+             "let operator = crate::control::framed::actor(&channel.control_operator()?);",
+             ("let operator = crate::control::framed::fixture_actor(channel.peer().scope.cell.clone(), 0, 0, WallTime::from_micros(i64::MAX));",)),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, mutants)
 
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
         self.check_rejected_replacements(

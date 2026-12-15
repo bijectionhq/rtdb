@@ -5,6 +5,7 @@ package rtdb.cell.v1;
 import "cell/administration.proto";
 import "cell/heads.proto";
 import "data/evidence.proto";
+import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -111,6 +112,129 @@ message ResolveFenceActorRequest {
 message ResolveFenceActorReply {
   // The 32-byte digest, as SwapFenceLineageReply.fence_actor and ReadFenceActorReply.fence_actor carry it.
   bytes fence_actor = 1;
+}
+
+// RebuildFenceRegisters, served only on the same-cell control listener under one permit for the named lineage:
+// declares the loss of one fence lineage's Cell registers and recovers them from settled heads.
+// Before any effect the rebuild binds rebuild_id to exactly this fence actor and lineage name; reusing a rebuild_id for
+// another lineage is refused rtdb/fence-rebuild-conflict. The rebuild freezes the lineage (no enrollment, fence write
+// or birth inheriting it is admitted), drains its live writers, and freezes the lineage's complete member census at
+// that one cut before it publishes the recovered lineage. A retry with the same rebuild_id observes or resumes the
+// same rebuild and answers the same census. An unreadable member directory refuses rtdb/fence-census-unsettled and
+// keeps the lineage frozen for a retry.
+message RebuildFenceRegistersRequest {
+  // The 32-byte stable fence actor digest, as ResolveFenceActorReply.fence_actor carries it.
+  bytes fence_actor = 1;
+  // The lineage name, 1 to 64 bytes of [0-9A-Za-z._-].
+  string lineage = 2;
+  // The operator's nonzero 16-byte rebuild UUID. It names the rebuild, its census and its receipts.
+  bytes rebuild_id = 3;
+  // The size of the reply's first census page, 1 to 1024; 0 selects 1024.
+  uint32 census_limit = 4;
+}
+
+// ReadFenceRebuild, served only on the same-cell control listener: one page of a rebuild's census and disposal
+// receipts by rebuild_id, at any time after the rebuild bound it. It changes nothing. An unknown rebuild_id is refused
+// rtdb/fence-rebuild-unknown.
+message ReadFenceRebuildRequest {
+  bytes rebuild_id = 1;
+  // Resume after this 16-byte database id; empty starts at the first member.
+  bytes after_database_id = 2;
+  // 1 to 1024; 0 selects 1024.
+  uint32 limit = 3;
+}
+
+message FenceRebuildReply {
+  bytes rebuild_id = 1;
+  // The lineage the rebuild_id is bound to.
+  bytes fence_actor = 2;
+  string lineage = 3;
+  // The lineage's fence namespace, as FenceId.namespace carries it.
+  bytes namespace = 4;
+  // The recovered lineage register content. Present on RebuildFenceRegisters; absent on ReadFenceRebuild.
+  rtdb.data.v1.LineageStamp stamp = 5;
+  FenceCensusState census_state = 6;
+  // The number of members of the frozen census; 0 while taking.
+  uint64 member_count = 7;
+  // The wall time the census froze, in milliseconds since the epoch; 0 while taking.
+  int64 frozen_at_millis = 8;
+  // Members in ascending database id order. Empty while taking.
+  repeated FenceCensusMember members = 9;
+  // Present when more members follow: pass it as ReadFenceRebuildRequest.after_database_id.
+  bytes next_after_database_id = 10;
+}
+
+enum FenceCensusState {
+  FENCE_CENSUS_STATE_UNSPECIFIED = 0;
+  // Bound to its lineage; the census has not frozen. A retry of the rebuild completes it.
+  FENCE_CENSUS_STATE_TAKING = 1;
+  // Frozen at one ordered cut under the frozen lineage; its member set never changes again.
+  FENCE_CENSUS_STATE_FROZEN = 2;
+}
+
+// One database enrolled in, or inheriting, the lineage at the census cut, whichever ledger of the lineage it names.
+message FenceCensusMember {
+  bytes database_id = 1;
+  FenceMemberStanding standing = 2;
+  // The pool of the member's head at the cut; empty for an unborn member.
+  string pool = 3;
+  // The writer epoch of a routed or unrouted member at the cut, the scope its disposal drops; 0 otherwise.
+  uint64 writer_epoch = 4;
+  // The 16-byte ledger ids of the lineage the member is enrolled under or inherited, ascending.
+  repeated bytes ledger_ids = 5;
+  // Present once the member's disposal settled; the first receipt, unchanged by every later read or retry.
+  FenceDisposalReceipt disposal = 6;
+  // True once a disposal bound its caller label but has not settled; a retry with the same label completes it.
+  bool disposal_pending = 7;
+}
+
+enum FenceMemberStanding {
+  FENCE_MEMBER_STANDING_UNSPECIFIED = 0;
+  // A born head the Cell routes under a name: an attached database.
+  FENCE_MEMBER_STANDING_ROUTED = 1;
+  // A born head no route names: a parked fork child awaiting Attach or DiscardFork.
+  FENCE_MEMBER_STANDING_UNROUTED = 2;
+  // Enrolled before the freeze, with no born head at the cut: a birth in flight or a reservation awaiting discard.
+  FENCE_MEMBER_STANDING_UNBORN = 3;
+  // Terminal at the cut, before terminal disposal removed its directory entries.
+  FENCE_MEMBER_STANDING_ENDED = 4;
+}
+
+enum FenceDisposalKind {
+  FENCE_DISPOSAL_KIND_UNSPECIFIED = 0;
+  // The census disposal dropped the member; unreadable_by_micros is the Drop's legal deadline.
+  FENCE_DISPOSAL_KIND_DROPPED = 1;
+  // The member was already terminal.
+  FENCE_DISPOSAL_KIND_ALREADY_ENDED = 2;
+  // The member's reservation was permanently retired before birth.
+  FENCE_DISPOSAL_KIND_RETIRED_UNBORN = 3;
+}
+
+message FenceDisposalReceipt {
+  FenceDisposalKind kind = 1;
+  // Present exactly for FENCE_DISPOSAL_KIND_DROPPED.
+  optional sint64 unreadable_by_micros = 2;
+  // The caller label the first disposal bound.
+  bytes caller_label = 3;
+  int64 disposed_at_millis = 4;
+}
+
+// DisposeFenceRebuildMember, served only on the same-cell control listener: disposes one member of a frozen census.
+// A routed, unrouted or since-born member is dropped at its census writer epoch; an ended one records ALREADY_ENDED;
+// a retired reservation records RETIRED_UNBORN; an unborn member whose birth has not settled is refused
+// rtdb/fence-census-unsettled. The first receipt is durable and retained with the census for the life of the Cell.
+// A retry with the same rebuild_id, database_id and caller_label returns it; another caller_label is refused
+// rtdb/fence-rebuild-conflict; a database outside the census is refused rtdb/fence-rebuild-unknown.
+message DisposeFenceRebuildMemberRequest {
+  bytes rebuild_id = 1;
+  bytes database_id = 2;
+  // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
+  bytes caller_label = 3;
+}
+
+message FenceRebuildDisposal {
+  bytes rebuild_id = 1;
+  FenceCensusMember member = 2;
 }
 
 // What a database is for, recorded immutably with its birth.

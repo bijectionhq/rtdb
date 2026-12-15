@@ -448,6 +448,7 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
         BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled, BusyKind::FencesUnenrolled,
         BusyKind::FenceRegistersUnavailable, BusyKind::FenceRegisterBehind, BusyKind::FenceRegisterRebuilt,
+        BusyKind::FenceCensusUnsettled,
     ] {
         cases.push(generic(Kind::Busy(leaf).code()));
     }

@@ -21,6 +21,8 @@ use crate::dispatch::streaming_route;
 
 use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
+mod fence_rebuild;
+
 
 #[derive(Clone)]
 pub(super) struct CellOperatorService {
@@ -279,6 +281,30 @@ impl CellOperatorService {
                 let service = self.clone();
                 streaming_route!(unary, request, move |request: Request<proto::ResolveFenceActorRequest>| async move {
                     service.resolve_fence_actor(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
+            cell_paths::REBUILD_FENCE_REGISTERS =>
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::RebuildFenceRegistersRequest>| async move {
+                    let operator = request.extensions().get::<rtdb_trust::operator::FramedOperator>().cloned();
+                    service.rebuild_fence_registers(operator, request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
+            cell_paths::READ_FENCE_REBUILD =>
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::ReadFenceRebuildRequest>| async move {
+                    let operator = request.extensions().get::<rtdb_trust::operator::FramedOperator>().cloned();
+                    service.read_fence_rebuild(operator, request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
+            cell_paths::DISPOSE_FENCE_REBUILD_MEMBER =>
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::DisposeFenceRebuildMemberRequest>| async move {
+                    let operator = request.extensions().get::<rtdb_trust::operator::FramedOperator>().cloned();
+                    service.dispose_fence_rebuild_member(operator, request.into_inner()).await.map(Response::new)
                 }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
             },
             cell_paths::READ_CELL_RECOVERY =>

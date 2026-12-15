@@ -183,6 +183,8 @@ pub enum NotFoundKind {
     NotFound,
     /// The named founder has no committed declaration entry.
     FounderUndeclared,
+    /// No fence rebuild with this identity exists in this Cell, or the named database is not in its census.
+    FenceRebuildUnknown,
     Database,
     Table,
     MissingObject,
@@ -322,6 +324,8 @@ pub enum ConflictKind {
     LayoutGenerationStale,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
     HoldGated,
+    /// The fence rebuild identity or member disposal is already bound to other coordinates.
+    FenceRebuildConflict,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,6 +357,8 @@ pub enum BusyKind {
     FenceRegistersUnavailable,
     FenceRegisterBehind,
     FenceRegisterRebuilt,
+    /// A fence census member cannot be settled yet: its directory is unreadable or its birth is in flight.
+    FenceCensusUnsettled,
     SpanBusy,
 }
 
@@ -564,6 +570,7 @@ impl Kind {
                 | ConflictKind::GrantRootRotationStale
                 | ConflictKind::ShardLate
                 | ConflictKind::HoldGated
+                | ConflictKind::FenceRebuildConflict
                 | ConflictKind::FenceValueChanged
                 | ConflictKind::FencesUnconfirmed
                 | ConflictKind::IncarnationChanged
@@ -592,6 +599,7 @@ impl Kind {
                 | BusyKind::FenceRegistersUnavailable
                 | BusyKind::FenceRegisterBehind
                 | BusyKind::FenceRegisterRebuilt
+                | BusyKind::FenceCensusUnsettled
                 | BusyKind::SpanBusy,
             ) => Retry::Later,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
@@ -680,6 +688,7 @@ impl Kind {
             Self::Unsupported(UnsupportedKind::BehindSchema) => "rtdb.error/unsupported-behind-schema",
             Self::NotFound(NotFoundKind::NotFound) => "rtdb.error/not-found",
             Self::NotFound(NotFoundKind::FounderUndeclared) => "rtdb.error/not-found-founder-undeclared",
+            Self::NotFound(NotFoundKind::FenceRebuildUnknown) => "rtdb/fence-rebuild-unknown",
             Self::NotFound(NotFoundKind::Database) => "rtdb.error/not-found-database",
             Self::NotFound(NotFoundKind::Table) => "rtdb.error/not-found-table",
             Self::NotFound(NotFoundKind::MissingObject) => "rtdb.error/not-found-missing-object",
@@ -727,6 +736,7 @@ impl Kind {
             Self::Busy(BusyKind::FenceRegistersUnavailable) => "rtdb/fence-registers-unavailable",
             Self::Busy(BusyKind::FenceRegisterBehind) => "rtdb/fence-register-behind",
             Self::Busy(BusyKind::FenceRegisterRebuilt) => "rtdb/fence-register-rebuilt",
+            Self::Busy(BusyKind::FenceCensusUnsettled) => "rtdb/fence-census-unsettled",
             Self::Busy(BusyKind::SpanBusy) => "rtdb.shard/span-busy",
             Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
             Self::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => "rtdb.error/forbidden-reaction-authority-revoked",
@@ -765,6 +775,7 @@ impl Kind {
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
+            Self::Conflict(ConflictKind::FenceRebuildConflict) => "rtdb/fence-rebuild-conflict",
             Self::Conflict(ConflictKind::LayoutGenerationStale) => "rtdb.reaction/layout-generation-stale",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::ReactionSourcesRetired) => "rtdb.reaction/sources-retired",

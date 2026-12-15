@@ -8,8 +8,8 @@ use sha2::{Digest, Sha256};
 
 use crate::admin::Request;
 
-/// The framed operator actor that the admitted Cell control channel proved.
-pub(super) fn actor(operator: &ControlOperator) -> FramedOperator {
+/// The operator actor that an admitted Cell control channel proved, framed or HTTP/2.
+pub(crate) fn actor(operator: &ControlOperator) -> FramedOperator {
     FramedOperator::authenticated_control_member(
         operator.cell().clone(),
         *operator.node().as_uuid().as_bytes(),
@@ -26,8 +26,6 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
         Request::RotateFounderTrust { .. } => OperatorTarget::FounderTrust,
         Request::ReadStaleWorkBound { founder } | Request::RaiseStaleWorkBound { founder, .. } =>
             OperatorTarget::Founder { founder: *founder.0.as_bytes() },
-        Request::RebuildFenceRegisters { actor, lineage, .. } =>
-            OperatorTarget::FenceLineage { actor: actor.digest(), lineage: lineage.as_str().to_owned() },
         Request::Create { name, pool, .. } => OperatorTarget::Create { pool: pool.as_str().to_owned(), name: name.clone() },
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
@@ -45,8 +43,8 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
 }
 
 /// A fixture actor standing in for one admitted control channel.
-#[cfg(test)]
-pub(super) fn fixture_actor(cell: rtdb_domain::names::CellName, node: u8, key: u8, not_after: WallTime) -> FramedOperator {
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn fixture_actor(cell: rtdb_domain::names::CellName, node: u8, key: u8, not_after: WallTime) -> FramedOperator {
     FramedOperator::authenticated_control_member(cell, [node; 16], [key; 32], not_after)
 }
 

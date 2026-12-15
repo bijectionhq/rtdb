@@ -1,5 +1,6 @@
 //! Cell-owned enrollment directory and conditional lineage register for tenure fences.
 
+pub mod census;
 pub mod rebuild;
 
 use std::{collections::BTreeSet, num::NonZeroU64};
@@ -80,6 +81,7 @@ pub struct FenceEnrollments {
     store: Register<HeldEnrollment>,
     disposal_index: Register<()>,
     cutover: Register<EnrollmentCutover>,
+    rebuilds: Register<rebuild::RebuildStatus>,
     cell: Cell,
 }
 
@@ -105,7 +107,8 @@ impl FenceEnrollments {
         Self {
             store: Register::new(store.clone(), family),
             disposal_index: Register::new(store.clone(), family),
-            cutover: Register::new(store, ControlFamily::FenceRebuild.declaration()),
+            cutover: Register::new(store.clone(), ControlFamily::FenceRebuild.declaration()),
+            rebuilds: Register::new(store, ControlFamily::FenceRebuild.declaration()),
             cell,
         }
     }
@@ -114,12 +117,58 @@ impl FenceEnrollments {
         self.create(namespace, enrollment, None).await
     }
 
+    /// An ordinary enrollment writes its disposal entry, then reads the lineage's rebuild admission, and is refused
+    /// while a rebuild drains that lineage.
+    /// The rebuild writes its drain admission before its census reads the disposal index, so over one linearizable
+    /// register store either this read observes the drain and the enrollment never takes effect, or the census
+    /// observes this disposal entry: no member can join after the freeze and be missed.
+    /// A rebuild's own directory restoration enrolls under that rebuild and skips the check.
     async fn create(&self, namespace: FenceNamespace, enrollment: FenceEnrollment, rebuild: Option<Uuid>) -> Result<()> {
         self.index(namespace, enrollment).await?;
         let key = self.enrollment_key(namespace, enrollment)?;
         let value = HeldEnrollment::Entry { write_id: Uuid::new_v4(), rebuild };
         self.store.create(&key, &value).await.map_err(register_error)?;
+        if rebuild.is_none() {
+            self.require_unfrozen(namespace).await?;
+        }
         Ok(())
+    }
+
+    async fn require_unfrozen(&self, namespace: FenceNamespace) -> Result<()> {
+        let admission = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        match self.rebuilds.read(&admission).await.map_err(register_error)? {
+            Some(Tagged { value: rebuild::RebuildStatus::Draining { .. }, .. }) => Err(registers_unavailable()),
+            Some(Tagged { value: rebuild::RebuildStatus::Published { .. }, .. }) | None => Ok(()),
+        }
+    }
+
+    /// Every enrollment attempt of `namespace` the database-keyed disposal index still holds, in database order.
+    /// A namespace rebuild clears namespace entries but keeps these until terminal disposal, so this is the census's
+    /// complete record of the members enrolled before the freeze.
+    pub async fn indexed_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
+        self.complete_disposal_index().await?;
+        let wanted = hex_bytes(&namespace.0);
+        let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE])?;
+        let mut continuation = None;
+        let mut found = Vec::new();
+        loop {
+            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE)
+                .await.map_err(register_error)?;
+            for key in page {
+                let mut parts = key.as_str().strip_prefix(prefix.as_str()).ok_or_else(invalid_record)?.split('/');
+                let (Some(database), Some(entry_namespace), Some(ledger), None) = (parts.next(), parts.next(), parts.next(), parts.next())
+                else { return Err(invalid_record()) };
+                parse_namespace(entry_namespace).ok_or_else(invalid_record)?;
+                if entry_namespace != wanted { continue; }
+                let database = parse_database(database).ok_or_else(invalid_record)?;
+                let ledger = parse_database(ledger).ok_or_else(invalid_record)?;
+                found.push(FenceEnrollment { ledger, database });
+            }
+            let Some(next) = next else { break };
+            continuation = Some(next);
+        }
+        found.sort_by_key(|enrollment| (enrollment.database, enrollment.ledger));
+        Ok(found)
     }
 
     pub async fn enroll_birth(&self, database: DatabaseId, floors: &FenceRegister) -> Result<()> {
@@ -538,6 +587,28 @@ mod tests {
         }
         assert_eq!(enrollments.list(namespace, None, 10).await.unwrap(), vec![child]);
         assert_eq!(enrollments.list(other_namespace, None, 10).await.unwrap(), vec![kept]);
+    }
+
+    #[tokio::test]
+    async fn an_enrollment_is_refused_while_its_lineage_drains_and_the_index_keeps_every_earlier_attempt() {
+        let registers = Registers::in_memory();
+        let cell = Cell::new("cell");
+        let enrollments = FenceEnrollments::new(registers.objects().clone(), cell.clone());
+        let lineages = FenceLineages::new(registers.objects().clone(), cell);
+        let (namespace, other_namespace) = (FenceNamespace([5; 32]), FenceNamespace([7; 32]));
+        let ledger = DatabaseId([1; 16]);
+        let before = FenceEnrollment { ledger, database: DatabaseId([2; 16]) };
+        let during = FenceEnrollment { ledger, database: DatabaseId([3; 16]) };
+        let elsewhere = FenceEnrollment { ledger, database: DatabaseId([4; 16]) };
+        enrollments.enroll(namespace, before).await.unwrap();
+        let rebuild::FenceRebuild::Draining(drain) = lineages.begin_rebuild(namespace, Uuid::from_u128(9)).await.unwrap()
+        else { panic!("a first rebuild drains") };
+        assert_eq!(enrollments.enroll(namespace, during).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        enrollments.enroll(other_namespace, elsewhere).await.unwrap();
+        assert_eq!(enrollments.indexed_enrollments(namespace).await.unwrap(), vec![before, during],
+            "an attempt refused by the freeze stays visible to the census, which over-approximates and never misses");
+        assert_eq!(enrollments.indexed_enrollments(other_namespace).await.unwrap(), vec![elsewhere]);
+        drain.enroll(&enrollments, during).await.unwrap();
     }
 
     #[tokio::test]

@@ -54,7 +54,8 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
         | BusyKind::FencesUnenrolled
         | BusyKind::FenceRegistersUnavailable
         | BusyKind::FenceRegisterBehind
-        | BusyKind::FenceRegisterRebuilt => Reason::Busy(Busy { code: code.to_owned() }),
+        | BusyKind::FenceRegisterRebuilt
+        | BusyKind::FenceCensusUnsettled => Reason::Busy(Busy { code: code.to_owned() }),
     }
 }
 

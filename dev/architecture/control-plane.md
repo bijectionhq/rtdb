@@ -848,15 +848,39 @@ The reply carries the lineage namespace that fence ids and `Data.ReadFences` use
 Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
 That code is its own kind, `ForbiddenKind::NoStableActor` (`ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR`, Data `Refusal.no_stable_actor`), so it crosses every process boundary and decodes to the same native code; a fence-writing Submit from a principal without a stable actor is refused with it before ordering.
 On the cell-control mTLS listener, `Cell.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
-These reads grant nothing; only the forced swap and `rebuild_fence_registers` accept a named digest, on the control path.
+These reads grant nothing; only the forced swap and `Cell.RebuildFenceRegisters` accept a named digest, on the control listener.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
-An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected fence actor digest and lineage name, and a stable rebuild UUID.
+### Declared register loss: rebuild, frozen census and disposal receipts
+
+The operator declares register loss with `Cell.RebuildFenceRegisters` on the same-Cell HTTP/2 operator listener, beside `Cell.ResolveFenceActor` and the forced swap, naming the fence actor digest, the lineage name and a stable rebuild UUID.
+The framed `peer::Request::Admin` protocol carries no rebuild; its `rebuild_fence_registers` operation and `FenceRegistersRebuilt` reply are retired.
+The control listener hands each admitted `h2` connection to the operator server as `rtdb_cell::peer::AdmittedOperatorStream`, carrying the `rtdb_trust::operator::FramedOperator` its handshake proved; tonic places it in every request's extensions.
+`ControlPlane::{rebuild_fence_lineage, read_fence_rebuild, dispose_fence_rebuild_member}` authorize that actor with `rtdb_trust::operator::authorize` for `OperatorTarget::FenceLineage` of the bound lineage, under the Cell's terminal principal revocations, and advance the same permit before releasing an answer, exactly as the framed path does.
+
+`rtdb_cell_records::fences::census::FenceCensus` is a passive directory in the cell-admin `fence-rebuild` register family, keyed by rebuild UUID.
+Its head binds the UUID to one `FenceRebuildIdentity { rebuild, actor, lineage }` before any rebuild effect; a UUID bound to another lineage is refused `rtdb/fence-rebuild-conflict` (`Conflict(FenceRebuildConflict)`).
+`FenceRebuilder::rebuild_declared_loss` then writes the drain admission, drains live writers, seals positively absent ones, and recovers the stamp.
 Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
 Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
 The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.
-Directory recovery projects readable folds and does not require the availability of every data database.
+
+Under the drain admission the rebuild takes the census at one cut: the union of every disposal-index entry of the lineage (`FenceEnrollments::indexed_enrollments`, which a namespace rebuild never clears) and the directory of every observed born, unended head, routed or not.
+Completeness rests on one ordering over the linearizable register store.
+`FenceEnrollments::create` writes the disposal entry and namespace entry and then reads the lineage's rebuild admission, refusing an ordinary enrollment while it drains; Home's first fence write and every fork or loss birth inheriting the lineage enroll through it before taking effect.
+The rebuild writes the drain admission before its census reads the index, so either the enrollment observes the drain and never takes effect, or the census observes its disposal entry.
+No member can join after the freeze and be missed.
+An observed head whose directory cannot be read refuses `rtdb/fence-census-unsettled` (`Busy(FenceCensusUnsettled)`), leaving the lineage frozen for a retry, where recovery used to omit it.
+Each member records its standing at the cut: `Routed` or `Unrouted` with pool and writer epoch, `Unborn` (enrolled, no born head), or `Ended` with pool.
+The census freezes before the namespace directory is restored from it and before the lineage is published; a frozen census never takes again, and each take writes its members under its own take number so a losing or interrupted take cannot overwrite the take that froze.
+
+`Cell.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
+`Cell.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label and issuance time (`Disposing`), and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and that issuance.
+A routed, unrouted or since-born member is dropped at its census writer epoch in the pool that routes it; an ended member records `AlreadyEnded`; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
+The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
+A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
+The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.
 
 ## Database runtime services
 

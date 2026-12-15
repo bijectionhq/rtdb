@@ -260,6 +260,7 @@ mod tests {
             (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable", "55000"),
             (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind", "55000"),
             (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt", "55000"),
+            (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled", "55000"),
             (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
         ] {
             let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");

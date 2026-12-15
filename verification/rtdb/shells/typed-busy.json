@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-api/src/status/anomaly.rs"],
       "require": {
-        "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
+        "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt\\s*\\|\\s*BusyKind::FenceCensusUnsettled => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
         "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);",
         "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),"
       }

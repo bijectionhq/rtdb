@@ -80,6 +80,9 @@ pub mod cell_paths {
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetCellAccount";
     pub const RESOLVE_FENCE_ACTOR: &str = "/rtdb.cell.v1.Cell/ResolveFenceActor";
+    pub const REBUILD_FENCE_REGISTERS: &str = "/rtdb.cell.v1.Cell/RebuildFenceRegisters";
+    pub const READ_FENCE_REBUILD: &str = "/rtdb.cell.v1.Cell/ReadFenceRebuild";
+    pub const DISPOSE_FENCE_REBUILD_MEMBER: &str = "/rtdb.cell.v1.Cell/DisposeFenceRebuildMember";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListCellAccounts";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
@@ -323,6 +326,19 @@ where
         /// The stable fence actor digest of one identity in this Cell, on the control listener only.
         resolve_fence_actor, cell_paths::RESOLVE_FENCE_ACTOR, cell::ResolveFenceActorRequest, cell::ResolveFenceActorReply
     );
+    unary!(
+        /// Rebuilds one declared-lost fence lineage and answers its frozen census, on the control listener only.
+        rebuild_fence_registers, cell_paths::REBUILD_FENCE_REGISTERS, cell::RebuildFenceRegistersRequest, cell::FenceRebuildReply
+    );
+    unary!(
+        /// One page of a rebuild's census and disposal receipts by rebuild id, on the control listener only.
+        read_fence_rebuild, cell_paths::READ_FENCE_REBUILD, cell::ReadFenceRebuildRequest, cell::FenceRebuildReply
+    );
+    unary!(
+        /// Disposes one member of a frozen census and returns its durable receipt, on the control listener only.
+        dispose_fence_rebuild_member, cell_paths::DISPOSE_FENCE_REBUILD_MEMBER, cell::DisposeFenceRebuildMemberRequest,
+        cell::FenceRebuildDisposal
+    );
     unary!(list_cell_accounts, cell_paths::LIST_CELL_ACCOUNTS, cell::ListCellAccountsRequest, cell::ListCellAccountsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
@@ -519,6 +535,9 @@ mod tests {
         client.fence_region_loss(cell::FenceRegionLossRequest::default()).await.unwrap_err();
         client.import_region_loss(cell::RegionRecoveryImportRequest::default()).await.unwrap_err();
         client.resolve_fence_actor(cell::ResolveFenceActorRequest::default()).await.unwrap_err();
+        client.rebuild_fence_registers(cell::RebuildFenceRegistersRequest::default()).await.unwrap_err();
+        client.read_fence_rebuild(cell::ReadFenceRebuildRequest::default()).await.unwrap_err();
+        client.dispose_fence_rebuild_member(cell::DisposeFenceRebuildMemberRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_CELL_ACCOUNT,
@@ -530,6 +549,7 @@ mod tests {
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
             cell_paths::READ_CELL_RECOVERY, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
             cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS, cell_paths::RESOLVE_FENCE_ACTOR,
+            cell_paths::REBUILD_FENCE_REGISTERS, cell_paths::READ_FENCE_REBUILD, cell_paths::DISPOSE_FENCE_REBUILD_MEMBER,
         ]);
     }
 
