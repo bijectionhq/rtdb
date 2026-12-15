@@ -510,18 +510,19 @@ impl Native {
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     /// Reopens the same database as its tenant with an explicit configured grant.
     fn admit_session_rights(&mut self, rights: rtdb_auth::RightSet) {
-        use rtdb_auth::{AuthConfig, Authenticator, PolicyGrant, ROOT_USERNAME};
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, ROOT_USERNAME};
 
         let session = handles::session(self.session).unwrap();
         let region = Arc::clone(&session.region);
         let memory = Arc::clone(region.memory());
         let principal = region.run(move || async move {
+            let password = "ffi-fixture-owner";
             let authenticator = Authenticator::open(AuthConfig::UserList {
-                users: Default::default(),
-                rules: Vec::new(),
+                users: [(ROOT_USERNAME.into(), PasswordHash::bcrypt(password)?)].into(),
+                rules: vec![MethodRule::any(Method::Password)],
                 grants: [(ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
             }, memory, rtdb_effects::system::monotonic(), None).await?;
-            authenticator.admit_configured(authenticator.name_trusted(Some(ROOT_USERNAME))?)
+            authenticator.verify_password(ROOT_USERNAME, password).await
         }).unwrap();
         let connection = region.server.node().session(self.catalog(), principal).unwrap();
         let session = crate::statement::SessionHandle::new(region, connection, &self.name, "ffi-test").unwrap();
