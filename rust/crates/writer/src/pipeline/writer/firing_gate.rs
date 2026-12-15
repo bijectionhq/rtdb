@@ -203,7 +203,7 @@ mod tests {
         GatedSource { edit: 0, cursor, hash: Some(cursor), evidence }
     }
 
-    fn recorded(transaction: u64) -> SourceEvidence {
+    fn recorded(transaction: i64) -> SourceEvidence {
         SourceEvidence::Recorded {
             event: EventPosition { transaction: TxId(transaction), ordinal: 0 }, admission: admission(), labels: Vec::new(),
         }

@@ -439,7 +439,9 @@ mod held_read_tests {
         let pool = logkeeper_testkit::test_pool("pool");
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+            panic!("expected an in-process keeper port");
+        };
         let started = tokio::time::Instant::now();
         let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
         assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
@@ -452,7 +454,9 @@ mod held_read_tests {
         let pool = logkeeper_testkit::test_pool("pool");
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+            panic!("expected an in-process keeper port");
+        };
         assert!(keepers.stop(keeper));
         assert_eq!(port.call(keeper, held_position(&cell, &pool)).await, Err(PortError::Unreachable));
     }

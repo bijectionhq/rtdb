@@ -20,6 +20,7 @@ use rtdb_unit_store::page_view::UnitSource;
 use rtdb_value::{
     coord::{Cut, TimedCut, WriterEpoch},
     error::{Anomaly, Result},
+    schema::Schema,
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -84,8 +85,7 @@ impl DatabaseOpener {
             position: publish.through.0,
             cut: TimedCut { basis: Cut::new(database.into_bytes(), publish.frontier.0), system_time: publish.t_through },
             catalog_root: publish.root,
-            root_publish: rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::RootPublish(publish.clone()))?
-                .bytes().to_vec(),
+            root_publish: rtdb_fold_persisted::sections::RootPublish(publish.clone()).encode()?,
             units: self.closure(database, catalog).await?,
         };
 
