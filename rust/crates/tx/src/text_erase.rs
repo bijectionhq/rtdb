@@ -6,9 +6,23 @@ use rtdb_fold_core::erasure::EraseMark;
 use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place, sql_place_key}, sections::TextEraseSources};
 use rtdb_index::projection::VersionId;
 use rtdb_text_epochs::epochs::SourceErase;
-use rtdb_value::{coord::TimedCut, error::Result, id::Iid, timestamp::Timestamp};
+use rtdb_value::{coord::TimedCut, error::Result, id::{Iid, TableRef}, timestamp::Timestamp};
 
-use crate::{errors::invalid_record, record_effect::Effect, typed::derive::erased_epoch_place};
+use crate::{errors::invalid_record, record_effect::Effect};
+
+/// The typed storage key an erase addresses, when its effect names a logical place.
+pub(crate) fn erased_epoch_place(effect: &Effect) -> Option<(&TableRef, Vec<u8>)> {
+    use rtdb_value::{id::EntityId, place::split_key};
+
+    let (table, id) = match effect {
+        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),
+        _ => return None,
+    };
+    rtdb_typed::model::TableName::new(&table.schema, &table.table)?;
+    let EntityId::Binary(key) = id else { return None };
+    let (place, _) = split_key(key)?;
+    Some((table, place.to_vec()))
+}
 
 #[derive(Default)]
 struct EraseSelection {

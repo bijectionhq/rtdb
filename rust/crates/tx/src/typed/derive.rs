@@ -517,21 +517,6 @@ fn publish_text_edit(
     Ok(())
 }
 
-/// The typed storage key an erase addresses, when its effect names a logical place.
-pub(crate) fn erased_epoch_place(effect: &crate::record_effect::Effect) -> Option<(&TableRef, Vec<u8>)> {
-    use crate::record_effect::Effect;
-    use rtdb_value::{id::EntityId, place::split_key};
-
-    let (table, id) = match effect {
-        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),
-        _ => return None,
-    };
-    TableName::new(&table.schema, &table.table)?;
-    let EntityId::Binary(key) = id else { return None };
-    let (place, _) = split_key(key)?;
-    Some((table, place.to_vec()))
-}
-
 /// A masked payload is absent from both the replacement corpus and its retained epoch history.
 /// Rebuild at the erase cut from the same before-image and staged writes on writer and replay.
 pub(crate) fn republish_erased_corpora(
@@ -546,7 +531,7 @@ pub(crate) fn republish_erased_corpora(
     let mut places = BTreeSet::new();
     let mut held = BTreeSet::new();
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
-        if let Some((table, place)) = erased_epoch_place(effect) {
+        if let Some((table, place)) = crate::text_erase::erased_epoch_place(effect) {
             if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }
             // A shared place's partials and published history are never cleared, and its statistics never recounted from
             // this owner's rows: the erased rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57

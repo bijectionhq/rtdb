@@ -424,7 +424,7 @@ impl TransactState {
         let mut keys = BTreeSet::new();
         let text_erase = tx.text_erase();
         for effect in &tx.effects {
-            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
+            let (table, place) = if let Some(erased) = crate::text_erase::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
                 erased
             } else {
                 let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
@@ -896,7 +896,7 @@ pub(crate) fn prepare(
 }
 
 fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {
-    crate::typed::derive::erased_epoch_place(effect).is_some_and(|(table, place)| {
+    crate::text_erase::erased_epoch_place(effect).is_some_and(|(table, place)| {
         tx.text_erase().is_none_or(|evidence| evidence.has_sources() && !evidence.covers_place(table, &place))
     })
 }
