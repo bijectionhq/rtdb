@@ -12,6 +12,7 @@ Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
 - A triage folds Incoming into the sections above: commands into the crate sweep (§6) or the gates (§4), and qualifications that a green suite does not discharge into §8.
 - A check whose crate, test target, named test or shell rule no longer exists is retired at triage, not carried.
 - Never mark a box from a run on another SHA; record the SHA and date beside a box only as evidence for the final pass.
+- Resolve a rebase conflict in this file by hand: keep every bullet either side appended to Incoming, and drop any edit to text the triage archived rather than restoring it.
 
 ## Triage at ac5956bdde (2026-12-14)
 
