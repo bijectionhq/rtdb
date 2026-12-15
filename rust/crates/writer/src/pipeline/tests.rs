@@ -1653,7 +1653,9 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     let parked = child.seat_lifecycle().park_cold().await.unwrap();
-    child.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let sealed = parked.segment().clone();
+    let cold = child.seat_lifecycle().seal_parked(parked).await.unwrap();
+    child.write_view().drop_parked_history(&cell.logs.observer(CHILD), &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     parent.apply_transaction(&erase(3, 2)).await.unwrap();
