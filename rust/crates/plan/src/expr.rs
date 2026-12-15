@@ -92,7 +92,9 @@ impl Expr {
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => {
-                if id == ScalarId::Round && let Some(target) = Self::decimal_round_target(&args, &arg_types[0])? {
+                if id == ScalarId::Round && result_type != LogicalType::Null
+                    && let Some(target) = Self::decimal_round_target(&args, &arg_types[0])?
+                {
                     return Self::cast(args.remove(0), target);
                 }
                 let return_type = if matches!(
@@ -160,9 +162,6 @@ impl Expr {
             (Some(LogicalType::Scalar(ScalarType::U64)), None) => (20, 128),
             _ => return Ok(None),
         };
-        if matches!(args, [_, Self::Literal(Value::Null)]) {
-            return Ok(None);
-        }
         let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
             "ROUND of an exact number requires an integer literal scale"))?;
         let scale = i32::try_from(scale).map_err(|_| {

@@ -12,9 +12,10 @@ fn unknown_names_are_rejected_and_registered_callables_resolve_via_catalog() {
         assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap_err().code.name, "rtdb.lang/unknown-function", "{name}");
         assert_eq!(sig_named(name, &[L::Null]).unwrap_err().code.name, "rtdb.lang/unknown-function", "{name}");
     }
-    for name in ["boolean?","number?","integer?","float?","string?","keyword?","uuid?","list?","set?","map?"] {
-        assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap(), L::Scalar(S::Bool), "{name}");
+    for name in ["boolean?", "number?", "integer?", "float?", "string?", "keyword?", "uuid?", "list?", "set?", "map?"] {
+        assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap_err().code.name, "rtdb.lang/unknown-function", "{name}");
     }
+    assert_eq!(sig_named("length", &[L::Scalar(S::Utf8)]).unwrap(), L::Scalar(S::I32));
     let len = Expr::call(ScalarId::Length, vec![Expr::Parameter { index: 0, data_type: L::Scalar(S::Utf8) }]).unwrap();
     assert_eq!(len.data_type(), L::Scalar(S::I32));
 }

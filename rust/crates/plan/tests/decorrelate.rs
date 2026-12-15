@@ -300,15 +300,18 @@ fn a_correlated_selection_beneath_an_unnest_moves_above_it() {
 }
 
 #[test]
-fn an_ungrouped_lateral_aggregate_becomes_a_grouped_left_join_unless_collecting() {
+fn ungrouped_lateral_aggregates_become_grouped_left_joins() {
     let count = aggregate(customer_orders(), vec![counted(typed(12, "count", int()), AggregateFunction::CountStar, None, None)]);
     let prepared = prepare(apply(&customers(), count, by_customer(), ApplyKind::Inner, None)).unwrap();
     assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");
     let collected = aggregate(customer_orders(), vec![
         counted(typed(12, "amounts", LogicalType::list(int().maybe()).maybe()), AggregateFunction::ArrayAgg, Some(order_amount().expression()), None),
     ]);
-    let kept = prepare(apply(&customers(), collected, by_customer(), ApplyKind::Inner, None)).unwrap();
-    assert_eq!(applies(&kept), 1, "{kept:?}");
+    let collected = prepare(apply(&customers(), collected, by_customer(), ApplyKind::Inner, None)).unwrap();
+    assert_eq!((applies(&collected), joins(&collected, JoinKind::Left)), (0, 1), "{collected:?}");
+    assert_eq!(count_nodes(&collected, &|node| matches!(node, RelationNode::Aggregate { groups, aggregates, .. }
+        if groups.len() == 1 && aggregates.iter().any(|aggregate| aggregate.function == AggregateFunction::ArrayAgg))),
+        1, "{collected:?}");
 }
 
 #[test]

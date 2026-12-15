@@ -413,8 +413,14 @@ mod tests {
             frequencies: vec![7, 69], ..totals.clone()
         }, [true, true]);
         assert_eq!(scorer.bm25_text("rare rare common").to_bits(), expected.score(&[2, 1], 3).to_bits());
+        let wide = epochs::TextStatistics {
+            length: i128::from(u64::MAX) + 1, frequencies: vec![7], ..totals
+        };
+        let scorer = bind_corpus(Query::parse("rare")?, ["rare".into()].into(), &wide, &table)?;
+        let expected = Scorer::for_postings(&wide, [true]);
+        assert_eq!(scorer.bm25_text("rare rare common").to_bits(), expected.score(&[2], 3).to_bits());
         assert!(bind_corpus(Query::parse("rare")?, ["rare".into()].into(), &epochs::TextStatistics {
-            length: i128::from(u64::MAX) + 1, ..totals
+            length: -1, ..wide
         }, &table).is_err());
         Ok(())
     }
