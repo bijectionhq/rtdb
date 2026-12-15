@@ -127,15 +127,16 @@ pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
 /// `retireStep`: a loss awaits its successor, and every ending that does not skip coverage its certified coverage;
 /// then one retire step serves every ending.
 pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
-    if (facts.ending is Lost) && !facts.successor_rooted_or_ended {
-        Disposal::AwaitSuccessor(facts.ending->Lost_0)
-    } else if !facts.coverage_known && !skips_coverage(facts.ending) {
-        Disposal::AwaitCoverage
-    } else {
-        Disposal::Retire {
-            include_root_objects: facts.ending is Lost,
-            tombstone_names_parent: !((facts.ending is Lost) && facts.lineage_holds),
-        }
+    match facts.ending {
+        EndingStep::Lost(successor) if !facts.successor_rooted_or_ended => Disposal::AwaitSuccessor(successor),
+        _ => if !facts.coverage_known && !skips_coverage(facts.ending) {
+            Disposal::AwaitCoverage
+        } else {
+            Disposal::Retire {
+                include_root_objects: facts.ending is Lost,
+                tombstone_names_parent: !((facts.ending is Lost) && facts.lineage_holds),
+            }
+        },
     }
 }
 
@@ -269,7 +270,8 @@ pub fn own_roots_withheld(has_final_retirement: bool, ending_names_database: boo
 }
 
 /// What holds one upload claim, as the collectability rule sees it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum ClaimStep {
     /// A writer epoch's upload.
     WriterEpoch(u64),
@@ -298,7 +300,8 @@ pub fn claim_collectable_step(ended: bool, claimant: ClaimStep, registered_epoch
 }
 
 /// One candidate object's removal verdict; `R` names the reader that reaches it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum Removal<R> {
     KeepUnknownCoverage,
     KeepUnsettledRetirement,
@@ -356,7 +359,7 @@ pub fn is_visited(visited: &[u64], id: u64) -> bool {
 /// member's sharing neighbours that are not yet visited, then pops the frontier until an unvisited id, marks it
 /// visited and returns it; `None` once the frontier is empty. Every id is returned at most once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures reach_stepped(old(frontier)@, frontier@, old(visited)@, visited@, successors@, out),
+    ensures reach_stepped(old(frontier)@, final(frontier)@, old(visited)@, final(visited)@, successors@, out),
 ))]
 pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) -> Option<u64> {
     let mut index = 0;
@@ -393,7 +396,7 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
             }
             None => return None,
         }
-    };
+    }
 }
 
 /// The highest generation a declared loss must have certified: its durable point, which its checked loss evidence
@@ -406,7 +409,8 @@ pub fn loss_live_through(durable: u64, end: u64) -> u64 {
 }
 
 /// A checked ending's kind; `S` names a declared loss's successor.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum EndingStep<S> {
     Dropped,
     Lost(S),
@@ -427,7 +431,8 @@ pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
 }
 
 /// The fresh evidence one disposal pass decides on; `H` is an active retention hold's deadline.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub struct DisposalFacts<H, S> {
     pub ending: EndingStep<S>,
     pub held: Option<H>,
@@ -445,7 +450,8 @@ pub struct DisposalFacts<H, S> {
 }
 
 /// One ended database's next disposal step.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum Disposal<H, S> {
     AwaitHeld(H),
     AwaitSuccessor(S),

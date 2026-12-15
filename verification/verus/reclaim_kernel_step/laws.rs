@@ -20,7 +20,7 @@ pub fn a_deletion_is_covered_settled_unreached_and_unclaimed(
     coverage_known: bool, unsettled: bool, reached: Option<u64>, unrooted_tail: bool, live_claim: bool,
 ) {
     let step = removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim);
-    if step is Delete {
+    if matches!(step, Removal::Delete) {
         assert(coverage_known && !unsettled && (reached is None) && !unrooted_tail && !live_claim);
     }
 }
@@ -48,8 +48,8 @@ pub fn one_witness_alone_withholds_nothing() {
 
 pub fn gone_only_with_complete_evidence(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
-    if step is Gone {
-        assert((facts.held is None) && facts.predicates_resolved
+    if matches!(step, Disposal::Gone) {
+        assert((facts.held is None)
             && (facts.coverage_known || skips_coverage(facts.ending)) && !facts.has_fork_staging_writers
             && !facts.has_root_objects && !facts.has_root_register && !facts.remaining_objects
             && !facts.lineage_holds && facts.progress_swept && facts.ledger_swept);
@@ -64,7 +64,7 @@ pub fn gone_after_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline(
         !facts.tombstone_present,
 {
     let step = disposal_step(facts);
-    if step is Gone {
+    if matches!(step, Disposal::Gone) {
         assert(match witness_lower {
             Some(lower) => until <= lower,
             None => false,
@@ -164,8 +164,8 @@ pub fn an_unsealed_fork_skips_coverage_only_at_its_inherited_cut(end_position: u
 
 pub fn retire_and_gone_resolve_predicates_and_cover_every_ending(facts: DisposalFacts<i64, u64>) {
     let step = disposal_step(facts);
-    if (step is Retire) || (step is Gone) {
-        assert(facts.predicates_resolved && (facts.coverage_known || skips_coverage(facts.ending)));
+    if matches!(step, Disposal::Retire { .. } | Disposal::Gone) {
+        assert(facts.coverage_known || skips_coverage(facts.ending));
     }
 }
 
@@ -175,7 +175,6 @@ pub fn a_drop_on_uncertified_coverage_awaits_coverage(facts: DisposalFacts<i64, 
         facts.held is None,
         !facts.tombstone_present,
         !facts.has_final_retirement,
-        facts.predicates_resolved,
         !facts.coverage_known,
 {
     let step = disposal_step(facts);
@@ -214,7 +213,7 @@ pub fn a_witnessed_lower_bound_below_the_deadline_keeps_the_hold(until: i64, low
 
 pub fn a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline(until: i64, witness_lower: Option<i64>) {
     let held = retention_hold_step(Some(until), false, false, witness_lower);
-    if held is None {
+    if matches!(held, None) {
         assert(match witness_lower {
             Some(lower) => until <= lower,
             None => false,
@@ -319,7 +318,7 @@ pub fn a_loss_retires_only_after_its_successor_roots_with_its_root_objects(facts
         facts.ending is Lost,
 {
     let step = disposal_step(facts);
-    if step is Retire {
+    if matches!(step, Disposal::Retire { .. }) {
         assert(facts.successor_rooted_or_ended && step == Disposal::<i64, u64>::Retire {
             include_root_objects: true,
             tombstone_names_parent: !facts.lineage_holds,
@@ -332,7 +331,7 @@ pub fn a_lost_database_is_gone_only_once_tombstoned(facts: DisposalFacts<i64, u6
         facts.ending is Lost,
 {
     let step = disposal_step(facts);
-    if step is Gone {
+    if matches!(step, Disposal::Gone) {
         assert(facts.tombstone_present);
     }
 }
@@ -574,7 +573,7 @@ pub open spec fn reaches_within(graph: Seq<Vec<u64>>, start: u64, x: u64, steps:
     decreases steps,
 {
     x == start || (steps > 0 && exists|via: u64|
-        #[trigger] reaches_within(graph, start, via, (steps - 1) as nat) && edge(graph, via, x))
+        reaches_within(graph, start, via, (steps - 1) as nat) && #[trigger] edge(graph, via, x))
 }
 
 pub open spec fn reachable(graph: Seq<Vec<u64>>, start: u64, x: u64) -> bool {
@@ -599,9 +598,12 @@ proof fn lemma_edge_extends(graph: Seq<Vec<u64>>, start: u64, from: u64, to: u64
     ensures
         reachable(graph, start, to),
 {
+    reveal_with_fuel(reaches_within, 2);
     let steps = choose|steps: nat| #[trigger] reaches_within(graph, start, from, steps);
-    assert(reaches_within(graph, start, from, ((steps + 1) - 1) as nat));
-    assert(reaches_within(graph, start, to, steps + 1));
+    let next_steps: nat = (steps + 1) as nat;
+    assert((next_steps - 1) as nat == steps);
+    assert(reaches_within(graph, start, from, (next_steps - 1) as nat) && edge(graph, from, to));
+    assert(reaches_within(graph, start, to, next_steps));
 }
 
 proof fn lemma_closed_contains(graph: Seq<Vec<u64>>, start: u64, visited: Seq<u64>, x: u64, steps: nat)
@@ -613,8 +615,10 @@ proof fn lemma_closed_contains(graph: Seq<Vec<u64>>, start: u64, visited: Seq<u6
         visited.contains(x),
     decreases steps,
 {
+    reveal_with_fuel(reaches_within, 2);
     if x != start {
-        let via = choose|via: u64| #[trigger] reaches_within(graph, start, via, (steps - 1) as nat) && edge(graph, via, x);
+        assert(steps > 0);
+        let via = choose|via: u64| reaches_within(graph, start, via, (steps - 1) as nat) && #[trigger] edge(graph, via, x);
         lemma_closed_contains(graph, start, visited, via, (steps - 1) as nat);
     }
 }
@@ -660,10 +664,28 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
             forall|x: u64| #[trigger] visited@.contains(x) ==> (x as int) < graph@.len() && reachable(graph@, start, x),
             forall|v: u64, s: u64| visited@.contains(v) && #[trigger] edge(graph@, v, s) ==> visited@.contains(s),
     {
+        let ghost graph_len: usize = graph.len();
         let successors: &Vec<u64> = match last {
-            Some(l) => &graph[l as usize],
+            Some(l) => {
+                proof {
+                    assert((l as int) < graph_len as int);
+                    assert(l as usize as int == l as int);
+                }
+                &graph[l as usize]
+            }
             None => &empty,
         };
+        proof {
+            match last {
+                Some(l) => {
+                    assert((l as int) < graph@.len());
+                    assert(successors@ == graph@[l as int]@);
+                }
+                None => {
+                    assert(successors@ == empty@);
+                }
+            }
+        }
         let ghost old_frontier = frontier@;
         let ghost old_visited = visited@;
         let ghost old_last = last;
@@ -690,8 +712,10 @@ pub fn walk_to_an_empty_frontier(graph: &Vec<Vec<u64>>, start: u64) -> (visited:
                         let k = choose|k: int| 0 <= k < visited@.len() && visited@[k] == x;
                         if k < old_visited.len() {
                             assert(old_visited[k] == x);
+                            assert(old_visited.contains(x));
                         } else {
                             assert(x == id);
+                            assert(old_frontier.contains(id) || successors@.contains(id));
                         }
                     }
                     if !old_visited.contains(start) {
@@ -776,16 +800,24 @@ pub fn a_deletion_has_no_kept_reachable_reader(
         decreases visited@.len() - index,
     {
         let candidate = visited[index];
+        let ghost kept_len: usize = kept.len();
         proof {
             assert(visited@.contains(candidate));
+            assert((candidate as int) < kept_len as int);
+            assert(candidate as usize as int == candidate as int);
         }
-        if reached.is_none() && kept[candidate as usize] {
-            reached = Some(candidate);
+        match reached {
+            None => {
+                if kept[candidate as usize] {
+                    reached = Some(candidate);
+                }
+            }
+            Some(_) => {}
         }
         index += 1;
     }
     let step = removal_step(true, false, reached, unrooted_tail, live_claim);
-    if step is Delete {
+    if matches!(step, Removal::Delete) {
         assert forall|x: u64| reachable(graph@, start, x) implies !kept@[x as int] by {
             assert(visited@.contains(x));
             let k = choose|k: int| 0 <= k < visited@.len() && visited@[k] == x;

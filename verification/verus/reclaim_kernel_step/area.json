@@ -122,6 +122,11 @@
           "file": "verification/verus/reclaim_kernel_step/laws.rs",
           "function": "a_gapped_range_keeps_its_objects",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "an_evidence_less_ending_is_known_only_when_certified_through_its_end",
+          "category": "assertion failed"
         }
       ]
     },
@@ -294,7 +299,7 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "find": "        _ => Some(until),",
-          "replace": "        _ => None,"
+          "replace": "        Some(_) => Some(until),\n        None => None,"
         },
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",

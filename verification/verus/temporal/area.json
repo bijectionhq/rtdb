@@ -96,11 +96,6 @@
           "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-          "function": "admit",
-          "category": "postcondition not satisfied"
         }
       ]
     },
