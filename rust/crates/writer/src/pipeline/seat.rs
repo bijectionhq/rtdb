@@ -936,16 +936,6 @@ impl SeatLifecycle<'_> {
         if roll_waits(cut_pending, status.reseal_forced()) {
             return Ok(Roll::NotDue);
         }
-        let rolled = self.roll_in_place().await?;
-        if let Roll::InPlace(_) = rolled {
-            self.database.flush_writer().cut_owed_boundary().await?;
-        }
-        Ok(rolled)
-    }
-
-    /// Rolls the seat in place now, due or not, as [`Self::roll`] does once due: a root publication rolls at its own cut
-    /// so that the segment boundary it leaves is protected by that root (spec/history.allium, segment retirement).
-    pub(super) async fn roll_in_place(&mut self) -> Result<Roll> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
         let segment = seat.segment();
@@ -971,6 +961,7 @@ impl SeatLifecycle<'_> {
                 // An interrupted append may have left this epoch recovering. Settle the durable prefix
                 // after the roll before reporting a serving writer that can cover the old segment.
                 self.database.writes().recover_writer().await?;
+                self.database.flush_writer().cut_owed_boundary().await?;
                 Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
