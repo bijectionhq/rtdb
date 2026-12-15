@@ -6,7 +6,7 @@
       ],
       "require": {
         "the signed leaf hashes the position and commitment": "fn\\s+leaf\\(at:\\s+Lsn,\\s+commit:\\s+\\&Digest32\\)\\s+\\->\\s+Digest32\\s+\\{\\s+let\\s+mut\\s+hash\\s+=\\s+Sha256::new\\(\\);\\s+hash\\.update\\(b\"logkeeper/plain\\-leaf/v1\\\\0\"\\);\\s+hash\\.update\\(at\\.0\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(commit\\);\\s+hash\\.finalize\\(\\)\\.into\\(\\)\\s+\\}",
-        "the opening checks signature position and signed root": "let\\s+Some\\(index\\)\\s+=\\s+self\\.plain_index\\(at\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+path\\.index\\s+!=\\s+index\\s+as\\s+u64\\s+\\|\\|\\s+!genesis\\.well_formed\\(\\)\\s+\\|\\|\\s+!self\\.span_valid\\(genesis\\.base\\)\\s+\\|\\|\\s+!self\\.verifies_batch\\(genesis\\)\\s+\\{\\s+return\\s+false;\\s+\\}[\\s\\S]*?leaf\\(at,\\s+commit\\),\\s+\\&mut\\s+siblings,\\s+\\)\\s+==\\s+Some\\(self\\.plain_root\\)\\s+\\&\\&\\s+siblings\\.next\\(\\)\\.is_none\\(\\)"
+        "the opening checks signature position and signed root": "let\\s+Some\\(index\\)\\s+=\\s+self\\.plain_index\\(at\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+path\\.index\\s+!=\\s+index\\s+as\\s+u64\\s+\\|\\|\\s+!genesis\\.well_formed_with_replication\\(replication\\)\\s+\\|\\|\\s+!self\\.span_valid\\(genesis\\.base\\)\\s+\\|\\|\\s+!self\\.verifies_batch\\(genesis\\)\\s+\\{\\s+return\\s+false;\\s+\\}[\\s\\S]*?leaf\\(at,\\s+commit\\),\\s+\\&mut\\s+siblings,\\s+\\)\\s+==\\s+Some\\(self\\.plain_root\\)\\s+\\&\\&\\s+siblings\\.next\\(\\)\\.is_none\\(\\)"
       }
     },
     {

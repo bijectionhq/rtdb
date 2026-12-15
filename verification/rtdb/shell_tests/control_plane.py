@@ -1251,7 +1251,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a write forgets the fired slots it ended only after its append settled",
-            "settle(&self.log).await?;", ("let _ = settle(&self.log).await;", ""),
+            "settle_reservation(&self.log, Some(self.append)).await?;",
+            ("let _ = settle_reservation(&self.log, Some(self.append)).await;", ""),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the settle that forgets ended fires follows the append",

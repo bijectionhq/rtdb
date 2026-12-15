@@ -16,6 +16,8 @@ class LogkeeperShellTests(ShellCase):
              ".is_none_or(|m| m.zone == zone)", ".is_none_or(|_| true)"),
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
              "r.state == PositionState::Fenced && r.certified(id, verifier)", "r.certified(id, verifier)"),
+            ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
+             "replication.quorum(),", "1,"),
             ("the member zone is checked before sending on both connections",
              "certified(&lease, keeper, zone)?;\n                exchange(&lease, body)",
              "exchange(&lease, body)"),
@@ -93,6 +95,8 @@ class LogkeeperShellTests(ShellCase):
              "low.checked_sub(self.genesis.base.0)", "low.checked_sub(self.base.0)"),
             ("the signed leaf hashes the position and commitment",
              "hash.update(at.0.to_be_bytes());", ""),
+            ("the opening checks signature position and signed root",
+             "genesis.well_formed_with_replication(replication)", "genesis.well_formed()"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-frame-commitment", law, original, (replacement,),
@@ -176,9 +180,24 @@ class LogkeeperShellTests(ShellCase):
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
             ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
+            ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.quorum();", "let quorum = 1;"),
             ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
             ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
             ("the moved successor carries this attempt's certificate for its predecessor", move_certificate, move_certificate.replace("r.certificate", "other_certificate")),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (changed,),
+                source=self.logkeeper, manifest=LOGKEEPER_ROLL,
+            )
+
+    def test_logkeeper_uses_the_configured_quorum_to_prepare_and_acknowledge(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for law, original, changed in (
+            ("prepare waits for the segment key before it can return ready",
+             "replication.quorum(),", "1,"),
+            ("an append acknowledges only after a quorum has accepted its batch",
+             "sent.acks.len() >= self.tuning.replication.quorum()", "sent.acks.len() >= 1"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),

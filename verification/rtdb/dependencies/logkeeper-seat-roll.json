@@ -34,7 +34,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\s*\\.segments\\s*\\.segment_keys\\s*\\.create\\(db, seg_id, expected, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let replication = self\\.verifier\\(\\)\\.replication\\(\\);.*?let key_fut = self\\s*\\.segments\\s*\\.segment_keys\\s*\\.create\\(db, seg_id, expected, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*replication\\.quorum\\(\\),\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
       }
     },
     {
@@ -61,7 +61,7 @@
         "src/log/maintenance/fence.rs"
       ],
       "require": {
-        "each attempt derives the recovered end from its own fenced quorum": "if\\s+fenced\\.len\\(\\)\\s+<\\s+QUORUM\\s+\\{(?s:.*?)let\\s+end\\s+=\\s+fenced\\s+\\.iter\\(\\)\\s+\\.map\\(\\|\\(_,\\s+s\\)\\|\\s+s\\.accepted\\)\\s+\\.max\\(\\)\\s+\\.unwrap_or\\(segment\\.genesis\\.predecessor_end\\(\\)\\);",
+        "each attempt derives the recovered end from its own fenced quorum": "let\\s+quorum\\s+=\\s+self\\.quorum\\(\\);(?s:.*?)if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{(?s:.*?)let\\s+end\\s+=\\s+fenced\\s+\\.iter\\(\\)\\s+\\.map\\(\\|\\(_,\\s+s\\)\\|\\s+s\\.accepted\\)\\s+\\.max\\(\\)\\s+\\.unwrap_or\\(segment\\.genesis\\.predecessor_end\\(\\)\\);",
         "recovery verifies its certificate against the chosen segment chain and end": "certificate\\.admits\\(segment,\\s+end,\\s+\\&chain,\\s+logkeeper_contract::Admit::Fenced,\\s+self\\.heads\\.verifier\\.as_ref\\(\\)\\)\\?;"
       }
     },
@@ -70,7 +70,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "(?s)Stage::Sent\\(Some\\(sent\\)\\) if sent\\.acks\\.len\\(\\) >= QUORUM => \\{.*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.last\\);\\s*Ok\\(appended\\(self\\.segment\\.id, front\\.last, front\\.chain, sent\\.acks\\.clone\\(\\)\\)\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)Stage::Sent\\(Some\\(sent\\)\\) if sent\\.acks\\.len\\(\\) >= self\\.tuning\\.replication\\.quorum\\(\\) => \\{.*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.last\\);\\s*Ok\\(appended\\(self\\.segment\\.id, front\\.last, front\\.chain, sent\\.acks\\.clone\\(\\)\\)\\)"
       }
     },
     {

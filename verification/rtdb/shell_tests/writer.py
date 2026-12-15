@@ -1006,7 +1006,7 @@ class WriterShellTests(ShellCase):
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
              "reporter.arm_row_deadline(self.reported.0, timer).await", "Ok(())"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
-             "settle(&self.log).await?;", ""),
+             "settle_reservation(&self.log, Some(self.append)).await?;", ""),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
         for original, replacement in (
@@ -1976,7 +1976,8 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
-        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry, self.database.db_log.record_facts())? => self.database.require_unsuspended(),"
+        filter_record = ("WriterAdmission::Suspended { .. } if commits_beyond_erasure("
+                         "&entry.record, &entry.sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),
