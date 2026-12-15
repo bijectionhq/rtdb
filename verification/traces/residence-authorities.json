@@ -34,7 +34,7 @@
     {"event": "hold-replica-position", "history": "original", "residence": "cell/original", "cut": 1},
     {"event": "hold-replica-position", "history": "original", "residence": "cell/original", "cut": 2},
     {"event": "begin-body-upload", "history": "original", "residence": "cell/original"},
-    {"event": "lose-historical-journal", "history": "original", "residence": "cell/original"},
+    {"event": "lose-historical-log", "history": "original", "residence": "cell/original"},
     {"event": "enroll-repair-inventory", "history": "original", "residence": "cell/original", "inventory": "enrolled-primary-bytes"},
     {"event": "publish-checkpoint", "history": "original", "residence": "cell/original", "cut": 1},
     {"event": "install-body-census", "history": "original", "residence": "cell/original", "cut": 2, "recovery_root": "successor-closure-digest", "decision": "chosen-prefix-digest"},
