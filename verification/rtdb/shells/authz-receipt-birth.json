@@ -10,7 +10,7 @@
         "opening a directory key claims the actor before lookup and again at reply": "owner\\.claim\\(self, cell, Ok\\(\\(\\)\\)\\)\\.await\\?;\\s*let prepared = read_birth\\(&self\\.receipt_births\\(\\), &key, owner\\)\\.await;\\s*owner\\.claim\\(self, cell, prepared\\)\\.await",
         "binding a directory key claims its resulting reply after the CAS": "(?s)async fn bind_receipt_birth\\(.*?let prepared = async \\{.*?register\\.create\\(&key, &row\\).*?\\}\\.await;\\s*owner\\.claim\\(self, cell, prepared\\)\\.await",
         "the register address includes the realm-checked actor and full issued key": "(?s)fn key\\(.*?self\\.actor\\.member_in\\(&realm\\)\\.is_none\\(\\).*?RetryKey::validate_client\\(&self\\.issued_key\\)\\?;.*?digest\\(Purpose::ReceiptOwner, &self\\.actor\\);\\s*ControlFamily::PrincipalReceiptBirth\\.key\\(cell\\.as_str\\(\\), &\\[&hex_bytes\\(&owner\\), &hex_bytes\\(&self\\.issued_key\\)\\]\\)",
-        "existing birth beats the proposed birth and CAS conflict reads the winner": "(?s)fn bind_receipt_birth\\(.*?if let Some\\(original\\) = read_birth\\(&register, &key, &owner\\)\\.await\\? \\{\\s*return Ok\\(original\\);\\s*\\}.*?birth\\.feed_key != binding\\.birth\\.feed_key.*?!binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(&realm\\)\\).*?let actor = digest\\(Purpose::TerminalRevocation, &owner\\.actor\\);\\s*let row = ReceiptBirthRow \\{ owner: owner\\.clone\\(\\), birth \\};\\s*let created = self\\.order_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s*if snapshot\\.get\\(&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s*Ok\\(register\\.create\\(&key, &row\\)\\).*?match created \\{\\s*CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s*CasOutcome::Conflict => read_birth\\(&register, &key, &owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\)",
+        "existing birth beats the proposed birth and CAS conflict reads the winner": "(?s)fn bind_receipt_birth\\(.*?if let Some\\(original\\) = read_birth\\(&register, &key, &owner\\)\\.await\\? \\{\\s*return Ok\\(original\\);\\s*\\}.*?birth\\.feed_key != rtdb_log::feed_key::at_birth\\(&binding\\.birth\\.feed_key, birth\\.database\\.0\\).*?!binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(&realm\\)\\).*?let actor = digest\\(Purpose::TerminalRevocation, &owner\\.actor\\);\\s*let row = ReceiptBirthRow \\{ owner: owner\\.clone\\(\\), birth \\};\\s*let created = self\\.order_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s*if snapshot\\.get\\(&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s*Ok\\(register\\.create\\(&key, &row\\)\\).*?match created \\{\\s*CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s*CasOutcome::Conflict => read_birth\\(&register, &key, &owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\)",
         "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value\\.owner != \\*owner \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}"
       },
       "forbid": {
@@ -43,6 +43,40 @@
       },
       "forbid": {
         "member list does not include a wildcard cell ancestor": "every\\(ScopeKind::Cell, Reach::Scope\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/session_service.rs"
+      ],
+      "require": {
+        "a name-only Native Transact binds its key to the named birth before the writer admits it": "(?s)pub async fn v1_transact\\(.*?let transaction = NativeWrite::from_request\\(.*?if let Some\\(births\\) = &self\\.key_births \\{\\s*let origin = births\\.bind\\(&call\\.caller\\.principal, &key, database\\.database_id\\(\\), not_after\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*super::key_births::admit_origin\\(origin\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*\\}\\s*let receipt = admitted\\.transact\\(transaction\\)",
+        "a name-only TxStatus resolves its key's original birth before reading a receipt": "(?s)pub async fn v1_tx_status\\(.*?if let Some\\(births\\) = &self\\.key_births \\{\\s*let origin = births\\.resolve\\(&call\\.caller\\.principal, &request\\.key, database\\.database_id\\(\\)\\)\\.await\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*super::key_births::admit_origin\\(origin\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*\\}\\s*let receipt = admitted\\.tx_status\\(request\\.key, anchor\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/key_births.rs"
+      ],
+      "require": {
+        "a key bound to another birth of the name is indeterminate, never fresh work": "(?s)KeyOrigin::Current \\| KeyOrigin::Unbound => Ok\\(\\(\\)\\),\\s*KeyOrigin::Rebound => Err\\(Anomaly::from_code\\(.*?\\)\\.with_prior_use_unknown\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/key_births.rs"
+      ],
+      "require": {
+        "a pool node binds the exact Control birth of the named database for its principal's stable actor": "(?s)async fn bind\\(.*?let actor = principal\\.tenant_member\\(\\)\\.ok_or_else\\(unbindable\\)\\?;.*?let current = self\\.current\\(database, not_after\\)\\.await\\?;\\s*let original = self\\.control\\.bind_original_receipt_birth\\(actor, key, current\\.clone\\(\\)\\)\\.await\\?;\\s*Ok\\(origin\\(Some\\(&original\\), database, Some\\(current\\.feed_key\\(\\)\\)\\)\\)",
+        "a binding at another database or birth key is rebound": "(?s)None => KeyOrigin::Unbound,\\s*Some\\(original\\) if original\\.database\\(\\) == database && feed_key\\.is_none_or\\(\\|key\\| original\\.feed_key\\(\\) == key\\) => KeyOrigin::Current,\\s*Some\\(_\\) => KeyOrigin::Rebound,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "every placed pool node resolves Native keys through Control's bindings": "key_births: Some\\(Arc::new\\(crate::key_births::ControlKeyBirths::new\\("
       }
     }
   ]

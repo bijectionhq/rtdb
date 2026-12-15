@@ -25,6 +25,8 @@ pub struct HostedOptions {
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     pub key_home: Option<Arc<keyhome::KeyHome>>,
+    /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.
+    pub key_births: Option<Arc<dyn rtdb_native_api::grpc::KeyBirths>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -206,6 +208,7 @@ impl ServerDriver {
             control_lifecycle,
             recovery_coverage,
             key_home,
+            key_births,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(&effects, metrics.clone()) };
@@ -299,6 +302,10 @@ impl ServerDriver {
             let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
             let native = match exact_replicas {
                 Some(resolver) => native.with_exact_replicas(resolver),
+                None => native,
+            };
+            let native = match key_births {
+                Some(births) => native.with_key_births(births),
                 None => native,
             };
             let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {

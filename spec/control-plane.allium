@@ -77,6 +77,7 @@
 -- Revocation or an incomplete observation leaves prior use unknown and preserves an existing binding.
 -- A lookup performs no creation and does not consult the request's current name.
 -- On first creation Control verifies the exact birth key, immutable tenant audience and certified caller pool.
+-- The exact birth key is the binding's feed key at birth, which is the database id when the creator supplied none.
 -- Acceptance of a newer local terminal observation and ordering the first binding CAS serialize on the same cell's observation guard.
 -- The guarded CAS checks the exact actor while it owns that observation and keeps the guard through the conditional write.
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.

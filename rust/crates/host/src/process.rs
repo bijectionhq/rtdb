@@ -733,6 +733,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),
                     }),
+                    key_births: Some(Arc::new(crate::key_births::ControlKeyBirths::new(
+                        Arc::clone(&control_lifecycle), settings.registers.control_records(), cell.clone(),
+                    ))),
                     control_lifecycle: Some(control_lifecycle), key_home: Some(key_home),
                     recovery_coverage: settings.recovery_coverage, ..Default::default()
                 };

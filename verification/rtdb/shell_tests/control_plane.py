@@ -71,6 +71,29 @@ class ControlPlaneShellTests(ShellCase):
                 "shard-due-route", "fired and reaction-debt reads use the selected database's own slots", original, (mutant,),
             )
 
+    def test_native_key_birth_selection_mutants(self):
+        shell = "authz-receipt-birth"
+        for law, original, mutant in (
+            ("a name-only Native Transact binds its key to the named birth before the writer admits it",
+             "super::key_births::admit_origin(origin).map_err(rtdb_wire::grpc::anomaly)?;\n        }\n        let receipt = admitted.transact(transaction)",
+             "let _ = origin;\n        }\n        let receipt = admitted.transact(transaction)"),
+            ("a name-only TxStatus resolves its key's original birth before reading a receipt",
+             "let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await",
+             "let origin = Ok::<_, rtdb_value::error::Anomaly>(super::key_births::KeyOrigin::Unbound)"),
+            ("a key bound to another birth of the name is indeterminate, never fresh work",
+             "KeyOrigin::Current | KeyOrigin::Unbound => Ok(()),", "KeyOrigin::Current | KeyOrigin::Unbound | KeyOrigin::Rebound => Ok(()),"),
+            ("a pool node binds the exact Control birth of the named database for its principal's stable actor",
+             "let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;",
+             "let original = current.clone();"),
+            ("a binding at another database or birth key is rebound",
+             "Some(original) if original.database() == database && feed_key",
+             "Some(original) if feed_key"),
+            ("existing birth beats the proposed birth and CAS conflict reads the winner",
+             "birth.feed_key != rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0)",
+             "birth.feed_key != binding.birth.feed_key"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_original_receipt_birth_mutants(self):
         for law, original, mutant in (
             ("the proposed horizon explicitly records a cutoff or the original omission",

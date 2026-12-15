@@ -110,7 +110,7 @@ impl ControlRecords {
 
             let realm = CellName::try_from(cell.as_str().to_owned())?;
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
-            if !birth.valid() || birth.feed_key != binding.birth.feed_key
+            if !birth.valid() || birth.feed_key != rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0)
                 || !binding.access.admits(owner.actor.member_in(&realm))
                 || !self.read_route(cell, birth.database).await?.is_some_and(|route| route.value.pool == *pool)
             {

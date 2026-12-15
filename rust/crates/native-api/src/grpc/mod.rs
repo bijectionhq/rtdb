@@ -9,11 +9,13 @@ pub fn cursor_expired() -> tonic::Status {
 
 mod changes;
 pub mod client;
+pub mod key_births;
 pub mod query;
 pub mod replica;
 pub mod session_service;
 
 pub use client::NativeClient;
+pub use key_births::{KeyBirths, KeyOrigin};
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
 pub use session_service::{MAX_MESSAGE_BYTES, NativeCall, NativeService, Output};
 

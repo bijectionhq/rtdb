@@ -6157,3 +6157,16 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | `authz-deny-by-default` · nine laws over the chain root parent, exact replicas, birth lookup, create, genesis, placement, retry identity, Data binding and database admission | **REBOUND** | Each binds the same check with the ceilings now threaded beside the audience or birth; every existing mutation remains applicable. |
 | `authz-signed-pools`, `owner-feed-routed`, `scoped-feed-frontier` · owner feed admission | **REBOUND** | A Read is never birth-gated, so the owner feed passes no extension; the pool and database substitutions remain the mutations. |
 | `exact-replica-admission`, `place-census`, `submit-reader-scope`, `founder-authority`, `threshold-root` | **REBOUND** | Each now names the attachment's or birth's ceilings (or the admin create's extensions); the existing mutations remain applicable. |
+
+## Live original-slot selection for name-only Native keys (authz root item 5)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-receipt-birth` · a name-only Native Transact binds its key to the named birth before the writer admits it | **ADDED** | Discarding the resolved origin before the writer transaction fails. |
+| `authz-receipt-birth` · a name-only TxStatus resolves its key's original birth before reading a receipt | **ADDED** | Answering a fixed unbound origin fails. |
+| `authz-receipt-birth` · a key bound to another birth of the name is indeterminate, never fresh work | **ADDED** | Admitting a rebound origin fails. |
+| `authz-receipt-birth` · a pool node binds the exact Control birth of the named database for its principal's stable actor | **ADDED** | Comparing against the proposed birth instead of Control's winner fails. |
+| `authz-receipt-birth` · a binding at another database or birth key is rebound | **ADDED** | Dropping the database comparison fails. |
+| `authz-receipt-birth` · every placed pool node resolves Native keys through Control's bindings | **ADDED** | Presence of the port at the only production placement; omitting it fails. |
+| `authz-receipt-birth` · existing birth beats the proposed birth and CAS conflict reads the winner | **REBOUND** | The first-claim check compares the birth key in its at-birth form, so a database created without a feed key can be bound; comparing the raw stored key is the new mutation, and the existing mutations remain applicable. |
+| `view-cache` · rtdb.v1 passes transactions and receipt reads through session admission; an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session | **REBOUND** | Both now also require the key's original-birth resolution between admission and the receipt read; the existing mutations remain applicable. |

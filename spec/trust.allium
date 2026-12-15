@@ -685,6 +685,10 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Within that birth the existing slot survives a change in raw grant coverage.
 -- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
 -- Unreadable original evidence preserves indeterminacy.
+-- A cell node binds a Native Transact key to the named database's exact birth through Control after validation and before the writer can admit it.
+-- A Native Transact or TxStatus whose key is bound to another birth of the name is never admitted as fresh work or answered as a miss at the new birth.
+-- A node that cannot read the original birth's receipt answers that key indeterminate with prior use unknown, and the binding stays.
+-- A principal with no stable actor cannot bind a key, so its keyed Native request on a cell node is refused before any effect.
 -- A binding stays selected until its associated receipt retires.
 -- A Native binding's first not_after is immutable and an omitted horizon stays unbounded.
 -- A bounded binding can retire only once the original owner's authenticated ordered time passes that horizon.
