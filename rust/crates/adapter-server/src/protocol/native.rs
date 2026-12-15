@@ -440,7 +440,11 @@ fn lower_branches(
                             custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
                         })).collect::<Result<_, Status>>()?;
                         let values = tuple.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?;
-                        Ok(tx::ScopedTuple { values, holders })
+                        let final_holders = tuple.final_holders.iter().map(|holder| Ok(tx::ScopedFinalHolder {
+                            id: holder.id.to_vec(),
+                            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
+                        })).collect::<Result<_, Status>>()?;
+                        Ok(tx::ScopedTuple { values, holders, final_holders })
                     }).collect::<Result<_, Status>>()?;
                     tx::Condition::ScopedUnique(tx::ScopedUnique::new(typed_wire::table(condition.table.as_ref())?,
                         condition.index.clone(), condition.scope.to_vec(), rtdb_value::coord::LogCut {

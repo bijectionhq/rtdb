@@ -1795,7 +1795,16 @@ async fn ordered_scoped_uniqueness_revalidates_held_holder_incarnations() {
                     log: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())),
                     through: rtdb_value::coord::Version(writer.head().cut().basis.position()),
                 },
-                vec![adapter::ScopedTuple { values: vec![CellValue::Binary(b"claimed".to_vec())], holders: vec![held] }],
+                vec![adapter::ScopedTuple {
+                    values: vec![CellValue::Binary(b"claimed".to_vec())],
+                    final_holders: vec![
+                        adapter::ScopedFinalHolder {
+                            id: b"candidate".to_vec(), custody: adapter::ScopedHolder::custody_digest([]),
+                        },
+                        adapter::ScopedFinalHolder { id: held.id.clone(), custody: held.custody },
+                    ],
+                    holders: vec![held],
+                }],
             ).unwrap()),
             on_false: vec![holder_put(b"receipt", b"refused")],
         });

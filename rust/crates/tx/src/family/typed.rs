@@ -13,7 +13,7 @@ use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -1213,6 +1213,10 @@ fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
                 valid_to: holder.valid_to,
                 custody: Some(holder.custody.to_vec()),
             }).collect(),
+            final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
+                id: Some(holder.id.clone()),
+                custody: Some(holder.custody.to_vec()),
+            }).collect(),
         }).collect(),
     }
 }
@@ -1229,7 +1233,12 @@ fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
             custody: required(holder.custody, "a scoped holder's custody digest")?.try_into()
                 .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
         })).collect::<Result<_>>()?;
-        Ok(ScopedTuple { values: values_of(tuple.values)?, holders })
+        let final_holders = tuple.final_holders.into_iter().map(|holder| Ok(ScopedFinalHolder {
+            id: required(holder.id, "a final scoped holder id")?,
+            custody: required(holder.custody, "a final scoped holder's custody digest")?.try_into()
+                .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
+        })).collect::<Result<_>>()?;
+        Ok(ScopedTuple { values: values_of(tuple.values)?, holders, final_holders })
     }).collect::<Result<_>>()?;
     let held_at = rtdb_value::coord::LogCut {
         log: rtdb_value::coord::LogId::from_bytes(required(condition.held_log, "a scoped claim log")?.try_into()

@@ -517,11 +517,19 @@ impl ScopedHolder {
     }
 }
 
-/// One typed claim tuple and the complete predecessor population held for its receipt.
+/// One final holder's owner key and custody commitment in a prepared reply.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct ScopedFinalHolder {
+    pub id: Vec<u8>,
+    pub custody: Digest,
+}
+
+/// The predecessor witness and the final holders the reply was prepared for.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ScopedTuple {
     pub values: Vec<TypedValue>,
     pub holders: Vec<ScopedHolder>,
+    pub final_holders: Vec<ScopedFinalHolder>,
 }
 
 /// One condition over an installed internal projection at one exact common scope.
@@ -548,6 +556,8 @@ impl ScopedUnique {
             if tuple.values.is_empty() || !prefixes.insert(crate::seek::ordered_tuple_key(&scope, &tuple.values)?)
                 || !tuple.holders.windows(2).all(|pair| pair[0].id < pair[1].id)
                 || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
+                || !tuple.final_holders.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || tuple.final_holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES)
             {
                 return None;
             }

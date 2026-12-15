@@ -1610,7 +1610,7 @@ fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
 
 #[test]
 fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
-    use rtdb_typed::submit::{Alternative, Condition, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite};
+    use rtdb_typed::submit::{Alternative, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -1625,12 +1625,16 @@ fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
         Mutation::DefineGoverned { def: def.clone(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
         holder_put(1, "fox", b"fixture/a"), holder_put(2, "owl", b"fixture/b"),
     ]);
-    let tuple = |id, value: &str, position, unit: &[u8]| ScopedTuple {
+    let final_holder = |id, unit: &[u8]| ScopedFinalHolder {
+        id: vec![id], custody: ScopedHolder::custody_digest([unit]),
+    };
+    let tuple = |id, value: &str, position, unit: &[u8], final_holders| ScopedTuple {
         values: vec![Value::Utf8(value.into())],
         holders: vec![ScopedHolder {
             id: vec![id], database: [1; 16], position, valid_from: i64::MIN, valid_to: None,
             custody: ScopedHolder::custody_digest([unit]),
         }],
+        final_holders,
     };
     let log = LogId::of(DatabaseId([1; 16]));
     let request = |time, held, tuples, ops| Submit {
@@ -1643,19 +1647,31 @@ fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
             on_false: vec![holder_put(9, "receipt", b"fixture/receipt")],
         }),
     };
-    let held = vec![tuple(1, "fox", 1, b"fixture/a"), tuple(2, "owl", 1, b"fixture/b")];
+    let held = vec![
+        tuple(1, "fox", 1, b"fixture/a", vec![final_holder(2, b"fixture/b")]),
+        tuple(2, "owl", 1, b"fixture/b", vec![final_holder(1, b"fixture/a")]),
+    ];
     let writer = DecisionVisibility::unrestricted();
-    let swap = request(2, 1, held.clone(), vec![holder_put(1, "owl", b"fixture/a"), holder_put(2, "fox", b"fixture/b")]);
+    let swap_writes = vec![holder_put(1, "owl", b"fixture/a"), holder_put(2, "fox", b"fixture/b")];
+    let mut stale_selection = held.clone();
+    stale_selection[0].final_holders = vec![final_holder(1, b"fixture/a")];
+    stale_selection[1].final_holders = vec![final_holder(2, b"fixture/b")];
+    let wrong = request(7, 1, stale_selection, swap_writes.clone());
+    assert_eq!(db.submit(&wrong, [4; 32], &writer, Timestamp(2)),
+        Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)));
+    assert_eq!(db.cut().basis.position(), 1);
+    let swap = request(2, 1, held.clone(), swap_writes);
     assert!(matches!(db.submit(&swap, [4; 32], &writer, Timestamp(2)), Ok(Evidence::Applied { branch: Branch::Primary, .. })));
     let stale = request(3, 1, held, vec![holder_put(3, "fox", b"fixture/c")]);
     assert_eq!(db.submit(&stale, [4; 32], &writer, Timestamp(3)), Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)));
     assert_eq!(db.cut().basis.position(), 2);
 
-    let held = vec![tuple(2, "fox", 2, b"fixture/b")];
+    let held = vec![tuple(2, "fox", 2, b"fixture/b",
+        vec![final_holder(2, b"fixture/b"), final_holder(3, b"fixture/c")])];
     let duplicate = request(4, 2, held, vec![holder_put(3, "fox", b"fixture/c")]);
     assert!(matches!(db.submit(&duplicate, [4; 32], &writer, Timestamp(4)), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
 
-    let vacant = vec![ScopedTuple { values: vec![Value::Utf8("vacant".into())], holders: vec![] }];
+    let vacant = vec![ScopedTuple { values: vec![Value::Utf8("vacant".into())], holders: vec![], final_holders: vec![final_holder(4, b"fixture/d")] }];
     let before_replacement = request(6, db.cut().basis.position(), vacant, vec![holder_put(4, "vacant", b"fixture/d")]);
     apply(&mut db, 5, vec![
         Mutation::DropTable { table: projection.clone(), permit: [1; 32] },

@@ -287,7 +287,7 @@ pub fn framing(
             Some(Condition::RequireUnique(_)) => (0, 1),
             Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
             Some(Condition::ScopedUnique(condition)) => (0, condition.tuples.iter()
-                .fold(condition.tuples.len(), |cost, tuple| cost.saturating_add(tuple.holders.len()))),
+                .fold(condition.tuples.len(), |cost, tuple| cost.saturating_add(tuple.holders.len()).saturating_add(tuple.final_holders.len()))),
             Some(Condition::AdmittedBoundFit(fit)) => (0, fit.groups.len()),
             None => (0, 0),
         };

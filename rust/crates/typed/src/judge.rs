@@ -8,7 +8,7 @@ use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::{ExpiredEvent, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -1480,16 +1480,19 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
     let changed: BTreeMap<_, _> = overlay.rows.range((table.clone(), Vec::new())..)
         .take_while(|((name, _), _)| name == table)
         .map(|((_, key), after)| (key.as_slice(), after)).collect();
-    let mut additions = BTreeMap::<_, usize>::new();
+    let mut additions = BTreeMap::<_, BTreeMap<&[u8], Digest>>::new();
     for after in changed.values() {
         if let Some(row) = after.iter().find(|row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()) {
             let values: Vec<_> = columns.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
             let prefix = crate::seek::ordered_tuple_key(scope.scope(), &values).ok_or_else(invalid)?;
-            *additions.entry(prefix).or_default() += 1;
+            additions.entry(prefix).or_default().insert(
+                row.id.as_slice(), ScopedHolder::custody_digest(row.units.iter().map(Vec::as_slice)),
+            );
         }
     }
     let mut unread_counts = BTreeSet::new();
     let mut unread_holders = BTreeSet::new();
+    let mut evidence_matches = true;
     let mut fits = true;
     for tuple in scope.tuples() {
         if tuple.values.len() != columns.len() { return Err(invalid()); }
@@ -1510,23 +1513,28 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
         }
         let matches = |row: &Row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()
             && columns.iter().zip(&tuple.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value);
-        let mut remaining = 0usize;
+        let mut final_holders = additions.get(&prefix).cloned().unwrap_or_default();
         for held in &tuple.holders {
             let key = row_key(scope.scope(), &held.id);
             let read = ScopedHolderRead { table: table.clone(), key: key.clone(), time: Timestamp(time) };
             match predecessor.scoped_holder(&read) {
                 Ok(Some((stamp, row))) if stamp == *held && matches(&row) => {
-                    remaining += usize::from(!changed.contains_key(key.as_slice()));
+                    if !changed.contains_key(key.as_slice()) {
+                        final_holders.insert(held.id.as_slice(), held.custody);
+                    }
                 }
                 Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
                 Err(Refusal::ScopedHoldersUnread(reads)) => unread_holders.extend(reads),
                 Err(cause) => return Err(cause),
             }
         }
-        fits &= remaining + additions.get(&prefix).copied().unwrap_or(0) <= 1;
+        evidence_matches &= final_holders.iter().map(|(id, custody)| (*id, *custody))
+            .eq(tuple.final_holders.iter().map(|holder| (holder.id.as_slice(), holder.custody)));
+        fits &= final_holders.len() <= 1;
     }
     if !unread_counts.is_empty() { return Err(Refusal::UniqueUnread(unread_counts)); }
     if !unread_holders.is_empty() { return Err(Refusal::ScopedHoldersUnread(unread_holders)); }
+    if !evidence_matches { return Err(Refusal::ScopedEvidenceMoved); }
     Ok(fits)
 }
 

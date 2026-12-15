@@ -193,6 +193,10 @@ pub fn submit_to_wire(
                         valid_to: holder.valid_to,
                         custody: holder.custody.to_vec().into(),
                     }).collect(),
+                    final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
+                        id: holder.id.clone().into(),
+                        custody: holder.custody.to_vec().into(),
+                    }).collect(),
                 }).collect(),
             }),
             Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {

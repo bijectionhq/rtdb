@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn staged_scoped_uniqueness_binds_the_held_incarnation() {
-        use rtdb_typed::{model::Value, submit::{ScopedHolder, ScopedTuple, ScopedUnique}};
+        use rtdb_typed::{model::Value, submit::{ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique}};
 
         let table = TableName::new("sys", "family_claim_registry").unwrap();
         let scoped = |position| Condition::ScopedUnique(ScopedUnique::new(
@@ -675,6 +675,7 @@ mod tests {
                     id: b"holder".to_vec(), database: [1; 16], position,
                     valid_from: i64::MIN, valid_to: None, custody: [2; 32],
                 }],
+                final_holders: vec![ScopedFinalHolder { id: b"holder".to_vec(), custody: [2; 32] }],
             }],
         ).unwrap());
         let part = |position| Part::fragment(vec![], vec![], Some(scoped(position)), vec![]).unwrap();

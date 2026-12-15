@@ -1178,9 +1178,15 @@ message ScopedUnique {
     optional sint64 valid_to = 5;
     optional bytes custody = 6;
   }
+  message FinalHolder {
+    optional bytes id = 1;
+    optional bytes custody = 2;
+  }
   message Tuple {
     repeated TypedValue values = 1;
     repeated Holder holders = 2;
+    // The final population used to seal the reply, in holder id order.
+    repeated FinalHolder final_holders = 3;
   }
   optional TypedTable table = 1;
   optional string index = 2;
