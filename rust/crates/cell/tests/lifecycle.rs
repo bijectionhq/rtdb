@@ -42,6 +42,8 @@ async fn two_wakes_from_one_head_install_one_writer() {
     let y = node(&registers, &storage, vec![(p, hooked.clone())], "y", key(2));
     let db = created(&registers, &x, "n").await;
 
+    parked_checkpoint(&x, db).await;
+    let before = head(&x.log, db).await.version;
     let rival = Arc::clone(&x.acts);
     hooked.before_seal(move || Box::pin(async move {
         assert_eq!(rival.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.expect("x wakes"), Outcome::Writing { db });
@@ -49,7 +51,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
     let current = head(&x.log, db).await;
     assert!(matches!(current.value, Head::Hot { writer, .. } if writer == key(1)));
-    assert_eq!(current.version, HeadVersion(2), "exactly one seal won");
+    assert_eq!(current.version, HeadVersion(before.0 + 1), "exactly one seal won");
     assert!(x.seats.held(db).is_some());
     assert!(y.seats.held(db).is_none());
 }
@@ -288,6 +290,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
 
+    parked_checkpoint(&x, db).await;
     advertise(&registers, &p, "y", key(2)).await;
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Writing { db });
     let answer = x.wake(db).await.expect("x answers");
@@ -312,6 +315,7 @@ async fn before_seal_hook_runs_once_per_seal() {
     let hooked = SharedLog::default().as_writer(key(1));
     let x = node(&registers, &storage, vec![(p, hooked.clone())], "x", key(1));
     let db = created(&registers, &x, "n").await;
+    parked_checkpoint(&x, db).await;
     let observed = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&observed);
     hooked.before_seal(move || Box::pin(async move {
