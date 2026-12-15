@@ -1475,17 +1475,20 @@ async fn finish_cut(
 }
 
 /// An erasure precedes the catalog seal. Ordinary work yields one bounded intake to foreground writes.
-enum PublicationTurn {
+enum PublicationTurn<P> {
     Catalog,
-    Derived(DerivedClass, Box<PublicationRequest>, Reply<CatalogDecision>),
+    Derived(DerivedClass, Box<P>, Reply<CatalogDecision>),
 }
 
-impl PublicationTurn {
+impl<P> PublicationTurn<P> {
     fn allows_writes(&self) -> bool {
         matches!(self, Self::Derived(DerivedClass::RestoreIndexes | DerivedClass::Materialize
             | DerivedClass::Compaction | DerivedClass::Horizon, ..))
     }
 
+}
+
+impl PublicationTurn<PreparedPublication> {
     fn withdraw(self) {
         if let Self::Derived(_, _, reply) = self { let _ = reply.send(Err(no_writer())); }
     }
@@ -1601,7 +1604,7 @@ impl<P> Waiting<P> {
         Ok(())
     }
 
-    fn release(&mut self) -> Vec<PublicationTurn> {
+    fn release(&mut self) -> Vec<PublicationTurn<P>> {
         let mut turns: Vec<_> = self.drain().into_iter()
             .map(|(class, record, reply)| PublicationTurn::Derived(class, record, reply)).collect();
         let seal = turns.partition_point(|turn| !turn.allows_writes());
