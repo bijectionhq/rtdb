@@ -5,7 +5,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "an above-bound reply records the chosen arm at its decided cut": "return\\s+Ok\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)"
+        "an above-bound reply records the chosen arm at its decided cut": "return\\s+Ok\\(Some\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)\\)"
       }
     },
     {
