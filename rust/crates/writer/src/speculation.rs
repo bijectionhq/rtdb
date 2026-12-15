@@ -287,25 +287,30 @@ impl SpeculativeHead {
         })
     }
 
-    /// The exact ordered suffix above this snapshot, including recently acknowledged decisions.
-    /// Reservations can leave gaps, so check every position in the candidate suffix.
-    fn written_since(&self, mark: SnapshotMark) -> Option<impl Iterator<Item = &WrittenDecision>> {
+    /// The footprints and events of the same contiguous decisions, including recently acknowledged ones.
+    pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
+        self.retained_interval(mark, self.predecessor().basis.position())
+    }
+
+    /// Staged positions increase strictly but reservations can leave gaps.
+    /// Locate the requested end first, then check every position in (mark.position, through].
+    fn retained_interval(&self, mark: SnapshotMark, through: u64) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
         if mark.generation != self.generation {
             return None;
         }
-        let through = self.predecessor().basis.position();
         let count = usize::try_from(through.checked_sub(mark.position)?).ok()?;
-        let start = self.written.len().checked_sub(count)?;
-        let history = self.written.range(start..);
+        let end = if self.written.back().is_some_and(|entry| entry.footprint.position() > through) {
+            self.written.partition_point(|entry| entry.footprint.position() <= through)
+        } else {
+            self.written.len()
+        };
+        let start = end.checked_sub(count)?;
+        let history = self.written.range(start..end);
         let positions = history.clone().map(|entry| entry.footprint.position());
-        positions.eq((mark.position..through).map(|previous| previous + 1)).then_some(history)
-    }
-
-    /// The footprints and events of the same contiguous decisions, including recently acknowledged ones.
-    pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
-        Some(self.written_since(mark)?
-            .map(|decision| (&decision.footprint, decision.write.as_ref()))
-            .unzip())
+        if !positions.eq((mark.position..through).map(|previous| previous + 1)) {
+            return None;
+        }
+        Some(history.map(|entry| (&entry.footprint, entry.write.as_ref())).unzip())
     }
 
     /// Advance receipt evidence only through the durable part of the retained decision history.
@@ -316,19 +321,12 @@ impl SpeculativeHead {
         let cut = self.durable.cut();
         let position = reads.cut().basis.position();
         let through = cut.basis.position();
-        if generation != self.generation || position >= through {
+        if position >= through {
             return Ok(None);
         }
-        let Some(history) = self.written_since(SnapshotMark { generation, position }) else {
+        let Some((written, staged)) = self.retained_interval(SnapshotMark { generation, position }, through) else {
             return Ok(None);
         };
-        let (written, staged): (Vec<_>, Vec<_>) = history
-            .take_while(|entry| entry.footprint.position() <= through)
-            .map(|entry| (&entry.footprint, entry.write.as_ref()))
-            .unzip();
-        if written.last().map(|footprint| footprint.position()) != Some(through) {
-            return Ok(None);
-        }
         let touched = reads.touched(position, &written);
         let masks = self.durable.head().snapshot().lineage_erasures();
         if !reads.bring_forward(touched, &staged, cut, masks, admission)?.is_empty() {
@@ -1008,6 +1006,31 @@ mod tests {
         use rtdb_tx::transact::Lookup;
         assert!(matches!(head.durable().retry_receipt(&a, &first, None).unwrap(), Lookup::Found(Some(_))));
         assert!(matches!(head.durable().retry_receipt(&b, &second, None).unwrap(), Lookup::Found(None)));
+    }
+
+    #[tokio::test]
+    async fn a_gap_blocks_receipt_reuse_only_when_acknowledged() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(head.durable().memory())?;
+        let snapshot = head.decision_snapshot()?;
+        let request = delete(&[2; 16]);
+        let reads = snapshot.receipt_reads(&request, None, &storage, &mut admission).await?;
+        let next = snapshot.mark.position + 1;
+        decide_at(&mut head, &store, Frame::at(Version(next)), &delete(&[1; 16])).await?;
+        decide_at(&mut head, &store, Frame::at(Version(next + 2)), &request).await?;
+        head.acknowledge(next)?;
+
+        assert!(head.staged_since(snapshot.mark).is_none());
+        let generation = snapshot.mark.generation;
+        let advanced = head.advance_receipts(generation, reads, &mut admission)?.unwrap();
+        assert_eq!(advanced.cut(), head.durable().cut());
+        assert!(matches!(head.durable().retry_receipt(&advanced, &request, None)?, Lookup::Found(None)));
+
+        head.acknowledge(next + 2)?;
+        assert!(head.advance_receipts(generation, advanced, &mut admission)?.is_none());
+        Ok(())
     }
 
     #[tokio::test]
