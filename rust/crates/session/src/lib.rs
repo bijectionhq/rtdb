@@ -5,7 +5,6 @@ pub mod admission;
 pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_admitted, check_attachment};
 
 pub mod connection;
-pub mod cut;
 pub mod host;
 pub mod session;
 pub mod serving;

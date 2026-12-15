@@ -1349,6 +1349,14 @@ mod shared_plan_tests {
     }
 
     #[test]
+    fn a_statement_that_does_not_bind_returns_its_bind_error() {
+        let state = MemoryDatabase::default();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let error = prepare_query("SELECT * FROM missing", &context, &PrepareOptions::default()).err().unwrap();
+        assert_eq!(error.code, rtdb_plan::errors::TABLE_NOT_FOUND);
+    }
+
+    #[test]
     fn syntax_hit_preserves_the_catalog_diagnostic_and_original_source() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&memory));
