@@ -182,6 +182,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_local_engine	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	mod yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::EraseRetirementSettings	Exposes the erase-retirement policy in the host configuration API.
 rtdb-host	rust/crates/host/src/config/yaml.rs	fn parse_yaml	Parses or carries typed host startup configuration.
