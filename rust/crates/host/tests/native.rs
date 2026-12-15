@@ -1489,10 +1489,10 @@ async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
         assert_eq!(result, [("a", b'L'), ("a", b'R'), ("b", b'B'), ("b", b'N')]
             .map(|(key, payload)| vec![Value::Utf8(key.into()), Value::Binary(vec![payload])]));
         assert_eq!(context.spill_bytes(), 0);
+        assert_eq!(context.spill_peak_bytes() > 0, spills == 1);
         {
             let mut trace = trace.0.lock().unwrap();
             assert_eq!(trace.get("sort_columnar"), Some(&1));
-            assert_eq!(trace.get("sort_arrow_keys"), Some(&1));
             assert_eq!(trace.get("union_all_columnar"), Some(&1));
             assert_eq!(trace.get("sort_columnar_spill"), Some(&spills));
             trace.clear();
@@ -1528,11 +1528,10 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
     let placed = Placed::start_with(config, services, clock).await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    let payload = |id| Value::FixedSizeList(vec![Value::I64(id)].into());
+    let payload = |id| Value::FixedSizeList(vec![Value::Binary(vec![id as u8; 64 * 1024])].into());
     for id in [3, 1, 2] {
         placed.put("rtdb", "loads", vec![StructFields::from([
             ("_id".into(), Value::I64(id)), ("cost".into(), Value::I64(4 - id)), ("payload".into(), payload(id)),
-            ("unprojected".into(), Value::Binary(vec![id as u8; 64 * 1024])),
         ])]).await;
         index_flush(&placed, "rtdb").await;
     }
@@ -1541,9 +1540,11 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
         "SELECT _id, payload FROM loads ORDER BY cost", &context, Default::default(),
     ).unwrap();
 
-    let result = rows(prepared.open_query_columns_typed(context, vec![], &[]).await.unwrap()).await;
+    let result = rows(prepared.open_query_columns_typed(context.clone(), vec![], &[]).await.unwrap()).await;
 
     assert_eq!(result, [3, 2, 1].map(|id| vec![Value::I64(id), payload(id)]));
+    assert!(context.spill_peak_bytes() > 0);
+    assert_eq!(context.spill_bytes(), 0);
     let reported_spill = trace.0.lock().unwrap().get("sort_columnar_spill").copied();
     assert_eq!(reported_spill, Some(1));
     drop(session);

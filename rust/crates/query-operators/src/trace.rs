@@ -44,7 +44,6 @@ impl OperatorCounter {
 pub enum OperatorFlag {
     UnionAllColumnar,
     SortColumnar,
-    SortArrowKeys,
     SortColumnarSpill,
 }
 
@@ -53,7 +52,6 @@ impl OperatorFlag {
         match self {
             Self::UnionAllColumnar => "union_all_columnar",
             Self::SortColumnar => "sort_columnar",
-            Self::SortArrowKeys => "sort_arrow_keys",
             Self::SortColumnarSpill => "sort_columnar_spill",
         }
     }

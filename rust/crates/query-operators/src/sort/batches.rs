@@ -87,7 +87,6 @@ impl BatchSort {
     pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
         use crate::trace::OperatorFlag;
         observation.set_flag(OperatorFlag::SortColumnar, true);
-        observation.set_flag(OperatorFlag::SortArrowKeys, false);
         observation.set_flag(OperatorFlag::SortColumnarSpill, false);
         self.observation = observation;
         self
