@@ -113,7 +113,8 @@ Only the acknowledged events enter this comparison, even if the decision snapsho
 Unprovable intervals, generation changes and incomplete history leave the key for a fresh read.
 A short `decide_group` result stops staging at the first missing preparation, obsolete receipt cut or unresolved read round.
 The proposed grant and admission drop before the worker starts.
-The writer keeps one abortable task in the barrier slot and selects its completion alongside controls, checkpoint completion, recovery and expiry.
+The writer selects the next ready prefix of an abortable preparation task alongside controls, checkpoint completion, recovery and expiry.
+It keeps the unready tail ahead of later submissions, so a ready prefix can start a WAL append while slower reads are still outstanding.
 That task prepares at most one intake concurrently against one immutable snapshot.
 The original work returns in order before the displaced barrier, with its typed reply and speculative basis intact.
 Retries of already staged keys join settlement directly.

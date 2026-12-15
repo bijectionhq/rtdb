@@ -1052,6 +1052,8 @@ class WriterShellTests(ShellCase):
              "let following = barrier.take();", "let following = None;"),
             ("refresh preserves the displaced barrier and bounds reentry",
              "_ => Preparation::Pinned,", "_ => Preparation::Refreshed,"),
+            ("refresh preserves the displaced barrier and bounds reentry",
+             ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
             ("refresh blocks intake while the actor selects other events",
              "submission = input.recv(), if !refreshing", "submission = input.recv()"),
             ("stale receipt preparation stops the group before a fresh order",

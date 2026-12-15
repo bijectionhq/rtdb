@@ -228,6 +228,9 @@ Any unlimited depth (zero) makes this fraction unavailable.
 It excludes idle gaps between bursts and does not measure CPU usage.
 |quorum_wait_fraction and capacity_wait_fraction |Shares of burst time spent waiting for quorum and capacity respectively.
 Do not add overlapping timers or substitute send_to_land_us, which can span other work.
+|refresh_waits and longest_refresh_wait_us |Number and maximum duration of waits for the next prepared prefix at the head of the ordered queue.
+Each interval starts when the writer first polls the prefix and includes intervening maintenance.
+A ready prefix may take zero microseconds.
 |longest_stage_us |Maximum blocked_us across bursts.
 A long individual stage can hold up following work at the head of the line.
 Compare with queue_us and the mean of per-burst maxima in `phases.fields.blocked_us.mean` to distinguish a spike from recurring stalls.

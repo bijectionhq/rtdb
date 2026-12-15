@@ -263,18 +263,32 @@ enum Preparation {
 }
 
 struct Refresh {
-    task: AbortOnDropHandle<VecDeque<Work>>,
+    _task: AbortOnDropHandle<()>,
+    batches: mpsc::Receiver<Vec<Work>>,
+    remaining: usize,
+    clock: Arc<dyn rtdb_effects::Monotonic>,
+    blocked_since: Option<Tick>,
     following: Option<Submission>,
 }
 
 impl Refresh {
     async fn ready(barrier: &mut Option<Submission>) {
         let Some(Submission::Refresh(refresh)) = barrier else { unreachable!() };
-        *barrier = match (&mut refresh.task).await {
-            Ok(queue) => Some(Submission::Buffered(queue, Box::new(refresh.following.take()))),
-            // A stopped child dropped its reply senders, so the callers observe pipeline_closed.
-            Err(_) => refresh.following.take(),
+        let started = *refresh.blocked_since.get_or_insert_with(|| refresh.clock.now());
+        // A cancelled select retains both the queue and the start of this wait.
+        let batch = refresh.batches.recv().await;
+        let elapsed = refresh.clock.now() - started;
+        refresh.blocked_since = None;
+        tracing::debug!(target: "rtdb::writer::commit",
+            refresh_block_us = elapsed.as_micros() as u64, remaining = refresh.remaining);
+        let Some(batch) = batch else {
+            // A stopped child dropped any remaining reply senders.
+            *barrier = refresh.following.take();
+            return;
         };
+        refresh.remaining -= batch.len();
+        let following = if refresh.remaining == 0 { refresh.following.take() } else { barrier.take() };
+        *barrier = Some(Submission::Buffered(batch.into(), Box::new(following)));
     }
 
     fn pop(barrier: &mut Option<Submission>) -> Option<Work> {

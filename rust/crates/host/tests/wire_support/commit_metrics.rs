@@ -66,6 +66,8 @@ impl Fields {
                 "staging_fraction": self.ratio("staging_us", "burst_us"),
                 "quorum_wait_fraction": self.ratio("quorum_wait_us", "burst_us"),
                 "capacity_wait_fraction": self.ratio("capacity_wait_us", "burst_us"),
+                "refresh_waits": self.0.get("refresh_block_us").map_or(0, |s| s.count),
+                "longest_refresh_wait_us": self.0.get("refresh_block_us").map(|s| s.max),
                 "longest_stage_us": self.0.get("blocked_us").map(|s| s.max),
             },
             "keeper": {

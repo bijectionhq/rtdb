@@ -484,6 +484,8 @@ rule GroupCommitQueuedWrites {
     -- The ready prefix can append and settle while a single owned worker prepares the unassigned suffix in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
     -- Retries of deciding keys still join their original settlement.
+    -- Each ready prefix returns in order without waiting for later reads in the same suffix.
+    -- The elapsed interval from first polling each deferred prefix through its delivery includes intervening actor turns.
     -- The deferred suffix keeps its arrival order ahead of any displaced barrier and all later channel arrivals.
     -- Each request keeps its original claims, visibility, receipt namespace, basis, authority, reservation turn and reply.
     -- Each reentry compares the acknowledged receipt before fresh admission and rechecks the order, current reservation and candidate effects before taking a grant.

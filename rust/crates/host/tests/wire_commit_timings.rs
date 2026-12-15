@@ -42,6 +42,7 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
         tracing::debug!(target: "rtdb::writer::burst", burst_us = 10u64, staging_us = 4u64, quorum_wait_us = 5u64,
             capacity_wait_us = 1u64, peak_in_flight = 1u64, pipeline_depth = 2u64, blocked_us = 4u64,
             groups_sent = 1u64, writes_sent = 4u64, flight_us = 6u64, admitted = 5u64, secret = 99u64);
+        tracing::debug!(target: "rtdb::writer::commit", refresh_block_us = 17u64);
         let first = metrics.take();
         round.merge(&first);
         assert_eq!(first.report()["writer"]["writes_per_group"], 4.0);
@@ -61,6 +62,7 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
     assert_eq!(report["writer"], serde_json::json!({
         "writes_per_group": 2.5, "mean_in_flight": 1.75, "pipeline_occupancy": 0.5,
         "peak_in_flight": 3.0, "staging_fraction": 0.25, "quorum_wait_fraction": 0.6,
+        "refresh_waits": 1, "longest_refresh_wait_us": 17.0,
         "capacity_wait_fraction": 0.1, "longest_stage_us": 5.0,
     }));
     assert!(report["keeper"]["groups_per_sync"].is_null());

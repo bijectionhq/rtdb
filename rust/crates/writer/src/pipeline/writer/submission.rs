@@ -561,8 +561,11 @@ fn defer_reads(database: &WriterCore, barrier: &mut Option<Submission>, mut defe
     let buffers = Arc::clone(&database.buffers);
     let memory = Arc::clone(&database.options.memory);
     let features = database.write_view().write_features();
+    let remaining = deferred.len();
+    let (send, batches) = mpsc::channel(remaining);
     let task = AbortOnDropHandle::new(tokio::spawn(async move {
-        futures::future::join_all(deferred.into_iter().map(|mut work| {
+        use futures::StreamExt;
+        let mut prepared = futures::stream::iter(deferred.into_iter().map(|mut work| {
             let (snapshot, buffers, memory) = (&snapshot, &buffers, &memory);
             async move {
                 if work.preparation != Preparation::Pinned {
@@ -575,9 +578,14 @@ fn defer_reads(database: &WriterCore, barrier: &mut Option<Submission>, mut defe
                 }
                 work
             }
-        })).await.into()
+        })).buffered(remaining).ready_chunks(remaining);
+        while let Some(batch) = prepared.next().await {
+            if send.send(batch).await.is_err() { break; }
+        }
     }));
-    *barrier = Some(Submission::Refresh(Box::new(Refresh { task, following })));
+    *barrier = Some(Submission::Refresh(Box::new(Refresh {
+        _task: task, batches, remaining, clock: database.monotonic(), blocked_since: None, following,
+    })));
 }
 
 /// Stop at the first read miss. Only the decided prefix may leave this intake.
@@ -725,6 +733,33 @@ mod tests {
             reply,
         };
         (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None, preparation: Preparation::Pinned }, result)
+    }
+
+    #[tokio::test]
+    async fn a_ready_refresh_prefix_does_not_wait_for_the_tail_or_release_the_barrier() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (first, _first) = work(put(1, 1, "first"), epoch, basis);
+        let (last, _last) = work(put(2, 2, "last"), epoch, basis);
+        let (send, batches) = mpsc::channel(2);
+        let mut barrier = Some(Submission::Refresh(Box::new(Refresh {
+            _task: AbortOnDropHandle::new(tokio::spawn(std::future::pending::<()>())),
+            batches, remaining: 2, clock: writer.monotonic(), blocked_since: None,
+            following: Some(Submission::Flush(oneshot::channel().0)),
+        })));
+        let first_key = first.key();
+        let last_key = last.key();
+        send.send(vec![first]).await.unwrap();
+        Refresh::ready(&mut barrier).await;
+        assert!(Refresh::pop(&mut barrier).unwrap().key() == first_key);
+        assert!(matches!(barrier, Some(Submission::Refresh(_))));
+        send.send(vec![last]).await.unwrap();
+        Refresh::ready(&mut barrier).await;
+        assert!(Refresh::pop(&mut barrier).unwrap().key() == last_key);
+        assert!(matches!(barrier, Some(Submission::Flush(_))));
     }
 
     #[tokio::test]
