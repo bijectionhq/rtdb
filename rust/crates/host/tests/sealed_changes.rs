@@ -176,7 +176,7 @@ async fn sealed_changes(
     request: proto::SealedChangesRequest,
 ) -> std::result::Result<proto::RowChangePage, Reason> {
     use proto::sealed_changes_reply::Outcome;
-    match verbs::sealed_changes(heads, request).await.unwrap().outcome.unwrap() {
+    match verbs::sealed_changes(heads, request).await.unwrap().reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
         other => panic!("expected a sealed changes page or refusal, got {other:?}"),
@@ -188,7 +188,7 @@ async fn sealed_read(
     request: proto::SealedReadRequest,
 ) -> std::result::Result<proto::ReadPage, Reason> {
     use proto::sealed_read_reply::Outcome;
-    match verbs::sealed_read(heads, request, &rtdb_typed::read::ReadReport::default()).await.unwrap().outcome.unwrap() {
+    match verbs::sealed_read(heads, request, &rtdb_typed::read::ReadReport::default()).await.unwrap().reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
     }
@@ -1273,7 +1273,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let mut request = sealed_request(db, opening, Some(reverted), 1);
     request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&selection)));
     let reply = |request| verbs::sealed_changes(&heads, request);
-    let outcome = reply(request.clone()).await.unwrap().outcome.unwrap();
+    let outcome = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap();
     let Outcome::IndexedPage(page) = outcome else { panic!("expected a bounded prefix, got {outcome:?}") };
     let page_cut = page.page.as_ref().unwrap().through.as_ref().unwrap();
     assert_eq!(page_cut.position, first);
@@ -1283,7 +1283,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
     request.after = first;
     request.expected_registry_digest = Some(frontier.digest.clone());
-    let Outcome::RegistryChanged(change) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("expected a registry terminal") };
+    let Outcome::RegistryChanged(change) = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected a registry terminal") };
     let prefix = change.prefix.unwrap().page.unwrap();
     assert_exact_seal(&prefix, second);
     let ids = |page: &proto::RowChangePage| page.groups.iter().flat_map(|group| &group.events)
@@ -1295,11 +1295,11 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     assert_eq!(change.sealed.unwrap().kind(), proto::SealKind::Exact);
 
     request.after = changed;
-    let Outcome::Refusal(refusal) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("the old pin cannot reopen") };
+    let Outcome::Refusal(refusal) = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap() else { panic!("the old pin cannot reopen") };
     assert!(matches!(refusal.reason, Some(Reason::InvalidReadWitness(_))));
     request.expected_registry_digest = Some(pin.digest);
     request.through = Some(tail);
-    let Outcome::IndexedPage(page) = reply(request).await.unwrap().outcome.unwrap() else { panic!("expected a replacement page") };
+    let Outcome::IndexedPage(page) = reply(request).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected a replacement page") };
     let page = page.page.unwrap();
     assert_exact_seal(&page, tail);
     assert_eq!(ids(&page), [Bytes::from_static(b"new-tail")]);
@@ -1309,7 +1309,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         families: [b"absent-family".to_vec()].into(), filter: Some(Filter::PlaceSet { membership, residual: None }), ..selection
     };
     request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
-    let Outcome::IndexedPage(page) = reply(request).await.unwrap().outcome.unwrap() else { panic!("expected empty covered page") };
+    let Outcome::IndexedPage(page) = reply(request).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected empty covered page") };
     let rows = page.page.unwrap();
     assert_exact_seal(&rows, reverted);
     assert!(rows.groups.is_empty());

@@ -47,6 +47,7 @@ use crate::verbs;
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     change_feed::FeedFrame,
+    release::UnaryAnswer,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -238,6 +239,18 @@ fn released_feed(
             }
         }
     })
+}
+
+/// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
+/// while its window lasts; a reply that carries no answer as it is.
+fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Result<T, Status> {
+    let (reply, release) = answer.into_parts();
+    let Some(release) = release else { return Ok(reply) };
+    let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
+    ReleasedFrames::release(vec![reply], release, monotonic, wall).map_err(refused)?
+        .next_frame()
+        .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?
+        .map_err(refused)
 }
 
 /// The custody delivery grant of the page a read is about to hand off; a read with no delivery fence is refused.
@@ -1405,10 +1418,12 @@ impl DataService {
             let range = decoded.range;
             let response = run(&admitted, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
                 authorized_pool.as_str(), Arc::clone(admitted.principal()), origin.clone()), RefusalEffect::NotApplied).await?;
-            return Ok(Response::new(verbs::sealed_changes_reply(range, response)?));
+            let answer = verbs::sealed_changes_reply(range, response)?;
+            return Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?));
         }
         let backend = self.heads(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??))
+        let answer = run(&admitted, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??;
+        Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
     }
 
     async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
@@ -1426,7 +1441,8 @@ impl DataService {
         let resume_bytes = body.resume_bytes();
         let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??))
+        let answer = run(&admitted, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;
+        Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
     }
 
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.

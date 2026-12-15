@@ -2052,7 +2052,7 @@ class WriterShellTests(ShellCase):
             ("self.lifecycle(&call)?;\n        " + grant_roots, "Ok(Response::new(verbs::grant_roots(&self.directory(&call, None)?, &body)?))"))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
-        dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        Ok(Response::new(run(&admitted, verbs::sealed_changes("
+        dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        let answer = run(&admitted, verbs::sealed_changes("
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
         dispatch = "self.unary_directory(Verb::RetainedFootprint, request, None,"

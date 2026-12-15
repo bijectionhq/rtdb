@@ -279,11 +279,11 @@ impl BoundHeads {
 
     pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,
-    ) -> Reply<(crate::protocol::SealedChangeResponse, crate::protocol::interests::InterestIndex)> {
+    ) -> Reply<(crate::protocol::SealedChangeResponse, crate::protocol::interests::InterestIndex, rtdb_auth::AnswerRelease)> {
         self.sealed_changes_read(request).await
     }
 
-    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
+    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<(proto::ReadPage, rtdb_auth::AnswerRelease)> {
         self.sealed_snapshot_read(request).await
     }
 

@@ -627,13 +627,17 @@ This section records how release is gated, the endgame in which every release sp
   - pgwire: `DeliveryGrant::deliver(release, handoff, work)`, which bounds the entered handoff by the earlier of the grant's own deadline and every window of the release.
   - HTTP/2, a bounded answer: `ConnectionEgress::admit(grant, release, relay)`, which admits the grant under the earliest of the relayed cutoff and every window of the release.
   - HTTP/2, a long-lived stream: `ReleasedFrames::release(frames, release, monotonic, wall)`, which lets one batch of the stream's frames into it until the earliest window of the release, or one answer window, lapses (see Per-stream release).
+    A unary answer is one such batch: `UnaryAnswer` carries a reply with the release its read minted, and the data service's `released_reply` spends it before the reply enters its stream.
 - Every page consumes a release minted for it after its authority advanced:
   - adapter `Data.Read` and `PlaceCensus` pages, from the call's advanced exact permit or configured grant (`ReadCall::answer_release`);
   - Native SQL and Native Changes pages, from the session admission `Admitted::check_query_delivery` consumes, and exact replica pages from `ReplicaAdmission::into_answer_release`;
   - Flight SQL query pages, from the joint release of every database the retained statement reads (`Node::admit_retained_statement`);
   - pgwire result, `RETURNING` and `COPY TO` pages, from the session's current Read admission of its own placement (`Session::answer_release`);
   - family member pages and descendant binding probes read here, from the member page permit;
-  - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before.
+  - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before;
+  - adapter `SealedRead` and `SealedChanges` pages, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
+    The permit only releases: the page's scope stays the one the pool watch's interval check admitted, which it re-confirms with the hold.
+- `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
 - The C interface's retained-delivery claim admits the statement's release and drops it: in-process delivery is not a client transport.
 - A configured account's read decision stays in `rtdb-auth`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
@@ -641,10 +645,9 @@ This section records how release is gated, the endgame in which every release sp
 
 ### Remaining release gates
 
-- adapter-server `SealedRead`, `SealedChanges` and `Place` admit no grant to the connection egress, so their frames pass `EgressIo` unfenced.
-  A sealed answer's payload is ciphertext but its framing names rows and cuts, so it is a release and takes an `AnswerRelease` like any other page.
-  A capability reader's sealed read is authorised by the pool watch's interval check (`BoundHeads::sealed_read_scope`), not by a Trust permit, so these wait on a Trust permit for that check to mint from.
-- A change feed's `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` are delivered under each admitting interest's footprint check, sealed by the pool signer, but take no release: the footprint right has no release mint yet.
+- Footprint answers take no release: the unary `RetainedFloor`, `RestorableFloors`, `RetainedFootprint` and `LogicalCensus`, and a change feed's `RestorableFloorsAdvanced` and `RetainedFloorAdvanced`, which are delivered under each admitting interest's footprint check and sealed by the pool signer.
+  They answer positions and counts, not rows, under the footprint right, which has no Trust permit to mint from; one footprint permit is to release them all.
+- The heads route's other unary answers (row deadlines, owner counters, pool-head watches) take no release yet.
 - A relayed `Data.Changes` stream passes its upstream peer's frames without a local release.
 - Relays, the cell ingress and relayed family member pages `restrict` the egress with the upstream peer's `x-rtdb-answer-deadline`, which no local authority backs.
 - `EgressIo` passes every write when nothing is admitted, and `DeliveryIo` passes a write with no entered handoff.
@@ -690,9 +693,10 @@ The type is constructed only by its reviewed constructors, and only where `relea
 | --- | --- | --- |
 | 1 | `AnswerRelease` with its permit, member page and configured mints; every page that `DeliveryGrant::deliver` or `ConnectionEgress::admit` hands off consumes one; the checker's authority types | landed |
 | 2a | Per-stream release (`ReleasedFrames`, `FeedFrame`); local and owner-scoped `Data.Changes` pages released by their interests' joint release | landed |
-| 2b | A Trust permit for the pool watch's sealed-read check; `SealedRead`, `SealedChanges` and `Place` released; a footprint release for feed floor advances | planned |
+| 2b | `SealedRead` and `SealedChanges` released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
 | 2c | Bounded answers released per stream; the connection cutoff removed; answer writes with no release refused | planned |
 | 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | planned |
+| 4 | A footprint permit releasing footprint answers and feed floor advances; the heads route's remaining unary answers released | planned |
 
 ## Protected rows
 

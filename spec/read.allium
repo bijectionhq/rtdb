@@ -1098,6 +1098,7 @@ entity FollowedRead {
     -- A page that reads several databases is released under each of their authorities, and its transport ends at the earliest of their windows.
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
+    -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
     -- A long-lived answer stream is released per stream: each page's frames enter their stream only until the earliest window of the page's release, and at most one answer window from it, lapses.
     -- A frame that entered its stream before its window lapsed may still reach the socket after it, bounded by the stream's send buffer and one encoded chunk.
     -- A node relays the original request with one read index from the writer, bound to the exact database and cut.

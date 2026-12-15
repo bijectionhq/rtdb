@@ -379,6 +379,7 @@ impl World {
             queries,
             ..Default::default()
         }, &Default::default()).await.unwrap();
+        let reply = reply.reply().clone();
         let Some(data::sealed_read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
         page
     }

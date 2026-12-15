@@ -10,6 +10,8 @@ use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
+use crate::protocol::release::UnaryAnswer;
+use rtdb_auth::AnswerRelease;
 use std::{collections::{BTreeMap, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -1171,58 +1173,62 @@ pub async fn restore_chain(
 
 pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
-) -> Result<proto::SealedChangesReply, Status> {
+) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
     let decoded = DecodedSealedChanges::try_from(request)?;
     let range = decoded.range;
     let answer = backend.sealed_changes(decoded).await;
     sealed_changes_reply(range, answer)
 }
 
-/// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
-/// of the restore the cursor sits in, or a refusal.
+/// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, or the
+/// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal.
 pub(crate) fn sealed_changes_reply(
-    request: SealedChangeRange, answer: Outcome<(crate::protocol::SealedChangeResponse, InterestIndex)>,
-) -> Result<proto::SealedChangesReply, Status> {
+    request: SealedChangeRange, answer: Outcome<(crate::protocol::SealedChangeResponse, InterestIndex, AnswerRelease)>,
+) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
     use crate::protocol::SealedChangeResponse;
     use proto::sealed_changes_reply::Outcome;
     let database_id = to_wire(request.database);
-    let outcome = match answer {
-        Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests)) => {
+    let (outcome, release) = match answer {
+        Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests, release)) => {
             if request.indexed {
                 return Err(internal_status("missing indexed registry frontier", RefusalEffect::NotApplied));
             }
             directory::sealed_change_page(&page, request, &interests)?;
-            Outcome::Page(page)
+            (Outcome::Page(page), Some(release))
         }
-        Ok((SealedChangeResponse::Indexed(page), interests)) => {
+        Ok((SealedChangeResponse::Indexed(page), interests, release)) => {
             directory::indexed_sealed_change_page(&page, request, &interests)?;
-            Outcome::IndexedPage(page)
+            (Outcome::IndexedPage(page), Some(release))
         }
-        Ok((SealedChangeResponse::RegistryChanged(terminal), interests)) => {
+        Ok((SealedChangeResponse::RegistryChanged(terminal), interests, release)) => {
             directory::sealed_registry_changed(&terminal, request, &interests)?;
-            Outcome::RegistryChanged(terminal)
+            (Outcome::RegistryChanged(terminal), Some(release))
         }
-        Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _)) => {
+        Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _, release)) => {
             if cap > request.after || request.after >= at {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }
-            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
+            (Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }), Some(release))
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)),
+        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)), None),
     };
-    Ok(proto::SealedChangesReply { database_id, outcome: Some(outcome) })
+    let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
+    Ok(match release {
+        Some(release) => UnaryAnswer::released(reply, release),
+        None => UnaryAnswer::refused(reply),
+    })
 }
 
 pub async fn sealed_read(
     backend: &BoundHeads, request: proto::SealedReadRequest, report: &rtdb_typed::read::ReadReport,
-) -> Result<proto::SealedReadReply, Status> {
+) -> Result<UnaryAnswer<proto::SealedReadReply>, Status> {
     use proto::sealed_read_reply::Outcome;
     let (database, result, work) = match DecodedSealedRead::try_from(request) {
         Ok(mut decoded) => {
             decoded.work = report.clone();
             let (database, at, queries, work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.work.clone());
             let result = backend.sealed_read(decoded).await;
-            if let Ok(page) = &result {
+            if let Ok((page, _)) = &result {
                 directory::sealed_read_page(page, &database.0, at, queries, work.enabled())?;
             }
             (database, result, work)
@@ -1232,11 +1238,15 @@ pub async fn sealed_read(
             database, Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {})), Default::default(),
         ),
     };
-    let outcome = match result {
-        Ok(page) => Outcome::Page(page),
-        Err(reason) => Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work)),
-    };
-    Ok(proto::SealedReadReply { database_id: Bytes::copy_from_slice(&database.0), outcome: Some(outcome) })
+    let database_id = Bytes::copy_from_slice(&database.0);
+    Ok(match result {
+        Ok((page, release)) => UnaryAnswer::released(
+            proto::SealedReadReply { database_id, outcome: Some(Outcome::Page(page)) }, release,
+        ),
+        Err(reason) => UnaryAnswer::refused(proto::SealedReadReply {
+            database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work))),
+        }),
+    })
 }
 
 fn read_refusal_with_work(

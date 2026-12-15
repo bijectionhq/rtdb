@@ -1,4 +1,5 @@
 use rtdb_adapter_api::evidence::edep;
+use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_changes_from_floor, read_adapter_owner_changes,
@@ -30,15 +31,33 @@ impl BoundHeads {
             // The interval check binds the capability to this database; configured name rules never apply to a chain.
             Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
         } else {
-            let binding = self.heads.access.sealed_binding(id, self.principal.tenant_member(), |name| {
-                name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
-            }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
-                BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),
-                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
-            })?;
-            let name = binding.name.ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-            Ok((binding.pool, self.principal.reader_scope(&name)))
+            let (pool, name) = self.configured_sealed_binding(id).await?;
+            Ok((pool, self.principal.reader_scope(&name)))
         }
+    }
+
+    /// Mints the release of one sealed page of `id` under the caller's current authority, once the page's own post-read
+    /// checks hold: a capability's Read permit at the current root observation, or a configured account's current
+    /// grant on the database's published name.
+    pub(super) async fn sealed_read_release(&self, id: uuid::Uuid) -> Reply<AnswerRelease> {
+        if self.principal.capability().is_some() {
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+            return watch.release_sealed_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error));
+        }
+        let (_, name) = self.configured_sealed_binding(id).await?;
+        self.principal.configured_read(&name).map(ConfiguredRead::into_answer_release).map_err(|error| refusal(&error))
+    }
+
+    /// The pool and published name of the sealed database `id` that the configured caller may read.
+    async fn configured_sealed_binding(&self, id: uuid::Uuid) -> Reply<(String, String)> {
+        let binding = self.heads.access.sealed_binding(id, self.principal.tenant_member(), |name| {
+            name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
+        }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
+            BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),
+            BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
+        })?;
+        let name = binding.name.ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+        Ok((binding.pool, name))
     }
 
     async fn archive_pin(
@@ -51,7 +70,9 @@ impl BoundHeads {
         home.named_feed_hold(&name, request.after, time).map(Some).map_err(|error| feed_pin_refusal(request.database, &error))
     }
 
-    pub(super) async fn sealed_changes_read(&self, decoded: DecodedSealedChanges) -> Reply<(SealedChangeResponse, InterestIndex)> {
+    pub(super) async fn sealed_changes_read(
+        &self, decoded: DecodedSealedChanges,
+    ) -> Reply<(SealedChangeResponse, InterestIndex, AnswerRelease)> {
         let request = decoded.range;
         let database = request.database;
         let id = uuid::Uuid::from_bytes(database.0);
@@ -60,8 +81,8 @@ impl BoundHeads {
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
-            let page = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;
-            return Ok((SealedChangeResponse::Rows(page), interests));
+            let (page, release) = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;
+            return Ok((SealedChangeResponse::Rows(page), interests, release));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
         let pin = self.archive_pin(request, &pool, sealed.head()).await?;
@@ -164,13 +185,14 @@ impl BoundHeads {
         {
             return Err(feed_pin_replaced(database, expected.from.0));
         }
-        Ok((response, interests))
+        let release = self.sealed_read_release(id).await?;
+        Ok((response, interests, release))
     }
 
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, pool: &str,
         scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
-    ) -> Reply<RowChangeResponse> {
+    ) -> Reply<(RowChangeResponse, AnswerRelease)> {
         if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
             return Err(Reason::InvalidRequest(Empty {}));
         }
@@ -213,7 +235,8 @@ impl BoundHeads {
                 return Err(feed_pin_replaced(request.database, expected.from.0));
             }
         }
-        Ok(response)
+        let release = self.sealed_read_release(id).await?;
+        Ok((response, release))
     }
 
 }

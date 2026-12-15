@@ -3751,11 +3751,13 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap();
+    let reply = sealed_changes_reply(range, answer.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
+    let (reply, release) = reply.into_parts();
+    assert!(release.is_some(), "a sealed page leaves only under its release");
     assert_eq!(reply.database_id, request.database_id);
     let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
@@ -3787,10 +3789,11 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_changes_reply(range, restored.map(|response| (SealedChangeResponse::Rows(response), interests()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_changes_reply(range, restored.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_changes_reply(range, outside.map(|response| (SealedChangeResponse::Rows(response), interests()))).unwrap_err().code(), tonic::Code::Internal);
-    let reply = sealed_changes_reply(range, Err(expired.clone())).unwrap();
+    assert_eq!(sealed_changes_reply(range, outside.map(|response| (SealedChangeResponse::Rows(response), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
+    let (reply, release) = sealed_changes_reply(range, Err(expired.clone())).unwrap().into_parts();
+    assert!(release.is_none(), "a refusal carries no answer and takes no release");
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
 

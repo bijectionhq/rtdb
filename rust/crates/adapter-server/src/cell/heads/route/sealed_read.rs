@@ -5,6 +5,7 @@
 
 use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
+use rtdb_auth::AnswerRelease;
 use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
@@ -13,7 +14,7 @@ use super::sealed_changes::sealed_error;
 use super::*;
 
 impl BoundHeads {
-    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
+    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<(proto::ReadPage, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (pool, scope) = self.sealed_read_scope(id).await?;
@@ -57,18 +58,24 @@ impl BoundHeads {
             };
             typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
         }.await;
-        // The hold and the authority are confirmed again after the read, so a page never outlives either.
+        // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
+        // released by the authority confirmed then.
         let current = async {
             self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;
             if self.sealed_read_scope(id).await? != (pool, scope) {
                 return Err(Reason::Unavailable(Empty {}));
             }
-            sealed.check_family_closure(Some(&request.work)).await.map_err(|error| refusal(&error))
+            let release = self.sealed_read_release(id).await?;
+            sealed.check_family_closure(Some(&request.work)).await.map_err(|error| refusal(&error))?;
+            Ok(release)
         }.await;
-        if let Err(refusal) = current {
-            request.work.discard();
-            return Err(refusal);
-        }
-        page
+        let release = match current {
+            Ok(release) => release,
+            Err(refusal) => {
+                request.work.discard();
+                return Err(refusal);
+            }
+        };
+        page.map(|page| (page, release))
     }
 }

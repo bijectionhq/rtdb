@@ -216,7 +216,7 @@ impl OwnerFeedPort {
     pub async fn sealed(
         heads: Arc<NodeHeads>, decoded: DecodedSealedChanges, scope: DecodedOwnerScope,
         authorized_pool: &str, opener: Arc<Principal>, origin: RequestOrigin,
-    ) -> Reply<(SealedChangeResponse, InterestIndex)> {
+    ) -> Reply<(SealedChangeResponse, InterestIndex, AnswerRelease)> {
         let request = decoded.range;
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope, pin_id: request.pin_id,
@@ -235,10 +235,10 @@ impl OwnerFeedPort {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
-        port.check_interest(&opener).await?;
+        let release = port.release_interest(&opener).await?;
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         port.check_snapshot(request.after, &snapshot.seat).await?;
-        Ok((SealedChangeResponse::Rows(page), interests))
+        Ok((SealedChangeResponse::Rows(page), interests, release))
     }
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {

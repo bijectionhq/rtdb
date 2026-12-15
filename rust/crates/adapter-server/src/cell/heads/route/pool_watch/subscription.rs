@@ -56,8 +56,13 @@ impl PoolWatch {
     pub(in crate::cell::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
     ) -> Result<FeedInterval> {
-        let key = node.access.admitted_birth_feed_key(db, principal.tenant_member()).await?;
+        let key = self.member_birth_key(node, principal, db).await?;
         self.confirm_key(node, principal, db, labels, key)
+    }
+
+    /// The birth key of `db`, read only for the caller's proved tenant member.
+    async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
+        node.access.admitted_birth_feed_key(db, principal.tenant_member()).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_fork_opening(
@@ -65,6 +70,23 @@ impl PoolWatch {
     ) -> Result<()> {
         let key = node.access.birth_feed_key(db).await?;
         self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(drop)
+    }
+
+    /// Mints the release of one sealed page of `db` from the caller's chain, admitted for Read on the database's birth
+    /// in this pool at the current root observation.
+    pub(in crate::cell::heads::route) async fn release_sealed_page(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
+    ) -> Result<rtdb_auth::AnswerRelease> {
+        let forbidden = || denied("The capability does not admit this database");
+        let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
+        let capability = principal.capability().ok_or_else(forbidden)?;
+        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
+            return Err(forbidden());
+        }
+        let (sampled, now) = (self.monotonic.now(), self.wall.now());
+        capability.authorize_database(&self.pool, *db.as_bytes(), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,
+            rtdb_trust::rights::RightSet::only(Right::Read), now)?
+            .into_answer_release(capability, sampled, now)
     }
 
     fn confirm_key(

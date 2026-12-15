@@ -87,6 +87,56 @@
       "require": {
         "an owner feed page is released by every interest's reader permit after its snapshot": "let permit = self\\.reader_permit\\(capability, owner_pool, now\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(permit\\.reader_scope\\(\\)\\)\\?;\\s*permit\\.into_answer_release\\(capability, sampled, now\\)[\\s\\S]*?let page = self\\.read_page\\(read, &snapshot\\)\\.await;\\s*let release = match read\\.interests\\.authorities_released\\(\\|principal\\| self\\.release_interest\\(principal\\)\\)\\.await \\{\\s*Ok\\(Some\\(release\\)\\) => release,\\s*Ok\\(None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*Err\\(lapsed\\) => return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\),\\s*\\};"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "a sealed page is released by the caller's authority confirmed after the read": "pub\\(super\\) async fn sealed_read_release\\(&self, id: uuid::Uuid\\) -> Reply<AnswerRelease> \\{\\s*if self\\.principal\\.capability\\(\\)\\.is_some\\(\\) \\{\\s*let watch = [^;]*;\\s*return watch\\.release_sealed_page\\(&self\\.heads, &self\\.principal, id\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\);\\s*\\}\\s*let \\(_, name\\) = self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s*self\\.principal\\.configured_read\\(&name\\)\\.map\\(ConfiguredRead::into_answer_release\\)",
+        "both sealed changes routes release their page after the post-read checks": "let \\(current_pool, current_scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;[\\s\\S]*?let release = self\\.sealed_read_release\\(id\\)\\.await\\?;\\s*Ok\\(\\(response, interests, release\\)\\)[\\s\\S]*?if self\\.sealed_read_scope\\(id\\)\\.await\\? != \\(pool\\.to_owned\\(\\), scope\\.clone\\(\\)\\) \\{[\\s\\S]*?let release = self\\.sealed_read_release\\(id\\)\\.await\\?;\\s*Ok\\(\\(response, release\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"
+      ],
+      "require": {
+        "a sealed read page is released after its hold and scope are confirmed": "if self\\.sealed_read_scope\\(id\\)\\.await\\? != \\(pool, scope\\) \\{\\s*return Err\\(Reason::Unavailable\\(Empty \\{\\}\\)\\);\\s*\\}\\s*let release = self\\.sealed_read_release\\(id\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
+      ],
+      "require": {
+        "a capability's sealed page release is a Read permit on its own pool's database birth": "if capability\\.cell\\(\\)\\.as_str\\(\\) != node\\.access\\.cell\\(\\) \\|\\| capability\\.pool\\(\\)\\.as_str\\(\\) != self\\.pool\\.as_str\\(\\) \\{\\s*return Err\\(forbidden\\(\\)\\);\\s*\\}\\s*let \\(sampled, now\\) = \\(self\\.monotonic\\.now\\(\\), self\\.wall\\.now\\(\\)\\);\\s*capability\\.authorize_database\\(&self\\.pool, \\*db\\.as_bytes\\(\\), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,\\s*rtdb_trust::rights::RightSet::only\\(Right::Read\\), now\\)\\?\\s*\\.into_answer_release\\(capability, sampled, now\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "an owner-scoped sealed page is released by the opener's reader permit after the read": "let release = port\\.release_interest\\(&opener\\)\\.await\\?;\\s*snapshot\\.archive\\.check_family_closure\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs.rs"
+      ],
+      "require": {
+        "a sealed answer carries its release out and only a refusal goes without one": "\\(Outcome::Page\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::IndexedPage\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::RegistryChanged\\(terminal\\), Some\\(release\\)\\)[\\s\\S]*?cap_time_micros \\}\\), Some\\(release\\)\\)\\s*\\}\\s*Err\\(reason\\) => \\(Outcome::Refusal\\(proto::Refusal::for_verb\\(Verb::SealedChanges, reason, true\\)\\), None\\),[\\s\\S]*?Ok\\(\\(page, release\\)\\) => UnaryAnswer::released\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "a unary answer leaves only by spending its release": "let \\(reply, release\\) = answer\\.into_parts\\(\\);\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)",
+        "sealed reads and changes reply through their release": "let answer = verbs::sealed_changes_reply\\(range, response\\)\\?;\\s*return Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_changes\\(&backend, body\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_read\\(&backend, body, report\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,"
+      }
     }
   ]
 }

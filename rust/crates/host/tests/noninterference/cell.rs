@@ -248,10 +248,14 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let opens_before = (before_access.opens(), after_access.opens());
     let left = verbs::sealed_changes(&absent.bind(visitor.clone(), None), request.clone())
         .await
-        .unwrap();
+        .unwrap()
+        .reply()
+        .clone();
     let right = verbs::sealed_changes(&private.bind(visitor, None), request.clone())
         .await
-        .unwrap();
+        .unwrap()
+        .reply()
+        .clone();
     assert_eq!(left, right);
     assert_eq!((before_access.opens(), after_access.opens()), opens_before);
     assert!(
@@ -260,7 +264,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     );
     let visible = verbs::sealed_changes(&private.bind(owner, None), request)
         .await
-        .unwrap();
+        .unwrap()
+        .reply()
+        .clone();
     assert!(
         matches!(
             &visible.outcome,
