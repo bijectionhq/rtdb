@@ -43,7 +43,9 @@ pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) ->
 
 /// The decision on one source event of a firing under one authority observation.
 /// `Anomalous` is permanent and fails the firing; `Lagging` is a transient wait; `Revoked` is definite.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// Verus compares the decision with spec equality; only the compiled crate derives the comparison and display traits.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub(crate) enum ReactionDecision {
     Anomalous,
     Lagging,

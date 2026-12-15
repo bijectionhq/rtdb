@@ -20,7 +20,9 @@ verus! {
         ensures
             !allows(true, true, true, true, 0x0001, 0x0003),
             !allows(true, true, true, true, 0xffff, 0x0000),
-    {}
+    {
+        assert(0x0001u16 & 0x0003u16 == 0x0001u16) by (bit_vector);
+    }
 
     pub proof fn deny_rollback_even_during_an_unrelated_advance(
         admitted_cell: u64, admitted_signer: u64, current_cell: u64, current_signer: u64,

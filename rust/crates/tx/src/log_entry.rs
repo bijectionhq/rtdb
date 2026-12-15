@@ -964,7 +964,7 @@ mod tests {
         let source = uuid::Uuid::from_bytes([2; 16]);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new(*source.as_bytes(), 40), system_time: Timestamp(10) }, filter: None };
         let birth = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: source.into(), start: LossStart::At(point) })?;
-        let aligned = FrameCoordinates::aligned_at(rtdb_value::coord::Lsn(0), Version(40))?;
+        let aligned = FrameCoordinates::aligned_at(Lsn(0), Version(40))?;
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
         let body = decode_body(&HistoryEntry::default().encode()?, &header, Lsn(1))?;
         assert!(matches!(&body, OpenedBody::Imported(opened, sections) if *opened == birth && sections.is_empty()));
