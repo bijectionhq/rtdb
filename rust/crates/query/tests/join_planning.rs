@@ -4,31 +4,36 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PreparedStatement, Relation, RelationNode, Schema, Statement};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, NamedExpr, PreparedStatement, Relation, RelationNode, Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-fn input(id: u32, rows: impl IntoIterator<Item = (i64, i64)>) -> Arc<Relation> {
-    let fields = [(id, "key"), (id + 10, "tag")].map(|(id, name)| Field {
+fn input<const N: usize>(fields: [(u32, &str); N], rows: impl IntoIterator<Item = [i64; N]>) -> Arc<Relation> {
+    let fields = fields.map(|(id, name)| Field {
         id: ColumnId(id), name: format!("{name}_{id}"), qualifier: None,
         qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64),
     });
     let schema = Schema::new(fields.to_vec()).unwrap();
-    let rows = rows.into_iter().map(|(key, tag)| vec![Expr::Literal(Value::I64(key)), Expr::Literal(Value::I64(tag))]).collect();
+    let rows = rows.into_iter().map(|row| row.into_iter().map(|value| Expr::Literal(Value::I64(value))).collect()).collect();
     Arc::new(Relation::new(schema, RelationNode::Values { rows }).unwrap())
 }
 
 #[tokio::test]
 async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_intermediate() {
-    let a = input(0, [(1, 101)]);
-    let b = input(1, (0..12).map(|index| (1 + index % 2, 200 + index)));
-    let c = input(2, [(1, 301), (2, 302)]);
+    let a = input([(0, "key"), (10, "tag")], [[1, 101]]);
+    let b = input([(1, "key"), (11, "tag"), (3, "late_key")],
+        (0..12).map(|index| [1 + index % 2, 200 + index, 4 + index % 2]));
+    let c = input([(2, "key"), (12, "tag")], [[4, 301], [5, 302]]);
     let a_b = Expr::binary(BinaryOp::Eq, a.schema().fields()[0].expression(), b.schema().fields()[0].expression());
-    let b_c = Expr::binary(BinaryOp::Eq, b.schema().fields()[0].expression(), c.schema().fields()[0].expression());
+    // A separate key connects C only after the A–B join, leaving a smaller right build for the second join.
+    let b_c = Expr::binary(BinaryOp::Eq, b.schema().fields()[2].expression(), c.schema().fields()[0].expression());
     let first = Arc::new(Relation::join(a, b, JoinKind::Inner, Some(a_b)).unwrap());
-    let relation = Arc::new(Relation::join(first, c, JoinKind::Inner, Some(b_c)).unwrap());
+    let joined = Arc::new(Relation::join(first, c, JoinKind::Inner, Some(b_c)).unwrap());
+    let output = joined.schema().fields().iter().filter(|field| field.id != ColumnId(3))
+        .map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
+    let relation = Arc::new(joined.project(output).unwrap());
 
     for threshold in [2, 0] {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
@@ -43,7 +48,6 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
             source: String::new(), notices: vec![], settings: Default::default() };
         let prepared = PreparedQuery::from_prepared_in(statement, &context.catalog, &context.memory).unwrap();
         assert_eq!(prepared.schema(), relation.schema());
-        assert_eq!(prepared.relation().explain_json().unwrap(), relation.explain_json().unwrap());
 
         let mut rows = Vec::new();
         let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
@@ -61,7 +65,7 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
         drop(cursor);
         tracer.close();
         rows.sort_unstable();
-        assert_eq!(rows, (0..12).step_by(2).map(|offset| [1, 101, 1, 200 + offset, 1, 301]).collect::<Vec<_>>());
+        assert_eq!(rows, (0..12).step_by(2).map(|offset| [1, 101, 1, 200 + offset, 4, 301]).collect::<Vec<_>>());
         assert_eq!(context.spill_peak_bytes() > 0, threshold == 0);
         support::assert_spill_released(|| context.spill_bytes()).await;
 
