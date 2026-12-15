@@ -206,3 +206,52 @@ The writer_head_us count measures callers waiting for linearizable heads.
 The head_barrier_us count measures individual confirmed heads, including other callers such as maintenance.
 Group size and flight depth are sampled once per landed append, with depth counting the remaining flights.
 Counts of groups, attempts and client commands can differ.
+
+==== Local qualification, 2026-12-15
+
+The control used production code at `8ac4330cc6` with the fixed-table fixture, including the keeper quota and initial witness corrections.
+The candidate used the integrated writer, history and catalog changes on `6a88f3d9ae`.
+This includes intervening upstream changes, particularly linking checkpoints from applied frame digests.
+Both builds used Cargo release settings with LTO disabled and 16 codegen units, on the same Mac with other builds active.
+There was one run per revision with phase collection off.
+These results compare the combined revisions under variable machine load and cannot isolate the effect of any single change.
+
+[cols="2,1,1,1,1,1,1,1",options="header"]
+|===
+|Revision |Round |1 client |2 clients |4 clients |8 clients |16 clients |32 clients
+|Control |1 |36.1 |44.8 |49.4 |49.5 |50.4 |64.9
+|Control |2 |35.3 |36.4 |26.1 |32.8 |47.3 |24.1
+|Control |3 |6.8 |6.1 |5.4 |4.1 |4.0 |4.8
+|Candidate |1 |48.7 |92.9 |131.2 |90.9 |85.5 |109.0
+|Candidate |2 |29.8 |29.3 |39.5 |49.3 |60.8 |87.2
+|Candidate |3 |36.3 |49.3 |29.0 |25.0 |21.0 |20.2
+|Candidate |4 |7.3 |5.9 |5.7 |4.5 |4.9 |3.7
+|===
+
+Rates are single-row autocommits per second.
+The control verified 6,624 rows and reached the 600-second limit during round four.
+The candidate verified 8,832 rows in 398 seconds.
+Both show severe degradation with accumulated history.
+
+A separate candidate run with 64 clients included and phase collection enabled verified 7,200 rows before timing out in round four.
+Means below cover all concurrency, batch and delay cases in each completed round.
+Durations are milliseconds per observed event and overlap.
+
+[cols="1,1,1,1,1,1,1",options="header"]
+|===
+|Round |Prefetch |Queue |Offer to reply |WAL send to land |Head barrier |Group size
+|1 |0.30 |14.90 |53.11 |12.06 |5.78 |1.63
+|2 |0.82 |17.14 |61.70 |12.54 |6.76 |1.64
+|3 |493.80 |316.98 |1534.07 |13.88 |24.97 |2.63
+|===
+
+Checkpoint scheduling events rose from 43 in round two to 362 in round three.
+Mean retention projection stayed below 0.4 ms in both rounds.
+A four-second stack sample during the last round showed persisted event reads through `Reader::visit_selected`, `PageReader::decode_event_page` and authenticated range reads during prefetch and writer staging.
+The sample identifies work to investigate and cannot allocate the entire queue delay to that work.
+
+With collection disabled, the extended run verified all 9,600 rows in 402 seconds.
+The 64-client case delivered 175.0, 152.6, 21.3 and 4.4 commits/s across the four rounds.
+The separate many-table compaction stress profile completed with collection enabled in 177 seconds.
+Its eight-client case delivered 59.9, 52.8, 38.2 and 6.9 commits/s.
+Mean prefetch and WAL send-to-land durations in the final stress round were 99.6 ms and 11.3 ms respectively.
