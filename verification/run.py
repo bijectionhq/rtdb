@@ -75,7 +75,7 @@ def run_case_with_timeout(command, directory, evidence, case, env, timeout):
 
 
 def rust_function_at(source, line):
-    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:proof\s+)?fn (\w+)\s*[<(]")
+    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|proof\s+)?fn (\w+)\s*[<(]")
     loop_header = re.compile(r"^(?:'\w+:\s*)?(?:for|loop|while)\b")
     function = None
     contract_indent = None
@@ -256,6 +256,16 @@ def verus_coverage_selftest():
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
                 self.verify_area(manifest, [{**named, "success": True, "mode:": "spec"}])
             self.assertIn("--time-expanded", self.verify_area(manifest, [unrelated, {**named, "success": True}]))
+
+        def test_a_contract_diagnostic_names_its_const_function(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                source = Path(temp) / "step.rs"
+                source.write_text(
+                    "pub fn earlier() -> bool {\n    true\n}\n\n"
+                    "#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out == (a < b),\n))]\n"
+                    "pub const fn later(a: u64, b: u64) -> bool {\n    a < b\n}\n"
+                )
+                self.assertEqual(rust_function_at(source, 6), "later")
 
         def test_generated_exec_wrapper_counts_only_for_its_source_function(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}

@@ -35,14 +35,10 @@ pub fn dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request
     issued_at: i64, now: i64, max_skew: i64, watermark: i64, existing: Option<&ExistingReceipt<u64>>,
 ) {
     let step = admit_receipt_step(issued_at, now, max_skew, watermark, existing);
-    if step is Dispatch {
-        assert(watermark < issued_at);
-        assert(issued_at <= now + max_skew);
-        assert(match existing {
-            None => true,
-            Some(record) => record.fingerprint_matches && record.outcome is None,
-        });
-    }
+    assert(step is Dispatch ==> watermark < issued_at && issued_at <= now + max_skew && match existing {
+        None => true,
+        Some(record) => record.fingerprint_matches && record.outcome is None,
+    });
 }
 
 pub fn a_receipt_of_another_request_conflicts(issued_at: i64, now: i64, max_skew: i64, watermark: i64, outcome: Option<u64>)
@@ -62,7 +58,7 @@ pub fn a_finished_receipt_replays_its_outcome_and_never_dispatches(
     let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(recorded) };
     let step = admit_receipt_step(issued_at, now, max_skew, watermark, Some(&record));
     assert(step is Replay);
-    assert(cloned(recorded, step->Replay_0));
+    assert(match step { ReceiptAdmissionStep::Replay(replayed) => cloned(recorded, replayed), _ => false });
     assert(!(step is Dispatch));
 }
 
@@ -82,7 +78,7 @@ pub fn a_lost_finish_answers_the_recorded_winner(dispatched: u64, winner: u64) {
     let record = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner) };
     let step = finish_receipt_step(dispatched, false, Some(&record));
     assert(step is ReplayWinner);
-    assert(cloned(winner, step->ReplayWinner_0));
+    assert(match step { FinishReceiptStep::ReplayWinner(answered) => cloned(winner, answered), _ => false });
 }
 
 pub fn a_lost_finish_on_a_receipt_of_another_request_conflicts(dispatched: u64, outcome: Option<u64>) {

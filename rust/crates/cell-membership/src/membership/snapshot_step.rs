@@ -106,7 +106,8 @@ pub open spec fn looks_up_node<N: PartialEq, M: Clone>(
 
 /// Three-valued liveness answer for writer-key and node-id lookups (I05-15, T24):
 /// a missing or stale snapshot is [`LookupStatus::Unknown`], never collapsed into `Absent`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum LookupStatus<M> {
     Live(M),
     Absent,
@@ -114,7 +115,8 @@ pub enum LookupStatus<M> {
 }
 
 /// Pure view of one member entry inside a snapshot for Verus-verifiable lookup steps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct SnapshotMember<N, M> {
     pub node: N,
     pub writer_key: Option<[u8; 32]>,
@@ -123,7 +125,8 @@ pub struct SnapshotMember<N, M> {
 }
 
 /// Pure view of a pool membership snapshot (no async, no store types).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct SnapshotView<'a, N, M> {
     pub refresh_by_millis: i64,
     pub members: &'a [SnapshotMember<N, M>],

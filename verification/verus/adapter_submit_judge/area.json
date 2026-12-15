@@ -78,7 +78,17 @@
       "expect": [
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "a_time_at_or_past_before_is_late",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "a_time_below_not_before_is_early",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "an_inverted_window_would_admit_no_time",
           "category": "assertion failed"
         }
       ]
@@ -110,6 +120,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "fold_guards",
+          "category": "invariant not satisfied at end of loop body"
+        },
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
           "function": "fold_guards",

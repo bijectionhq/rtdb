@@ -50,7 +50,7 @@ pub fn an_expired_own_record_lapses_with_its_tag(current: RenewState<u64>, now: 
     requires !(current is Displaced), expires_at <= now,
 {
     let next = renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictOwnPresent { tag, expires_at_millis: expires_at });
-    assert(next is Lapsed && next->Lapsed_last_tag == Some(tag));
+    assert(match next { RenewState::Lapsed { since_millis: _, last_tag } => last_tag == Some(tag), _ => false });
 }
 
 // An absent record (an expired record deleted) lapses with no last tag, so the next write is an Absent-CAS.
@@ -63,7 +63,7 @@ pub fn an_absent_record_lapses_to_an_absent_cas_rejoin(current: RenewState<u64>,
         None => None,
     };
     let next = renew_step(&current, now, prior_expiry, RenewWriteOutcome::ConflictAbsent);
-    assert(next is Lapsed && next->Lapsed_last_tag is None);
+    assert(match next { RenewState::Lapsed { since_millis: _, last_tag } => last_tag is None, _ => false });
     let plan = plan_renew(&next);
     assert(plan is Some && plan->Some_0.0 is None);
 }
@@ -132,11 +132,9 @@ pub fn live_is_an_unexpired_match_in_a_fresh_snapshot(
     snapshot: SnapshotView<'_, u64, u64>, node: u64, now: i64,
 ) {
     let status = lookup_by_node(Some(snapshot), &node, now);
-    if status is Live {
-        assert(snapshot_fresh(snapshot.refresh_by_millis as int, now as int));
-        assert(exists|i: int| 0 <= i < snapshot.members@.len()
+    assert(status is Live ==> snapshot_fresh(snapshot.refresh_by_millis as int, now as int)
+        && exists|i: int| 0 <= i < snapshot.members@.len()
             && (#[trigger] snapshot.members@[i]).node == node && now < snapshot.members@[i].expires_at_millis);
-    }
 }
 
 pub fn a_fresh_snapshot_is_never_unknown(

@@ -43,7 +43,10 @@ pub open spec fn admits<O: Clone>(
                 step is Conflict
             } else {
                 match held.outcome {
-                    Some(outcome) => step is Replay && cloned(outcome, step->Replay_0),
+                    Some(outcome) => match step {
+                        ReceiptAdmissionStep::Replay(replayed) => cloned(outcome, replayed),
+                        _ => false,
+                    },
                     None => step is Dispatch,
                 }
             },
@@ -67,7 +70,10 @@ pub open spec fn finishes<O: Clone>(
                 step is Conflict
             } else {
                 match held.outcome {
-                    Some(winner) => step is ReplayWinner && cloned(winner, step->ReplayWinner_0),
+                    Some(winner) => match step {
+                        FinishReceiptStep::ReplayWinner(answered) => cloned(winner, answered),
+                        _ => false,
+                    },
                     None => step is Unavailable,
                 }
             },
@@ -78,7 +84,7 @@ pub open spec fn finishes<O: Clone>(
 }
 
 /// Pure view of an existing receipt record for [`admit_receipt_step`] and [`finish_receipt_step`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub struct ExistingReceipt<O> {
     pub fingerprint_matches: bool,
     pub outcome: Option<O>,
@@ -86,7 +92,7 @@ pub struct ExistingReceipt<O> {
 
 /// Pure decision of receipt admission given the confirmed pool watermark, skew ceiling,
 /// and any existing receipt view (Pass C3).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub enum ReceiptAdmissionStep<O> {
     /// Key `issued_at_millis` is at or below the pool's `expired_through` watermark.
     Expired,
@@ -129,7 +135,7 @@ pub fn admit_receipt_step<O: Clone>(
 }
 
 /// Pure decision after attempting `finish_receipt` CAS (Pass C3).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub enum FinishReceiptStep<O> {
     /// Our CAS won; our dispatched outcome is now the recorded receipt outcome.
     Recorded(O),

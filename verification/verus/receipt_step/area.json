@@ -123,7 +123,7 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "                    Some(winner) => step is ReplayWinner && cloned(winner, step->ReplayWinner_0),",
+          "find": "                    Some(winner) => match step {\n                        FinishReceiptStep::ReplayWinner(answered) => cloned(winner, answered),\n                        _ => false,\n                    },",
           "replace": "                    Some(winner) => step is Recorded,"
         }
       ],
