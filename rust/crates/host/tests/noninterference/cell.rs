@@ -197,14 +197,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         matches!(visible.outcome, Some(cell::route_reply::Outcome::Route(route)) if route.pool == "pool")
     );
 
-    after
-        .tenant
-        .as_ref()
-        .unwrap()
-        .maintenance()
-        .park_cold()
-        .await
-        .unwrap();
+    let tenant = after.tenant.as_ref().unwrap();
+    let row_cut = tenant.handle().current_head().await.unwrap().cut().basis.position();
+    tenant.maintenance().park_cold().await.unwrap();
     after.running.cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(
         &after_logs,
@@ -216,9 +211,10 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         Some(Timestamp(1_000_000_000)),
     )
     .await;
+    assert!(terminal > row_cut, "parking orders later log records beyond the row cut");
     let request = data::SealedChangesRequest {
         database_id: db.0.as_bytes().to_vec().into(),
-        through: Some(terminal),
+        through: Some(row_cut),
         interests: vec![data::Interest {
             id: 1,
             target: Some(data::interest::Target::Selection(data::Selection {
