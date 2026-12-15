@@ -741,6 +741,7 @@ impl crate::HostedCase {
             Self::DueScope => adapter.due_scope().await,
             Self::RefusalQueryWork => adapter.refusal_query_work().await,
             Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
+            Self::AnswerRecipeBudget => adapter.shared_answer_recipe_budget().await,
         }
     }
 }

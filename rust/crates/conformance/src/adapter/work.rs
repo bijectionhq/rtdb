@@ -132,3 +132,47 @@ impl Adapter {
         }
     }
 }
+
+impl Adapter {
+    /// Answer recipes are funded by one shared read envelope across guards rather than by the per-operation budget.
+    pub(super) async fn shared_answer_recipe_budget(&mut self) -> Result<()> {
+        use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+        use rtdb_typed::submit::SUBMIT_ENVELOPE;
+
+        let per_operation = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;
+        let guard = |recipe: usize| wire::Guard {
+            guard: Some(wire::guard::Guard::Answer(Bytes::from_static(&[1; 32]))),
+            answer_recipe: Bytes::from(vec![7; recipe]),
+            ..Default::default()
+        };
+        let (name, id, writer_epoch, scope) =
+            (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch, self.scope);
+        let body = |retry: u8, guards| {
+            let mut retry_key = scope.as_bytes().to_vec();
+            retry_key.push(retry);
+            wire::SubmitRequest {
+                database: name.clone(), database_id: id.clone(),
+                writer_epoch, retry_key: retry_key.into(), guards,
+                seal_evidence: wire::SealKind::Exact as i32, ..Default::default()
+            }
+        };
+        let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;
+        if matches!(admitted.reason, Some(Reason::AppendEnvelopeExceeded(_) | Reason::LimitExceeded(_))) {
+            return Err(format!("a recipe beyond the operation budget but within the read envelope was refused for size: {admitted:?}").into());
+        }
+        let shared = READ_ENVELOPE_BYTES / 2 + 1;
+        let exceeded = self.submit_refusal(body(21, vec![guard(shared), guard(shared)])).await?;
+        if !matches!(exceeded.reason, Some(Reason::AppendEnvelopeExceeded(_))) {
+            return Err(format!("two recipes past the shared read envelope were not refused by it: {exceeded:?}").into());
+        }
+        Ok(())
+    }
+
+    async fn submit_refusal(&mut self, body: wire::SubmitRequest) -> Result<wire::Refusal> {
+        match self.submit_terminal(body).await? {
+            SubmitTerminal::Reply(wire::SubmitReply { outcome: Some(wire::submit_reply::Outcome::Refusal(refusal)), .. }, _) => Ok(refusal),
+            SubmitTerminal::Reply(reply, _) => Err(format!("expected a submit refusal, received {reply:?}").into()),
+            SubmitTerminal::RefusalStatus(status) => rtdb_adapter_api::status::decode_refusal(&status)?.ok_or_else(|| status.into()),
+        }
+    }
+}

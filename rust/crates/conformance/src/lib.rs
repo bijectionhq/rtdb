@@ -43,12 +43,14 @@ pub enum HostedCase {
     RefusalQueryWork,
     /// Decision work reported on a refused Submit, requested per call at the transport.
     RefusalSubmitWork,
+    /// The Submit append envelope funds answer recipes from the shared read envelope.
+    AnswerRecipeBudget,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
-        Self::RefusalSubmitWork,
+        Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
     ];
 
     pub const fn features(self) -> &'static [&'static str] {
@@ -59,6 +61,7 @@ impl HostedCase {
             Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
             Self::RefusalQueryWork => &["typed.refusal-query-work"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
+            Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
         }
     }
 }
