@@ -941,3 +941,22 @@ fn the_loss_record_refuses_a_retired_certificate() {
     let error = serde_json::from_slice::<LossRecord>(record).unwrap_err();
     assert!(error.is_data());
 }
+
+#[tokio::test]
+async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installation_databases() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("source");
+    let catalog_root = Db(Uuid::from_u128(0x0c));
+    let installation = Db(Uuid::from_u128(0x01));
+    let ledger = Db(Uuid::from_u128(0x0a));
+    for db in [catalog_root, installation] {
+        assert!(matches!(records.create_named(&cell, db, &NamedRecord::at_birth(None)).await.unwrap(), CasOutcome::Applied(_)));
+    }
+    let ledger_birth = NamedRecord { class: DatabaseClass::Ledger, ..NamedRecord::at_birth(Some("journal".into())) };
+    assert!(matches!(records.create_named(&cell, ledger, &ledger_birth).await.unwrap(), CasOutcome::Applied(_)));
+    let elsewhere = Cell::new("partner");
+    records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None)).await.unwrap();
+
+    assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
+    assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
+}

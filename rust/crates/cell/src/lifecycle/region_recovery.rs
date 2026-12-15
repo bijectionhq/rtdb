@@ -26,6 +26,7 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
+pub mod barrier;
 pub mod history;
 pub mod installer;
 pub mod shipping;

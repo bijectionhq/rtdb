@@ -253,3 +253,16 @@ async fn a_retry_from_another_base_or_certificate_is_fenced() {
     assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
     assert_eq!(fixture.plane.births.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_data_database() {
+    let fixture = fixture(REPLACEMENT);
+    let image = image(ImageClass::Data, ImageAccess::Closed).await;
+    let digest = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
+    fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
+    let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().expect("admitted");
+    assert_eq!(binding.birth.class, DatabaseClass::Data);
+    assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
+    assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
+    assert!(!binding.birth.inherits_founder());
+}

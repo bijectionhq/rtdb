@@ -2,7 +2,8 @@
 //!
 //! Every pass reserves a witness barrier, captures each database at exactly its barrier cut, seals the certified image
 //! into the recovery region's bucket, signs its certificate once every object reads back from both regions, and
-//! publishes the whole-Cell manifest only when every database of the barrier shipped.
+//! publishes the whole-Cell manifest only when every database of the barrier shipped, then records each database's
+//! newest certificate publication for its family and writer generation.
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
@@ -10,12 +11,16 @@ use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypto::Signer;
-use rtdb_keys::family_head::{
-    FamilyHead,
-    recovery::{
-        RecoveryActivation, RecoveryAuthority, RecoveryCustody,
-        cell::{BarrierDatabase, CellCertificate, CoverageJournal, publish_cell_cut},
-        image::{ImageCapture, prepare_image_shipment},
+use rtdb_keys::{
+    StorageDomain,
+    family_head::{
+        FamilyAddress, FamilyHead,
+        recovery::{
+            RecoveryActivation, RecoveryAuthority, RecoveryCustody,
+            cell::{BarrierDatabase, CellCertificate, CoverageJournal, DatabaseCut, publish_cell_cut},
+            image::{ImageCapture, prepare_image_shipment},
+            witness::RecoveryWitness,
+        },
     },
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -27,6 +32,19 @@ use uuid::Uuid;
 pub trait BarrierReservation: Send + Sync {
     /// The witness freezes the complete database census and its dependency-closed cut vector at the returned barrier.
     async fn reserve(&self, cell: &str) -> Result<NonZeroU64>;
+}
+
+/// Records a database's newest certificate publication, which the surviving-certificate read selects.
+#[async_trait]
+pub trait PublicationJournal: Send + Sync {
+    async fn record(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64>;
+}
+
+#[async_trait]
+impl PublicationJournal for RecoveryWitness {
+    async fn record(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
+        self.record_publication(family, cut).await
+    }
 }
 
 /// The serving writer's plaintext capture of one database.
@@ -46,6 +64,7 @@ pub struct SourceCapture {
 pub struct ShipperPorts {
     pub barriers: Arc<dyn BarrierReservation>,
     pub journal: Arc<dyn CoverageJournal>,
+    pub publications: Arc<dyn PublicationJournal>,
     pub source: Arc<dyn ImageSource>,
     pub custody: Arc<dyn RecoveryCustody>,
     pub authority: Arc<dyn RecoveryAuthority>,
@@ -88,7 +107,7 @@ impl ImageShipper {
 
     /// One whole-Cell pass. Any refusal leaves the previous coverage selected.
     pub async fn ship_once(&self) -> Result<CellCertificate> {
-        let ShipperPorts { barriers, journal, source, custody, authority } = &self.ports;
+        let ShipperPorts { barriers, journal, publications, source, custody, authority } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
         if barrier.cell != self.cell || barrier.barrier != barrier_id {
@@ -105,7 +124,9 @@ impl ImageShipper {
             ).await?;
             shipped.push(shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await?);
         }
-        publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await
+        let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
+        record_publications(publications.as_ref(), &certificate).await?;
+        Ok(certificate)
     }
 
     /// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
@@ -119,6 +140,17 @@ impl ImageShipper {
         }
         Ok(())
     }
+}
+
+/// After the Cell manifest commits, each database's cut becomes its family's newest publication for its writer
+/// generation. An exact retry of a pass re-records the same cut; a failed record leaves the manifest published and the
+/// next pass records a newer cut.
+async fn record_publications(publications: &dyn PublicationJournal, certificate: &CellCertificate) -> Result<()> {
+    for cut in &certificate.manifest.databases {
+        let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
+        publications.record(&family, cut).await?;
+    }
+    Ok(())
 }
 
 /// The capture must reach exactly the barrier's database, writer and cut.
@@ -138,4 +170,74 @@ fn check_capture(at: &BarrierDatabase, image: &ImageCapture) -> Result<()> {
 
 fn fault(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use parking_lot::Mutex;
+    use rtdb_keys::family_head::recovery::{Bucket, Generation, IssuerMark, RegionalKey, cell::CellManifest};
+    use rtdb_value::timestamp::Timestamp;
+
+    #[derive(Default)]
+    struct Recorded(Mutex<Vec<(FamilyAddress, Uuid, u64)>>);
+
+    #[async_trait]
+    impl PublicationJournal for Recorded {
+        async fn record(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
+            self.0.lock().push((family.clone(), cut.bucket.database, cut.covered_position));
+            Ok(NonZeroU64::MIN)
+        }
+    }
+
+    fn cut(database: u128, founder: u128) -> DatabaseCut {
+        let database = Uuid::from_u128(database);
+        let generation = |number| Generation { database, number };
+        DatabaseCut {
+            bucket: Bucket {
+                domain: "domain".into(),
+                database,
+                founder: Uuid::from_u128(founder),
+                class: "standard".into(),
+                epoch: NonZeroU64::MIN,
+                start: Timestamp(1),
+                expires_at: Timestamp(100),
+                regional_keys: [
+                    RegionalKey { region: "a".into(), generation: generation(1) },
+                    RegionalKey { region: "b".into(), generation: generation(2) },
+                ],
+                escrow: generation(3),
+            },
+            writer_epoch: NonZeroU64::MIN,
+            covered_position: 7,
+            covered_time: Timestamp(5),
+            certificate_locator: format!("recovery/source/1/{database}/certificate"),
+            certificate_digest: [1; 32],
+        }
+    }
+
+    #[tokio::test]
+    async fn every_manifest_database_including_the_cell_pool_catalog_root_is_recorded_under_its_own_family() {
+        let installation = cut(1, 11);
+        let catalog_root = cut(2, 2);
+        let certificate = CellCertificate {
+            manifest: CellManifest {
+                cell: "source".into(),
+                source_region: "a".into(),
+                partner_region: "b".into(),
+                prefix: "recovery/source/1".into(),
+                barrier: NonZeroU64::MIN,
+                databases: vec![installation.clone(), catalog_root.clone()],
+            },
+            before: IssuerMark { issuer: Uuid::from_u128(9), position: 0, chain: [0; 32] },
+            successors: Vec::new(),
+        };
+        let recorded = Recorded::default();
+        record_publications(&recorded, &certificate).await.unwrap();
+        let domain = StorageDomain::new("domain").unwrap();
+        assert_eq!(*recorded.0.lock(), vec![
+            (FamilyAddress { domain: domain.clone(), founder: Uuid::from_u128(11) }, installation.bucket.database, 7),
+            (FamilyAddress { domain, founder: Uuid::from_u128(2) }, catalog_root.bucket.database, 7),
+        ]);
+    }
 }

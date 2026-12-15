@@ -254,6 +254,11 @@ A replacement inherits them only from the checked image: `ImageBirth::rebased` r
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
 The source Cell's `ImageShipper` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`) is its caller: each pass reserves a witness barrier, captures every database at its barrier cut through the `ImageSource` port, ships and publishes each certificate, then publishes the Cell manifest.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
+`WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
+Its census is every database with a birth record in the Cell (`ControlRecords::named_databases`), whatever pool serves it, so the Cell catalog's root database in the Cell pool is certified beside the installation databases; a database whose head has ended leaves the census.
+Each database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), so the export at that cut reaches it exactly under the same writer epoch, and the barrier is the witness time of a fresh Cell observation, so every later barrier advances the current publication.
+After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
+`ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
 `WriterImageSource` (`region_recovery/source.rs`) is the production `ImageSource`: it takes the closure and suffix from the writer's durable `export_image` and the birth facts from this Cell's Control birth record, and the witness-backed `CaptureBinding` port supplies the family revision, live bucket, writer tenure signer, issuer marks and retirement effects.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.

@@ -151,3 +151,20 @@ async fn an_export_at_its_root_position_still_checks_the_cut_records_writer_epoc
     let other = ExportCut { writer_epoch: WriterEpoch(writer_epoch.0 + 1), ..at };
     assert_eq!(export(&cell, other).await.err().unwrap().code, crate::errors::RECOVERY_WRITER_EPOCH);
 }
+
+#[tokio::test]
+async fn a_census_cut_is_the_committed_cut_an_export_reaches_exactly() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let tail = writer.apply_transaction(&put(2, 2, "tail")).await.unwrap();
+    let position = cell.committed(DATABASE).await;
+
+    let log = cell.logs.observer(DATABASE);
+    let head = log.head().await.map_err(rtdb_log::log_anomaly).unwrap();
+    let census = cell.storage.committed_cut(log, head).await.unwrap();
+    assert_eq!(census, ExportCut { position, recorded_time: tail.system_time, writer_epoch: epoch_at(&cell, position).await });
+    assert_eq!(export(&cell, census).await.unwrap().through(), (position.0, tail.system_time));
+}

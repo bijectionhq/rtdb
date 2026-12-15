@@ -901,6 +901,19 @@ impl ControlRecords {
         self.name_bindings().read(&self.named_key(cell, db)?).await
     }
 
+    /// Every database with a birth record in `cell`, in database order, whatever pool serves it: a Cell-pool database
+    /// (such as the Cell catalog's root database) and an installation database alike.
+    pub async fn named_databases(&self, cell: &Cell) -> Result<Vec<Db>> {
+        let prefix = ControlFamily::NameBinding.prefix(cell.as_str(), &[])?;
+        let mut databases = self.name_bindings().list_all(&prefix).await?.into_iter().map(|key| {
+            key.strip_prefix(prefix.as_str()).and_then(|db| Uuid::try_parse(db).ok()).map(Db)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A birth record key names no database"))
+        }).collect::<Result<Vec<_>>>()?;
+        databases.sort_unstable_by_key(|db| db.0);
+        databases.dedup();
+        Ok(databases)
+    }
+
     /// The class `db` was created with; a database with no birth record yet is a data database.
     pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
         Ok(self.named(cell, db).await?.map_or(DatabaseClass::Data, |named| named.value.class))

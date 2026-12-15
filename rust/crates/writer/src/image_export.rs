@@ -123,6 +123,36 @@ impl DatabaseOpener {
         }
     }
 
+    /// The committed cut of `log`'s database at the checked `head`, for a recovery barrier's census: the committed keeper
+    /// position, the system time recorded there and the writer epoch of the record at that position, read through a
+    /// reader seat of its own from durable state. An export at this cut then reaches it exactly.
+    pub async fn committed_cut(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<ExportCut> {
+        let database = log.database();
+        let reader = self.reader_state_at_head(log, head, self.store().as_ref(), None).await?;
+        let db_log = reader.segment_log();
+        let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+        let image = newest_object_through(self.store(), database, Some(committed)).await?
+            .ok_or_else(|| unrooted("The database has no root at or below its committed position"))?;
+        let ColdRoot::Root(root) = image.decode()? else {
+            return Err(unrooted("The committed position lies below the database's first root of its own"));
+        };
+        let publish = &root.root_publish;
+        let (mut recorded_time, mut writer_epoch) = (publish.t_through, None);
+        let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(committed)..=committed);
+        while let Some(record) = scan.next().await {
+            let (lsn, bytes) = record.map_err(unreachable_cut)?;
+            let (header, _, framed) = db_log.decode_record_frame(&bytes)?;
+            if lsn.0 > publish.through.0 {
+                recorded_time = header.system_time()?.unwrap_or(recorded_time);
+            }
+            if lsn == committed {
+                writer_epoch = Some(framed.epoch);
+            }
+        }
+        let writer_epoch = writer_epoch.ok_or_else(|| unreachable_cut(ScanError::Gap))?;
+        Ok(ExportCut { position: committed, recorded_time, writer_epoch })
+    }
+
     /// The plaintext of every catalog page and file a root reaches, each once, ordered by name.
     async fn closure(&self, database: Uuid, root: rtdb_value::object::ObjectRef) -> Result<Vec<ImageUnit>> {
         let names = self.object_names(database).await?;
