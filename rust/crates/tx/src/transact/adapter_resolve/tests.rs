@@ -78,7 +78,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
         (6, (IndexDelta::from([(section.clone(), vec![grant.clone()])]), false)),
     ]))];
     assert!(matches!(judge_witness_parts(&witness, owners(), Version(6), Timestamp(60)).unwrap(),
-        super::super::LiveWitness::Invalidated));
+        super::super::LiveWitness::Invalidated { at: Version(6) }));
     assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(5)).unwrap(), None);
     assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(6)).unwrap(), Some(Version(6)));
 }
@@ -124,7 +124,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     let transferred = vec![signed(1, Sign::Minus), signed(3, Sign::Plus)];
     assert_eq!(judge_unchanged_witness_parts(&witness, parts(transferred.clone()), Version(6)).unwrap(), Some(Version(6)));
     assert!(matches!(judge_witness_parts(&witness, parts(transferred), Version(6), Timestamp(60)).unwrap(),
-        super::super::LiveWitness::Invalidated));
+        super::super::LiveWitness::Invalidated { at: Version(6) }));
 }
 
 /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
@@ -161,37 +161,40 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
-    let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));
+    let invalidated = |judged: Result<crate::transact::LiveWitness>, cause: u64|
+        matches!(judged, Ok(crate::transact::LiveWitness::Invalidated { at }) if at == Version(cause));
     let stable = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Stable { expiry: None }));
 
     assert!(stable(judge(vec![part(vec![]), part(vec![])], 8)), "no owner wrote since the cut");
-    assert!(invalidated(judge(vec![part(vec![write(b"left", 7)]), part(vec![])], 8)), "a change on the first owner's place");
-    assert!(invalidated(judge(vec![part(vec![]), part(vec![write(b"right", 6)])], 8)), "a change on the second owner's place");
+    assert!(invalidated(judge(vec![part(vec![write(b"left", 7)]), part(vec![])], 8), 7), "a change on the first owner's place");
+    assert!(invalidated(judge(vec![part(vec![]), part(vec![write(b"right", 6)])], 8), 6), "a change on the second owner's place");
     assert!(stable(judge(vec![part(vec![write(b"left", 9)]), part(vec![write(b"right", 9)])], 8)),
         "a part that holds frames above the cut reads what the cut reads");
     assert!(stable(judge(vec![part(vec![write(b"elsewhere", 7)]), part(vec![])], 8)), "a place outside the footprint is not read");
-    assert!(invalidated(judge(vec![part(vec![write(b"left", 8)]), part(vec![write(b"right", 8)])], 8)),
+    assert!(invalidated(judge(vec![part(vec![write(b"left", 8)]), part(vec![write(b"right", 8)])], 8), 8),
         "the commits of one version across owners are one commit, at the cut itself");
     assert!(judge(vec![part(vec![])], 4).is_err(), "a witness minted above the cut is not judged by it");
 
     let mut stale = part(vec![]);
     stale.conflict = Some(Version(20));
-    assert!(invalidated(judge(vec![part(vec![]), stale], 8)), "a stale definition on any owner invalidates, above the cut too");
+    assert!(invalidated(judge(vec![part(vec![]), stale], 8), 8), "a stale definition on any owner invalidates, above the cut too");
     let mut routed = part(vec![]);
     routed.router = Some(Version(7));
-    assert!(invalidated(judge(vec![routed], 8)));
+    assert!(invalidated(judge(vec![routed], 8), 7));
+    let routed_first = WitnessPart { router: Some(Version(6)), ..part(vec![write(b"left", 7)]) };
+    assert!(invalidated(judge(vec![routed_first], 8), 6), "the earliest causing commit stamps the invalidation");
     let mut late = part(vec![]);
     late.router = Some(Version(9));
     assert!(stable(judge(vec![late], 8)));
     let epoch = || WitnessPart { epoch: Some(Version(9)), ..part(vec![]) };
     assert!(stable(judge(vec![part(vec![]), epoch()], 8)));
-    assert!(invalidated(judge(vec![part(vec![]), epoch()], 9)));
+    assert!(invalidated(judge(vec![part(vec![]), epoch()], 9), 9));
     assert_eq!(judge_unchanged_witness_parts(&witness, vec![part(vec![]), epoch()], Version(8)).unwrap(), None);
     assert_eq!(judge_unchanged_witness_parts(&witness, vec![part(vec![]), epoch()], Version(9)).unwrap(), Some(Version(9)));
     let (mut soon, mut later) = (part(vec![]), part(vec![]));
     soon.expiry = Some(Timestamp(70));
     later.expiry = Some(Timestamp(90));
-    assert!(invalidated(judge(vec![later, soon], 8)), "the earliest owner's expiry has passed");
+    assert!(invalidated(judge(vec![later, soon], 8), 8), "the earliest owner's expiry has passed");
     let mut pending = part(vec![]);
     pending.expiry = Some(Timestamp(90));
     assert!(matches!(judge(vec![pending], 8), Ok(crate::transact::LiveWitness::Stable { expiry: Some(Timestamp(90)) })));

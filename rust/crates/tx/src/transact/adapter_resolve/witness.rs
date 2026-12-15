@@ -833,29 +833,33 @@ pub fn judge_witness_parts(
 ) -> Result<super::LiveWitness> {
     require_witness_through(witness, through)?;
     let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
-    if conflict.is_some() {
-        return Ok(super::LiveWitness::Invalidated);
+    // A stale definition seen past the judged cut invalidates at that cut.
+    if let Some(conflict) = conflict {
+        return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });
     }
+    let unordered = router.into_iter().chain(epoch).min();
     if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices, summary_kept) {
         let mut matcher = witness.footprint().matcher(Use::Live);
         for (position, (writes, new_member)) in merged {
+            if unordered.is_some_and(|at| at.0 <= position) { break; }
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
                 && clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck
             {
-                return Ok(super::LiveWitness::Invalidated);
+                return Ok(super::LiveWitness::Invalidated { at: Version(position) });
             }
         }
+        // A router or epoch change invalidates at its own version; only the clock invalidates at the judged cut.
         if router.is_some() || epoch.is_some() || expiry.is_some_and(|expiry| expiry <= now)
             || clock.advance(now, &mut matcher) == Matched::Recheck
         {
-            return Ok(super::LiveWitness::Invalidated);
+            return Ok(super::LiveWitness::Invalidated { at: unordered.unwrap_or(through) });
         }
         return Ok(super::LiveWitness::Stable { expiry: clock.next().into_iter().chain(expiry).min() });
     }
     let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).chain(epoch).min();
     Ok(match (first, expiry) {
-        (Some(_), _) => super::LiveWitness::Invalidated,
-        (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated,
+        (Some(at), _) => super::LiveWitness::Invalidated { at },
+        (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated { at: through },
         (None, expiry) => super::LiveWitness::Stable { expiry },
     })
 }

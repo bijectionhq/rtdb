@@ -815,8 +815,28 @@ class TransactionShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
-            "if conflict.is_some() {\n        return Ok(super::LiveWitness::Invalidated);",
-            ("if conflict.is_none() {", "if false {"),
+            "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });",
+            ("if false {", "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: through });",
+             "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: conflict });"),
+        )
+        caused = "a live invalidation names the earliest commit that caused it, and the judged cut only for the clock"
+        for original, mutants in (
+            ("return Ok(super::LiveWitness::Invalidated { at: Version(position) });",
+             ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
+            ("if unordered.is_some_and(|at| at.0 <= position) { break; }", ("",)),
+            ("return Ok(super::LiveWitness::Invalidated { at: unordered.unwrap_or(through) });",
+             ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
+            ("(Some(at), _) => super::LiveWitness::Invalidated { at },",
+             ("(Some(_), _) => super::LiveWitness::Invalidated { at: through },",)),
+        ):
+            self.check_rejected_replacements(shell, caused, original, mutants)
+        self.check_rejected_replacements(
+            shell, "a hosted invalidation is stamped with the cut of its causing commit, not the judged head",
+            "adapter_witness_cause(head, at)", ("adapter_witness_cause(head, head.cut().basis.version())",),
+        )
+        self.check_rejected_replacements(
+            shell, "a hosted invalidation is stamped with the cut of its causing commit, not the judged head",
+            "position: cause.basis.position(),", ("position: head.cut().basis.position(),",),
         )
         self.check_rejected_replacements(
             shell, "a witness minted above the pinned cut is invalid there",

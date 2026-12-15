@@ -172,21 +172,22 @@ impl FeedPort {
         if let Some(head) = head {
             let cut = head.cut();
             advances.observed = Some(cut.basis.position());
-            let reported_cut = proto::Cut {
-                database_id: to_wire(self.opened.database_id()),
-                position: cut.basis.position(),
-                time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
-            };
             let now = Timestamp(self.opened.wall.now().as_micros()).max(cut.system_time);
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
             for (id, witness, scope) in interests.witness_candidates(&activity, WallTime::from_micros(now.0)) {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
-                    Ok((LiveWitness::Invalidated, dependency)) => {
-                        let opening = edep::Opening::SingleLog;
-                        match edep::encode(dependency, opening) {
-                            Ok(edep_evidence) => advances.invalidated.push(proto::WitnessInvalidated {
-                                id, observed: Some(reported_cut.clone()), edep_evidence,
+                    Ok((LiveWitness::Invalidated { at }, dependency)) => {
+                        // An invalidation is stamped with the commit that caused it, not the judged head.
+                        let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
+                        match cause.and_then(|cause| Ok((cause, edep::encode(dependency, edep::Opening::SingleLog)?))) {
+                            Ok((cause, edep_evidence)) => advances.invalidated.push(proto::WitnessInvalidated {
+                                id, observed: Some(proto::Cut {
+                                    database_id: to_wire(self.opened.database_id()),
+                                    position: cause.basis.position(),
+                                    time_micros: (cause.basis.position() > 0).then_some(cause.system_time.0),
+                                }),
+                                edep_evidence,
                             }),
                             Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                         }

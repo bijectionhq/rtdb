@@ -869,6 +869,7 @@ entity TypedChangeFeed {
     -- If the activity window is uncertain the driver judges all live witnesses at the held cut.
     -- An invalidated witness is detached from the judgment index while its row deliveries drain.
     -- A registry change invalidates the interest after delivery drains through the complete invalidating commit.
+    -- A witness invalidation is stamped with the cut of the earliest commit that caused it, or with the judged cut when only the clock caused it, never with a later judged head.
     -- A registration beyond that envelope is refused LimitExceeded{READ_REQUEST_BYTES} for its id, and the feed goes on.
     -- A SealedChanges request draws from the same 4 MiB envelope across all its interests.
     -- The stream's own credentials authorise the opening under Read and cursor controls under Write.
@@ -1375,7 +1376,7 @@ surface ReadSurface {
 -- A remote requester reaches the same queue through the authenticated same-pool Mark service.
 -- The writer appends no idle Beacon without owner read demand.
 -- An authenticated positioned page may finish the current commit.
--- A bounded feed caps progress at the requested version and ends when its complete page at that cut and every witness invalidation observed at or below that cut are delivered.
+-- A bounded feed caps progress at the requested version and ends when its complete page at that cut and every witness invalidation whose causing commit is at or below that cut are delivered, however far the head has moved.
 -- The archive rechecks its family closure and named pin before delivering the page.
 
 entity CertifiedOwnerPage {

@@ -2119,6 +2119,91 @@ mod tests {
             assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
         }
 
+        #[tokio::test]
+        async fn a_witness_invalidation_is_stamped_with_its_causing_commit_past_which_the_head_moved() {
+            use crate::protocol::{ChangeFeedPort, interests::Target};
+            use rtdb_typed::{submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
+            let table = TableName::new("app", "totals").unwrap();
+            let decide = |retry, op: typed::Mutation| {
+                let writer = Arc::clone(&writer);
+                async move {
+                    let request = typed::Submit {
+                        fence_lineage: None,
+                        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                        retry_key: vec![retry; 16], guards: Vec::new(), ops: vec![op], alternative: None, within: None,
+                    };
+                    writer.adapter_submit(
+                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None,
+                        ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
+                    ).await.unwrap().0
+                }
+            };
+            decide(1, typed::Mutation::Define(TableDef {
+                table: table.clone(),
+                columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                indexes: vec![IndexDef {
+                    name: "by_group".into(),
+                    kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
+                }],
+                valid_time: false, expires: false,
+                place_by: None,
+            })).await;
+            let query = proto::Query {
+                predicate: Some(proto::Predicate {
+                    table: Some(typed_wire::table_to_wire(&table)), places: vec![bytes::Bytes::from_static(b"home")],
+                    ..Default::default()
+                }),
+                shape: Some(proto::query::Shape::Total(proto::query::Total {
+                    index: "by_group".into(), group: vec![proto::TypedValue {
+                        value: Some(proto::typed_value::Value::Utf8("chosen".into())),
+                    }],
+                    frame: None,
+                })),
+                staged: None,
+                section_after: None,
+            };
+            let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
+                .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query], ..read() }).unwrap())
+                .await.unwrap().chunks;
+            let page = answer.next().await.unwrap().unwrap();
+            let Some(proto::read_footprint::Dependency::Derived(sealed)) =
+                page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+            else { panic!("expected an authenticated total footprint"); };
+            let port = feed(&writer).await;
+            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+            let mut interests = InterestIndex::default();
+            assert!(interests.register_authority(1, admission, None));
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
+            interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
+
+            let put = |name: &str| typed::Mutation::Put {
+                table: table.clone(),
+                row: typed::PutRow {
+                    bound_debits: Default::default(),
+                    id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
+                },
+            };
+            let cause = decide(2, put("chosen")).await.basis.position();
+            let head = decide(3, put("other")).await.basis.position();
+            assert!(head > cause);
+            let after = page.cut.as_ref().unwrap().position;
+            for through in [None, Some(cause)] {
+                let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+                    database_id: to_wire(TENANT), through, ..Default::default()
+                }).unwrap();
+                let read_feed = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
+                let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+                    else { panic!("expected a live witness invalidation"); };
+                assert_eq!(progress.through.as_ref().unwrap().position, through.unwrap_or(head));
+                assert_eq!(advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position))
+                    .collect::<Vec<_>>(), [(10, cause)], "the invalidation names its causing commit, not the head");
+            }
+        }
+
         /// A selection of every place of `app.rows`.
         fn every_row() -> rtdb_typed::interest::Selection {
             typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()

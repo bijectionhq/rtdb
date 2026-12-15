@@ -1000,6 +1000,18 @@ impl HostedDatabase {
         }).await
     }
 
+    /// The timed cut of the commit at `at`, at or below the judged head: where an invalidation it caused is stamped.
+    pub async fn adapter_witness_cause(&self, observed: &AdapterWitnessHead, at: Version) -> Result<Cut> {
+        self.serve(async {
+            let system_time = match at {
+                at if at == observed.cut.basis.version() => observed.cut.system_time,
+                Version(0) => Timestamp::MIN,
+                at => self.storage.batch_time(&observed.head, at.0).await?,
+            };
+            Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })
+        }).await
+    }
+
     /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
         &self, table: &rtdb_typed::model::TableName, _cancellation: &CancellationToken,

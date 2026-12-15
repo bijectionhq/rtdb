@@ -78,7 +78,8 @@ pub use frame::{Decision, Frame, GrantedTime, TxKey};
 
 pub enum LiveWitness {
     Stable { expiry: Option<Timestamp> },
-    Invalidated,
+    /// `at` is the commit that invalidated the witness, or the judged cut where only the clock did.
+    Invalidated { at: rtdb_value::coord::Version },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
