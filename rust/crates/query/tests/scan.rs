@@ -1,6 +1,6 @@
-mod support;
-
 #![recursion_limit = "256"]
+
+mod support;
 
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_store::ObjectRead;
