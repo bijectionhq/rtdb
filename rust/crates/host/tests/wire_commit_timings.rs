@@ -85,3 +85,21 @@ fn fixed_table_distinguishes_unbounded_depth_and_missing_denominators_from_zero(
         assert!(mixed["writer"]["pipeline_occupancy"].is_null());
     });
 }
+
+#[test]
+fn wal_intervals_weight_sync_time_and_exclude_maintenance_from_append_grouping() {
+    let mut round = commit_metrics::Fields::default();
+    let mut maintenance = commit_metrics::Fields::default();
+    maintenance.wal(rtdb_log::memory::WalSyncTotals { syncs: 2, elapsed_ns: 8_000, ..Default::default() });
+    assert!(maintenance.report()["keeper"]["groups_per_sync"].is_null());
+    round.merge(&maintenance);
+    let mut writes = commit_metrics::Fields::default();
+    writes.wal(rtdb_log::memory::WalSyncTotals {
+        syncs: 1, elapsed_ns: 1_000, groups: 3, records: 5, append_syncs: 1, failures: 0,
+    });
+    round.merge(&writes);
+    assert_eq!(round.report()["keeper"], serde_json::json!({
+        "physical_syncs": 3.0, "sync_us": 3.0, "append_syncs": 1.0,
+        "groups_per_sync": 3.0, "records_per_sync": 5.0, "failures": 0.0,
+    }));
+}

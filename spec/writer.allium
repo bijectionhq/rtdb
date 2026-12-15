@@ -8,6 +8,7 @@
 -- An unbounded depth makes the capacity fraction unavailable.
 -- Staging and wait shares use total observed burst time and the longest stage survives aggregation by maximum.
 -- A keeper acknowledgement establishes no physical sync count or duration.
+-- Fixed-table diagnostics use per-replica WAL counter deltas, dividing accepted seals by append-bearing syncs and elapsed sync time by all successful syncs.
 -- The ordered home pre-enrolls a previously unseen ledger in the cell directory before it reads the current lineage for an issuer-carrying fence operation.
 -- The home reads, enrolls and stamps under the lineage namespace derived from the authenticated principal and the submit's lineage name, never under a namespace the caller sent.
 -- The first stamp in a ledger requires a CAS-confirmed namespace marker in that ledger's current head before the stamp append.

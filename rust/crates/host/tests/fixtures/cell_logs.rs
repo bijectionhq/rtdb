@@ -41,6 +41,10 @@ pub struct CellLogs {
 }
 
 impl CellLogs {
+    pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
+        self.keepers.wal_sample().expect("profile keepers must be running")
+    }
+
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
     /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
     /// objects, as a node's log does.

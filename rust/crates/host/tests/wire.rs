@@ -3571,15 +3571,19 @@ async fn run_profile(running: &Running, args: &[&str]) {
     let mut output = tokio::io::BufReader::new(client.stdout.take().unwrap()).lines();
     let reports = async {
         let mut round = commit_metrics::Fields::default();
+        let mut start = None;
         while let Some(line) = output.next_line().await.unwrap() {
             if let Some(metrics) = cases {
                 let reply = match line.as_str() {
                     "begin-case" => {
+                        assert!(start.replace(running.wal_sample()).is_none());
                         metrics.take();
                         Some(serde_json::Value::Null)
                     }
                     "end-case" => {
-                        let case = metrics.take();
+                        let mut case = metrics.take();
+                        let previous = start.take().expect("profile case started");
+                        case.wal(running.wal_sample().since(&previous).expect("keeper restarted during measurement"));
                         round.merge(&case);
                         Some(case.report())
                     }

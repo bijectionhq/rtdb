@@ -54,7 +54,41 @@ struct KeeperClock {
     started: i64,
 }
 
+pub use logkeeper_keeper::WalSyncTotals;
+
+/// A measurement never keeps a stopped store alive or crosses a restart.
+pub struct WalSample(HashMap<KeeperId, (Weak<KeeperStore>, WalSyncTotals)>);
+
+impl WalSample {
+    /// Sum replica-local work. A quorum can finish before the last replica.
+    pub fn since(&self, before: &Self) -> Option<WalSyncTotals> {
+        let mut delta = WalSyncTotals::default();
+        for (id, (store, end)) in &self.0 {
+            let (start_store, start) = before.0.get(id)?;
+            if !store.ptr_eq(start_store) { return None; }
+            delta.syncs = delta.syncs.checked_add(end.syncs.checked_sub(start.syncs)?)?;
+            delta.elapsed_ns = delta.elapsed_ns.checked_add(end.elapsed_ns.checked_sub(start.elapsed_ns)?)?;
+            delta.append_syncs = delta.append_syncs.checked_add(end.append_syncs.checked_sub(start.append_syncs)?)?;
+            delta.groups = delta.groups.checked_add(end.groups.checked_sub(start.groups)?)?;
+            delta.records = delta.records.checked_add(end.records.checked_sub(start.records)?)?;
+            delta.failures = delta.failures.checked_add(end.failures.checked_sub(start.failures)?)?;
+        }
+        Some(delta)
+    }
+}
+
 impl KeeperCell {
+    pub fn wal_sample(&self) -> Option<WalSample> {
+        let mut stores = HashMap::new();
+        for (&id, slot) in &self.shared.keepers.shared.slots {
+            let current = slot.read();
+            let store = current.as_ref()?;
+            stores.insert(id, (Arc::downgrade(store), store.segments.wal_sync_totals()));
+        }
+        Some(WalSample(stores))
+    }
+
+
     /// Three keepers in three zones of cell `cell`, pool `pool`, judging a writer silent after `quiet`, their clocks
     /// at `[0, 0]`.
     pub fn new(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
@@ -304,6 +338,15 @@ mod keeper_cell_tests {
 
     fn cell() -> KeeperCell {
         KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap()
+    }
+
+    #[test]
+    fn wal_samples_exclude_cross_incarnation_counts() {
+        let cell = cell();
+        let start = cell.wal_sample().unwrap();
+        assert_eq!(start.since(&start), Some(WalSyncTotals::default()));
+        cell.replace_keepers(0);
+        assert!(cell.wal_sample().unwrap().since(&start).is_none());
     }
 
     #[tokio::test]

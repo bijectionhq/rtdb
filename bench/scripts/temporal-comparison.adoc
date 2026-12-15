@@ -234,8 +234,13 @@ Compare with queue_us and the mean of per-burst maxima in `phases.fields.blocked
 |===
 
 The pinned Logkeeper can flush several changes in one physical WAL sync.
-It exposes no physical sync measurements at this boundary, so `phases.keeper.physical_syncs`, `sync_us` and `groups_per_sync` are null.
-Neither acknowledged batches nor ordered writer outcomes provide a physical sync denominator.
+The host samples the three in-process segment stores at case boundaries and rejects measurements across a restart.
+`phases.keeper.physical_syncs` counts all successful commit WAL sync calls and `sync_us` gives their mean duration in microseconds.
+`groups_per_sync` and `records_per_sync` divide newly stored seals and records by append-bearing syncs only.
+A missing denominator returns null.
+Replica-local totals include repairs and concurrent activity in the interval.
+A late replica may finish outside the client interval even when quorum has already answered.
+These are per-replica observations aggregated over the cell, so they cannot be interpreted as counts of logical client transactions.
 
 ==== Local qualification, 2026-12-15
 

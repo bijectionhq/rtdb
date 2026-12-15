@@ -38,10 +38,14 @@ pub struct Running {
     pub(super) multi: Arc<Attachment>,
     seat: Seat,
     extra_seats: Vec<Seat>,
-    _cell: HostedCell,
+    cell: HostedCell,
 }
 
 impl Running {
+    pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
+        self.cell.logs().wal_sample()
+    }
+
     pub async fn start(config: ServerConfig, password: Option<&str>) -> Self {
         let authentication = match password {
             Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
@@ -119,7 +123,7 @@ impl Running {
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
         let (server, server_task) = listen(config, front, sessions, auth, roots, node.memory().clone()).await;
-        Self { node, node_task, server, server_task, multi, seat, extra_seats, _cell: cell }
+        Self { node, node_task, server, server_task, multi, seat, extra_seats, cell }
     }
 
     pub async fn copy_applied_version(&self) -> rtdb_value::coord::Version {

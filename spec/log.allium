@@ -310,7 +310,8 @@ rule KeeperClientAcknowledgementsObserved {
     -- An overlapping group claimed its seat while another slot was occupied.
     -- Count marked groups and their submits separately, including each limit split.
     -- These cumulative node counters survive capacity-window expiry and confer no durability or placement authority.
-    -- Physical WAL sync membership and duration are private to the external keeper.
+    -- Physical WAL sync membership and duration come from each keeper's own segment store.
+    -- In-process samples compare the same keeper incarnations and refuse a cross-restart delta.
     when: KeeperClientTotalsRead(tier, groups, overlapping_groups, submit_groups, submits)
     requires: tier.open
     ensures:

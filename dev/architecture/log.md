@@ -130,6 +130,8 @@ The observer reuses its previous snapshot if the capacity lock is busy, so the n
 Concurrent durations can overlap and their sum is unsuitable as wall time.
 Logkeeper's segment commit worker swaps the pending queue before writing and syncing the WAL.
 Only that worker can measure which changes share a physical sync and how long it takes.
+Logkeeper exports those segment WAL counters on its metrics endpoint.
+The in-process keeper fixture snapshots them directly with a weak store identity, rejecting intervals that cross a restart.
 Client overlap does not establish coalescing on any replica.
 
 Each row-deadline reservation binds the replacement roots to the end and all authenticated commitments of one atomic Logkeeper append.

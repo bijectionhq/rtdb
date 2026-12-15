@@ -404,7 +404,7 @@ fn open_keepers(
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use fixture::KeeperCell;
+pub use fixture::{KeeperCell, WalSample, WalSyncTotals};
 
 #[cfg(test)]
 mod held_read_tests {

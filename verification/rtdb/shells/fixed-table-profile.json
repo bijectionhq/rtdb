@@ -11,13 +11,13 @@
         "quorum waiting uses elapsed burst time": "\"quorum_wait_fraction\": self\\.ratio\\(\"quorum_wait_us\", \"burst_us\"\\)",
         "the longest stage survives case aggregation": "total\\.max = total\\.max\\.max\\(sample\\.max\\)",
         "landing observations require an ordered outcome": "writer && metadata\\.fields\\(\\)\\.field\\(\"send_to_land_us\"\\)\\.is_some\\(\\)",
-        "unobservable physical sync counts remain unavailable": "\"physical_syncs\": null"
+        "sealed groups use append-bearing keeper syncs": "self\\.ratio\\(\"wal_groups\", \"wal_append_syncs\"\\)"
       }
     },
     {
       "paths": ["rust/crates/host/tests/wire.rs"],
       "require": {
-        "the round merges completed case snapshots": "let case = metrics\\.take\\(\\);\\s*round\\.merge\\(&case\\);"
+        "the round merges completed case snapshots": "let mut case = metrics\\.take\\(\\);\\s*let previous = start\\.take\\(\\)\\.expect\\([^;]+;\\s*case\\.wal\\(running\\.wal_sample\\(\\)\\.since\\(&previous\\)\\.expect\\([^;]+;\\s*round\\.merge\\(&case\\);"
       }
     },
     {
