@@ -508,6 +508,26 @@ impl Native {
     }
     /// The catalog name the node attached this database under.
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
+    /// Reopens the same database as its tenant with an explicit configured grant.
+    fn admit_session_rights(&mut self, rights: rtdb_auth::RightSet) {
+        use rtdb_auth::{AuthConfig, Authenticator, PolicyGrant, ROOT_USERNAME};
+
+        let session = handles::session(self.session).unwrap();
+        let region = Arc::clone(&session.region);
+        let memory = Arc::clone(region.memory());
+        let principal = region.run(move || async move {
+            let authenticator = Authenticator::open(AuthConfig::UserList {
+                users: Default::default(),
+                rules: Vec::new(),
+                grants: [(ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
+            }, memory, rtdb_effects::system::monotonic(), None).await?;
+            authenticator.admit_configured(authenticator.name_trusted(Some(ROOT_USERNAME))?)
+        }).unwrap();
+        let connection = region.server.node().session(self.catalog(), principal).unwrap();
+        let session = crate::statement::SessionHandle::new(region, connection, &self.name, "ffi-test").unwrap();
+        self.retained.push(self.session);
+        self.session = handles::insert(Handle::Session(session)).unwrap();
+    }
     fn operation(&mut self) -> u64 {
         let mut out = 0; let mut error = 0;
         ok(unsafe { (abi().operation_new)(self.session, &mut out, &mut error) }, error); self.retained.push(out); out
@@ -581,33 +601,18 @@ impl Drop for Native {
 
 #[test]
 fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers() {
-    use rtdb_auth::{AuthConfig, Authenticator, PolicyGrant, Right, RightSet};
+    use rtdb_auth::{Right, RightSet};
 
     let mut native = Native::open();
     let sql = "SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1";
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
-    let restricted = handles::statement(native.statement(sql)).unwrap();
+    let restricted = handles::statement(native.statement("SELECT * FROM xt.live_tables")).unwrap();
     let error = restricted.prepare(&token).unwrap_err();
     assert_eq!(error.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 
-    let region = Arc::clone(&session.region);
-    let memory = Arc::clone(region.memory());
-    let principal = region.run(move || async move {
-        let user = rtdb_auth::ROOT_USERNAME;
-        let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-        let authenticator = Authenticator::open(AuthConfig::UserList {
-            users: Default::default(),
-            rules: Vec::new(),
-            grants: [(user.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
-        }, memory, rtdb_effects::system::monotonic(), None).await?;
-        authenticator.admit_configured(authenticator.name_trusted(Some(user))?)
-    }).unwrap();
-    let catalog_session = region.server.node().session(native.catalog(), principal).unwrap();
-    let catalog_session = crate::statement::SessionHandle::new(region, catalog_session, &native.name, "ffi-test").unwrap();
-    native.retained.push(native.session);
-    native.session = handles::insert(Handle::Session(catalog_session)).unwrap();
+    native.admit_session_rights(RightSet::only(Right::Read).with(Right::ReadProtected));
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
@@ -1696,7 +1701,10 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
 
 #[test]
 fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
+    use rtdb_auth::{Right, RightSet};
+
     let mut native = Native::open();
+    native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
     let session = handles::session(native.session).unwrap();
     let operation = native.operation();
     let update = native.statement("INSERT INTO docs (_id) VALUES (1)");
