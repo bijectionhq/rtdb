@@ -62,21 +62,22 @@ It also holds the checked-in policy to this schema, to the workspace's crates an
 
 ## RTDB release policy
 
-`policy.json` holds the `release` profile: the `rtdb` binary of `rtdb-cli` with the features `rust/release/matrix.json` selects for the release image, and the enabled features of each of the 71 workspace crates it compiles.
+`policy.json` holds the `release` profile: the `rtdb` binary of `rtdb-cli` with the features `rust/release/matrix.json` selects for the release image, and the enabled features of each of the 75 workspace crates it compiles.
 Its entrypoints are the listener installations and request callbacks of that binary:
 
-* `client`: the pgwire connection driver, the shared gRPC path router that serves the Native, Data, Cell and Admin services, every Flight SQL method, the cell's pgwire and HTTP/2 ingress, and the pool relay and cell ingress callbacks into a node's gRPC listener;
+* `client`: the pgwire connection driver, the shared gRPC path router that serves the Native, Data, Cell and Admin services, every Flight SQL method, the tonic method callbacks of the Native session service and of the adapter services' shared dispatch handler, the cell's pgwire and HTTP/2 ingress, and the pool relay and cell ingress callbacks into a node's gRPC listener;
 * `public`: the health listener's request handler;
-* `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension, the worker job connection and the zone's peer cache connection.
+* `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the worker job connection and the zone's peer cache connection.
 
-Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write visibility and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
+Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
 Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
 
 The policy does not yet qualify the release.
 The health handler also routes loopback operator requests, so a public entrypoint reaches authenticated operator work.
 RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
-The node and protocol drivers reach blob stores, transports and handlers through trait objects and function pointers that the export reports as unresolved, and every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf.
-The macro-generated Native session and adapter dispatch callbacks are classified from the first export's list of unclassified compiled entrypoints.
+The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
+The node and protocol drivers reach blob stores, transports and handlers through trait objects and function pointers that the export reports as unresolved, so no reviewed effect is reachable in the compiled graph yet and the absence of an unmediated effect proves nothing.
+Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and every destructor call is unresolved until the exporter enumerates drop glue.
 
 ## Gates
 

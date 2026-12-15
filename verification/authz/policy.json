@@ -16,12 +16,16 @@
         "rtdb_budget": [],
         "rtdb_catalog": [],
         "rtdb_cell": [],
+        "rtdb_cell_due": [],
+        "rtdb_cell_membership": [],
+        "rtdb_cell_records": [],
         "rtdb_columnar": [],
         "rtdb_cow_tree": [],
         "rtdb_crypto": [],
         "rtdb_database": [],
         "rtdb_delivery": [],
         "rtdb_deploy": [],
+        "rtdb_domain": [],
         "rtdb_effects": [],
         "rtdb_erase_ledger": [],
         "rtdb_erasure": [],
@@ -90,7 +94,16 @@
         "rtdb_writer": []
       },
       "entrypoints": {
+        "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::ServerStreamingService<rtdb_wire::v1::ChangesRequest>>::call": "client",
+        "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::ServerStreamingService<rtdb_wire::v1::QueryRequest>>::call": "client",
+        "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::UnaryService<rtdb_wire::v1::CapabilitiesRequest>>::call": "client",
+        "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::UnaryService<rtdb_wire::v1::TransactRequest>>::call": "client",
+        "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::UnaryService<rtdb_wire::v1::TxStatusRequest>>::call": "client",
+        "<rtdb_adapter_server::dispatch::Handler<F> as tonic::server::service::ServerStreamingService<M>>::call": "client",
+        "<rtdb_adapter_server::dispatch::Handler<F> as tonic::server::service::StreamingService<M>>::call": "client",
+        "<rtdb_adapter_server::dispatch::Handler<F> as tonic::server::service::UnaryService<M>>::call": "client",
         "<rtdb_cell::control::ControlHandler as rtdb_cell::peer::Handler>::handle": "host",
+        "<rtdb_cell::peer::idle_owner::IdleOwnerMark as tonic::server::service::UnaryService<rtdb_wire::idle_owner::v1::MarkRequest>>::call": "host",
         "<rtdb_cell::peer::idle_owner::IdleOwnerProtocol as rtdb_cell::peer::ExtensionProtocol>::serve": "host",
         "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::admit_adapter": "host",
         "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::handle": "host",
@@ -156,7 +169,7 @@
             "read"
           ]
         },
-        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_write_visibility": {
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_write_admission": {
           "authority": "permit",
           "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
           "allows": [
