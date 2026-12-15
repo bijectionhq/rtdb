@@ -1223,6 +1223,36 @@ impl FlushWriter<'_> {
     }
 }
 
+async fn last_masking(log: &rtdb_log::segment_log::SegmentLog) -> Result<Lsn> {
+    match log.fresh_head().await.and_then(rtdb_log::segment_log::FreshHead::committed).map_err(rtdb_log::segment_log::segment_log_error)? {
+        rtdb_log::segment_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
+        rtdb_log::segment_log::FreshHead::Fenced | rtdb_log::segment_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
+    }
+}
+
+async fn certify_root(
+    seat: &rtdb_log::segment_log::SeatedLog, boundary: Option<Lsn>, root: &RootRef,
+) -> Result<logkeeper_contract::Checkpoint> {
+    let (through, last_masking) = (root.through, root.last_masking);
+    let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
+    let checkpoint = match boundary {
+        Some(end) if end == through => match boundary_checkpoint(seat, end, digest, last_masking)? {
+            Some(checkpoint) => checkpoint,
+            // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
+            // writer's capability reaches it through its genesis links, and certifies its end by the same fence.
+            None => match seat.writer.checkpoint(through, digest, last_masking).await
+                .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))? {
+                checkpoint @ logkeeper_contract::Checkpoint { evidence: logkeeper_contract::CheckpointEvidence::Sealed { .. }, .. } => checkpoint,
+                _ => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's checkpoint is not its sealed segment's fence")),
+            },
+        },
+        Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
+        None => seat.writer.checkpoint(through, digest, last_masking).await
+            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
+    };
+    Ok(checkpoint)
+}
+
 /// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
 /// header from the seat's tail and certified by the quorum fence the continuing segment's genesis carries, over
 /// Logkeeper's chain at `end` (Logkeeper `Checkpoint::sealed`). It never rests on the predecessor writer's seal, whose
@@ -1304,10 +1334,7 @@ impl FlushRead<'_> {
 
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
-        match self.database.db_log.fresh_head().await.and_then(rtdb_log::segment_log::FreshHead::committed).map_err(rtdb_log::segment_log::segment_log_error)? {
-            rtdb_log::segment_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
-            rtdb_log::segment_log::FreshHead::Fenced | rtdb_log::segment_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
-        }
+        last_masking(&self.database.db_log).await
     }
 
     pub(super) fn compaction_horizon(&self) -> Timestamp {
@@ -1380,30 +1407,19 @@ impl FlushRead<'_> {
     /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other
     /// root lies in this writer's own segment, and its writer seals it.
     pub(super) async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
-        let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
+        let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
+        let boundary = self.boundary(root_publish.frontier);
         let root = RootRef { root_publish, through, last_masking, depth };
-        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let boundary = self.database.state().cut.as_ref()
-            .filter(|cut| cut.through() == frontier.0)
-            .and_then(|cut| match cut.tip { rtdb_tx::replay::CutTip::Boundary { end } => Some(end), rtdb_tx::replay::CutTip::Own(_) => None });
-        let checkpoint = match boundary {
-            Some(end) if end == through => match boundary_checkpoint(seat, end, digest, last_masking)? {
-                Some(checkpoint) => checkpoint,
-                // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
-                // writer's capability reaches it through its genesis links, and certifies its end by the same fence.
-                None => match seat.writer.checkpoint(through, digest, last_masking).await
-                    .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))? {
-                    checkpoint @ logkeeper_contract::Checkpoint { evidence: logkeeper_contract::CheckpointEvidence::Sealed { .. }, .. } => checkpoint,
-                    _ => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's checkpoint is not its sealed segment's fence")),
-                },
-            },
-            Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
-            None => seat.writer.checkpoint(through, digest, last_masking).await
-                .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
-        };
+        let checkpoint = certify_root(seat, boundary, &root).await?;
         rtdb_fold_persisted::durable_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+    }
+
+    fn boundary(&self, frontier: Version) -> Option<Lsn> {
+        self.database.state().cut.as_ref()
+            .filter(|cut| cut.through() == frontier.0)
+            .and_then(|cut| match cut.tip { rtdb_tx::replay::CutTip::Boundary { end } => Some(end), rtdb_tx::replay::CutTip::Own(_) => None })
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.

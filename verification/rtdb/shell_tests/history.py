@@ -2266,14 +2266,14 @@ class HistoryShellTests(ShellCase):
              "None => retention_version_at(head, &self.database.buffers, time).await?.0,",
              ("None => batch_at(head, &self.database.buffers, time).await?.0,",)),
             ("floor-raise", "the projected floor is clamped by the cursor or surviving held version",
-             "None => retention_version_at(head, &self.database.buffers, pin.time).await?.0,",
-             ("None => batch_at(head, &self.database.buffers, pin.time).await?.0,",)),
+             "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
+             ("None => batch_at(head, &self.buffers, pin.time).await?.0,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             "version-time", "time-to-version callers have no raw batch selector",
-            "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
-            ("None => batch_at(head, &self.buffers, pin.time).await?.0,",),
+            "None => retention_version_at(head, &self.buffers, pin.time).await?.0,\n            };\n            hold(FloorHolder::Hold, at);",
+            ("None => batch_at(head, &self.buffers, pin.time).await?.0,\n            };\n            hold(FloorHolder::Hold, at);",),
         )
 
     def test_projected_time_floor_uses_the_first_surviving_version(self):
@@ -2292,8 +2292,8 @@ class HistoryShellTests(ShellCase):
              "History::first_surviving_version_at_or_after(observed.version(), time, &times.restores, |version|",
              ("History::first_surviving_version_at_or_after(observed.version(), time, &[], |version|",)),
             ("floor-raise", "a projected time floor uses the first surviving version from History",
-             "first_surviving_version_at_or_after(head, &self.database.buffers, time).await?",
-             ("Some(batch_written_at(head, &self.database.buffers, time).await?)",)),
+             "first_surviving_version_at_or_after(head, &self.buffers, time).await?",
+             ("Some(batch_written_at(head, &self.buffers, time).await?)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

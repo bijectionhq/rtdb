@@ -3586,7 +3586,7 @@ class ControlPlaneShellTests(ShellCase):
              "restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_))) "
              "{ None } else { Some(floor) },"),
             ("parking cannot raise the annex from inside the inherited prefix",
-             "if Version(position) <= state.version_at(Lsn(0))?\n            || head.meta.inherited_birth_version()",
+             "if Version(position) <= self.stream.version(Lsn(0))?\n            || head.meta.inherited_birth_version()",
              "if head.meta.inherited_birth_version()"),
             ("parking cannot raise the annex from inside the inherited prefix", inherited_floor,
              inherited_floor.replace("return Ok(RestorableFloor::default());",

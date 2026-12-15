@@ -496,19 +496,54 @@ impl<'a> ForkHistory<'a> {
     pub(super) async fn project_floor(
         &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>,
     ) -> Result<RestorableFloor> {
+        let after = self.database.reaction_history_after().await?;
+        let snapshot = self.retention_snapshot();
+        let lane = snapshot.lane(after).await?;
+        snapshot.project(through, window, witnessed, lane).await
+    }
+
+    pub(super) fn retention_snapshot(&self) -> RetentionSnapshot {
         let state = self.database.state();
-        let head = state.transactions.head();
-        let lane = match self.database.reaction_history_after().await? {
-            Some(after) => Some((after, self.restore_cap_time(after).await?)),
-            None => None,
-        };
+        RetentionSnapshot {
+            head: state.transactions.head().clone(),
+            buffers: Arc::clone(&self.database.buffers),
+            stream: state.stream,
+            end: state.head,
+        }
+    }
+}
+
+/// One applied prefix and its logical-to-physical mapping for every history search.
+pub(super) struct RetentionSnapshot {
+    head: rtdb_fold_persisted::head::HeadState,
+    buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    stream: rtdb_history::frame_header::FrameCoordinates,
+    end: Lsn,
+}
+
+impl RetentionSnapshot {
+    async fn recorded_time(&self, version: Version) -> Result<Option<Timestamp>> {
+        rtdb_fold_persisted::persisted::surviving_data_time(&self.head, &self.buffers, version).await
+    }
+
+    pub(super) async fn lane(&self, after: Option<Version>) -> Result<Option<(Version, Option<Timestamp>)>> {
+        match after {
+            Some(after) => Ok(Some((after, self.recorded_time(after).await?))),
+            None => Ok(None),
+        }
+    }
+
+    pub(super) async fn project(
+        &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>, lane: Option<(Version, Option<Timestamp>)>,
+    ) -> Result<RestorableFloor> {
+        let head = &self.head;
         let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
         let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
-            first_surviving_version_at_or_after(head, &self.database.buffers, time).await?
+            first_surviving_version_at_or_after(head, &self.buffers, time).await?
                 .unwrap_or(head.cut().basis.version()).0
         };
         if let Some((after, _)) = lane {
@@ -517,7 +552,7 @@ impl<'a> ForkHistory<'a> {
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
                 Some(after) => after,
-                None => retention_version_at(head, &self.database.buffers, pin.time).await?.0,
+                None => retention_version_at(head, &self.buffers, pin.time).await?.0,
             };
             position = position.min(held);
         }
@@ -526,19 +561,19 @@ impl<'a> ForkHistory<'a> {
         }
         // The annex records a sealed frame from this database's own log. Imported history has an aligned birth
         // offset even when it has no fork edge. Neither birth carries an Exact frame from this log.
-        if Version(position) <= state.version_at(Lsn(0))?
+        if Version(position) <= self.stream.version(Lsn(0))?
             || head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version)
         {
             return Ok(RestorableFloor::default());
         }
         let position = head.meta.first_surviving_version(Version(position)).0;
-        let head_version = state.stream.version(state.head)?;
+        let head_version = self.stream.version(self.end)?;
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
         let recorded = match lane {
             Some((after, time)) if after == Version(position) => time,
-            _ => self.restore_cap_time(Version(position)).await?,
+            _ => self.recorded_time(Version(position)).await?,
         };
         let time_micros = recorded.map(|time| time.0);
         Ok(RestorableFloor { position, time_micros })
