@@ -51,7 +51,11 @@ enum ResidentTable {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct TopTables { slots: OrdMap<TableRef, TableSlot> }
+pub(super) struct TopTables {
+    slots: OrdMap<TableRef, TableSlot>,
+    /// Clean bodies borrowed by the next synchronous fold, separate from the dirty bodies written by a delta.
+    prepared: OrdMap<TableRef, Arc<TableBody>>,
+}
 
 impl TopTables {
     pub(super) fn keys(&self) -> impl Iterator<Item = &TableRef> { self.slots.keys() }
@@ -72,7 +76,7 @@ impl TopTables {
             };
             Ok((table, TableSlot { scalars, page: wire.page.into_ref(), masks: Arc::default(), body: None }))
         }).collect::<Result<_>>()?;
-        Ok(Self { slots: tables })
+        Ok(Self { slots: tables, ..Self::default() })
     }
 
     pub(super) fn top(&self, schema: &TableCatalog) -> Result<Vec<TopTable>> {
@@ -124,7 +128,10 @@ impl TopTables {
         }
     }
 
+    pub(super) fn clear_prepared(&mut self) { self.prepared.clear(); }
+
     pub(super) fn release_stored_bodies(&mut self) {
+        self.clear_prepared();
         let resident: Vec<_> = self.slots.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
         for table in resident {
             self.slots.get_mut(&table).expect("a resident table belongs to this image").body = None;
@@ -151,7 +158,7 @@ impl TopTables {
 
     fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
         let Some(slot) = self.slots.get(table) else { return ResidentTable::Absent; };
-        if let Some(body) = &slot.body { return ResidentTable::Hit(Arc::clone(body)); }
+        if let Some(body) = slot.body.as_ref().or_else(|| self.prepared.get(table)) { return ResidentTable::Hit(Arc::clone(body)); }
         match cache.table(&store.cache_key(slot.page)).filter(|body| {
             body.cat.masked_files() as u64 == slot.scalars.masked
                 && body.masks.iter().map(|(prefix, page)| (prefix, page.edge())).eq(slot.masks.iter().map(|(prefix, page)| (prefix, *page)))
@@ -280,6 +287,19 @@ impl BoundedCatalog {
 
     pub fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
         self.tables.slots.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
+    }
+
+    pub(crate) async fn prepare_tables(&self, tables: &[TableRef]) -> Result<Self> {
+        let mut next = self.clone();
+        next.tables.clear_prepared();
+        for table in tables {
+            if self.tables.get(table).is_some_and(|slot| slot.body.is_none())
+                && let Some(body) = self.load_resident(table).await?
+            {
+                next.tables.prepared.insert(table.clone(), body);
+            }
+        }
+        Ok(next)
     }
 
     pub(super) async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {

@@ -2,6 +2,9 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- Loading catalog leaves into a scan view preserves the applied version and recorded cut.
+-- Preparing an event holds its required leaves through the synchronous fold even if the cache cannot retain a page.
+-- The resulting catalog releases these temporary references and retains changed bodies for publication.
 -- A persisted batch-time lookup selects the greatest recorded position at or below its cut.
 -- A file is unnecessary if its first position exceeds the cut or its upper bound cannot improve the best position already found.
 -- A missing lower bound leaves the file eligible at every cut up to its last position and beyond.

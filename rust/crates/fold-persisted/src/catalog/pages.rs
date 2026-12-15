@@ -657,6 +657,7 @@ impl BoundedCatalog {
                 });
             }
         }
+        next.tables.clear_prepared();
         Ok(next)
     }
 

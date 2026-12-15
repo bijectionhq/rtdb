@@ -325,13 +325,15 @@ impl HeadState {
             view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?)?;
         }
         let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
-        Ok(Self::new(snapshot, Arc::clone(self.catalog()), Arc::clone(&self.meta)))
+        Ok(self.clone().with_snapshot(snapshot))
     }
 
     /// This head with what [`HeadState::step`] reads to fold `event` resident: the leaves of its
     /// [`HeadState::touched_tables`], and the column sketches of an erase-absorbing publication's outputs.
     pub async fn make_event_resident(&self, event: &CatalogEvent) -> Result<HeadState> {
-        let resident = self.make_resident(&self.touched_tables(event)).await?;
+        let tables = self.touched_tables(event);
+        let catalog = self.catalog().prepare_tables(&tables).await?;
+        let resident = self.clone().with_catalog(Arc::new(catalog)).make_resident(&tables).await?;
         let catalog = resident.catalog().with_absorbed_sketches(event, &PublishedSketches).await?;
         Ok(resident.with_catalog(Arc::new(catalog)))
     }
@@ -1065,6 +1067,34 @@ mod tests {
         assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), before);
         assert_eq!(both.catalog().at(), Version(4));
         assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn event_residency_preserves_the_cut_and_outlives_cache_eviction() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let (_, both) = flushed_head(&store);
+        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+        for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
+
+        let cache = PageCache::funding_reads_from(MemoryBudget::new(1), MemoryBudget::new(1 << 22));
+        let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
+        let head = install().await.unwrap();
+        let head = head.with_applied_version(Version(7)).with_recorded_cut(Some(Default::default()));
+        let event = CatalogEvent::Removed(Vec::new());
+        let resident = head.make_event_resident(&event).await.unwrap();
+        assert_eq!(resident.applied_version, Version(7));
+        assert_eq!(resident.recorded_cut, head.recorded_cut);
+        assert!(resident.catalog().is_resident(&docs()));
+        let next = resident.step(Version(8), &event).unwrap();
+        drop(resident);
+        assert!(!next.catalog().is_resident(&docs()));
+
+        let publish = flush(docs(), 2, 10);
+        let prepared = head.make_event_resident(&publish).await.unwrap();
+        assert!(prepared.catalog().is_resident(&docs()));
+        assert!(!prepared.catalog().is_resident(&other()));
+        assert!(matches!(prepared.catalog().step(Version(8), &publish),
+            Err(CatalogRefusal(crate::catalog::BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))));
     }
 
     #[tokio::test]
