@@ -201,7 +201,7 @@ mod tests {
         // A database whose head already stands on another root is never adopted as this import's birth.
         cell.create(OTHER).await;
         let refused = roots.bear(&birth(OTHER)).await.unwrap_err();
-        assert_eq!(refused.code(), Kind::Conflict(ConflictKind::Fenced).code());
+        assert_eq!(refused.code, Kind::Conflict(ConflictKind::Fenced).code());
 
         // A birth off its binding's cut is refused before the storage plane.
         let mut later = birth(REPLACEMENT);

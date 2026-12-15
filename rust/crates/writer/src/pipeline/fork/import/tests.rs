@@ -6,7 +6,7 @@ use futures::StreamExt;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
     Bucket, Generation, Object, RecoveryImageBuilder, RegionalKey,
-    image::{CertifiedImageBuilder, ImageAccess, ImageBase, ImageBirth, ImageClass},
+    image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
 };
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{coord::TimedCut, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -65,6 +65,7 @@ async fn certified(cell: &Cell, at: ExportCut) -> CertifiedImage {
         catalog_root: exported.base.catalog_root,
         root_publish: exported.base.root_publish.clone(),
         units: exported.base.units.clone(),
+        founder: FounderBound::Unregistered,
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open },
     }.encode().unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {

@@ -183,7 +183,7 @@ mod tests {
     use rtdb_effects::manual::SharedWall;
     use rtdb_keys::{
         BucketKeyService, GenerationState, KeyService, StorageDomain,
-        family_head::recovery::{buckets::generation_name, witness::{WitnessTime, memory::MemoryWitnessTable}},
+        family_head::recovery::{Bucket, buckets::generation_name, witness::{WitnessTime, memory::MemoryWitnessTable}},
     };
 
     use super::*;
