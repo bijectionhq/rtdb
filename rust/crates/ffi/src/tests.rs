@@ -602,7 +602,7 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
             rules: Vec::new(),
             grants: [(user.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
         }, memory, rtdb_effects::system::monotonic(), None).await?;
-        authenticator.authenticate_trusted(user)
+        authenticator.admit_configured(authenticator.name_trusted(Some(user))?)
     }).unwrap();
     let catalog_session = region.server.node().session(native.catalog(), principal).unwrap();
     let catalog_session = crate::statement::SessionHandle::new(region, catalog_session, &native.name, "ffi-test").unwrap();
