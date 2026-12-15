@@ -112,6 +112,9 @@ impl AppendCapacity {
 
     pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
+    /// Current per-seat target for grouping. Only a claim reserves a slot.
+    pub fn effective_depth(&self) -> usize { self.state.lock().depth }
+
     pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
         occupancy.claimed.load(Ordering::Acquire) < self.state.lock().depth
     }
@@ -291,6 +294,7 @@ mod tests {
                 for round in &rounds {
                     capacity.acknowledge(round, 1, None);
                 }
+                assert_eq!(capacity.effective_depth(), (depth + 1).min(4));
                 assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) * 50);
             }
 

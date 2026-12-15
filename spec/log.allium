@@ -276,6 +276,7 @@ rule SeatWriterAppendsFrame {
 rule AdaptiveAppendDepth {
     -- A pool node starts at depth one and uses the same current depth for admission on each of its seats.
     -- A send that would exceed the depth waits for previously claimed rounds to return, including after the depth falls.
+    -- A writer can sample the effective depth to size groups, but only a successful claim occupies a slot.
     -- A successful positive-time round that filled the current depth opens one additional slot, up to pipeline_depth.
     -- At twice the smoothed round time or on Unknown, halve the depth, rounding down to at least one.
     -- Outcomes sent at a superseded depth cannot adjust the new depth.
