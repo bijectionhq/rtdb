@@ -4,7 +4,7 @@ use rtdb_history::row_deadline::{FiredKey, REACTION_PURPOSE, RowRange, Slot, Slo
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, Layout, stale_layout}},
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneRetirement, Layout, stale_layout}},
     submit::reaction::{AdmittedInterest, ReactionAddress, ReactionFiring, ReactionLaneLookup},
 };
 use rtdb_value::{coord::Version, error::Result, hash::Digest};
@@ -157,6 +157,24 @@ impl RowDeadlineIndex<'_> {
         let roots = self.write_reaction_progress(roots, address, &decision.progress).await?;
         let roots = self.record_reaction_cut(roots, at).await?;
         Ok(StagedReactionLanes { roots, armed, ended })
+    }
+
+    /// Stage the firing gate's retirement of one keyed lane edit's refused sources in its frameless refused entry.
+    /// The lane guard moves to `at`, the slot stays pending and no frontier or timer changes. Replay folds the same
+    /// recorded retirement and never re-observes the authority that justified it.
+    pub async fn stage_reaction_retirement(
+        &self, roots: RowDeadlineRoots, address: &ReactionAddress, retirement: &LaneRetirement<WriterChangeCursor>, at: Version,
+    ) -> Result<RowDeadlineRoots> {
+        let predecessor = Version(at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?);
+        let (_, layout) = self.keyed_at(roots, address, None, predecessor).await?;
+        if retirement.lane.layout_generation != layout.generation { return Err(stale_layout()); }
+        let lane_address = address.lane(layout.generation, retirement.lane.start);
+        let slot = self.slots(roots, lane_address.row()).await?.get(REACTION_PURPOSE);
+        let prior = self.stored_reaction_progress(roots, address, predecessor).await?
+            .ok_or_else(|| invalid("A retired keyed reaction wake has no place progress"))?;
+        let progress = LanePublication::retire(layout, &prior, retirement, at, slot)?;
+        let roots = self.write_reaction_progress(roots, address, &progress).await?;
+        self.record_reaction_cut(roots, at).await
     }
 
     /// Reconcile one superseded armed or fired event against the exact captured head.

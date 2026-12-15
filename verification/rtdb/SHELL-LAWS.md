@@ -6234,3 +6234,7 @@ The rebuild freezes a complete member census before publication, and `Cell.Dispo
 | `member-account-readback` · the operator service consumes the admitted connection queue | **REBOUND** | The queue now yields `AdmittedOperatorStream`, whose actor becomes the connection's tonic connect info. Existing mutation applies. |
 | `framed-admin-authority` · the actor is the admitted channel's control member and certificate cutoff | **REBOUND** | The same conversion, now `pub(crate)` so the listener hand-off uses it. The `authenticated_control_member` forbid is unchanged; the operator-transport test builds its stream from `AdmittedOperatorStream::fixture` under the `test-support` feature. |
 | `typed-busy` · hosted Busy names its producer and only a dimensioned overload uses Overloaded | **REBOUND** | The generic Busy arm also carries `FenceCensusUnsettled`. |
+
+## Firing gate, slices 1b and 2: lane retirement domain and its recorded carrier (authz root item 4)
+
+No shell law is rebound or retired. The lane retirement domain (`rtdb-typed` lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a reaction cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.

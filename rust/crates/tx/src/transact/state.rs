@@ -579,7 +579,7 @@ impl TransactState {
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         tx.check_custody_edep()?;
-        tx.check_write_admission()?;
+        tx.check_owner_sections()?;
         let receipt = &tx.receipt;
         let head = self.cut();
         let has_erase = tx.effects.iter().any(Effect::is_erase);
@@ -810,7 +810,7 @@ pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: 
         tx.write_admission = request.write_admission.clone();
         tx.receipt.admission = request.write_admission.clone();
     }
-    tx.check_write_admission()
+    tx.check_owner_sections()
 }
 
 pub(crate) fn prepare(

@@ -187,7 +187,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
-        adapter_frame: None, write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut, typed_puts: BTreeMap::new(), typed: None })
 }

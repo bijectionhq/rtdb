@@ -1361,6 +1361,9 @@ pub struct ResolvedTransact {
     effects: Vec<Effect>,
     dated_units: Vec<DatedUnitAdmission>,
     write_admission: Option<rtdb_format::event::EventAdmission>,
+    /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it
+    /// refused with `ReactionSourcesRetired`.
+    reaction_retirements: Option<rtdb_fold_persisted::history::ReactionRetirements>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
@@ -1402,6 +1405,11 @@ impl ResolvedTransact {
     pub fn adapter_frame(&self) -> Option<&[u8]> { self.adapter_frame.as_deref() }
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
+
+    /// The firing gate's keyed source retirements this refused record carries.
+    pub fn reaction_retirements(&self) -> Option<&rtdb_fold_persisted::history::ReactionRetirements> {
+        self.reaction_retirements.as_ref()
+    }
 
     pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
         self.appended.as_ref()?.text_erase.as_ref()

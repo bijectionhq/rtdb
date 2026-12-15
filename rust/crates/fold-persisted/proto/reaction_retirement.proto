@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The firing gate's retirement of the refused sources of keyed reaction firings. Only the owner writes it, in the
+// frameless refused entry of the firing it refused; no request decodes it.
+message ReactionRetirements {
+  // One retired event cursor and its key hash under the enrollment's selector.
+  message Source {
+    uint64 version = 1;
+    bytes receipt = 2;
+    uint32 hash = 3;
+  }
+  // The retirement of one keyed lane edit's refused sources, guarded by the lane the firing read.
+  message Retirement {
+    string table_schema = 1;
+    string table_name = 2;
+    bytes place = 3;
+    bytes reaction = 4;
+    uint32 lane_start = 5;
+    uint64 layout_generation = 6;
+    uint64 revised_at = 7;
+    bytes firing = 8;
+    repeated Source sources = 9;
+  }
+  // The one authority observation that justified the retirement, recorded so replay never re-observes.
+  message Observation {
+    string realm = 1;
+    uint64 epoch = 2;
+    bytes source = 3;
+    bytes incarnation = 4;
+    uint64 version = 5;
+    optional bytes policy_digest = 6;
+    optional uint64 policy_version = 7;
+  }
+  repeated Retirement retirements = 1;
+  Observation observation = 2;
+}

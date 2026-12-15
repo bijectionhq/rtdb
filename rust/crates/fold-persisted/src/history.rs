@@ -28,6 +28,8 @@ mod lineage;
 mod missing_key;
 mod pins;
 mod principal_revocations;
+mod reaction_retirement;
+pub use reaction_retirement::{KeyedRetirement, ReactionRetirements, RecordedRevision, RetirementObservation};
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod reservation;
 mod restore;
@@ -1057,6 +1059,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         if entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Write admission requires its ordered transaction batch"));
+        }
+        if entry.section(ReactionRetirements::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("A reaction retirement requires its refused transaction batch"));
         }
         if entry.section(CustodyEdep::NAME).is_some()
             && (entry.section(TxBatch::NAME).is_some() == entry.section(Restored::NAME).is_some())

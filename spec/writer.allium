@@ -627,6 +627,12 @@ invariant SpeculativeReadObservesDecided {
 -- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
 -- An exact replay preserves its ReactionSourcesRetired outcome.
 -- A source with unverified evidence withholds both the effects and the retirements.
+-- A keyed retirement is carried only by the frameless refused entry of the firing it refused, beside its transaction batch, with the one authority observation that justified it.
+-- That entry has no frame, no metadata and no effect, and its recorded refusal is ReactionSourcesRetired.
+-- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
+-- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
+-- It records a reaction cut at its version, so a restore at or after it selects a cut that contains it.
+-- An advance drops each retired event cursor at or below the new frontier of the window containing its key hash.
 -- Re-evaluation reads the remaining eligible events under a new firing and recomputes the whole arm and its guards.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.

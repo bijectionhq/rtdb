@@ -13,7 +13,7 @@
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, ReactionRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
@@ -391,7 +391,27 @@ fn writes_edep(effects: &[Effect]) -> bool {
 
 
 impl ResolvedTransact {
-    pub(super) fn check_write_admission(&self) -> Result<()> {
+    /// Checks every owner section the record carries beside its batch against the decision it records.
+    pub(super) fn check_owner_sections(&self) -> Result<()> {
+        self.check_write_admission()?;
+        self.check_reaction_retirements()
+    }
+
+    /// A reaction retirement rides only in the frameless refused entry of the firing the gate refused: no frame, no
+    /// metadata, no effect and the recorded `ReactionSourcesRetired` refusal.
+    fn check_reaction_retirements(&self) -> Result<()> {
+        if self.reaction_retirements.is_none() {
+            return Ok(());
+        }
+        let retired = matches!(&self.receipt.outcome, super::Outcome::Refused { error }
+            if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired)));
+        if !retired || self.adapter_frame.is_some() || !self.effects.is_empty() || !self.metadata.is_empty() {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
+    fn check_write_admission(&self) -> Result<()> {
         let carries_events = self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some())
             && !matches!(self.receipt.outcome, super::Outcome::Refused { .. });
         if !carries_events {
@@ -478,7 +498,7 @@ impl TransactionRecord {
     /// role in its `Xact` (R87 X.37.1).
     pub fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
-        tx.check_write_admission()?;
+        tx.check_owner_sections()?;
         let mut sections = Vec::new();
         let mut record = tx.clone();
         if let Some(stamp) = record.metadata.custody_edep.take() {
@@ -486,6 +506,9 @@ impl TransactionRecord {
         }
         if let Some(admission) = record.write_admission.take() {
             sections.push(Framed::encode(&admission)?.into_untyped());
+        }
+        if let Some(retirements) = record.reaction_retirements.take() {
+            sections.push(Framed::encode(&retirements)?.into_untyped());
         }
         let payload = Self::Tx(record).encode()?;
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
@@ -501,13 +524,16 @@ impl TransactionRecord {
         let entry = Entry::new(share.sections.to_vec())?;
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
-        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME)) {
+        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
+        if let Some(section) = share.sections.iter().find(|section| {
+            !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | ReactionRetirements::NAME)
+        }) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
-        tx.check_write_admission()?;
+        tx.check_owner_sections()?;
         Ok(Self::Tx(tx))
     }
 
@@ -516,14 +542,19 @@ impl TransactionRecord {
     /// record's metadata.
     pub fn entry(&self, sections: &MetadataSections) -> Result<Entry> {
         let Self::Tx(tx) = self;
-        tx.check_write_admission()?;
+        tx.check_owner_sections()?;
         if sections.metadata()? != tx.metadata {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
         }
-        let batch = ResolvedTransact { metadata: Metadata::default(), write_admission: None, appended: None, ..tx.clone() };
+        let batch = ResolvedTransact {
+            metadata: Metadata::default(), write_admission: None, reaction_retirements: None, appended: None, ..tx.clone()
+        };
         let mut entry = sections.encode()?;
         if let Some(admission) = &tx.write_admission {
             entry.push(Framed::encode(admission)?.into_untyped());
+        }
+        if let Some(retirements) = &tx.reaction_retirements {
+            entry.push(Framed::encode(retirements)?.into_untyped());
         }
         let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
         entry.push(Framed::encode(&batch)?.into_untyped());
@@ -554,6 +585,7 @@ impl EntryBatch {
             if (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
                     && entry.section(EdepHeadRestore::NAME).is_none())
                 || entry.section(OwnerCounterEdit::NAME).is_some() || entry.section(EventAdmission::NAME).is_some()
+                || entry.section(ReactionRetirements::NAME).is_some()
             {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }
@@ -576,7 +608,8 @@ impl EntryBatch {
             crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
-        tx.check_write_admission()?;
+        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
+        tx.check_owner_sections()?;
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);

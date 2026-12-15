@@ -36,6 +36,10 @@ pub struct DeadlineEdits {
     keyed: Option<KeyedObservations>,
     rewind: Option<ReactionRewind>,
     lanes: Vec<OwnerLaneEdit>,
+    /// The firing gate's keyed retirements recorded in a frameless refused entry, folded as recorded.
+    retirements: Vec<rtdb_fold_persisted::history::KeyedRetirement>,
+    /// The version of that refused entry.
+    retired_at: Version,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
@@ -69,6 +73,15 @@ impl DeadlineEdits {
                 ..Self::transaction(RowRemovals::default(), Vec::new())
             }));
         };
+        if let Some(retired) = tx.reaction_retirements() {
+            // The refused firing's only owner edits: no row, deadline, reaction observation or lane advance applies.
+            let owner = reactions.ok_or_else(timer_unavailable)?;
+            owner.require_keyed_custody()?;
+            return Ok(Some(Self {
+                retirements: retired.retirements.clone(), retired_at: write.version,
+                ..Self::transaction(RowRemovals::default(), Vec::new())
+            }));
+        }
         let mut application = Self::of_transaction(&tx)?;
         if let Some(owner) = reactions {
             let decision = owner.decide(&tx, write.reaction_edits)?;
@@ -105,7 +118,8 @@ impl DeadlineEdits {
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
             removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
-            rewind: None, lanes: Vec::new(), keyed: None, target: DueTarget::Unsharded,
+            rewind: None, lanes: Vec::new(), retirements: Vec::new(), retired_at: Version(0), keyed: None,
+            target: DueTarget::Unsharded,
         }
     }
 
@@ -851,6 +865,9 @@ impl DeadlineEdits {
             next
         };
         let mut next = self.automatic.stage(index, next).await?;
+        for keyed in &self.retirements {
+            next = index.stage_reaction_retirement(next, &keyed.address, &keyed.retirement, self.retired_at).await?;
+        }
         for lane in &self.lanes {
             let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
                 lane.commit, lane.at, self.target, |key, current, through| {

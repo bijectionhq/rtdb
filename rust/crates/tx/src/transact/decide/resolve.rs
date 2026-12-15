@@ -80,7 +80,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         census_moment,
         request: Some(request),
         adapter_frame: None,
-        write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
+        write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None,
         appended: None,
     };
     Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new(), typed: None })
