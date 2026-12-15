@@ -1138,6 +1138,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
     let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
     let grants = rtdb_cell_records::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let assignment = rtdb_domain::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+    let mut genesis = None;
     for seed in [3, 4] {
         let spec = ProcessSpec {
             role: Role::Control(ControlSections {
@@ -1154,7 +1155,11 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
         let run = tokio::spawn(driver.run());
         tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
         let roots = grants.current().await.unwrap().expect("genesis publishes the cell's first root set");
-        assert_eq!(roots.version(), 1, "a later start with another key leaves the set as genesis left it");
+        if let Some(first) = &genesis {
+            assert_eq!(&roots, first, "a later start with another key preserves the genesis root set");
+        } else {
+            genesis = Some(roots.clone());
+        }
         assert_eq!(
             roots.root(&assignment).unwrap().rule(),
             &rtdb_trust::capability::RootRule::Single { key: key(3) },

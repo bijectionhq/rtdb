@@ -48,7 +48,10 @@ fn a_register_call_of_a_cell_media_process_is_consulted() {
     let cell = CellMedia::new(Seed(11), FaultPlan::empty()).unwrap();
     cell.block_on(async {
         let Providers::Node(providers) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
-        assert!(rtdb_store::register::RegisterStore::new(providers.registers.clone()).list_all("rtdb/").await.unwrap().is_empty());
+        let store = rtdb_store::register::RegisterStore::new(providers.registers.clone());
+        let cell = rtdb_store::register::Cell::new(providers.identity.scope().cell.as_str());
+        let root = rtdb_cell_records::grant_roots::GrantRootRegisters::key(&cell).unwrap();
+        assert!(store.list_all("rtdb/").await.unwrap().contains(&root));
     });
     assert!(cell.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"
         && entry.process.as_str() == "node-1" && entry.outcome == TraceOutcome::Proceed));
