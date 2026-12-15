@@ -1,0 +1,47 @@
+= PostgreSQL JDBC acceptance
+
+link:JdbcAcceptance.java[JdbcAcceptance] uses the PostgreSQL JDBC driver directly against a live pgwire server.
+Run it with a JDK supporting source-file execution (11 or newer) and a disposable database.
+The history probe commits a new table with a random name and leaves its history available for inspection.
+The other probes only read.
+
+== Reproduce the driver setup
+
+From the repository root, place the pinned driver in a temporary directory.
+The following commands use the macOS `shasum` utility.
+
+[source,shell]
+----
+driver=$(mktemp -d)/postgresql.jar
+curl -fsSL https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar -o "$driver"
+echo "157963d60ae66d607e09466e8c0cdf8087e9cb20d0159899ffca96bca2528460  $driver" | shasum -a 256 -c -
+----
+
+Use the loopback example below only for a local plaintext fixture.
+Set the actual endpoint in `JDBC_URL` and leave the driver's query mode at its default.
+
+[source,shell]
+----
+export JDBC_URL='jdbc:postgresql://127.0.0.1:5432/rtdb?user=rtdb&sslmode=disable'
+java -cp "$driver" bench/scripts/JdbcAcceptance.java
+----
+
+Each probe uses a fresh connection, prints PASS or FAIL, and the process exits unsuccessfully if any selected probe fails.
+Pass probe names after the source path to select a subset.
+
+[cols="1,4",options="header"]
+|===
+|Probe |Assertions
+|`prepared` |Server-prepared query reuse, BIGINT bounds, result labels and JDBC type, Unicode strings and a null followed by a non-null value.
+|`xtql` |Three parameter bindings on one named statement with a derived XTQL relation.
+|`cursor` |Ordered delivery of seven rows with a fetch size of two inside a transaction.
+|`sets` |INTERSECT and EXCEPT with distinct and ALL semantics, including nulls and repeated values.
+|`history` |JDBC commit and rollback, valid-time correction at both boundaries, and a pre-correction snapshot using a bound `OffsetDateTime`.
+|===
+
+== Reference behavior
+
+XTDB 2.2.1 passed `prepared`, `xtql`, `cursor` and `history` with pgJDBC 42.7.7.
+Its INTERSECT result omits the shared null, which fails the RTDB `sets` assertion.
+The link:sql-comparison.adoc[SQL comparison] records the related EXCEPT difference.
+The RTDB probe keeps its own expected values on every server.

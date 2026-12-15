@@ -17,7 +17,12 @@ The strict comparison therefore exited unsuccessfully.
 
 For inputs `(1, 2, NULL)` and `(2, 3, NULL)`, RTDB returns `1` for EXCEPT and `2, NULL` for INTERSECT.
 XTDB returns `1, NULL` and `2`, respectively.
-RTDB treats the two nulls as matching in these set operations.
+RTDB intentionally treats nulls in corresponding positions as matching when comparing rows for set membership.
+This differs from an ordinary SQL equality predicate, where `NULL = NULL` evaluates to unknown.
+For ALL, a matching occurrence on the right consumes one occurrence on the left.
+For distinct set operations, the result contains at most one copy of each row.
+The query test `set_all_consumes_right_occurrences_and_distinct_coalesces_nulls` in link:../../rust/crates/query/tests/operators.rs[operators.rs] fixes this behavior.
+The link:jdbc-acceptance.adoc[JDBC probes] check the same rule through pgwire.
 ROW_NUMBER succeeded on both servers.
 RANK, DENSE_RANK, SUM and COUNT over windows failed with and without partitioning on both servers.
 XTDB reported XX000 and RTDB reported 0A000.
