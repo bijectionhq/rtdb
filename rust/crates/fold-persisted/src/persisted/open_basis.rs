@@ -167,6 +167,11 @@ mod tests {
                 assert_eq!(first_surviving_version_at_or_after(head, &pool, Timestamp(ask)).await?, Some(Version(first)));
                 assert_eq!(retention_version_at(head, &pool, Timestamp(ask)).await?, Version(held));
             }
+            let inherited = open_basis(
+                head, &pool, head.basis_head(), BasisRequest::Exact(Version(12)), Version(0), Timestamp::MIN,
+                Some((Version(12), Some(Timestamp(95)))), (),
+            ).await?;
+            assert_eq!(inherited.recorded_time(), Some(Timestamp(95)));
             assert_eq!(surviving_data_time(head, &pool, Version(12)).await?, Some(Timestamp(90)));
             assert_eq!(surviving_data_time(head, &pool, Version(6)).await?, None);
         }
