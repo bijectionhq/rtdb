@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::process::Command;
 
 use serde_json::Value;
@@ -89,26 +89,30 @@ fn deps_stay_within_the_kernel_dag() {
         ][..]),
         ("rtdb-value", &[][..]),
     ]);
-    let mut pending = vec![env!("CARGO_PKG_NAME")];
-    let mut visited = BTreeSet::new();
-    while let Some(name) = pending.pop() {
-        if !visited.insert(name) {
-            continue;
+    let output = Command::new(env!("CARGO"))
+        .args(["tree", "--offline", "--locked", "--package", env!("CARGO_PKG_NAME"),
+            "--edges", "normal", "--prefix", "depth", "--format", " {p}"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("start cargo tree");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let tree = String::from_utf8(output.stdout).expect("cargo tree text");
+    let mut parents = Vec::new();
+    for line in tree.lines() {
+        let (depth, package) = line.split_once(' ').expect("tree entry has a depth and a package");
+        let depth: usize = depth.parse().expect("tree depth is an integer");
+        let target = package.split_ascii_whitespace().next().expect("package name");
+        parents.truncate(depth);
+        assert_eq!(parents.len(), depth, "missing parent for {target}");
+        if let Some(&name) = parents.last()
+            && let (Some(parent), true) = (packages.get(name), packages.contains_key(target))
+        {
+            assert!(allowed[name].contains(&target), "unexpected edge {name} -> {target}");
+            let workspace_path = parent["dependencies"].as_array().unwrap().iter()
+                .any(|dependency| dependency["name"].as_str() == Some(target)
+                    && dependency["kind"].is_null() && dependency["path"].is_string());
+            assert!(workspace_path, "{name} -> {target} must use a workspace crate");
         }
-        for dependency in packages[name]["dependencies"].as_array().unwrap() {
-            let target = dependency["name"].as_str().unwrap();
-            if dependency["kind"].as_str() == Some("dev") || !packages.contains_key(target) {
-                continue;
-            }
-            assert!(
-                allowed[name].contains(&target),
-                "unexpected edge {name} -> {target}"
-            );
-            assert!(
-                dependency["path"].is_string(),
-                "{name} -> {target} must use a workspace crate"
-            );
-            pending.push(target);
-        }
+        parents.push(target);
     }
 }
