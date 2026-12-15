@@ -77,6 +77,8 @@ pub struct DatabaseHandle {
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<CapturedHead>>,
+    /// A replayed or follower head can never answer a writer confirmation.
+    confirmed_heads: FreshViewCoalescer<CapturedHead>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
@@ -170,6 +172,7 @@ impl DatabaseHandle {
         Self {
             writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
             bound: Mutex::default(),
+            confirmed_heads: FreshViewCoalescer::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }
@@ -246,7 +249,13 @@ impl DatabaseHandle {
     }
 
     pub async fn linearizable_head(&self) -> Result<CapturedHead> {
-        self.writes.confirmed_head().await.map(CapturedHead::from).map_err(not_held)
+        let start = self.monotonic.now();
+        let head = self.confirmed_heads.run(false, |_| async {
+            self.writes.confirmed_head().await.map(CapturedHead::from).map_err(not_held)
+        }).await;
+        tracing::debug!(target: "rtdb::session::commit",
+            writer_head_us = self.monotonic.now().saturating_duration_since(start).as_micros() as u64);
+        head
     }
 
     pub async fn written_stream(&self) -> Option<u128> {

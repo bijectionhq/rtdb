@@ -141,6 +141,34 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn concurrent_confirmations_share_only_a_round_that_has_yet_to_start() {
+        let heads = FreshViewCoalescer::default();
+        let started = AtomicUsize::new(0);
+        let release = Notify::new();
+        let confirm = |_| async {
+            let at = started.fetch_add(1, Ordering::SeqCst);
+            if at < 2 { release.notified().await; }
+            Ok(at)
+        };
+        let mut first = Box::pin(heads.run(false, confirm));
+        assert!(futures::poll!(&mut first).is_pending());
+        let mut second = Box::pin(heads.run(false, confirm));
+        let mut third = Box::pin(heads.run(false, confirm));
+        assert!(futures::poll!(&mut second).is_pending());
+        assert!(futures::poll!(&mut third).is_pending());
+        release.notify_one();
+        assert_eq!(first.await.unwrap(), 0);
+        assert!(futures::poll!(&mut second).is_pending());
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+        let mut late = Box::pin(heads.run(false, confirm));
+        assert!(futures::poll!(&mut late).is_pending());
+        release.notify_one();
+        assert_eq!(second.await.unwrap(), 1);
+        assert_eq!(third.await.unwrap(), 1);
+        assert_eq!(late.await.unwrap(), 2);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn head_coalescer_batches_concurrent_callers_linearizably_and_recovers_on_cancel() {
         let coalescer = Arc::new(FreshViewCoalescer::<(usize, bool)>::default());

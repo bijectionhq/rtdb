@@ -1,4 +1,7 @@
 -- allium: 3
+-- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
+-- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
+-- Each caller applies its own admission, visibility and erasure checks to the captured head.
 -- An evidenced read opens the Exact frame at the admitted aligned cut.
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
 -- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, read consistency and
