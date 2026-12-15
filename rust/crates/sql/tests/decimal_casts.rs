@@ -125,7 +125,9 @@ async fn decimal_sum_raw_output_survives_identity_and_requires_valid_computed_pr
     }
     assert_eq!(query(&format!("SELECT s + '0'::DECIMAL(1,0) FROM {source}")).await.unwrap().1, decimal(18, 32, 0, 128));
     for projection in ["CAST(s AS DECIMAL(1,0)) > 0", "CAST(s AS DECIMAL) > 0", "COALESCE(s, NULL) > 0"] {
-        assert_eq!(query(&format!("SELECT {projection} FROM {source}")).await.unwrap().1, Value::Bool(true), "{projection}");
+        let (_, actual) = query(&format!("SELECT {projection} FROM {source}")).await
+            .unwrap_or_else(|error| panic!("{projection}: {error:?}"));
+        assert_eq!(actual, Value::Bool(true), "{projection}");
     }
     assert_eq!(query(&format!("SELECT CAST(CAST(s AS DECIMAL(1,0)) AS TEXT) FROM {source}")).await.unwrap().1, Value::Utf8("18".into()));
     assert_eq!(query(&format!("SELECT CASE WHEN false THEN s ELSE NULL END FROM {source}")).await.unwrap().1, Value::Null);
