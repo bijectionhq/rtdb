@@ -68,7 +68,6 @@ async fn certified(cell: &Cell, at: ExportCut) -> CertifiedImage {
         units: exported.base.units.clone(),
         founder: FounderBound::Unregistered,
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open },
-        founder: rtdb_keys::family_head::recovery::image::FounderBound::Unregistered,
     }.encode().unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
         locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
