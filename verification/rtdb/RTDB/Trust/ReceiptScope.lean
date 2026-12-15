@@ -96,7 +96,7 @@ theorem only_receipt_retirement_clears_the_binding (index : ControlIndex) (actor
     (later : cutoff < lower) :
     retireBirth index actor ⟨birth, lower, false⟩ actor = index actor ∧
     retireBirth index actor ⟨birth, lower, true⟩ actor = .absent := by
-  simp [retireBirth, held, later, Int.le_of_lt later]
+  simp [retireBirth, held, later]
 
 theorem retirement_cannot_use_another_birth (index : ControlIndex) (actor : Actor)
     (birth other : Birth) (cutoff lower : Int) (held : index actor = .present ⟨birth, some cutoff⟩)
