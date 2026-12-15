@@ -1498,7 +1498,7 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
         self.check_rejected_replacements(
             "authz-copy-publication", "Control uses its retained proof clock for a newly opened Copy source",
-            "let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));",
+            "let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(proof_clock)));",
             ("let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));",),
         )
 
