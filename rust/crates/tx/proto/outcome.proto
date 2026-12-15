@@ -1169,6 +1169,25 @@ message UniqueGroup {
   repeated UniqueCondition tuples = 1;
 }
 
+message ScopedUnique {
+  message Holder {
+    optional bytes id = 1;
+    optional bytes database = 2;
+    optional uint64 position = 3;
+    optional sint64 valid_from = 4;
+    optional sint64 valid_to = 5;
+    optional bytes custody = 6;
+  }
+  message Tuple {
+    repeated TypedValue values = 1;
+    repeated Holder holders = 2;
+  }
+  optional TypedTable table = 1;
+  optional string index = 2;
+  optional bytes scope = 3;
+  repeated Tuple tuples = 4;
+}
+
 message ReactionEdit {
   message Places { repeated bytes place = 1; }
   message KeyHashRange {
@@ -1369,6 +1388,7 @@ message Alternative {
     UniqueCondition require_unique = 4;
     AdmittedBoundFit admitted_bound_fit = 7;
     UniqueGroup require_unique_all = 6;
+    ScopedUnique scoped_unique = 8;
   }
   repeated Mutation on_false = 3;
 }

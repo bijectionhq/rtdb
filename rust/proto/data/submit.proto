@@ -160,6 +160,27 @@ message UniqueGroup {
   repeated UniqueCondition tuples = 1;
 }
 
+// A purpose-bound claim against one installed internal ordered projection at one exact scope.
+message ScopedUnique {
+  message Holder {
+    bytes id = 1;
+    bytes database = 2;
+    uint64 position = 3;
+    sint64 valid_from = 4;
+    optional sint64 valid_to = 5;
+    bytes custody = 6;
+  }
+  message Tuple {
+    repeated TypedValue values = 1;
+    // The complete predecessor population, in holder id order.
+    repeated Holder holders = 2;
+  }
+  Table table = 1;
+  string index = 2;
+  bytes scope = 3;
+  repeated Tuple tuples = 4;
+}
+
 message Mutation {
   reserved 13, 19, 23, 27;
   reserved "raise_generation_floor", "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
@@ -242,6 +263,7 @@ message Alternative {
     AdmittedBoundFit admitted_bound_fit = 7;
     // Checks every tuple against the proposed primary overlay. A duplicate selects on_false.
     UniqueGroup require_unique_all = 6;
+    ScopedUnique scoped_unique = 8;
   }
   // Observe operations in SubmitRequest.mutations are primary premises.
   // Observe operations here are false-arm premises.

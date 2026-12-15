@@ -662,6 +662,8 @@ message Refusal {
     // NOT_APPLIED: the answering node's configured access policy differs from the cell's recorded revision. The
     // deployment must change; a client alerts and does not retry.
     Empty configuration_drift = 157;
+    // NOT_APPLIED: prepare the scoped verdict again from the current holder evidence.
+    Empty scoped_evidence_moved = 158;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

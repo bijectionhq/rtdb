@@ -1609,6 +1609,52 @@ fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
 }
 
 #[test]
+fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
+    use rtdb_typed::submit::{Alternative, Condition, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.table = TableName::new("sys", "family_claim_handles").unwrap();
+    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    let projection = def.table.clone();
+    let holder_put = |id, body, unit: &[u8]| {
+        let Mutation::Put { row, .. } = put(id, body, unit) else { unreachable!() };
+        Mutation::Put { table: projection.clone(), row }
+    };
+    apply(&mut db, 1, vec![
+        Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
+        holder_put(1, "fox", b"fixture/a"), holder_put(2, "owl", b"fixture/b"),
+    ]);
+    let tuple = |id, value: &str, position, unit: &[u8]| ScopedTuple {
+        values: vec![Value::Utf8(value.into())],
+        holders: vec![ScopedHolder {
+            id: vec![id], database: [1; 16], position, valid_from: i64::MIN, valid_to: None,
+            custody: ScopedHolder::custody_digest([unit]),
+        }],
+    };
+    let request = |time, tuples, ops| Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: vec![time; 16], guards: vec![], within: None, ops,
+        alternative: Some(Alternative {
+            condition: Condition::ScopedUnique(ScopedUnique::new(projection.clone(), "by_body".into(), b"one".to_vec(), tuples).unwrap()),
+            on_false: vec![holder_put(9, "receipt", b"fixture/receipt")],
+        }),
+    };
+    let held = vec![tuple(1, "fox", 1, b"fixture/a"), tuple(2, "owl", 1, b"fixture/b")];
+    let writer = DecisionVisibility::unrestricted();
+    let swap = request(2, held.clone(), vec![holder_put(1, "owl", b"fixture/a"), holder_put(2, "fox", b"fixture/b")]);
+    assert!(matches!(db.submit(&swap, [4; 32], &writer, Timestamp(2)), Ok(Evidence::Applied { branch: Branch::Primary, .. })));
+    let stale = request(3, held, vec![holder_put(3, "fox", b"fixture/c")]);
+    assert_eq!(db.submit(&stale, [4; 32], &writer, Timestamp(3)), Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)));
+    assert_eq!(db.cut().basis.position(), 2);
+
+    let held = vec![tuple(2, "fox", 2, b"fixture/b")];
+    let duplicate = request(4, held, vec![holder_put(3, "fox", b"fixture/c")]);
+    assert!(matches!(db.submit(&duplicate, [4; 32], &writer, Timestamp(4)), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+}
+
+#[test]
 fn describe_reports_stage_coverage_at_the_selected_cut() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(target) = definition() else { unreachable!() };

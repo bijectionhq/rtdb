@@ -482,6 +482,92 @@ pub struct UniqueRead {
     pub sliced: bool,
 }
 
+/// One source holder's indexed projection version, held for a scoped decision.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct ScopedHolder {
+    pub id: Vec<u8>,
+    pub database: [u8; 16],
+    pub position: u64,
+    pub valid_from: i64,
+    pub valid_to: Option<i64>,
+    pub custody: Digest,
+}
+
+impl ScopedHolder {
+    /// Commit to the dependencies used to prepare the protected receipt without storing their identities in the condition.
+    pub fn custody_digest<'a>(units: impl IntoIterator<Item = &'a [u8]>) -> Digest {
+        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
+
+        let units: BTreeSet<_> = units.into_iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
+            .map(|unit| UnitDigest::of(unit).0).collect();
+        let mut hash = Sha256::new_with_prefix(b"rtdb.typed/scoped-holder/custody/v1\0");
+        for unit in units { hash.update(unit); }
+        hash.finalize().into()
+    }
+
+    pub fn of(row: &Row, database: [u8; 16], position: u64) -> Self {
+        Self {
+            id: row.id.clone(),
+            database,
+            position,
+            valid_from: row.valid.from,
+            valid_to: row.valid.to,
+            custody: Self::custody_digest(row.units.iter().map(Vec::as_slice)),
+        }
+    }
+}
+
+/// One typed claim tuple and the complete predecessor population held for its receipt.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ScopedTuple {
+    pub values: Vec<TypedValue>,
+    pub holders: Vec<ScopedHolder>,
+}
+
+/// One condition over an installed internal projection at one exact common scope.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ScopedUnique {
+    table: TableName,
+    index: String,
+    scope: Vec<u8>,
+    tuples: Vec<ScopedTuple>,
+}
+
+impl ScopedUnique {
+    pub fn new(table: TableName, index: String, scope: Vec<u8>, tuples: Vec<ScopedTuple>) -> Option<Self> {
+        use crate::model::MAX_KEY_BYTES;
+
+        if table.schema != "sys" || !table.name.starts_with("family_claim_")
+            || index.is_empty() || scope.is_empty() || scope.len() > MAX_KEY_BYTES || tuples.is_empty()
+        {
+            return None;
+        }
+        let mut prefixes = BTreeSet::new();
+        for tuple in &tuples {
+            if tuple.values.is_empty() || !prefixes.insert(crate::seek::ordered_tuple_key(&scope, &tuple.values)?)
+                || !tuple.holders.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
+            {
+                return None;
+            }
+        }
+        Some(Self { table, index, scope, tuples })
+    }
+
+    pub fn table(&self) -> &TableName { &self.table }
+    pub fn index(&self) -> &str { &self.index }
+    pub fn scope(&self) -> &[u8] { &self.scope }
+    pub fn tuples(&self) -> &[ScopedTuple] { &self.tuples }
+}
+
+/// Exact holder point reads, requested only once mandatory local uniqueness has passed.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ScopedHolderRead {
+    pub table: TableName,
+    pub key: Vec<u8>,
+    pub time: Timestamp,
+}
+
 /// The receipt scope reserved for system sweeps. Guest principals are derived by [`principal_digest`].
 pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
 
@@ -576,6 +662,8 @@ pub enum Condition {
     AdmittedBoundFit(AdmittedBoundFit),
     /// Selects the alternative if any listed tuple has more than one live holder in the primary overlay.
     RequireUniqueAll(UniqueGroup),
+    /// Selects the alternative if a scoped tuple has more than one final holder.
+    ScopedUnique(ScopedUnique),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -600,7 +688,7 @@ impl Condition {
         match self {
             Self::RequireUnique(condition) => std::slice::from_ref(condition),
             Self::RequireUniqueAll(group) => group.tuples(),
-            Self::Guards(_) | Self::Adds(_) | Self::AdmittedBoundFit(_) => &[],
+            Self::Guards(_) | Self::Adds(_) | Self::AdmittedBoundFit(_) | Self::ScopedUnique(_) => &[],
         }
     }
 }
@@ -801,10 +889,17 @@ impl Submit {
         self.alternative.as_ref().map_or(&[], |arm| arm.condition.unique_conditions())
     }
 
+    pub fn scoped_unique(&self) -> Option<&ScopedUnique> {
+        match &self.alternative.as_ref()?.condition {
+            Condition::ScopedUnique(condition) => Some(condition),
+            _ => None,
+        }
+    }
+
     pub fn fit_condition(&self) -> Option<&AdmittedBoundFit> {
         match &self.alternative.as_ref()?.condition {
             Condition::AdmittedBoundFit(condition) => Some(condition),
-            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => None,
+            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => None,
         }
     }
 
@@ -896,6 +991,7 @@ impl Submit {
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
+        tables.extend(self.scoped_unique().map(|condition| condition.table.clone()));
         tables.extend(self.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(|group| group.table.clone()));
         for op in self.all_ops() {
             match op {
@@ -1213,6 +1309,12 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
+    /// The reached scoped condition needs these exact predecessor rows.
+    #[serde(skip)]
+    ScopedHoldersUnread(BTreeSet<ScopedHolderRead>),
+    /// The reached scoped condition must be prepared again from fresh exact holder evidence.
+    #[serde(skip)]
+    ScopedEvidenceMoved,
     /// The selected arm's predecessor guard evidence is needed before the decision can settle.
     #[serde(skip)]
     ArmObservationsUnread(Branch),
@@ -1228,7 +1330,7 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
-        if matches!(self, Self::UniqueUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
+        if matches!(self, Self::UniqueUnread(_) | Self::ScopedHoldersUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
         match self {
             Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
@@ -1471,6 +1573,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
     /// Live holders of one complete logical key prefix of a signed ordered index.
     fn unique_holders(&self, read: &UniqueRead) -> Result<u64, Refusal>;
+    /// Live committed holder at this exact projection row key and instant.
+    fn scoped_holder(&self, read: &ScopedHolderRead) -> Result<Option<(ScopedHolder, Row)>, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal>;
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError>;

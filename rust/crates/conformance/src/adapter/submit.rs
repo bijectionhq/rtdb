@@ -356,6 +356,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             index: reason.index,
             mutation: reason.mutation_index.map(|ordinal| ordinal as usize),
         },
+        Reason::ScopedEvidenceMoved(_) => Refusal::ScopedEvidenceMoved,
         Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
         Reason::Forbidden(_) => Refusal::Unauthorized,
         Reason::CapacityExceeded(reason) => {

@@ -429,6 +429,22 @@ fn lower_branches(
                     tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
                 Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
+                Condition::ScopedUnique(condition) => {
+                    let tuples = condition.tuples.iter().map(|tuple| {
+                        let holders = tuple.holders.iter().map(|holder| Ok(tx::ScopedHolder {
+                            id: holder.id.to_vec(),
+                            database: holder.database.as_ref().try_into().map_err(|_| invalid())?,
+                            position: holder.position,
+                            valid_from: holder.valid_from,
+                            valid_to: holder.valid_to,
+                            custody: holder.custody.as_ref().try_into().map_err(|_| invalid())?,
+                        })).collect::<Result<_, Status>>()?;
+                        let values = tuple.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?;
+                        Ok(tx::ScopedTuple { values, holders })
+                    }).collect::<Result<_, Status>>()?;
+                    tx::Condition::ScopedUnique(tx::ScopedUnique::new(typed_wire::table(condition.table.as_ref())?,
+                        condition.index.clone(), condition.scope.to_vec(), tuples).ok_or_else(invalid)?)
+                }
                 Condition::RequireUniqueAll(group) => {
                     let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)

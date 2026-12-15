@@ -87,13 +87,14 @@ impl From<&Refusal> for RefusalKind {
             Refusal::Erased { .. } => Self::Erased,
             Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_)
             | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_) | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::Unauthorized => Self::Unauthorized,
             Refusal::Unsupported { .. } => Self::Unsupported,
             Refusal::Duplicate { .. } => Self::Duplicate,
+            Refusal::ScopedEvidenceMoved => Self::EvidenceUnavailable,
             Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,

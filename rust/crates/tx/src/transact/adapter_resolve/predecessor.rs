@@ -2,6 +2,7 @@
 
 use rtdb_value::coord::HOME_OWNER;
 use super::*;
+use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead};
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
@@ -149,6 +150,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     pub(super) unique_counts: BTreeMap<UniqueRead, u64>,
+    scoped_holders: BTreeMap<ScopedHolderRead, Option<(ScopedHolder, typed::Row)>>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
@@ -183,7 +185,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
-            unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
+            unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
@@ -451,6 +453,26 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
+    pub(super) fn read_scoped_holders(&mut self, keys: BTreeSet<ScopedHolderRead>) -> Result<()> {
+        let view = self.view;
+        let rows = all_read(keys.into_iter().map(|read| {
+            let defined = self.definitions.get(&read.table).ok_or_else(invalid_record)?;
+            let table = read.table.table_ref();
+            let iid = view.reads.entity_iid(&table, &entity_id(&read.key))?;
+            let history = unmasked(view, &table, view.reads.point(&table, iid)?);
+            let visible = cells::visible_versions(defined, &read.key, history.iter().map(Cow::as_ref), |_| true)?;
+            let current = visible.into_iter().find(|(_, row)| row.valid.contains(read.time.0) && row.live_at(read.time.0))
+                .map(|(event, row)| {
+                    let StoredOperation::Put(stored) = &event.operation else { return Err(invalid_record()); };
+                    let basis = cells::written_basis(stored).ok_or_else(invalid_record)?;
+                    Ok((ScopedHolder::of(&row, basis.database_id(), basis.position()), row))
+                }).transpose()?;
+            Ok((read, current))
+        }))?;
+        self.scoped_holders.extend(rows);
+        Ok(())
+    }
+
     pub(super) fn read_hold_destinations(&mut self, keys: BTreeSet<Vec<u8>>) -> Result<()> {
         let table = typed::legal_hold_definition().table;
         let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
@@ -545,6 +567,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {
         self.unique_counts.get(read).copied().ok_or_else(|| Refusal::UniqueUnread(BTreeSet::from([read.clone()])))
+    }
+
+    fn scoped_holder(&self, read: &ScopedHolderRead) -> std::result::Result<Option<(ScopedHolder, typed::Row)>, Refusal> {
+        self.scoped_holders.get(read).cloned().ok_or_else(|| Refusal::ScopedHoldersUnread(BTreeSet::from([read.clone()])))
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<Cow<'_, typed::Row>>, Refusal> {

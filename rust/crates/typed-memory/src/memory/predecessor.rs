@@ -239,6 +239,18 @@ impl Predecessor for PredecessorView<'_> {
         let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
         Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
     }
+    fn scoped_holder(&self, read: &rtdb_typed::submit::ScopedHolderRead)
+        -> Result<Option<(rtdb_typed::submit::ScopedHolder, Row)>, Refusal>
+    {
+        let Some(data) = self.db.state.tables.get(&read.table) else { return Ok(None); };
+        let Some(events) = data.rows.get(&read.key) else { return Ok(None); };
+        Ok(data.visible(events, |event| event.erased(self.erased)).into_iter()
+            .find_map(|(row, event)| {
+                (row.valid.contains(read.time.0) && row.live_at(read.time.0))
+                    .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row))
+            }))
+    }
+
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
         Ok(data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))

@@ -91,6 +91,11 @@ impl Predecessor for View {
     }
     fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
+    fn scoped_holder(&self, _: &rtdb_typed::submit::ScopedHolderRead)
+        -> Result<Option<(rtdb_typed::submit::ScopedHolder, Row)>, Refusal>
+    {
+        Err(Refusal::EvidenceUnavailable)
+    }
     fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).map(Cow::Borrowed).collect())
     }
@@ -1113,6 +1118,11 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
             self.0.expiry_version(table, id, time)
         }
         fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
+        fn scoped_holder(&self, read: &rtdb_typed::submit::ScopedHolderRead)
+            -> Result<Option<(rtdb_typed::submit::ScopedHolder, Row)>, Refusal>
+        {
+            self.0.scoped_holder(read)
+        }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> { self.0.visible(table, predicate) }
         fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
             self.0.indexed_guard_selection(predicate, since)

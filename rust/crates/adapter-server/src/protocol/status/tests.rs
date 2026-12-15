@@ -231,6 +231,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
         Reason::Duplicate(refusal::Duplicate::default()),
+        Reason::ScopedEvidenceMoved(Empty {}),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
         Reason::PoolNotEmpty(Empty {}),

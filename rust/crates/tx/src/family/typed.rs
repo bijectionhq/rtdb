@@ -13,7 +13,7 @@ use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, UniqueCondition, UniqueGroup};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -1196,6 +1196,43 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
     })
 }
 
+fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
+    proto::ScopedUnique {
+        table: Some(table(condition.table())),
+        index: Some(condition.index().into()),
+        scope: Some(condition.scope().into()),
+        tuples: condition.tuples().iter().map(|tuple| proto::scoped_unique::Tuple {
+            values: tuple.values.iter().map(value).collect(),
+            holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {
+                id: Some(holder.id.clone()),
+                database: Some(holder.database.to_vec()),
+                position: Some(holder.position),
+                valid_from: Some(holder.valid_from),
+                valid_to: holder.valid_to,
+                custody: Some(holder.custody.to_vec()),
+            }).collect(),
+        }).collect(),
+    }
+}
+
+fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
+    let tuples = condition.tuples.into_iter().map(|tuple| {
+        let holders = tuple.holders.into_iter().map(|holder| Ok(ScopedHolder {
+            id: required(holder.id, "a scoped holder id")?,
+            database: required(holder.database, "a scoped holder database")?.try_into()
+                .map_err(|_| invalid("A scoped holder database is 16 bytes"))?,
+            position: required(holder.position, "a scoped holder position")?,
+            valid_from: required(holder.valid_from, "a scoped holder valid start")?,
+            valid_to: holder.valid_to,
+            custody: required(holder.custody, "a scoped holder's custody digest")?.try_into()
+                .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
+        })).collect::<Result<_>>()?;
+        Ok(ScopedTuple { values: values_of(tuple.values)?, holders })
+    }).collect::<Result<_>>()?;
+    ScopedUnique::new(table_name_of(condition.table)?, required(condition.index, "a scoped claim index")?,
+        required(condition.scope, "a claim scope")?, tuples).ok_or_else(|| invalid("Invalid scoped uniqueness condition"))
+}
+
 fn alternative(alternative: &Alternative) -> proto::Alternative {
     proto::Alternative {
         condition: Some(condition(&alternative.condition)),
@@ -1253,6 +1290,7 @@ pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition 
         Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique).collect(),
         }),
+        Condition::ScopedUnique(condition) => ProtoCondition::ScopedUnique(scoped_unique(condition)),
         Condition::AdmittedBoundFit(condition) => ProtoCondition::AdmittedBoundFit(proto::AdmittedBoundFit {
             groups: condition.groups().map(bound_group).collect(),
         }),
@@ -1271,6 +1309,7 @@ pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<C
             UniqueGroup::new(group.tuples.into_iter().map(unique_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
         ),
+        ProtoCondition::ScopedUnique(condition) => Condition::ScopedUnique(scoped_unique_of(condition)?),
         ProtoCondition::AdmittedBoundFit(condition) => Condition::AdmittedBoundFit(
             AdmittedBoundFit::new(condition.groups.into_iter().map(bound_group_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An admitted fit names a nonempty set of distinct bound groups"))?,

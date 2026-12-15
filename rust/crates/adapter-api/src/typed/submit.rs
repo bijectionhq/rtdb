@@ -177,6 +177,22 @@ pub fn submit_to_wire(
                 guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
             }),
             Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
+            Condition::ScopedUnique(condition) => Wire::ScopedUnique(proto::ScopedUnique {
+                table: Some(table_to_wire(condition.table())),
+                index: condition.index().into(),
+                scope: condition.scope().to_vec().into(),
+                tuples: condition.tuples().iter().map(|tuple| proto::scoped_unique::Tuple {
+                    values: tuple.values.iter().map(super::value_to_wire).collect(),
+                    holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {
+                        id: holder.id.clone().into(),
+                        database: holder.database.to_vec().into(),
+                        position: holder.position,
+                        valid_from: holder.valid_from,
+                        valid_to: holder.valid_to,
+                        custody: holder.custody.to_vec().into(),
+                    }).collect(),
+                }).collect(),
+            }),
             Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
                 tuples: group.tuples().iter().map(unique_to_wire).collect(),
             }),

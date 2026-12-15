@@ -1763,6 +1763,63 @@ async fn ordered_mandatory_duplicate_precedes_selectable_uniqueness() {
     }
 }
 
+#[tokio::test]
+async fn ordered_scoped_uniqueness_revalidates_held_holder_incarnations() {
+    use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
+    use rtdb_value::labels::Visibility;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.table = rtdb_typed::model::TableName::new("sys", "family_claim_registry").unwrap();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let holder_put = |id, value| {
+        let adapter::Mutation::Put { row, .. } = put_value(id, value) else { unreachable!() };
+        adapter::Mutation::Put { table: definition.table.clone(), row }
+    };
+    let holder = |position| {
+        let adapter::Mutation::Put { row, .. } = holder_put(b"holder", b"claimed") else { unreachable!() };
+        adapter::ScopedHolder {
+            id: row.id, database: *DATABASE.as_bytes(), position, valid_from: i64::MIN, valid_to: None,
+            custody: adapter::ScopedHolder::custody_digest(row.units.iter().map(Vec::as_slice)),
+        }
+    };
+    let request = |writer: &WriterCore, key, held| {
+        let mut candidate = submission(&cell, writer, key, vec![], vec![holder_put(b"candidate", b"claimed")]);
+        candidate.alternative = Some(adapter::Alternative {
+            condition: adapter::Condition::ScopedUnique(adapter::ScopedUnique::new(
+                definition.table.clone(), "by_value".into(), ADAPTER_PLACE.to_vec(),
+                vec![adapter::ScopedTuple { values: vec![CellValue::Binary(b"claimed".to_vec())], holders: vec![held] }],
+            ).unwrap()),
+            on_false: vec![holder_put(b"receipt", b"refused")],
+        });
+        candidate
+    };
+
+    cell.at(1_000);
+    let initial = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::DefineGoverned { def: definition.clone(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
+        holder_put(b"holder", b"claimed"),
+    ]);
+    let initial = submit(&mut writer, epoch, initial).await;
+    assert!(matches!(initial.adapter, Some(Evidence::Applied { .. })));
+
+    cell.at(2_000);
+    let replacement = submission(&cell, &writer, 2, vec![], vec![holder_put(b"holder", b"claimed")]);
+    let replacement = submit(&mut writer, epoch, replacement).await;
+    assert!(matches!(replacement.adapter, Some(Evidence::Applied { .. })));
+
+    cell.at(3_000);
+    let stale = request(&writer, 3, holder(initial.basis.position()));
+    assert_eq!(submit(&mut writer, epoch, stale).await.adapter,
+        Some(Evidence::Unrecorded(Refusal::ScopedEvidenceMoved.at(adapter::SubmitSite::Condition))));
+    cell.at(4_000);
+    let current = request(&writer, 4, holder(replacement.basis.position()));
+    assert!(matches!(submit(&mut writer, epoch, current).await.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
+}
+
 /// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
 /// of the same row that carries none stays visible at the head and in history.
 #[tokio::test]

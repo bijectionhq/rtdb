@@ -142,8 +142,12 @@ pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
 
 /// The log position of the batch that wrote a stored version, from its written-basis cell.
 pub fn written_position(cells: &StructFields<Stored>) -> Option<u64> {
+    written_basis(cells).map(|basis| basis.position())
+}
+
+pub(crate) fn written_basis(cells: &StructFields<Stored>) -> Option<Basis> {
     match cells.get(SystemColumn::WrittenBasis.name())? {
-        Stored::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| basis.position()),
+        Stored::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
 }

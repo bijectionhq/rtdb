@@ -286,6 +286,8 @@ pub fn framing(
             Some(Condition::Adds(group)) => (0, group.adds.len()),
             Some(Condition::RequireUnique(_)) => (0, 1),
             Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
+            Some(Condition::ScopedUnique(condition)) => (0, condition.tuples.iter()
+                .fold(condition.tuples.len(), |cost, tuple| cost.saturating_add(tuple.holders.len()))),
             Some(Condition::AdmittedBoundFit(fit)) => (0, fit.groups.len()),
             None => (0, 0),
         };
@@ -383,6 +385,12 @@ pub fn framing(
                     unique(condition)?;
                     budget.operation(condition)?;
                 }
+            }
+            Some(Condition::ScopedUnique(condition)) => {
+                table(condition.table.as_ref())?;
+                require(!condition.index.is_empty() && !condition.scope.is_empty() && !condition.tuples.is_empty(),
+                    "a scoped uniqueness condition needs an index, scope and nonempty tuples")?;
+                budget.operation(condition)?;
             }
             Some(Condition::AdmittedBoundFit(condition)) => {
                 require(!condition.groups.is_empty(), "a fit condition needs bound groups")?;

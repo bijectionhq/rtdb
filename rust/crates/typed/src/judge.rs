@@ -8,7 +8,7 @@ use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -433,7 +433,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -854,7 +854,7 @@ fn judge_arm<V: Predecessor>(
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
     let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
-        && (submit.fit_condition().is_some() || !submit.unique_conditions().is_empty())
+        && (submit.fit_condition().is_some() || submit.scoped_unique().is_some() || !submit.unique_conditions().is_empty())
         && ops.iter().any(|op| matches!(op, Mutation::PutBound { .. }));
     let conditions = defer_bindings.then(|| initial.clone());
     let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings);
@@ -1345,7 +1345,10 @@ fn materialize<'v, V: Predecessor>(
     if branch == Branch::Primary
         && let Some(Alternative { condition, on_false }) = &submit.alternative
     {
-        let mut duplicate = false;
+        let mut duplicate = match condition {
+            Condition::ScopedUnique(scope) => !scoped_unique_fits(&overlay, scope).map_err(|cause| cause.at(SubmitSite::Condition))?,
+            _ => false,
+        };
         let mut unread = BTreeSet::new();
         for tuple in condition.unique_conditions() {
             match check_unique(&overlay, tuple, 0) {
@@ -1448,6 +1451,73 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
         table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
     }); }
     Ok(())
+}
+
+/// The signed count establishes completeness, including the empty set.
+/// Held holder stamps and row images establish identity, live eligibility and custody at the assigned instant.
+fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUnique) -> Result<bool, Refusal> {
+    use crate::{index_projection, model::{IndexKind, PLACE}};
+
+    let table = scope.table();
+    let invalid = || Refusal::InvalidMutation { mutation: 0 };
+    if overlay.defs.contains_key(table) || overlay.label_column(table) != Some(PLACE) {
+        return Err(invalid());
+    }
+    overlay.view.visibility.require(true, Some(scope.scope())).map_err(|_| Refusal::ConstraintAboveWriter)?;
+    let def = overlay.defined(table)?;
+    let index = def.index(scope.index()).ok_or_else(invalid)?;
+    let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
+    let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
+    let time = overlay.view.time;
+    let predecessor = overlay.view.view;
+    let changed = || overlay.rows.range((table.clone(), Vec::new())..)
+        .take_while(|((name, _), _)| name == table);
+    let mut unread_counts = BTreeSet::new();
+    let mut unread_holders = BTreeSet::new();
+    let mut fits = true;
+    for tuple in scope.tuples() {
+        if tuple.values.len() != columns.len() { return Err(invalid()); }
+        for (column, value) in columns.iter().zip(&tuple.values) {
+            let column = def.column(column).ok_or_else(invalid)?;
+            if !(column.ty.admits(value) || *value == Value::Null && column.nullable) { return Err(invalid()); }
+        }
+        let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
+        let read = UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced: def.valid_time || def.expires };
+        match predecessor.unique_holders(&read) {
+            Ok(count) if count == tuple.holders.len() as u64 => {}
+            Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
+            Err(Refusal::UniqueUnread(reads)) => {
+                unread_counts.extend(reads);
+                continue;
+            }
+            Err(cause) => return Err(cause),
+        }
+        let matches = |row: &Row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()
+            && columns.iter().zip(&tuple.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value);
+        let mut holders = BTreeSet::new();
+        for held in &tuple.holders {
+            let key = row_key(scope.scope(), &held.id);
+            let read = ScopedHolderRead { table: table.clone(), key: key.clone(), time: Timestamp(time) };
+            match predecessor.scoped_holder(&read) {
+                Ok(Some((stamp, row))) if stamp == *held && matches(&row) => {
+                    holders.insert(key);
+                }
+                Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
+                Err(Refusal::ScopedHoldersUnread(reads)) => unread_holders.extend(reads),
+                Err(cause) => return Err(cause),
+            }
+        }
+        for ((_, key), after) in changed() {
+            holders.remove(key);
+            if after.iter().any(matches) {
+                holders.insert(key.clone());
+            }
+        }
+        fits &= holders.len() <= 1;
+    }
+    if !unread_counts.is_empty() { return Err(Refusal::UniqueUnread(unread_counts)); }
+    if !unread_holders.is_empty() { return Err(Refusal::ScopedHoldersUnread(unread_holders)); }
+    Ok(fits)
 }
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
@@ -1683,7 +1753,7 @@ impl SubmitJudge {
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };
-        if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
+        if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
