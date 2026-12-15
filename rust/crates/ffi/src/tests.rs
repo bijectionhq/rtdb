@@ -79,7 +79,8 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
     let flight = port(abi().database_flight_sql_port);
     assert!(flight == -1 || std::net::TcpStream::connect((host, flight as u16)).is_ok());
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
-    let status = unsafe { (abi().database_pgwire_port)(native.database, std::ptr::null_mut(), &mut error) };
+    let mut closed_port = 0;
+    let status = unsafe { (abi().database_pgwire_port)(native.database, &mut closed_port, &mut error) };
     incorrect(status, error, "rtdb.ffi/closed");
 }
 
