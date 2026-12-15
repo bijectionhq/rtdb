@@ -2883,11 +2883,21 @@ use rtdb_adapter_server::data::service::DataRoutes;
             client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()
         };
         let request = client.request(changed_tag.clone());
-        let failure = client.client.publish(request).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failure).unwrap().reason, Some(Reason::KeyConflict(_))));
-        let request = client.request(changed_tag);
-        let failure = client.client.publish_pages(request).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failure).unwrap().reason, Some(Reason::KeyConflict(_))));
+        let refused = client.client.publish(request).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Refusal(refusal)) = &refused.outcome else {
+            panic!("the changed admission tag must be refused: {refused:?}");
+        };
+        assert!(matches!(refusal.reason, Some(Reason::KeyConflict(_))), "{refusal:?}");
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+
+        let request = client.request(changed_tag.clone());
+        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
+        let page = pages.message().await.unwrap().unwrap();
+        let commitment = page.commitment.unwrap();
+        rtdb_adapter_api::evidence::publication::check_request(&commitment, &changed_tag).unwrap();
+        let paged = rtdb_adapter_api::evidence::publication::open(&commitment, page.payload).unwrap();
+        assert_eq!(paged, refused);
+        assert!(pages.message().await.unwrap().is_none());
 
         let manifest = publish.manifest.clone();
         let request = client.request(publish.clone());
