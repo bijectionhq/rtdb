@@ -139,6 +139,11 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected target"):
             verify_prefix(self.db, [next(rows(target, 1))] * 2, ticks)
 
+    def test_binary_literals_keep_leading_zeroes_and_empty_payloads(self):
+        self.assertEqual(literal(bytes([0, 255, 128])).as_string(), "CAST('00ff80' AS BYTEA)")
+        self.assertEqual(literal(b"").as_string(), "CAST('' AS BYTEA)")
+        self.assertNotEqual(fingerprint(b""), fingerprint(""))
+
     def test_exact_decimal_literals_preserve_large_coefficients_and_explicit_scale(self):
         for text, expected in [
             ("9007199254740993.4500", "CAST('9007199254740993.4500' AS DECIMAL(20,4))"),

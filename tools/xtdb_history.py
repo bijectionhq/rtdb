@@ -30,6 +30,8 @@ def instant(t):
 def literal(value):
     if value is None or type(value) in (str, bool, int):
         return sql.Literal(value)
+    if isinstance(value, bytes):
+        return sql.SQL("CAST({} AS BYTEA)").format(sql.Literal(value.hex()))
     if type(value) is float and math.isfinite(value):
         return sql.SQL("CAST({} AS DOUBLE PRECISION)").format(sql.Literal(str(value)))
     if isinstance(value, Decimal) and value.is_finite():

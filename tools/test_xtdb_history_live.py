@@ -81,3 +81,13 @@ class LiveReplay(unittest.TestCase):
             self.assertEqual(rows, [(Decimal("9007199254740993.4500"), datetime(2024, 10, 27, 2, 30, 0, 123456),
                                      time(2, 30, 0, 123456))])
             self.assertEqual(rows[0][0].as_tuple().exponent, -4)
+
+    def test_binary_payloads_round_trip_as_bytes(self):
+        name = "binary_replay_" + uuid.uuid4().hex
+        with (psycopg.connect(os.environ["XTDB_SOURCE"], autocommit=True, prepare_threshold=None) as source,
+              psycopg.connect(os.environ["RTDB_TARGET"], autocommit=True, prepare_threshold=None) as target):
+            source.execute(f"INSERT INTO {name} (_id, payload) "
+                           "VALUES (1, CAST('00ff7f80' AS BYTEA)), (2, CAST('' AS BYTEA))")
+            migrate(source, target, [name], False)
+            rows = target.execute(f"SELECT payload FROM {name} FOR ALL VALID_TIME ORDER BY _id").fetchall()
+            self.assertEqual(rows, [(bytes([0, 255, 127, 128]),), (b"",)])
