@@ -660,9 +660,8 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
     for value in ["first", "second"] {
-        for id in 0..8 {
-            node.put(db, &[(id, value)]).await.unwrap();
-        }
+        let rows: Vec<_> = (0..8).map(|id| (id, value)).collect();
+        node.put(db, &rows).await.unwrap();
     }
     node.checkpoint(db).await.unwrap();
     let files = uploads(&cell).await;
@@ -702,9 +701,9 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     let mut collected = false;
     for round in 0..60 {
         let session = session_after_handoff(&node, successor).await;
-        for id in 0..8 {
-            node.put(successor, &[(id, if round % 2 == 0 { "rewritten" } else { "again" })]).await.unwrap();
-        }
+        let value = if round % 2 == 0 { "rewritten" } else { "again" };
+        let rows: Vec<_> = (0..8).map(|id| (id, value)).collect();
+        node.put(successor, &rows).await.unwrap();
         drop(session);
         node.checkpoint(successor).await.unwrap();
         match collector.release_lost(lost).await {
