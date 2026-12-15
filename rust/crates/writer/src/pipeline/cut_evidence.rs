@@ -23,6 +23,12 @@ pub use home_archive::{HOME_OWNER,
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;
 
+pub(super) enum HomeFrameLookup<'a> {
+    Retained,
+    Parked(&'a DatabaseLog),
+    Acknowledged,
+}
+
 fn below_archive_floor(head: &Versioned<Head>, end: Lsn) -> Result<bool> {
     let floor = RestorableFloor::recorded_lsn(head).map_err(log_error)?;
     Ok(floor.is_some_and(|floor| end < floor))
@@ -33,11 +39,11 @@ impl WriteView<'_> {
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
         let cut = Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, self.cut_lsn(cut.version())?, None).await
+        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Retained).await
     }
 
-    pub(super) async fn original_home_frame(&self, cut: Cut, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
-        let frame = self.cut_evidence(at, parked).await?;
+    pub(super) async fn original_home_frame(&self, cut: Cut, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
+        let frame = self.cut_evidence(at, lookup).await?;
         if let Some(frame) = &frame {
             frame.require_home_cut(cut, at, self.database.db_log.facts())?;
         }
@@ -119,7 +125,7 @@ impl WriteView<'_> {
     }
 
     /// The evidence of the cut ending at the record `at`.
-    async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
+    async fn cut_evidence(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
         let state = self.database.state();
         if (at < state.log_floor || self.database.db_log.seat().is_none())
             && let Some(kept) = self.kept_cut(at).await?
@@ -132,14 +138,19 @@ impl WriteView<'_> {
         // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         let committed = at.0 > inherited_through;
-        let holding = match (self.cut_segment(at).await?, parked) {
-            (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
+        let holding = match (self.cut_segment(at).await?, &lookup) {
+            (None, HomeFrameLookup::Parked(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (*log, segment)),
             (holding, _) => holding,
         };
-        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db))
-            && let Some(frame) = segment_frame(log, &segment, at).await?
-        {
-            return Ok(Some(frame));
+        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db)) {
+            let frame = match lookup {
+                HomeFrameLookup::Acknowledged => log.acknowledged_frame_batch(&segment, at).await?
+                    .map(|batch| batch.take(at)).transpose()?,
+                HomeFrameLookup::Retained | HomeFrameLookup::Parked(_) => segment_frame(log, &segment, at).await?,
+            };
+            if frame.is_some() {
+                return Ok(frame);
+            }
         }
         // A drop can publish the pack while a read of its segment is in flight.
         if let Some(kept) = self.kept_cut(at).await? {

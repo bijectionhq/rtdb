@@ -2228,6 +2228,26 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
 }
 
 #[tokio::test]
+async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
+    use logkeeper_contract::WriteError;
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let epoch = define_rows(&cell, &mut writer).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let receipt = submit(&mut writer, epoch, write).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+
+    faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
+    let (receipt, sealed) = writer.write_view().submit_seal(receipt, adapter::SubmitSeal::Exact).await.unwrap();
+    assert!(sealed.is_some());
+    assert_eq!(sealed, writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
+}
+
+#[tokio::test]
 async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exact_seal() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -28,7 +28,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreTurn};
-use super::cut_evidence::archive_range;
+use super::cut_evidence::{HomeFrameLookup, archive_range};
 use rtdb_tx::log_entry::RecordLog;
 
 use rtdb_tx::replay::Committed;
@@ -140,7 +140,8 @@ impl Forks<'_> {
                 && let Some(seat) = self.database.db_log.seat()
                 && let Some(segment) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?
             {
-                let batch = seat.log.frame_batch(&segment, at_lsn).await?;
+                let batch = seat.log.acknowledged_frame_batch(&segment, at_lsn).await?
+                    .ok_or_else(|| log_anomaly(Refusal::Unreachable).with_prior_use_unknown())?;
                 let seal = batch.witness.seal.ok_or_else(invalid_restore)?;
                 let index = at_lsn.0.checked_sub(seal.previous_last.0 + 1).ok_or_else(invalid_restore)? as usize;
                 let frame = batch.frames.get(index).cloned().ok_or_else(invalid_restore)?;
@@ -1279,7 +1280,7 @@ impl ForkHistory<'_> {
         } else {
             let view = self.database.write_view();
             let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
-            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, Some(log)).await?
+            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log)).await?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(ExactRestoreCut {
                 frame: evidence.frame.encode()?,

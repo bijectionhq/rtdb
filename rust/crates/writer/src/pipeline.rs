@@ -10,7 +10,7 @@ use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, Refusal};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::{runtime, speculation::SpeculativeHead};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
@@ -516,29 +516,10 @@ impl WriterCore {
                 if let Some(registers) = &seat.log.scoped_heads
                     && registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
                 {
-                    // An append acknowledgment precedes the keepers advertising the commit.
-                    // Open birth evidence after a fresh quorum confirms that position.
-                    if self.db_log.head().await.map_err(segment_log_error)? < at {
-                        return Err(rtdb_log::seal_pack::malformed());
-                    }
                     let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
                         .ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    // Later read rounds may see a different keeper quorum whose commit advertisement lags.
-                    // Retry the opening at the same position while interleaved commit announcements settle.
-                    let mut backoff = [1, 2, 4, 8, 16].into_iter();
-                    let batch = loop {
-                        match seat.log.frame_batch(&segment, at).await {
-                            Ok(batch) => break batch,
-                            Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE => {
-                                let Some(delay) = backoff.next() else {
-                                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                                        "The keepers have not exposed the committed birth frame"));
-                                };
-                                self.options.monotonic.sleep(Duration::from_millis(delay)).await;
-                            }
-                            Err(error) => return Err(error),
-                        }
-                    };
+                    let batch = seat.log.acknowledged_frame_batch(&segment, at).await?
+                        .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
                     let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(batch)?;
                     registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }

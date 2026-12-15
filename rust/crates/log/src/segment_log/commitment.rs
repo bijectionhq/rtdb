@@ -283,6 +283,24 @@ impl crate::DatabaseLog {
         self.open_frame_batch(segment, at).await.map_err(FrameBatchError::anomaly)
     }
 
+    /// Opens an acknowledged append's original batch after its commit reaches the reader's quorum.
+    /// The append acknowledgement can precede the writer's commit beacon.
+    pub async fn acknowledged_frame_batch(
+        &self, segment: &SegmentRef, at: Lsn,
+    ) -> Result<Option<crate::sealed_frame::SealedFrames>> {
+        use logkeeper_contract::Refusal;
+
+        let mut backoff = crate::retry::Backoff::new();
+        loop {
+            match self.open_frame_batch(segment, at).await {
+                Ok(batch) => return Ok(Some(batch)),
+                Err(FrameBatchError::Keeper(Refusal::NotFound)) if backoff.pause().await => {}
+                Err(FrameBatchError::Keeper(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured)) => return Ok(None),
+                Err(error) => return Err(error.anomaly()),
+            }
+        }
+    }
+
     /// Opens a frame using only the segment chain and keeper bound selected by `observed`.
     pub async fn observed_frame_batch(
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,

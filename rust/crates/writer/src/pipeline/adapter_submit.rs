@@ -36,7 +36,7 @@ impl super::WriterCore {
 
 
 
-use super::{writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
+use super::{cut_evidence::HomeFrameLookup, writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
 
 pub fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
@@ -124,7 +124,7 @@ impl WriteView<'_> {
         let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
         let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, at, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
+        self.original_home_frame(cut, at, HomeFrameLookup::Retained).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
@@ -185,7 +185,9 @@ impl WriteView<'_> {
         if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, None).await?;
+        let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
+        let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, lookup).await
+            .map_err(Anomaly::with_prior_use_unknown)?;
         if !receipt.replayed && seal.is_none() {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it"));
         }

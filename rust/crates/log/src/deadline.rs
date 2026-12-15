@@ -140,14 +140,33 @@ impl DatabaseLog {
     }
 
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
+        self.settle_row_deadline_reservation(observed, None).await
+    }
+
+    /// Settles the writer's acknowledged reservation even if its commit beacon is still in flight.
+    pub async fn settle_acknowledged_row_deadline_append(
+        &self, observed: Versioned<Head>, append: RowDeadlineAppend,
+    ) -> WriteResult<Versioned<Head>> {
+        self.settle_row_deadline_reservation(observed, Some(append)).await
+    }
+
+    async fn settle_row_deadline_reservation(
+        &self, observed: Versioned<Head>, acknowledged: Option<RowDeadlineAppend>,
+    ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
         let mut annex = self.read_annex(&observed).await?;
-        if annex.row_deadline_append.is_none() { return Ok(observed); }
-        annex.row_deadlines = self.decided_row_deadline_roots(&observed.value, &annex).await?;
+        let Some(reserved) = annex.row_deadline_append else { return Ok(observed) };
+        let mut backoff = crate::retry::Backoff::new();
+        annex.row_deadlines = loop {
+            match self.decided_row_deadline_roots(&observed.value, &annex).await {
+                Err(Refusal::NotFound) if acknowledged == Some(reserved) && backoff.pause().await => {}
+                roots => break roots?,
+            }
+        };
         annex.row_deadline_append = None;
         self.update_annex(&observed, annex).await
     }

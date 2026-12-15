@@ -966,7 +966,7 @@ impl ReservedRowDeadlines {
 
     /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.
     async fn settle(self) -> Result<()> {
-        settle(&self.log).await?;
+        settle_reservation(&self.log, Some(self.append)).await?;
         if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
             && let Err(error) = reporter.row_deadlines_ended(self.reported.0, &self.ended).await
         {
@@ -978,10 +978,18 @@ impl ReservedRowDeadlines {
 }
 
 pub async fn settle(log: &DatabaseLog) -> Result<()> {
+    settle_reservation(log, None).await
+}
+
+async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<RowDeadlineAppend>) -> Result<()> {
     for _ in 0..8 {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         if matches!(head.value, Head::End { .. }) { return Ok(()); }
-        match log.settle_row_deadline_append(head).await {
+        let settled = match acknowledged {
+            Some(append) => log.settle_acknowledged_row_deadline_append(head, append).await,
+            None => log.settle_row_deadline_append(head).await,
+        };
+        match settled {
             Ok(_) | Err(WriteError::Definite(Refusal::Ended { .. })) => return Ok(()),
             Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {}
             Err(error) => return Err(rtdb_log::write_error(error)),
