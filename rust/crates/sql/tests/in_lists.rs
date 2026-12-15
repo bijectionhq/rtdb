@@ -1,4 +1,3 @@
-#[path = "../../query/tests/support/mod.rs"]
 mod support;
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};

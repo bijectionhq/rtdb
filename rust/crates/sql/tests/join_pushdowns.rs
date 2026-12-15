@@ -1,5 +1,4 @@
 
-#[path = "../../query/tests/support/mod.rs"]
 mod support;
 
 use rtdb_value::ordered::StructFields;
