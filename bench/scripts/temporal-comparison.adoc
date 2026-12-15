@@ -73,3 +73,68 @@ This is consistent with outstanding work after acknowledgement.
 Adding a pause does not improve the total time.
 The next diagnostic is to time submission, position certification, durable append, acknowledgement and readiness for the next operation in a release build.
 The local measurements do not establish which stage limits production throughput.
+
+== Release measurements on the in-process keeper path
+
+The same four-worker fixture ran on an Apple M1 Pro with three local keeper stores, a synthetic clock, and full WAL synchronization.
+Both builds used Cargo release optimization with 16 codegen units and LTO disabled.
+The baseline was `6ff0034906`.
+The comparison added the keeper scheduling change in `99ae9e3cec` and an unrelated pgwire COPY cancellation fix.
+Temporary phase probes in the second build had output disabled during the comparison.
+Other processes were compiling on the machine during parts of the experiment.
+
+After warming each database with 80 commits at each client count, the client alternated server order and retained the databases across rounds.
+Each round used 192 single-row autocommits per concurrency level and 24 samples per batch-size and read-delay case in `commit_profile.py`.
+Each series checked its final row count.
+These are medians across the three completed pairs, including the slowdown in round three.
+The latency columns are medians of the per-round p95 values.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Clients |Baseline commits/s |Independent keepers commits/s |Baseline p95 (ms) |Independent keepers p95 (ms)
+|1 |34.0 |45.3 |37.8 |29.2
+|4 |47.2 |94.1 |136.4 |70.4
+|8 |40.5 |77.9 |270.8 |150.0
+|===
+
+In the zero-delay case, median INSERT latency changed from 11.7 to 17.7 ms and the first SELECT 1 changed from 16.0 to 1.6 ms.
+The second SELECT took less than one millisecond on both builds.
+The 32-row case rose from 1,015 to 1,418 rows/s.
+
+A separate four-second sample of the original release build at four clients found 5,056 of 10,312 Tokio worker samples in the slow mutex acquisition directly under the in-process keeper call.
+Another 2,093 samples waited on a condition variable within keeper calls.
+The old adapter held one mutex across each synchronous store decision, including the wait for WAL durability.
+The new adapter gives each keeper its own lifecycle lock and runs potentially blocking decisions on the blocking pool.
+Keeper certification, quorum rules and flushes are unchanged.
+
+A fresh process with temporary timing probes enabled recorded 193 writes per client-count case including the initial setup row.
+The writer already grouped these into 193, 94 and 83 appends at one, four and eight clients respectively.
+At four clients the median from starting a send until observing its result was 8.30 ms per group.
+Median keeper append and beacon calls took 7.16 and 7.70 ms each, including scheduling.
+Witness collection took 0.42 ms per write, preparation took 0.26 ms per group and local publication took 0.58 ms per group.
+These timings overlap and include instrumentation overhead.
+
+=== Growth and limits
+
+At four clients in round three, throughput fell to 21.6 and 39.5 commits/s respectively.
+Both profiles showed the writer advancing its restorable floor during root publication and repeatedly opening batch data pages to find predecessor timestamps.
+In round four the independent-keeper run stopped advancing at 102 visible rows including the setup row, with the session retrying the write.
+The client was stopped after more than five minutes in that round.
+The baseline did not run round four.
+The short-run gains therefore do not establish sustained capacity or networked keeper performance.
+
+The next build also bounded each batch lookup by the catalog's first and last positions.
+It completed three rounds at median rates of 47.2, 74.0 and 73.1 commits/s for one, four and eight clients respectively.
+The change can avoid opening irrelevant files, but these runs do not establish an independent end-to-end speedup for it.
+Round four again stopped advancing.
+This time an inspection of the writer's applied catalog found 64 level-zero files for the exact table that had stopped at 86 rows.
+The test cell sets its per-table admission limit to 64.
+The plain wire fixture does not schedule compaction, so retries cannot clear that backlog.
+The client was stopped after confirming the catalog and row counts.
+
+=== Loopback profile with compaction
+
+The ignored `profile_commits_with_compaction` test starts the same wire fixture and drives the cell's compaction jobs through the seat while the Python client runs.
+It keeps the 64-file limit and the same WAL and quorum settings.
+It runs a compaction pass after each one-second wait and bounds each client process to ten minutes.
+It does not reproduce the scheduler, traffic or storage of a deployed cell.

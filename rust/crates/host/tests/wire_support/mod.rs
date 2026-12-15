@@ -279,3 +279,18 @@ pub fn rows(frames: &[(u8, Vec<u8>)]) -> Vec<Vec<Option<Vec<u8>>>> {
         (0..count).map(|_| { let length = i32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()); offset += 4; if length < 0 { None } else { let value = bytes[offset..offset + length as usize].to_vec(); offset += length as usize; Some(value) } }).collect()
     }).collect()
 }
+
+impl Running {
+    pub async fn compact_once(&self) {
+        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+        let writer = self.seat.maintenance();
+        let Some(root) = writer.job_root().await.unwrap() else { return };
+        let jobs = self._cell.jobs();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        for request in jobs.compaction_requests(DATABASE, root).await.unwrap() {
+            if let Some(built) = jobs.build(&request, &cancel).await.unwrap() {
+                writer.accept_job(request, JobReply::Built(built)).await.unwrap();
+            }
+        }
+    }
+}

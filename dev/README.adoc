@@ -108,15 +108,31 @@ The commands below create fresh tables and retain them for inspection.
 ----
 python3 bench/scripts/temporal_compare.py XTDB_SOURCE RTDB_BEFORE RTDB_TARGET
 python3 bench/scripts/temporal_compare.py RTDB_BEFORE RTDB_TARGET --clients 1 4 8 --writes 1000
+python3 bench/scripts/commit_profile.py RTDB_BEFORE RTDB_TARGET --rounds 4 --writes 192 --samples 24
 ----
 
 The first command compares a bounded correction, both history axes, a partial delete, rollback, PATCH and a temporal join.
 It compares system-time order and equality across servers with different clocks.
 It exits unsuccessfully on an execution error, a violated expectation or any difference.
 The second command times independent autocommit inserts in one table per concurrency level and checks their visible count.
+The third command emits a JSON record per server per round, reversing the server order every round.
+It times independent one-row commits at one, four and eight clients, then measures one, eight and 32 rows per statement on one connection.
+Each delay case measures an INSERT followed by two SELECT 1 commands, with a pause of zero, ten or thirty milliseconds before the first SELECT.
+These reads measure readiness to serve a new query.
+A separate count checks visibility after each series.
 Compare repeated runs on equivalent hardware, build profiles, replica counts and durable media.
 A loopback test measures client concurrency and cannot establish horizontal capacity across hosts.
 See the link:../bench/scripts/temporal-comparison.adoc[historical comparison and measurement limits].
+
+For a disposable local run with three in-process keepers and compaction, activate the Python environment above and run the explicit profile from the repository root.
+The fixture launches `python3` on PATH, warms the database and runs four rounds on the same database.
+The Python scripts print JSON to standard output alongside the test harness output.
+
+[source,shell]
+----
+RUST_MIN_STACK=33554432 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+  cargo test --release --locked -p rtdb-host --test wire profile_commits_with_compaction -- --ignored --nocapture
+----
 
 == Replaying XTDB history
 
