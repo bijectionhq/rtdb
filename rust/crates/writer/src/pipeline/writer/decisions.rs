@@ -3,6 +3,15 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+pub(super) struct DecisionInput<'a> {
+    pub request: &'a GuardedWrite,
+    pub prefetched: Option<Prefetched>,
+    pub order: TransactionOrder<'a>,
+    pub basis: Option<SpeculativeGeneration>,
+    pub preparation: Preparation,
+    pub claims: &'a VerifiedClaims,
+}
+
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
@@ -272,7 +281,7 @@ impl Writes<'_> {
     /// A short result leaves the first unprepared request and its suffix unordered.
     pub(super) async fn decide_group(
         &mut self,
-        requests: Vec<(&GuardedWrite, Option<Prefetched>, TransactionOrder<'_>, Option<SpeculativeGeneration>, Preparation, &VerifiedClaims)>,
+        requests: Vec<DecisionInput<'_>>,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
@@ -280,7 +289,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_census_moment = None;
-        for (request, prefetched, order, basis, preparation, claims) in requests {
+        for DecisionInput { request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -847,8 +856,14 @@ mod tests {
         incomplete.reads = ReadSet::empty(incomplete.reads.cut());
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
-            (&first, Some(ended), TransactionOrder::Local, None, Preparation::Pinned, &claims),
-            (&second, Some(incomplete), TransactionOrder::Local, None, Preparation::Pinned, &claims),
+            DecisionInput {
+                request: &first, prefetched: Some(ended), order: TransactionOrder::Local,
+                basis: None, preparation: Preparation::Pinned, claims: &claims,
+            },
+            DecisionInput {
+                request: &second, prefetched: Some(incomplete), order: TransactionOrder::Local,
+                basis: None, preparation: Preparation::Pinned, claims: &claims,
+            },
         ]).await;
         let mut decisions = decisions.into_iter();
         for offset in 0..2 {

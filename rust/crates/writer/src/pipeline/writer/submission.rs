@@ -620,8 +620,14 @@ async fn stage_distinct_batch(
         }
     }
     let requests = queued.iter_mut()
-        .map(|work| (&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation(),
-            work.preparation, &work.claims))
+        .map(|work| decisions::DecisionInput {
+            request: &work.request,
+            prefetched: work.prefetched.take(),
+            order: work.origin.transaction(),
+            basis: work.origin.basis_generation(),
+            preparation: work.preparation,
+            claims: &work.claims,
+        })
         .collect();
     let decisions = database.writes().decide_group(requests).await;
     let deferred = queued.split_off(decisions.len());
