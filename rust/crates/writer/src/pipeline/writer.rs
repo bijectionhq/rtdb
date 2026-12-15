@@ -88,6 +88,8 @@ pub type Reply<T> = oneshot::Sender<Result<T>>;
 enum Submission {
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
+    Refresh(Box<Refresh>),
+    Buffered(VecDeque<Work>, Box<Option<Submission>>),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
@@ -251,7 +253,42 @@ impl<'a> TransactionOrder<'a> {
     }
 }
 
+/// A second pass covers an acknowledgement racing the first.
+/// Further misses pin the ordered turn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Preparation {
+    Initial,
+    Refreshed,
+    Pinned,
+}
+
+struct Refresh {
+    task: AbortOnDropHandle<VecDeque<Work>>,
+    following: Option<Submission>,
+}
+
+impl Refresh {
+    async fn ready(barrier: &mut Option<Submission>) {
+        let Some(Submission::Refresh(refresh)) = barrier else { unreachable!() };
+        *barrier = match (&mut refresh.task).await {
+            Ok(queue) => Some(Submission::Buffered(queue, Box::new(refresh.following.take()))),
+            // A stopped child dropped its reply senders, so the callers observe pipeline_closed.
+            Err(_) => refresh.following.take(),
+        };
+    }
+
+    fn pop(barrier: &mut Option<Submission>) -> Option<Work> {
+        let Some(Submission::Buffered(queue, following)) = barrier else { return None };
+        let work = queue.pop_front();
+        if queue.is_empty() {
+            *barrier = following.take();
+        }
+        work
+    }
+}
+
 struct Work {
+    preparation: Preparation,
     request: GuardedWrite,
     claims: VerifiedClaims,
     origin: Origin,
@@ -272,6 +309,18 @@ pub(super) struct Prefetched {
 }
 
 impl Work {
+    async fn prepare(
+        &self, snapshot: &DecisionSnapshot, features: &'static [&'static str],
+        buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Prefetched> {
+        let mut admission = Admission::read(memory)?;
+        let authority = self.origin.transaction().authority();
+        let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
+        let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission).await?;
+        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission })
+    }
+
     fn observe_queue(&mut self, now: Tick) {
         if let Some(offered) = self.offered.take() {
             tracing::debug!(target: "rtdb::writer::commit", queue_us = now.saturating_duration_since(offered).as_micros() as u64);
@@ -684,10 +733,10 @@ impl WriterHandle {
         }
         let (reply, result) = oneshot::channel();
         let origin = origin(reply);
-        let mut work = Work { request, claims, origin, prefetched: None, offered: None };
+        let mut work = Work { request, claims, origin, prefetched: None, offered: None, preparation: Preparation::Initial };
         let started = self.monotonic.now();
         if work.batchable() {
-            match self.prefetch(&work.request, &work.claims, work.origin.transaction().authority(), work.origin.visibility()).await {
+            match self.prefetch(&work).await {
                 Ok(reads) => work.prefetched = reads,
                 Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
             }
@@ -765,18 +814,11 @@ impl WriterHandle {
         Ok(current)
     }
 
-    /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
+    /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
-    async fn prefetch(
-        &self, request: &GuardedWrite, claims: &VerifiedClaims, authority: Option<WriteAuthority<'_>>, visibility: Option<&DecisionVisibility>,
-    ) -> Result<Option<Prefetched>> {
+    async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        let snapshot = &snapshot.decision;
-        let mut admission = Admission::read(&self.memory)?;
-        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { self.write_features };
-        let durable = snapshot.receipt_reads(request, authority, &self.buffers, &mut admission).await?;
-        let reads = snapshot.prefetch(request, features, claims, authority, visibility, &self.buffers, &mut admission).await?;
-        Ok(Some(Prefetched { mark: snapshot.mark, durable, reads, admission }))
+        work.prepare(&snapshot.decision, self.write_features, &self.buffers, &self.memory).await.map(Some)
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -1120,12 +1162,16 @@ impl Writer {
                     Control::FenceForMove(reply) => Submission::FenceForMove(reply),
                     Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                 }
-            } else if let Some(submission) = barrier.take() {
-                submission
+            } else if let Some(work) = Refresh::pop(&mut barrier) {
+                Submission::Write(work)
+            } else if barrier.is_some() && !matches!(barrier, Some(Submission::Refresh(_))) {
+                barrier.take().expect("ordered barrier")
             } else {
+                let refreshing = barrier.is_some();
                 tokio::select! {
-                    (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
-                    observed = fence_enrollment.next(&database) => {
+                    () = Refresh::ready(&mut barrier), if refreshing => continue,
+                    (epoch, observation) = revocations.next(&database), if !refreshing => Submission::RevocationPoll(epoch, observation),
+                    observed = fence_enrollment.next(&database), if !refreshing => {
                         if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
                             tracing::warn!(code = %error.code, "Home will retry fence enrollment");
                             Box::pin(database.writes().recover_after_failure()).await;
@@ -1133,7 +1179,7 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
-                    submission = input.recv() => match submission {
+                    submission = input.recv(), if !refreshing => match submission {
                         Some(submission) => submission,
                         None => return,
                     },
@@ -1269,6 +1315,7 @@ impl Writer {
             }
             // The Home writer dispatches each submission from its ordered queue.
             match submission {
+                Submission::Refresh(_) | Submission::Buffered(..) => unreachable!("ordered queue handles refresh"),
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,

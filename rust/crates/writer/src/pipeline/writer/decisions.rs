@@ -205,6 +205,7 @@ impl Writes<'_> {
                 &kernel,
                 context,
                 None,
+                Preparation::Pinned,
             ).await?.0 {
                 SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
                 SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
@@ -246,6 +247,7 @@ impl Writes<'_> {
             &kernel,
             context,
             None,
+            Preparation::Pinned,
         ).await?;
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
@@ -267,10 +269,10 @@ impl Writes<'_> {
 
     /// Decides `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
     /// when it has them ([`first_reads`]).
+    /// A short result leaves the first unprepared request and its suffix unordered.
     pub(super) async fn decide_group(
         &mut self,
-        requests: Vec<(&GuardedWrite, Option<Prefetched>, TransactionOrder<'_>, Option<SpeculativeGeneration>)>,
-        claims: &dyn ClaimVerifier,
+        requests: Vec<(&GuardedWrite, Option<Prefetched>, TransactionOrder<'_>, Option<SpeculativeGeneration>, Preparation, &VerifiedClaims)>,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
@@ -278,13 +280,27 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_census_moment = None;
-        for (request, prefetched, order, basis) in requests {
+        for (request, prefetched, order, basis, preparation, claims) in requests {
+            if preparation != Preparation::Pinned
+                && let Some(writer) = self.database.seat.phase.serving()
+                && self.database.require_locally_clear().is_ok()
+                && prefetched.as_ref().is_none_or(|prepared| {
+                    let namespace = order.authority().map(|scope| scope.receipt_namespace);
+                    let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
+                    prepared.mark.generation != writer.pipeline.generation()
+                        || prepared.durable.cut() != self.database.durable_transactions().cut()
+                        || !prepared.durable.contains(&key)
+                })
+            {
+                break;
+            }
             let decision = async {
                 if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {
-                    return Ok(Planned::Answer(receipt));
+                    return Ok(Some(Planned::Answer(receipt)));
                 }
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
+                let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
@@ -327,10 +343,15 @@ impl Writes<'_> {
                     &kernel,
                     context,
                     None,
+                    preparation,
                 ).await?;
+                if matches!(decision, SpeculationDecision::NeedReads(_)) {
+                    return Ok(None);
+                }
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-                Ok(planned.holding(admission))
+                Ok(Some(planned.holding(admission)))
             }.await;
+            let Some(decision) = decision.transpose() else { break };
             decisions.push(decision);
         }
         decisions
@@ -349,7 +370,7 @@ pub(super) async fn resolve_prefetched(
     resident: Option<&HeadState>,
 ) -> Result<(SpeculationDecision, Admission)> {
     let reads = ReadRound::missing(&head, keys);
-    resolve_reads(pipeline, head, buffers, reads, admission, None, None, kernel, context, resident).await
+    resolve_reads(pipeline, head, buffers, reads, admission, None, None, kernel, context, resident, Preparation::Pinned).await
 }
 
 /// A child owns only its immutable input and private read budget.
@@ -416,6 +437,7 @@ async fn resolve_reads(
     kernel: &Request,
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
+    preparation: Preparation,
 ) -> Result<(SpeculationDecision, Admission)> {
     let cut = head.cut();
     let ReadRound { mut reads, mut missing } = round;
@@ -428,6 +450,9 @@ async fn resolve_reads(
         if !missing.is_empty() || replay.is_some()
             || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
         {
+            if preparation != Preparation::Pinned {
+                return Ok((SpeculationDecision::NeedReads(missing), admission));
+            }
             let base = head.clone();
             let storage = Arc::clone(buffers);
             let answers = replay.take();
@@ -774,10 +799,15 @@ mod tests {
         let labels = LabelScope::default();
         let visibility = rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision();
         let scope = Scope { labels, namespace: [7; 32], visibility };
-        let prepared = handle.prefetch(&request, &VerifiedClaims::default(), Some(scope.authority()), Some(&scope.visibility))
-            .await.unwrap().unwrap();
+        let namespace = scope.namespace;
+        let work = Work {
+            request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
+            prefetched: None, offered: None, preparation: Preparation::Initial,
+        };
+        let request = &work.request;
+        let prepared = handle.prefetch(&work).await.unwrap().unwrap();
         for reads in [&prepared.durable, &prepared.reads] {
-            assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(scope.namespace), request.anchor)));
+            assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
             assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));
         }
     }
@@ -817,9 +847,9 @@ mod tests {
         incomplete.reads = ReadSet::empty(incomplete.reads.cut());
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
-            (&first, Some(ended), TransactionOrder::Local, None),
-            (&second, Some(incomplete), TransactionOrder::Local, None),
-        ], &claims).await;
+            (&first, Some(ended), TransactionOrder::Local, None, Preparation::Pinned, &claims),
+            (&second, Some(incomplete), TransactionOrder::Local, None, Preparation::Pinned, &claims),
+        ]).await;
         let mut decisions = decisions.into_iter();
         for offset in 0..2 {
             let Planned::Append(write) = decisions.next().unwrap().unwrap() else { panic!("expected an append") };
@@ -871,7 +901,7 @@ mod tests {
         );
 
         let refused = resolve_reads(
-            &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None,
+            &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None, Preparation::Pinned,
         ).await.err().expect("the reservation expires at the decision time");
 
         let expired = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);

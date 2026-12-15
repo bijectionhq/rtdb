@@ -478,9 +478,18 @@ rule GroupCommitQueuedWrites {
     -- Missing preparation or an incomplete suffix requires a full first round at the ordered predecessor.
     -- A changed cut discards deadline settlements, reaction layouts and coverage, and refreshed counts replace all corresponding clearance evidence.
     -- A reader outside the writer task resolves residuals, missing keys, deadline evidence, signed answer replays and reservation occupancy against the pinned predecessor.
-    -- The queue front retains its turn and grant through all read rounds, so later submissions cannot move its predecessor or force another restart.
-    -- A failed preparation can be retried at that turn, and an ordered read failure takes no position.
-    -- Each round charges the same write admission and only the ordered decision can install a candidate.
+    -- A batchable order with missing or stale receipt evidence, residual keys, unsettled deadlines or a further read round can yield before taking a position.
+    -- The ready prefix can append and settle while a single owned worker prepares the unassigned suffix in parallel at a new immutable snapshot.
+    -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
+    -- Retries of deciding keys still join their original settlement.
+    -- The deferred suffix keeps its arrival order ahead of any displaced barrier and all later channel arrivals.
+    -- Each request keeps its original claims, visibility, receipt namespace, basis, authority, reservation turn and reply.
+    -- Each reentry compares the acknowledged receipt before fresh admission and rechecks the order, current reservation and candidate effects before taking a grant.
+    -- At most two worker passes per request cover a racing acknowledgement.
+    -- A failed refresh or an exhausted allowance pins the ordered turn through further read rounds, as do serial decisions and orders requiring publication or fence drain checks.
+    -- An ordered read failure takes no position.
+    -- Each preparation owns its read budget and each pinned round charges the same write admission.
+    -- Only the ordered decision can install a candidate.
     -- The decision is the one the writer would take reading every key at its head.
     -- A decision that lands a row carrying a unit reads that unit's erased-unit marker (erasure.allium ErasedUnitsStayClosed); an erase staged since the snapshot touched it, so a write prefetched before the erase is refused Erased, alone, while its batch-mates decide as before.
     -- A typed submit's decision judges every row it reads live or expired at its own commit time, assigned at the speculative head (transaction TheJudgeSeesNoExpiredRow): the reads fetch stored rows, which time alone never changes, so expiry touches no key and a brought-forward snapshot decides as the head would.

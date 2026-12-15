@@ -1022,9 +1022,9 @@ async fn row_retries_need_an_available_durable_prefix() {
     let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await;
     assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
     let group = writer.writes().decide_group(vec![
-        (&request, None, TransactionOrder::Local, None),
-        (&put(2, 2, "unavailable"), None, TransactionOrder::Local, None),
-    ], &claims).await;
+        (&request, None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+        (&put(2, 2, "unavailable"), None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+    ]).await;
     assert_eq!(group.len(), 2);
     assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
 }
@@ -1045,9 +1045,10 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     let time = upper.max(predecessor.system_time.next().unwrap());
     let stream = writer.state().stream;
     let writes = [put(2, 2, "first"), put(3, 3, "second")];
-    let requests = writes.iter().map(|request| (request, None, TransactionOrder::Local, None)).collect();
+    let claims = VerifiedClaims::default();
+    let requests = writes.iter().map(|request| (request, None, TransactionOrder::Local, None, Preparation::Pinned, &claims)).collect();
 
-    let decisions = writer.writes().decide_group(requests, &VerifiedClaims::default()).await;
+    let decisions = writer.writes().decide_group(requests).await;
     assert_eq!(decisions.len(), 2);
     let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
     for (decision, (position, time)) in decisions.into_iter().zip(expected) {
@@ -1104,10 +1105,11 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let mut definition = adapter_definition();
     definition.table = rtdb_typed::model::TableName::new("app", "unrelated").unwrap();
     let sibling = submission(3, vec![Mutation::Define(definition)]);
+    let claims = VerifiedClaims::default();
     let decisions = writer.writes().decide_group(vec![
-        (&blocked, None, TransactionOrder::Local, None),
-        (&sibling, None, TransactionOrder::Local, None),
-    ], &VerifiedClaims::default()).await;
+        (&blocked, None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+        (&sibling, None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+    ]).await;
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
     assert!(matches!(blocked, Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
     let Planned::Append(write) = sibling.unwrap() else { panic!("the unrelated submission must append") };
@@ -1134,9 +1136,9 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
 
     let claims = VerifiedClaims::default();
     let mut decisions = writer.writes().decide_group(vec![
-        (&put(1, 2, "changed"), None, TransactionOrder::Local, None),
-        (&put(2, 2, "new"), None, TransactionOrder::Local, None),
-    ], &claims).await.into_iter();
+        (&put(1, 2, "changed"), None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+        (&put(2, 2, "new"), None, TransactionOrder::Local, None, Preparation::Pinned, &claims),
+    ]).await.into_iter();
     assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
     assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
     assert_eq!(writer.db_log.head().await.unwrap(), before);
@@ -1152,7 +1154,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, offered: None }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, offered: None, preparation: Preparation::Pinned }, answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
@@ -1160,7 +1162,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
 
-    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed]).await;
+    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed], &mut None).await;
     assert_eq!(staged.len(), 1);
     assert!(matches!(original_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     assert!(matches!(retry_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
@@ -1207,7 +1209,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     };
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, offered: None }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, offered: None, preparation: Preparation::Pinned }, answer)
     };
     let visible = labelled(3, 2, 1, "visible");
     let different = labelled(3, 2, 1, "different");
@@ -1215,7 +1217,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     let (joined_retry, joined_answer) = work(different.clone());
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
-    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry]).await;
+    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry], &mut None).await;
     let Staged { work, write, .. } = staged.pop_front().unwrap();
     let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
     let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.ok().unwrap();

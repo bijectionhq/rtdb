@@ -460,7 +460,7 @@ class WriterShellTests(ShellCase):
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(witnessed_lo < start)", "(witnessed_lo <= start)"),
@@ -1043,6 +1043,26 @@ class WriterShellTests(ShellCase):
              "landed = Some((at, upper));", "landed = landed.or(Some((at, upper)));"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
+    def test_writer_preparation_reentry(self):
+        for law, original, replacement in (
+            ("caller and refresh use the same authority and read budget",
+             "let authority = self.origin.transaction().authority();", "let authority = None;"),
+            ("refresh preserves the displaced barrier and bounds reentry",
+             "let following = barrier.take();", "let following = None;"),
+            ("refresh preserves the displaced barrier and bounds reentry",
+             "_ => Preparation::Pinned,", "_ => Preparation::Refreshed,"),
+            ("refresh blocks intake while the actor selects other events",
+             "submission = input.recv(), if !refreshing", "submission = input.recv()"),
+            ("stale receipt preparation stops the group before a fresh order",
+             "prepared.durable.cut() != self.database.durable_transactions().cut()", "false"),
+            ("refresh stops before staging and returns only the decided prefix",
+             "let Some(decision) = decision.transpose() else { break };",
+             "let Some(decision) = decision.transpose() else { continue };"),
+            ("buffered writes precede later channel arrivals",
+             "if barrier.is_some() { break; }", "if false { break; }"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"

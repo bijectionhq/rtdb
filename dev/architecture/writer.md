@@ -46,7 +46,8 @@ flowchart TD
 A client with one outstanding durable write waits for its group's quorum and ordered application.
 Concurrent clients can share one quorum round, and the next group can be sent while a prior group is outstanding.
 Neither speculation nor a local enqueue is a durable acknowledgement.
-A missing or stale preparation can still hold its ordered turn during a refresh.
+The writer can send a ready prefix while an owned worker refreshes missing or stale reads for the unassigned suffix.
+The suffix keeps its place in the ordered queue.
 Explicit flush, park and recovery remain barriers.
 
 The [fixed-table benchmark](../../bench/scripts/temporal-comparison.adoc) observes this pipeline with a passive host test subscriber.
@@ -105,7 +106,18 @@ A batchable write (no erase, not validation-only) is decided in arrival order on
 `pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
 Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
-A batchable unscoped write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
+A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
+The caller and refresh worker share `Work::prepare`, including scoped features, request-local claims, visibility and the separate anchored receipt read at the acknowledged cut.
+A short `decide_group` result stops staging at the first missing preparation, obsolete receipt cut or unresolved read round.
+The proposed grant and admission drop before the worker starts.
+The writer keeps one abortable task in the barrier slot and selects its completion alongside controls, checkpoint completion, recovery and expiry.
+That task prepares at most one intake concurrently against one immutable snapshot.
+The original work returns in order before the displaced barrier, with its typed reply and speculative basis intact.
+Retries of already staged keys join settlement directly.
+Reentry repeats receipt lookup and fresh authority and reservation checks at the current predecessor.
+A second refresh covers acknowledgement of the ready prefix during the first pass.
+After two passes or a preparation error the writer finishes the reads at a pinned predecessor.
+Serial writes and groups needing publication lease or fence drain checks use pinned decisions throughout.
 The speculative head keeps each recent decision's footprint and funded staged events across acknowledgement, within 256 decisions and 8 MiB of staged batch bytes.
 The caller's snapshot can be advanced only with an unbroken suffix from the same head generation.
 Witness updates and the replay fold's physical replacement at the acknowledged cut preserve that generation.
