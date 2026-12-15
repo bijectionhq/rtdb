@@ -2701,3 +2701,34 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(!cell.stored(&object).await);
 }
+
+/// RG-833: a regional replacement roots, in its partner Cell, a fork family founded in the lost Cell. Disposing it
+/// disposes the family's last member here, so the lineage key the partner adopted is destroyed with it.
+#[tokio::test]
+async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
+    use rtdb_keys::{family_head::recovery::LineageKey, keyrings::Key32, names::LineageId};
+    use rtdb_lineage::lineage_secrets;
+    const FOUNDER: Uuid = Uuid::from_u128(0xf0);
+
+    let cell = Cell::new();
+    cell.set_keeper_interval(10, 10);
+    cell.create(CHILD).await;
+    let erasure = cell.erasure();
+    let families = erasure.families();
+    let store = cell.store.as_ref();
+    // The production imported birth root belongs to the replacement-root lane; until it lands, the empty-born database
+    // is re-recorded into the inherited family before anything is sealed under it, as `ImportedHistory::bear` records it.
+    lineage_secrets::forget_birth(store, CHILD).await.unwrap();
+    families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
+    lineage_secrets::inherit_birth(store, CHILD, FOUNDER).await.unwrap();
+    assert_eq!(lineage_secrets::family_root(store, CHILD).await.unwrap(), Some(FOUNDER));
+    assert!(families.holds(FOUNDER).await.unwrap());
+    assert!(!lineage_secrets::has_birth(store, FOUNDER).await.unwrap(), "the founder was never born in this domain");
+
+    let ended = cell.end(CHILD).await;
+    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    assert!(cell.storage.disposed(CHILD).await.unwrap());
+    assert!(!families.holds(FOUNDER).await.unwrap(), "the adopted key goes with the family's last member here");
+    assert!(erasure.units().keys().lineages().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
+    assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
+}
