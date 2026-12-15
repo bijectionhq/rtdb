@@ -104,7 +104,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             })
         }
         tx::Refusal::Duplicate { ref table, index: ref name, mutation } => Reason::Duplicate(refusal::Duplicate {
-            table: Some(typed_wire::table_to_wire(table)), index: name.clone(), mutation_index: mutation.map(index),
+            table: Some(typed_wire::table_to_wire(table)), index: name.clone(), mutation_index: mutation.and_then(index),
         }),
         // The bound the refused write named, and the fit/full bit only where the judge gave it: to a writer cleared for the bound.
         tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(
