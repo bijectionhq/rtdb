@@ -27,6 +27,11 @@
 -- Retirement only reads registered roots: no flush, cover, park or drop path cuts, publishes or rolls to produce a basis, and no root publication reseals the head.
 -- A drop needs the basis only at the new floor's predecessor, not at each earlier segment boundary.
 -- Segment drops retire an oldest-first prefix of the tail, and the first segment that does not drop stops the pass.
+-- After checking its claim and before installing append authority, a reopening writer finishes any interrupted park at its checkpoint predecessor.
+-- The local sealed Cold checkpoint supplies both the fenced end for reading and puncturing frames and the coverage for dropping the segment.
+-- For a suspended park with committed evidence, the read requires a verified quorum fence matching that checkpoint’s segment, end and chain, while the original checkpoint still covers the drop.
+-- The parked segment is outside the rolled tail and incurs no boundary cut.
+-- A punctured key needs no further drop, while a failed sealed read or drop refuses the open and an unconfirmed retirement reports park-tail-retained.
 -- A park only publishes the roots its flush loop owes, then drops the rolled tail under them, and refuses park-tail-retained while a drop answered Needed or Pending leaves a segment.
 -- A self-roll due by the segment's age alone waits while any cut is unpublished; a forced roll (quarantine, a lost or fencing member, the hard lifetime or record count) never waits.
 -- Replay publishes its candidate only after residency and the final fold succeed.

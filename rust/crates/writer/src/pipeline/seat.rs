@@ -811,13 +811,7 @@ impl SeatLifecycle<'_> {
             }
             _ => None,
         };
-        let Won { log, writer, version, root, mut tail } = won;
-        if tail.is_empty()
-            && let Predecessor::Checkpoint(checkpoint) = &writer.segment().genesis.predecessor
-            && let Some(parked) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
-        {
-            tail.push(parked);
-        }
+        let Won { log, writer, version, root, tail } = won;
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let writer_epoch = AppendAuthority { epoch: WriterEpoch(version.0) };
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
@@ -874,6 +868,14 @@ impl SeatLifecycle<'_> {
         };
         let claimed = matches!(first, Some(FirstRecord::Boundary { .. }));
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
+        // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
+        // Finish the park after the claim checks and before installing append authority.
+        let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor
+            && let Some(parked) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
+        {
+            self.database.write_view().drop_parked_history(&log, &parked, checkpoint).await?;
+        }
         self.database.start_writer(writer_epoch, first, birth_at).await?;
         if claimed {
             self.database.flush_writer().complete_empty_boundary(writer_epoch).await;

@@ -191,46 +191,7 @@ pub struct DatabaseLog {
     restore: Option<RestoreTurn>,
 }
 
-/// A quorum fence for one exact extent of a closed segment.
-pub struct ClosedSegmentFence<'a> {
-    log: Arc<logkeeper::Log>,
-    segment: &'a SegmentRef,
-    end: Lsn,
-    chain: Digest32,
-    certificate: FenceCertificate,
-}
-
-impl ClosedSegmentFence<'_> {
-    pub fn open(&self) -> ReadResult<ClosedSegmentReader<'_>> {
-        self.log.fenced_prefix(self.segment, self.end, self.chain, &self.certificate)
-            .map(ClosedSegmentReader)
-    }
-}
-
-/// A reader pinned to the original fenced records after a head moved past the segment.
-pub struct ClosedSegmentReader<'a>(logkeeper::FencedPrefix<'a>);
-
-impl ClosedSegmentReader<'_> {
-    pub async fn read(&self, from: Lsn, max: usize) -> ReadResult<logkeeper_contract::Page> {
-        crate::scoped_head::resume_certification(|| self.0.read(from, max)).await
-    }
-
-    pub async fn plain_batch(&self, at: Lsn) -> ReadResult<logkeeper_contract::PlainBatch> {
-        crate::scoped_head::resume_certification(|| self.0.plain_batch(at)).await
-    }
-}
-
 impl DatabaseLog {
-    /// Recover the read premise for a segment that is no longer reachable through the selected head.
-    pub async fn closed_segment_fence<'a>(&self, segment: &'a SegmentRef, through: Lsn) -> ReadResult<ClosedSegmentFence<'a>> {
-        let log = self.scoped_heads.as_ref().ok_or(Refusal::Fenced)?.bound_log()?;
-        let Some((certificate, end, chain)) = self.checked_quorum_fence(segment).await? else {
-            return Err(Refusal::Fenced);
-        };
-        if end != through { return Err(Refusal::Corrupted); }
-        Ok(ClosedSegmentFence { log, segment, end, chain, certificate })
-    }
-
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
     /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
     /// `segment` under this log's verifier and the segment's own writer binding; Logkeeper's `Unknown` stays
@@ -863,10 +824,27 @@ impl DatabaseLog {
         self.heads.birth(&self.db, birth).await
     }
 
-    /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a
-    /// suspended park whose tail reading was not recorded: the park's checkpoint names it, and no head does. A woken writer
-    /// takes it into its tail, and a cold restore drops it before installing its successor. `None` once it is dropped, or for a checkpoint
-    /// of another database's log, such as a fork parent's.
+    /// A suspended park may carry a writer seal instead of the fence.
+    /// Only a verified fence at that same position and chain can supply its read bound.
+    pub async fn sealed_read_basis<'a>(
+        &self, segment: &SegmentRef, checkpoint: &'a Checkpoint,
+    ) -> ReadResult<std::borrow::Cow<'a, Checkpoint>> {
+        use std::borrow::Cow;
+        match &checkpoint.evidence {
+            CheckpointEvidence::Sealed { .. } => Ok(Cow::Borrowed(checkpoint)),
+            CheckpointEvidence::Committed { genesis, .. } => {
+                if *genesis != segment.genesis.header() { return Err(Refusal::InvalidBasis); }
+                checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
+                let Some((certificate, end, chain)) = self.checked_quorum_fence(segment).await? else {
+                    return Err(Refusal::NotFenced);
+                };
+                if end != checkpoint.through || chain != checkpoint.chain { return Err(Refusal::InvalidBasis); }
+                Ok(Cow::Owned(Checkpoint::sealed(segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate)))
+            }
+        }
+    }
+
+    /// A failed read cannot establish whether the parked segment still holds its key.
     pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
         if !genesis.db.same_database(&self.db) {
@@ -877,10 +855,12 @@ impl DatabaseLog {
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(error),
         };
-        Ok(match self.segments.read(&segment, segment.genesis.base, 1).await {
-            Err(Refusal::Punctured) => None,
-            _ => Some(segment),
-        })
+        let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
+        match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
+            Ok(_) => Ok(Some(segment)),
+            Err(Refusal::Punctured) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch

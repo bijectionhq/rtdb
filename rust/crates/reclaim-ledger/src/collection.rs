@@ -1217,11 +1217,21 @@ impl<'a> CollectionRecords<'a> {
             && extent.end <= coverage.through.0
             && coverage.db.same_database(&log.db)
             && coverage.verify(log.verifier.as_ref(), roots).is_ok()
-            && let Ok(Some(described)) = log.segment_at_base(segment, Lsn(extent.base)).await
-            && described.db().same_database(&log.db)
-            && SegmentExtent::fenced(&described.genesis, Lsn(extent.end)) == extent
         {
-            return self.send_segment_drop(log, &described, extent, coverage, SegmentDropRequest::Retry).await;
+            // After wake the head no longer reaches the parked segment through segment links.
+            let header = coverage.genesis();
+            let described = if header.id() == segment {
+                log.segments.genesis(segment, &header.members).await.map(Some)
+            } else {
+                log.segment_at_base(segment, Lsn(extent.base)).await
+            };
+            if let Ok(Some(described)) = described
+                && described.id == segment
+                && described.db().same_database(&log.db)
+                && SegmentExtent::fenced(&described.genesis, Lsn(extent.end)) == extent
+            {
+                return self.send_segment_drop(log, &described, extent, coverage, SegmentDropRequest::Retry).await;
+            }
         }
         self.reconcile_segment_drop(log, segment, extent).await.map_err(DropCoveredError::Evidence)
     }

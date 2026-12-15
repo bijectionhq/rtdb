@@ -321,7 +321,8 @@ impl WriteView<'_> {
             Ok(DropDisposition::StillNeeded) => {
                 Err(segment_log_error(rtdb_log::segment_log::log_error(Refusal::Needed { through: coverage.through })))
             }
-            Ok(DropDisposition::Pending) => Err(log_error(Refusal::Unreachable)),
+            Ok(DropDisposition::Pending) => Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
+                "The parked segment has no confirmed key retirement")),
             Err(DropCoveredError::Evidence(error)) => Err(error),
             Err(DropCoveredError::Log(error)) => Err(segment_log_error(error)),
         }
@@ -343,28 +344,23 @@ impl WriteView<'_> {
         if root.root_publish.through.0 < through.0 {
             return Err(invalid_evidence());
         }
-        let mut next = segment.genesis.base;
-        let (mut first, fence) = match log.segments.read(segment, next, ARCHIVE_PAGE).await {
-            Ok(page) => (Some(page), None),
-            Err(Refusal::Fenced) => (None, Some(log.closed_segment_fence(segment, through).await.map_err(log_error)?)),
-            Err(error) => return Err(log_error(error)),
+        let sealed = if coverage.genesis().id() == segment.id {
+            Some(log.sealed_read_basis(segment, coverage).await.map_err(log_error)?)
+        } else {
+            None
         };
-        let prefix = fence.as_ref().map(|fence| fence.open()).transpose().map_err(log_error)?;
+        let mut next = segment.genesis.base;
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
-            let page = match (first.take(), &prefix) {
-                (Some(page), _) => page,
-                (None, Some(prefix)) => prefix.read(next, ARCHIVE_PAGE).await.map_err(log_error)?,
-                (None, None) => log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?,
-            };
+            let page = match &sealed {
+                Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, next, ARCHIVE_PAGE).await,
+                None => log.segments.read(segment, next, ARCHIVE_PAGE).await,
+            }.map_err(log_error)?;
             if page.records.is_empty() { return Err(invalid_evidence()); }
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
-                    batch = Some(match &prefix {
-                        Some(prefix) => prefix.plain_batch(at).await,
-                        None => log.segments.plain_batch(segment, at).await,
-                    }.map_err(log_error)?);
+                    batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
                 self.database.db_log.clone().with_replication(log.verifier.replication())

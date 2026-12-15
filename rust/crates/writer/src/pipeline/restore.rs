@@ -532,23 +532,7 @@ impl Forks<'_> {
         if let Some(checkpoint) = base.value.checkpoint()
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
-            let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
-            let writes = self.database.write_view();
-            use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
-            let disposition = super::cut_evidence::drop_journalled_segment(
-                self.database.store.as_ref(), log, &segment, checkpoint.through, checkpoint, roots.as_ref(),
-                || writes.puncture_segment_records(log, &segment, checkpoint.through, checkpoint),
-            ).await.map_err(|error| match error {
-                DropCoveredError::Evidence(error) => error,
-                DropCoveredError::Log(error) => segment_log_error(error),
-            })?;
-            match disposition {
-                DropDisposition::Dropped => {}
-                DropDisposition::StillNeeded => return Err(log_anomaly(logkeeper_contract::Refusal::Needed {
-                    through: checkpoint.through,
-                })),
-                DropDisposition::Pending => return Err(log_anomaly(logkeeper_contract::Refusal::Unreachable)),
-            }
+            self.database.write_view().drop_parked_history(log, &segment, checkpoint).await?;
         }
         Ok(())
     }

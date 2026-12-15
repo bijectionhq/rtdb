@@ -557,10 +557,8 @@ async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     assert!(writer.write_view().adapter_cut_evidence(committed).await.unwrap().is_some());
 }
 
-/// A crash between the Cold seal and the parker's drop of the segment it sealed: the woken writer finds that segment
-/// from its genesis's checkpoint and drops it, at its next flush or park.
 #[tokio::test]
-async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_database_wakes() {
+async fn a_crash_before_the_parkers_drop_leaves_the_segment_for_wake() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
@@ -569,13 +567,92 @@ async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_dat
     let parked_on = segment(&handle).await;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
+    assert!(log.holds_key(parked_on.id));
 
     let mut woken = wake(&cell, &handle, sealed).await;
-    assert_eq!(woken.db_log.seat().unwrap().stand().tail, vec![parked_on.clone()], "the woken writer reaches the sealed segment");
+    assert!(!log.holds_key(parked_on.id));
+    assert!(woken.db_log.seat().unwrap().stand().tail.is_empty());
     let resealed = woken.seat_lifecycle().park_cold().await.unwrap();
-    assert!(!log.holds_key(parked_on.id), "the next park drops it before sealing");
     woken.seat_lifecycle().seal_parked(resealed).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_committed_parked_checkpoint_reads_only_under_its_exact_quorum_fence() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let sealed = parked_with_two_rows(&cell, &handle, cold).await;
+    let checkpoint = sealed.value.checkpoint().unwrap();
+    let segment = handle.parked_undropped(checkpoint).await.unwrap().unwrap();
+    let seal = handle.segments.plain_batch(&segment, checkpoint.through).await.unwrap().seal;
+    let committed = Checkpoint::committed(&segment, checkpoint.through, checkpoint.chain, checkpoint.root, checkpoint.last_masking, seal);
+    assert_eq!(handle.parked_undropped(&committed).await.unwrap(), Some(segment.clone()));
+    let mut invalid = committed;
+    invalid.chain[0] ^= 1;
+    assert_eq!(handle.parked_undropped(&invalid).await.unwrap_err(), Refusal::InvalidBasis);
+}
+
+#[tokio::test]
+async fn a_parked_probe_propagates_failed_sealed_reads() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut handle, cold) = born(&cell, &log).await;
+    let sealed = parked_with_two_rows(&cell, &handle, cold).await;
+    let checkpoint = sealed.value.checkpoint().unwrap();
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    handle.segments = faults.clone();
+    for refusal in [Refusal::Fenced, Refusal::Unreachable] {
+        faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
+        assert_eq!(handle.parked_undropped(checkpoint).await.unwrap_err(), refusal);
+    }
+}
+
+#[tokio::test]
+async fn a_segment_a_failed_parked_drop_left_drops_before_the_woken_writer_admits_a_write() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut failing = handle.clone();
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    failing.maintenance = faults;
+    let error = writer.write_view().drop_parked_history(&failing, &parked_on, sealed.value.checkpoint().unwrap()).await.unwrap_err();
+    assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
+    assert!(log.holds_key(parked_on.id), "the parked segment stays undropped");
+
+    let mut woken = wake(&cell, &handle, sealed).await;
+    assert!(!log.holds_key(parked_on.id), "the reopening writer dropped it before admitting any write");
+    assert!(woken.db_log.seat().unwrap().stand().tail.is_empty());
+    assert_eq!(woken.state().head, woken.db_log.seat().unwrap().segment().genesis.predecessor_end(), "nothing was appended first");
+    woken.apply_transaction(&put(2, 2, "after the wake")).await.unwrap();
+    assert_eq!(super::visible_docs(&woken).await, 2);
+}
+
+#[tokio::test]
+async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothing() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let (won, capability) = seal_hot(&handle, sealed.version).await;
+    let mut won = woken(&handle, capability, won.version, &sealed.value);
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    won.log.maintenance = faults;
+    let mut reopened = writer_database(&cell).await;
+    assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
+    assert!(log.holds_key(parked_on.id));
+    assert!(reopened.authority().is_err(), "the writer admits nothing");
 }
 
 #[tokio::test]
@@ -1122,6 +1199,8 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
         cell.store.as_ref(), &log, &segment, coverage.through, coverage, roots.as_ref(),
         || async { panic!("a pending retry already prepared its evidence") },
     ).await, Ok(DropDisposition::Pending)));
+    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
+    assert_eq!(writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err().code, crate::errors::PARK_TAIL_RETAINED);
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
     records.resume_segment_drops(&log, Some((coverage, roots.as_ref())), |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
