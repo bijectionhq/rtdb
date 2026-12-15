@@ -38,6 +38,15 @@ fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<Me
 
 enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql), Dml(PreparedSql), Control(PreparedControl) }
 
+impl PreparedKind {
+    fn retained_source(&self) -> Option<&str> {
+        match self {
+            Self::Query(sql) | Self::Dml(sql) => Some(sql.source()),
+            _ => None,
+        }
+    }
+}
+
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened { Rows, CopyOut }
@@ -48,7 +57,7 @@ struct PreparedShape {
 }
 enum PreparedBody {
     /// `command` is the upper-cased first word of `source`, which its command tags start with.
-    Ordinary { source: String, command: String, kind: PreparedKind },
+    Ordinary { source: Option<String>, command: String, kind: PreparedKind },
     SqlPrepare(Arc<StatementToPrepare>),
 }
 struct Prepared { body: PreparedBody, oids: Vec<i32>, columns: Option<Arc<[Column]>>, _reservation: Arc<MemoryReservation> }
@@ -68,7 +77,8 @@ impl Prepared {
 
     fn source(&self) -> &str {
         match &self.body {
-            PreparedBody::Ordinary { source, .. } => source,
+            PreparedBody::Ordinary { source, kind, .. } => source.as_deref().or_else(|| kind.retained_source())
+                .expect("an ordinary preparation retains its SQL"),
             PreparedBody::SqlPrepare(syntax) => syntax.source(),
         }
     }
@@ -620,12 +630,13 @@ impl ProtocolSession {
     fn retain_prepared(&self, source: &str, mut oids: Vec<i32>, shape: PreparedShape) -> Result<Arc<Prepared>> {
         let PreparedShape { kind, columns, parameter_count } = shape;
         let command = head(source);
+        let extra_source = (kind.retained_source() != Some(source)).then_some(source);
         let oid_capacity = oids.capacity().max(parameter_count);
-        let reservation = self.host.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
+        let reservation = self.host.memory().reserve(retained_prepared_bytes(extra_source.unwrap_or_default(), &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
             .map_err(|cause| Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, cause.to_string()))?;
         oids.resize(parameter_count, 0);
-        Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
+        Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: extra_source.map(str::to_owned), command, kind }, oids, columns, _reservation: reservation }))
     }
 
     fn retain_sql_prepare(&self, syntax: Arc<StatementToPrepare>, oids: Vec<i32>) -> Result<Arc<Prepared>> {
@@ -790,8 +801,8 @@ impl ProtocolSession {
         let failed = self.session.state().status() == TransactionStatus::Failed;
         let control = prepared.control();
         if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(failed_transaction().into()); }
-        let (kind, source, command) = match &prepared.body {
-            PreparedBody::Ordinary { kind, source, command } => (kind, source.as_str(), command.as_str()),
+        let (kind, command) = match &prepared.body {
+            PreparedBody::Ordinary { kind, command, .. } => (kind, command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
         };
         match (kind, control.map(SessionControl::kind)) {
@@ -822,7 +833,7 @@ impl ProtocolSession {
             }
             (PreparedKind::Dml(statement), _) => {
                 if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server").into()); }
-                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", source.into()).into()); }
+                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", prepared.source().into()).into()); }
                 self.begin_implicit(Some(false))?;
                 if statement.prepared_schema().is_some() {
                     let token = portal.cancellation.clone();
