@@ -147,12 +147,13 @@ pub(super) struct StreamAdmission<'a> {
     scratch: usize,
     pages: usize,
     dictionaries: usize,
+    bufferless_fields: Option<usize>,
 }
 
 impl<'a> StreamAdmission<'a> {
     pub(super) fn new(memory: &Arc<MemoryBudget>) -> Self {
         Self { frames: memory.reserve(0).map(|grant| (Vec::new(), grant)), storage: 0, scratch: 0,
-            pages: 0, dictionaries: 0 }
+            pages: 0, dictionaries: 0, bufferless_fields: None }
     }
 
     pub(super) fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
@@ -165,11 +166,26 @@ impl<'a> StreamAdmission<'a> {
             // This bound covers translation and the retained schema. Release the
             // translation portion before admitting record and dictionary buffers.
             storage = stream_schema_bound(schema, header_work)?;
+            self.bufferless_fields = schema.fields().and_then(|fields| {
+                fields.iter().all(|field| field.type_type() == arrow_ipc::Type::Null && field.dictionary().is_none())
+                    .then_some(fields.len())
+            });
             scratch = 0;
         }
         if let Some(batch) = stream_batch_header(message) {
             let workspace = codec_workspace(batch)?;
-            storage = allocation_add(storage, record_batch_descriptor_bound(batch)?)?;
+            let descriptors = match self.bufferless_fields {
+                Some(fields) if message.header_type() == arrow_ipc::MessageHeader::RecordBatch
+                    && body.is_empty() && batch.compression().is_none()
+                    && batch.buffers().is_some_and(|buffers| buffers.is_empty())
+                    && batch.nodes().is_some_and(|nodes| nodes.len() == fields) =>
+                {
+                    // Null arrays have no validity bitmap. Only their field descriptors are allocated.
+                    allocation_mul(fields, arrow_descriptors(0)?)?
+                }
+                _ => record_batch_descriptor_bound(batch)?,
+            };
+            storage = allocation_add(storage, descriptors)?;
             scratch = allocation_add(scratch, allocation_add(storage, workspace)?)?;
             visit_decoded_buffer_lengths(batch, body.len(), |start| compressed_buffer_length(body, start), |decoded| {
                 storage = allocation_add(storage, allocation_add(decoded, 512)?)?;

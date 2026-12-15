@@ -119,8 +119,9 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
     Ok(Some(retain(output, charge)))
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
-    let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)
-        .map_err(status)?;
+    let backing = memory.reserve(bytes.len()).map_err(status)?;
+    let input = Buffer::from(retain(bytes.clone(), backing));
+    let stream = rtdb_format::ipc::OwnedStream::read_buffer(input, memory).map_err(status)?;
     let schema = Arc::clone(stream.schema());
     if let Some(page) = stream.into_pages().into_iter().next() {
         return Ok(page);
@@ -465,7 +466,7 @@ mod tests {
             ParameterTypes::from_batch(&batch, &short).map_err(status).err().unwrap(),
             arguments(&owned, &short).err().unwrap(),
         ] {
-            assert_eq!(error.code(), tonic::Code::InvalidArgument);
+            assert_eq!(error.code(), tonic::Code::ResourceExhausted);
             let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
             assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         }
