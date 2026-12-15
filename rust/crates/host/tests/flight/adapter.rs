@@ -1520,21 +1520,29 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
 }
 
 #[tokio::test]
-async fn a_configured_account_alone_cannot_reach_the_public_cell_lifecycle_desk() {
+async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
+    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
     let (lifecycle, access, pool) = pool_desk::lifecycle();
+    let auth = AuthConfig::UserList {
+        users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("reader".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into())].into(),
+    };
     let running = Running::start_with_grpc(
-        Some("secret"),
-        FlightTransport::default(),
-        FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes { lifecycle: Some(lifecycle), ..CellRoutes::default() }), ..Grpc::default() },
+        None, FlightTransport::default(), FlightPorts::default(),
+        Grpc {
+            cell: Some(CellRoutes { lifecycle: Some(lifecycle), ..CellRoutes::default() }),
+            auth: Some(auth),
+            ..Grpc::default()
+        },
         &["tenant"],
-    )
-    .await;
+    ).await;
     let create = proto::CreateRequest {
         name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(),
         database_id: Bytes::from_static(&TENANT.0), ..Default::default()
     };
-    for credentials in [Some("rtdb:secret"), None] {
+    for credentials in [Some("reader:secret"), None] {
         let mut client = Cell::connect(&running.server, credentials).await;
         let refusal = client.client.create(client.request(create.clone())).await.unwrap_err();
         assert_eq!(refusal.code(), Code::Unauthenticated);
