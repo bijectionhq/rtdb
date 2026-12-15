@@ -477,6 +477,18 @@ message AttachRequest {
   TenantDisposition tenant_disposition = 5;
   // Authorize a fresh audience for this copy at its first attachment. Mutually exclusive with field 5.
   TenantDisposition fresh_tenant_disposition = 6;
+  // The client's consent to exactly this fresh-audience publication, signed by the key its capability chain names.
+  // Required with field 6 and refused without it.
+  CopyPublicationConsent fresh_publication_consent = 7;
+}
+
+// A COSE_Sign1 statement, in the `rtdb.cell.v1/copy-publication/v1` domain, over the cell, child database id, fork retry
+// key, name, fresh audience and explicit ceilings of one Attach, and the key that signed it. Control publishes the copy
+// only when that key is the one the relayed chain names and the statement is exactly the requested publication.
+message CopyPublicationConsent {
+  // The DER SubjectPublicKeyInfo of the signing key.
+  bytes subject_public_key = 1;
+  bytes signed_statement = 2;
 }
 
 message AttachReply {

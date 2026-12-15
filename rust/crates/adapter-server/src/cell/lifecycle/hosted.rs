@@ -282,11 +282,12 @@ impl LifecycleApi {
                 let audience = match req.audience {
                     AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited(audience(additional)
                         .map_err(|error| refusal(&error))?),
-                    AttachAudience::Fresh(audience) => {
+                    AttachAudience::Fresh { audience, consent } => {
                         let actor = creator.cloned().ok_or_else(|| Reason::Forbidden(Empty {}))?;
                         let capability = capability.ok_or_else(|| Reason::Forbidden(Empty {}))?;
                         PlacedAttachAudience::Fresh { audience, proof: CopyExportProof {
-                            actor, subject_key: capability.subject_key(), signed_chain: capability.signed_chain().to_vec(),
+                            actor, subject_public_key: consent.subject_public_key, signed_chain: capability.signed_chain().to_vec(),
+                            signed_consent: consent.signed_statement,
                         } }
                     }
                 };

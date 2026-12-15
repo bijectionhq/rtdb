@@ -164,6 +164,20 @@ impl ForkRetryKey {
             key: hex_lower(&self.wire_bytes()),
         }
     }
+
+    /// The fork retry key `reservation` was derived from, when it is exactly one fork reservation's receipt key.
+    pub fn of_reservation(reservation: &ReceiptKey) -> Option<Self> {
+        let hex = reservation.key.as_bytes();
+        if hex.len() != 64 {
+            return None;
+        }
+        let mut wire = [0; 32];
+        for (byte, pair) in wire.iter_mut().zip(hex.chunks_exact(2)) {
+            *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+        }
+        let key = Self::from_wire(&wire).ok()?;
+        (key.receipt_key(&reservation.principal) == *reservation).then_some(key)
+    }
 }
 
 /// The original name, database and witnessed terms of a pending Drop.

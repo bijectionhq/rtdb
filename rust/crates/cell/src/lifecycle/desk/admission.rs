@@ -115,8 +115,8 @@ impl LifecycleDesk {
         let mut fingerprint = request.fingerprint()?;
         let export = match (&request, copy) {
             (_, None) => None,
-            (LifecycleRequest::Attach { child, name, reservation_receipt, audience, .. }, Some(copy)) => {
-                let source = copy.source(*child, name.as_ref(), reservation_receipt, audience)?;
+            (LifecycleRequest::Attach { child, name, reservation_receipt, audience, ceilings, .. }, Some(copy)) => {
+                let source = copy.source(*child, name.as_ref(), reservation_receipt, audience, ceilings)?;
                 fingerprint = Sha256::new_with_prefix(b"rtdb.lifecycle/export-publication/v1\0")
                     .chain_update(fingerprint).chain_update(source.source.parent.0.as_bytes())
                     .chain_update(&source.birth_key).finalize().into();

@@ -128,7 +128,7 @@ impl BoundLifecycle {
         {
             return Err(Reason::Forbidden(Empty {}));
         }
-        if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh(_)))
+        if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
             // Control decides a birth-gated Export at the exact source birth.
             && (!self.capability.held_rights().contains(rtdb_auth::Right::Export)
                 || !self.capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))

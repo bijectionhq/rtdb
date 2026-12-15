@@ -6322,3 +6322,14 @@ No shell law duplicates a `tools/crate-graph` rule: the only shell that reads a 
 | `recovery-certificate` · checked log position and database identity precede issuer replay | **REBOUND** | After `9df1ffa88e` the image cut also checks the signed logical version; the law now requires that check too. |
 | `authz-deny-by-default` · a birth grant cannot be rewritten | **REBOUND** | After `a56c8d80c1` the birth record has no replace path: the `NameBinding` family is create-only (`CreateThenDelete`) and `create_named` writes by create. Mutants that write by CAS or declare the family CAS fail. |
 | `reservation-order` · a birth record's ordering provision cannot be replaced under its current tag (P11) | **REBOUND** | Same create-only binding: no tag can replace a birth record, so its ordering provision is fixed at birth. Same mutants. |
+
+## Relayed copy-publication consent
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-copy-publication` · first attachment requires explicit Export before resolving a fresh source | **REBOUND** | The fresh disposition is now a struct variant that carries the client's consent; the Export pre-check is unchanged. Same mutant. |
+| `authz-copy-publication` · Control verifies the source route and signed chain before admitting Export | **REBOUND** | Control admits the relayed chain for the key whose consent it opened, not for a key digest the host relays. Same mutant. |
+| `authz-copy-publication` · Control admits the relayed chain only for the key whose consent names exactly this publication | **NEW** | `copy_export` opens the `CopyPublication` over the exact cell, child, reservation's retry key, name, audience and ceilings before admitting the chain. Mutants zero the retry key or drop the ceilings from the expected statement. |
+| `authz-copy-publication` · the publication permit binds the consented ceilings | **NEW** | `CopyAttachPermit::source` compares the ceilings with the audience. A mutant drops the comparison. |
+| `authz-copy-publication` · a consent opens only under its own key for exactly the requested publication | **NEW** | `CopyPublication::open` verifies under the relayed SubjectPublicKeyInfo and compares the whole statement. A mutant compares only the child. |
+| `authz-copy-publication` · a fresh audience and its publication consent are given together | **NEW** | Decoding refuses either without the other. A mutant inherits the audience when a consent arrives alone. |

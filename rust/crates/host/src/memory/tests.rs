@@ -455,6 +455,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         name: None,
         tenant_disposition: None,
         fresh_tenant_disposition: None,
+        fresh_publication_consent: None,
     };
     let reply = client.attach(with_chain(attach.clone(), &shape)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
@@ -471,6 +472,9 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
                 realm: "cell".into(), subject: "recipient".into(),
             })) }], explicit_ceilings: Vec::new(),
         })),
+    });
+    fresh.fresh_publication_consent = Some(proto::CopyPublicationConsent {
+        subject_public_key: Vec::new().into(), signed_statement: Vec::new().into(),
     });
     let reply = client.attach(with_chain(fresh, &publish)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))

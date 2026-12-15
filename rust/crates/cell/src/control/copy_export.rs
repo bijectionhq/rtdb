@@ -6,26 +6,28 @@ use rtdb_trust::{
     access::AccessVerb,
     actor::{self, Purpose},
     capability::{Chain, PoolRoots, RootRegisterRead},
+    copy_publication::CopyPublication,
     trust_roots::TrustRootFreshness,
 };
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::admission::{WriteAdmission};
 use rtdb_domain::{
     names::CellName,
-    tenant::{TenantMember, TenantSelector, TenantSelectors},
+    tenant::{ExplicitCeilings, TenantMember, TenantSelectors},
 };
 
-use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource}};
+use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource, ForkRetryKey}};
 
 use super::{ControlPlane, CopyExportProof};
 
-/// A checked fresh-audience publication for one prepared child and reservation.
+/// A checked fresh-audience publication for one prepared child and reservation, which the client consented to.
 pub(crate) struct CopyAttachPermit {
     child: Db,
     child_birth_key: Vec<u8>,
     name: Option<DatabaseName>,
     reservation: ReceiptKey,
     audience: TenantSelectors,
+    ceilings: ExplicitCeilings,
     source: ExportedSource,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
@@ -37,8 +39,12 @@ pub(crate) struct CopyAttachPermit {
 }
 
 impl CopyAttachPermit {
-    pub(crate) fn source(&self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors) -> Result<&ExportedSource> {
-        if self.child != child || self.name.as_ref() != name || self.reservation != *reservation || self.audience != *audience {
+    pub(crate) fn source(
+        &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors, ceilings: &ExplicitCeilings,
+    ) -> Result<&ExportedSource> {
+        if self.child != child || self.name.as_ref() != name || self.reservation != *reservation || self.audience != *audience
+            || self.ceilings != *ceilings
+        {
             return Err(not_admitted());
         }
         Ok(&self.source)
@@ -62,12 +68,21 @@ impl CopyAttachPermit {
 }
 
 impl ControlPlane {
+    /// Admits a relayed fresh-audience publication. The client's consent, signed by the key its chain names, must be
+    /// to exactly this cell, child, fork reservation, name, audience and ceiling extensions, so the relaying host can
+    /// neither retarget the chain nor change what the copy publishes; the chain is then verified for that key.
     pub(super) async fn copy_export(
-        &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors, proof: CopyExportProof,
+        &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors,
+        ceilings: &ExplicitCeilings, proof: CopyExportProof,
     ) -> Result<CopyAttachPermit> {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let realm = CellName::try_from(cell.as_str().to_owned()).map_err(|_| not_admitted())?;
+        let fork_retry_key = ForkRetryKey::of_reservation(reservation).ok_or_else(not_admitted)?;
+        let subject_key = CopyPublication {
+            cell: realm.clone(), child: child.0.into_bytes(), fork_retry_key: fork_retry_key.wire_bytes(),
+            name: name.map(|name| name.as_str().to_owned()), audience: audience.clone(), ceilings: ceilings.clone(),
+        }.open(&proof.subject_public_key, &proof.signed_consent).map_err(|_| not_admitted())?;
         let member = proof.actor.member_in(&realm).ok_or_else(not_admitted)?;
         let incarnation = records.active_authority_incarnation(cell).await.map_err(|_| not_admitted())?;
 
@@ -87,7 +102,7 @@ impl ControlPlane {
         let root_snapshot = current.observed().map_err(|_| not_admitted())?;
         let chain = Chain::decode_cbor(&proof.signed_chain).map_err(|_| not_admitted())?;
         let now = self.wall.now();
-        let capability = current.admit(&chain, proof.subject_key, now).map_err(|_| not_admitted())?;
+        let capability = current.admit(&chain, subject_key, now).map_err(|_| not_admitted())?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
         if reservation.principal != actor::lifecycle_principal(assigned, &proof.actor)
             || !capability.admits_lifecycle(AccessVerb::Fork, now).map_err(|_| not_admitted())?
@@ -115,6 +130,7 @@ impl ControlPlane {
             let provenance = rtdb_wire::admission::encode_write_admission(&WriteAdmission { provenance, client_tag: None });
             Ok(CopyAttachPermit {
                 child, child_birth_key: prepared.feed_key, name: name.cloned(), reservation: reservation.clone(), audience: audience.clone(),
+                ceilings: ceilings.clone(),
                 source: ExportedSource { source, birth_key: binding.birth.feed_key, pool, provenance },
                 wall: Arc::clone(&self.wall), monotonic, expires_at: expiry, fresh_until, revocations,
                 roots, root_snapshot,
@@ -162,16 +178,24 @@ mod tests {
         };
         let create = || CopyAttachPermit {
             child, child_birth_key: vec![28], name: Some(name.clone()), reservation: reservation.clone(), audience: audience.clone(),
+            ceilings: ExplicitCeilings::NONE,
             source: source.clone(), wall: Arc::clone(&wall), monotonic: Arc::clone(&monotonic),
             expires_at: WallTime::from_micros(wall.now().as_micros() + 1_000_000), fresh_until: monotonic.now().saturating_add(Duration::from_secs(1)),
             revocations: [[4; 32], [5; 32]], roots: GrantSource::new(registers.shared().clone(), cell.clone(), source.pool.clone()),
             root_snapshot: Arc::clone(&root_snapshot),
         };
         let permit = create();
-        assert!(permit.source(child, Some(&other_name), &reservation, &audience).is_err());
-        assert!(permit.source(child, Some(&name), &reservation, &other).is_err());
-        assert!(permit.source(Db(Uuid::from_u128(32)), Some(&name), &reservation, &audience).is_err());
-        assert_eq!(permit.source(child, Some(&name), &reservation, &audience).unwrap(), &source);
+        let none = ExplicitCeilings::NONE;
+        let key = rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: CellName::try_from("cell".to_owned()).unwrap(), key_digest: [6; 32] };
+        let keyed = TenantSelectors::try_from(std::collections::BTreeSet::from([key.clone()])).unwrap();
+        let widened = ExplicitCeilings::declared(vec![rtdb_domain::tenant::ExplicitCeiling {
+            identity: key, rights: rtdb_domain::tenant::ExtendedRights { erase: false, export: true },
+        }], &keyed).unwrap();
+        assert!(permit.source(child, Some(&name), &reservation, &audience, &widened).is_err());
+        assert!(permit.source(child, Some(&other_name), &reservation, &audience, &none).is_err());
+        assert!(permit.source(child, Some(&name), &reservation, &other, &none).is_err());
+        assert!(permit.source(Db(Uuid::from_u128(32)), Some(&name), &reservation, &audience, &none).is_err());
+        assert_eq!(permit.source(child, Some(&name), &reservation, &audience, &none).unwrap(), &source);
         assert_eq!(permit.claim(&records, &cell).await.unwrap(), source);
 
         let queued = create();

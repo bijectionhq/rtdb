@@ -198,6 +198,22 @@ fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
 }
 
 #[test]
+fn a_fork_reservation_names_exactly_one_retry_key() {
+    let mut bytes = [0xab; 32];
+    bytes[..8].copy_from_slice(&123_i64.to_be_bytes());
+    let key = ForkRetryKey::from_wire(&bytes).unwrap();
+    let reservation = key.receipt_key("caller");
+    assert_eq!(ForkRetryKey::of_reservation(&reservation), Some(key));
+    let uppercase = ReceiptKey { key: reservation.key.to_uppercase(), ..reservation.clone() };
+    let other_time = ReceiptKey { issued_at_millis: 124, ..reservation.clone() };
+    let short = ReceiptKey { key: reservation.key[..62].to_owned(), ..reservation.clone() };
+    let attach = ReceiptKey { key: format!("attach-{}", reservation.key), ..reservation };
+    for refused in [uppercase, other_time, short, attach] {
+        assert_eq!(ForkRetryKey::of_reservation(&refused), None);
+    }
+}
+
+#[test]
 fn receipt_key_enforces_watermark_and_skew() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
     assert!(check_receipt_admission(&key, 1_000, 30_000, 999).is_ok());

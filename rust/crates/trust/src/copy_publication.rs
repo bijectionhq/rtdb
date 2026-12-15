@@ -1,0 +1,215 @@
+//! A client's signed consent to one fresh-audience copy publication.
+//!
+//! An Attach that publishes a copy to a fresh audience reaches Control through the host that served it, carrying the
+//! client's capability chain. The chain proves the client's rights, not its request, so the client also signs this
+//! statement, with the key its chain names, over the exact cell, receiving child, fork retry key, route name, fresh
+//! audience and ceiling extensions. A relaying host can then neither retarget the chain at another reservation nor
+//! change what the copy publishes, and replaying the consent can only repeat the same one-use publication.
+
+use std::collections::BTreeSet;
+
+use minicbor::{Decoder, Encoder, data::Type};
+use rtdb_crypto::{KeyDigest, PublicKey, signed::{Signable, Signed}};
+use rtdb_domain::{
+    names::CellName,
+    tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
+};
+use rtdb_value::error::{Anomaly, Result};
+
+/// The exact publication a client consents to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CopyPublication {
+    pub cell: CellName,
+    pub child: [u8; 16],
+    pub fork_retry_key: [u8; 32],
+    pub name: Option<String>,
+    pub audience: TenantSelectors,
+    pub ceilings: ExplicitCeilings,
+}
+
+impl CopyPublication {
+    /// Opens a relayed consent: `subject_public_key` is the DER SubjectPublicKeyInfo of the key that signed `signed`,
+    /// and the signed statement must be exactly this publication. Returns the key's digest, the subject key the
+    /// relayed chain must then name.
+    pub fn open(&self, subject_public_key: &[u8], signed: &[u8]) -> Result<KeyDigest> {
+        let key = PublicKey::from_spki(subject_public_key).map_err(|_| refused())?;
+        let consented = Signed::<Self>::from_bytes(signed).and_then(|signed| signed.verify(&key)).map_err(|_| refused())?;
+        if consented != *self {
+            return Err(refused());
+        }
+        Ok(key.digest())
+    }
+}
+
+impl Signable for CopyPublication {
+    const DOMAIN: &'static str = "rtdb.cell.v1/copy-publication/v1";
+    const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut encoder = Encoder::new(Vec::new());
+        encode(&mut encoder, self).expect("Vec write");
+        encoder.into_writer()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = Decoder::new(bytes);
+        let publication = decode(&mut decoder)?;
+        (decoder.position() == bytes.len()).then_some(publication)
+    }
+}
+
+type Encoded<'a> = std::result::Result<&'a mut Encoder<Vec<u8>>, minicbor::encode::Error<std::convert::Infallible>>;
+
+fn encode<'a>(encoder: &'a mut Encoder<Vec<u8>>, publication: &CopyPublication) -> Encoded<'a> {
+    encoder.array(6)?.str(publication.cell.as_str())?.bytes(&publication.child)?.bytes(&publication.fork_retry_key)?;
+    match &publication.name {
+        Some(name) => encoder.str(name)?,
+        None => encoder.null()?,
+    };
+    encoder.array(publication.audience.selectors().len() as u64)?;
+    for selector in publication.audience.selectors() {
+        encode_selector(encoder, selector)?;
+    }
+    let ceilings = publication.ceilings.entries();
+    encoder.array(ceilings.len() as u64)?;
+    for ceiling in ceilings {
+        encoder.array(3)?;
+        encode_selector(encoder, &ceiling.identity)?.bool(ceiling.rights.erase)?.bool(ceiling.rights.export)?;
+    }
+    Ok(encoder)
+}
+
+fn encode_selector<'a>(encoder: &'a mut Encoder<Vec<u8>>, selector: &TenantSelector) -> Encoded<'a> {
+    match selector {
+        TenantSelector::Local { realm, subject } => encoder.array(3)?.u8(0)?.str(realm.as_str())?.str(subject),
+        TenantSelector::Oidc { issuer, subject } => encoder.array(3)?.u8(1)?.str(issuer)?.str(subject),
+        TenantSelector::CapabilityKey { cell, key_digest } => encoder.array(3)?.u8(2)?.str(cell.as_str())?.bytes(key_digest),
+    }
+}
+
+fn decode(decoder: &mut Decoder<'_>) -> Option<CopyPublication> {
+    if decoder.array().ok()? != Some(6) {
+        return None;
+    }
+    let cell = cell_name(decoder)?;
+    let child = decoder.bytes().ok()?.try_into().ok()?;
+    let fork_retry_key = decoder.bytes().ok()?.try_into().ok()?;
+    let name = if decoder.datatype().ok()? == Type::Null {
+        decoder.null().ok()?;
+        None
+    } else {
+        Some(decoder.str().ok()?.to_owned())
+    };
+    let selectors = decoder.array().ok()??;
+    let mut audience = BTreeSet::new();
+    for _ in 0..selectors {
+        if !audience.insert(decode_selector(decoder)?) {
+            return None;
+        }
+    }
+    let entries = decoder.array().ok()??;
+    let mut ceilings = Vec::new();
+    for _ in 0..entries {
+        if decoder.array().ok()? != Some(3) {
+            return None;
+        }
+        let identity = decode_selector(decoder)?;
+        let rights = ExtendedRights { erase: decoder.bool().ok()?, export: decoder.bool().ok()? };
+        ceilings.push(ExplicitCeiling { identity, rights });
+    }
+    let audience = TenantSelectors::try_from(audience).ok()?;
+    let ceilings = ExplicitCeilings::declared(ceilings, &audience).ok()?;
+    Some(CopyPublication { cell, child, fork_retry_key, name, audience, ceilings })
+}
+
+fn decode_selector(decoder: &mut Decoder<'_>) -> Option<TenantSelector> {
+    if decoder.array().ok()? != Some(3) {
+        return None;
+    }
+    match decoder.u8().ok()? {
+        0 => Some(TenantSelector::Local { realm: cell_name(decoder)?, subject: decoder.str().ok()?.to_owned() }),
+        1 => Some(TenantSelector::Oidc { issuer: decoder.str().ok()?.to_owned(), subject: decoder.str().ok()?.to_owned() }),
+        2 => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes().ok()?.try_into().ok()? }),
+        _ => None,
+    }
+}
+
+fn cell_name(decoder: &mut Decoder<'_>) -> Option<CellName> {
+    CellName::try_from(decoder.str().ok()?.to_owned()).ok()
+}
+
+fn refused() -> Anomaly {
+    Anomaly::from_code(crate::errors::COPY_PUBLICATION, "The copy publication carries no matching consent from the chain's subject key")
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use rtdb_crypto::{SignatureAlgorithm, Signer};
+
+    use super::*;
+
+    struct Client {
+        key: Ed25519KeyPair,
+        public: PublicKey,
+    }
+
+    impl Client {
+        fn from_seed(seed: [u8; 32]) -> Self {
+            let key = Ed25519KeyPair::from_seed_unchecked(&seed).unwrap();
+            let public = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap();
+            Self { key, public }
+        }
+    }
+
+    impl Signer for Client {
+        fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+            Ok(self.key.sign(message).as_ref().to_vec())
+        }
+
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+            Ok(self.key.sign(message).as_ref().try_into().expect("an Ed25519 signature is 64 bytes"))
+        }
+
+        fn public_key(&self) -> &PublicKey { &self.public }
+    }
+
+    fn publication() -> CopyPublication {
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let member = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] };
+        let audience = TenantSelectors::for_local(cell.clone(), "recipient", Some(TenantSelectors::try_from(
+            BTreeSet::from([member.clone(), TenantSelector::Oidc { issuer: "https://issuer.example".into(), subject: "s".into() }]),
+        ).unwrap())).unwrap();
+        let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {
+            identity: member, rights: ExtendedRights { erase: false, export: true },
+        }], &audience).unwrap();
+        CopyPublication { cell, child: [1; 16], fork_retry_key: [2; 32], name: Some("copy".into()), audience, ceilings }
+    }
+
+    #[test]
+    fn a_consent_opens_only_for_its_exact_publication_and_signing_key() {
+        let signer = Client::from_seed([9; 32]);
+        let consented = publication();
+        let signed = Signed::sign(&consented, &signer).unwrap().into_bytes();
+        let spki = signer.public_key().spki().to_vec();
+        assert_eq!(consented.open(&spki, &signed).unwrap(), signer.public_key().digest());
+
+        let unnamed = CopyPublication { name: None, ..publication() };
+        let retargeted = CopyPublication { fork_retry_key: [3; 32], ..publication() };
+        let other_child = CopyPublication { child: [4; 16], ..publication() };
+        let narrowed = CopyPublication { ceilings: ExplicitCeilings::NONE, ..publication() };
+        for other in [unnamed, retargeted, other_child, narrowed] {
+            assert_eq!(other.open(&spki, &signed).unwrap_err().code, crate::errors::COPY_PUBLICATION);
+        }
+        let stranger = Client::from_seed([8; 32]);
+        assert!(consented.open(stranger.public_key().spki(), &signed).is_err());
+    }
+
+    #[test]
+    fn the_statement_round_trips_unnamed_and_refuses_trailing_bytes() {
+        let unnamed = CopyPublication { name: None, ..publication() };
+        let bytes = unnamed.encode_cbor();
+        assert_eq!(CopyPublication::decode_cbor(&bytes), Some(unnamed));
+        assert_eq!(CopyPublication::decode_cbor(&[bytes, vec![0]].concat()), None);
+    }
+}

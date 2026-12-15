@@ -26,6 +26,11 @@ pub const SIGNATURE: Code = Code::new(
     "rtdb.identity/signature",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
+/// A relayed fresh-audience copy publication carries no consent, from the key its chain names, to that exact publication.
+pub const COPY_PUBLICATION: Code = Code::new(
+    "rtdb.trust/copy-publication",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
 pub const GRANT_ROOTS: Code = Code::new(
     "rtdb.multi/grant-roots",
     Kind::Unavailable(UnavailableKind::Unavailable),

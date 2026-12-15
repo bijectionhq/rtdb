@@ -756,7 +756,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Recording the provenance consumes the seated Permit with its original actor and root revision.
 -- The Copy reservation belongs to the stable assigned member and exact proved actor across leaf renewals.
 -- The placement authority reopens signed Export evidence against the published source birth, its immutable audience and its actual pool.
--- The one-use publication permit binds the exact receiving child, reservation and fresh audience.
+-- A fresh-audience Attach carries the client's consent, signed by the key its relayed chain names, to the exact cell, receiving child, fork retry key, name, fresh audience and explicit ceilings.
+-- The placement authority admits the relayed chain only for that signing key and only when the consent names exactly the requested publication, so a relaying host can neither retarget the chain at another reservation nor change what the copy publishes.
+-- The one-use publication permit binds the exact receiving child, reservation, name, fresh audience and explicit ceilings, so a replayed consent can only repeat the same publication.
 -- The old and fresh audience requests are exclusive and the fresh audience is used exactly as authorized.
 -- The first-publication conditional write stores the exact source birth and original Permit provenance with the selected audience.
 -- Replaying an attachment preserves the originally recorded publication evidence.

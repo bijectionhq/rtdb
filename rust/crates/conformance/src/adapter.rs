@@ -753,6 +753,7 @@ impl Runner for Adapter {
             name: Some(name.clone()),
             tenant_disposition: None,
             fresh_tenant_disposition: None,
+            fresh_publication_consent: None,
         });
         let reply = self.cell.attach(request).await?.into_inner();
         if !matches!(

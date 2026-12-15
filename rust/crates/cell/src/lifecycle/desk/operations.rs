@@ -264,7 +264,7 @@ impl LifecycleDesk {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
         let route_name = name.map(DatabaseName::as_str);
-        let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience))
+        let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience, declared))
             .transpose()?.map(|export| (export.source, export.birth_key.clone()));
         let state = match self.records.fork_disposition(pool, child).await? {
             Some(existing) => existing.value,
@@ -305,7 +305,7 @@ impl LifecycleDesk {
                     inherited
                 };
                 let export = if let Some(copy) = copy {
-                    let export = copy.source(child, name, reservation_receipt, audience)?;
+                    let export = copy.source(child, name, reservation_receipt, audience, declared)?;
                     if prepared != export.source || source.birth.feed_key != export.birth_key
                         || child_birth.feed_key.as_slice() != copy.child_birth_key()
                         || !self.records.read_route(&self.cell, prepared.parent).await?.is_some_and(|route| route.value.pool == export.pool)

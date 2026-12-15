@@ -688,7 +688,14 @@ pub struct DecodedAttach {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachAudience {
     Inherited(Option<rtdb_domain::tenant::TenantSelectors>),
-    Fresh(rtdb_domain::tenant::TenantSelectors),
+    Fresh { audience: rtdb_domain::tenant::TenantSelectors, consent: PublicationConsent },
+}
+
+/// The client's signed consent to one fresh-audience publication, which Control opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicationConsent {
+    pub subject_public_key: Vec<u8>,
+    pub signed_statement: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -791,13 +798,17 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
         let invalid = |error| Invalid { database: child, error };
         let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
             .map_err(invalid)?;
-        let audience = match request.fresh_tenant_disposition {
-            Some(fresh) => {
+        let audience = match (request.fresh_tenant_disposition, request.fresh_publication_consent) {
+            (Some(fresh), Some(consent)) => {
                 let audience = tenant_disposition(Some(fresh)).map_err(invalid)?
                     .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
-                AttachAudience::Fresh(audience)
+                AttachAudience::Fresh { audience, consent: PublicationConsent {
+                    subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
+                } }
             }
-            None => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
+            (None, None) => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
+            (Some(_), None) | (None, Some(_)) => return Err(Malformed(invalid_request_status(
+                "a fresh tenant disposition and its publication consent are given together"))),
         };
         Ok(Self {
             child,
@@ -1112,6 +1123,7 @@ mod tests {
             name: None,
             tenant_disposition: Some(restricted_test_audience(&["alice", "alice"])),
             fresh_tenant_disposition: None,
+            fresh_publication_consent: None,
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
@@ -1131,20 +1143,29 @@ mod tests {
     }
 
     #[test]
-    fn attach_fresh_audience_is_explicit_and_exclusive() {
+    fn attach_fresh_audience_is_explicit_exclusive_and_consented() {
         let fresh = restricted_test_audience(&["destination-service"]);
+        let consent = proto::CopyPublicationConsent {
+            subject_public_key: Bytes::from_static(&[1; 44]), signed_statement: Bytes::from_static(&[2; 64]),
+        };
         let mut request = proto::AttachRequest {
             child_database_id: Bytes::from_static(&[7; 16]),
             fork_retry_key: Bytes::from_static(&[0x11; 32]),
             name: None,
             tenant_disposition: None,
             fresh_tenant_disposition: Some(fresh.clone()),
+            fresh_publication_consent: Some(consent.clone()),
         };
         let expected = tenant_disposition(Some(fresh.clone())).unwrap().unwrap();
-        assert_eq!(DecodedAttach::try_from(request.clone()).unwrap().audience, AttachAudience::Fresh(expected));
+        assert_eq!(DecodedAttach::try_from(request.clone()).unwrap().audience, AttachAudience::Fresh {
+            audience: expected, consent: PublicationConsent { subject_public_key: vec![1; 44], signed_statement: vec![2; 64] },
+        });
+        let malformed = |request| matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument);
+        assert!(malformed(proto::AttachRequest { fresh_publication_consent: None, ..request.clone() }));
+        assert!(malformed(proto::AttachRequest { fresh_tenant_disposition: None, ..request.clone() }));
         request.tenant_disposition = Some(fresh);
-        assert!(matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
-            if status.code() == tonic::Code::InvalidArgument));
+        assert!(malformed(request));
     }
 
     #[test]
