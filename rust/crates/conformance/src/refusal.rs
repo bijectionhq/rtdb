@@ -231,7 +231,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::EvidenceUnavailable, Refusal::EvidenceUnavailable),
-        (Kind::Duplicate, Refusal::Duplicate { table: table.clone(), index: "by_value".into() }),
+        (Kind::Duplicate, Refusal::Duplicate { table: table.clone(), index: "by_value".into(), mutation: Some(0) }),
         (Kind::ConstraintAboveWriter, Refusal::ConstraintAboveWriter),
         (
             Kind::ProtectedRowUnreadable,

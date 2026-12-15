@@ -1479,7 +1479,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     let writer = DecisionVisibility::unrestricted();
     assert_eq!(
         submit(&mut db, 2, vec![condition.clone(), put(1, "fox", b"fixture/u1"), put(2, "fox", b"fixture/u2")], &writer),
-        Err(Refusal::Duplicate { table: table(), index: "by_body".into() }),
+        Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(0) }),
     );
     assert_eq!(db.cut().basis.position(), 1);
 
@@ -1567,6 +1567,45 @@ fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm()
     assert!(matches!(db.submit(&replacement, [4; 32], &writer, Timestamp(5)),
         Ok(Evidence::Applied { branch: Branch::Primary, .. })));
     assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(6)), Ok(recorded));
+}
+
+#[test]
+fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
+    use rtdb_typed::submit::{Alternative, Condition, SubmitSite, UniqueCondition};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    let tuple = |body: &str| UniqueCondition {
+        table: table(), index: "by_body".into(), place: b"one".to_vec(),
+        values: vec![Value::Utf8(body.into())],
+    };
+    apply(&mut db, 1, vec![Mutation::Define(def), put(1, "local", b"fixture/local"), put(2, "shared", b"fixture/shared")]);
+
+    for (time, selected) in [(2, "shared"), (3, "free")] {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: vec![time; 16], guards: vec![], within: None,
+            ops: vec![
+                put(3, selected, b"fixture/candidate-shared"),
+                Mutation::RequireUnique(tuple("local")),
+                put(4, "local", b"fixture/candidate-local"),
+            ],
+            alternative: Some(Alternative {
+                condition: Condition::RequireUnique(tuple(selected)),
+                on_false: vec![
+                    Mutation::Observe(Guard::Witnessed { sealed: vec![0] }),
+                    put(5, "receipt", b"fixture/receipt"),
+                ],
+            }),
+        };
+        assert_eq!(
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))),
+            Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(1) }.at(SubmitSite::Primary)),
+        );
+        assert_eq!(db.cut().basis.position(), 1);
+    }
 }
 
 #[test]

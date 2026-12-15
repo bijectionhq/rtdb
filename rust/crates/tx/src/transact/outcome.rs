@@ -434,8 +434,8 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::Fence(cause) => Kind::Fence(family::fences::refusal(cause)),
-        Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
-            table: Some(table(name)), index: Some(index.clone()),
+        Refusal::Duplicate { table: ref name, ref index, mutation } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
+            table: Some(table(name)), index: Some(index.clone()), mutation: mutation.map(|ordinal| ordinal as u64),
         }),
         Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(
             capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {
@@ -523,6 +523,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::Duplicate(duplicate) => Refusal::Duplicate {
             table: table_name_of(duplicate.table)?,
             index: required(duplicate.index, "a duplicate index's name")?,
+            mutation: duplicate.mutation.map(|ordinal| index(ordinal, "refused mutation")).transpose()?,
         },
         Kind::CapacityExceeded(capacity) => {
             use rtdb_typed::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure};

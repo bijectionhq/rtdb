@@ -1330,6 +1330,18 @@ fn materialize<'v, V: Predecessor>(
         }
         mutation_ends.push(writes.len());
     }
+    let mut unread_unique = BTreeSet::new();
+    for (mutation, op) in ops.iter().enumerate() {
+        if let Mutation::RequireUnique(condition) = op {
+            match check_unique(&overlay, condition, mutation) {
+                Err(Refusal::UniqueUnread(reads)) => unread_unique.extend(reads),
+                Err(cause) if unread_unique.is_empty() => return Err(cause),
+                Err(_) => break,
+                Ok(()) => {}
+            }
+        }
+    }
+    if !unread_unique.is_empty() { return Err(Refusal::UniqueUnread(unread_unique)); }
     if branch == Branch::Primary
         && let Some(Alternative { condition, on_false }) = &submit.alternative
     {
@@ -1348,16 +1360,6 @@ fn materialize<'v, V: Predecessor>(
             return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);
         }
     }
-    let mut unread_unique = BTreeSet::new();
-    for (mutation, op) in ops.iter().enumerate() {
-        if let Mutation::RequireUnique(condition) = op {
-            match check_unique(&overlay, condition, mutation) {
-                Err(Refusal::UniqueUnread(reads)) => unread_unique.extend(reads),
-                verdict => verdict?,
-            }
-        }
-    }
-    if !unread_unique.is_empty() { return Err(Refusal::UniqueUnread(unread_unique)); }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
     // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).
     for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
@@ -1442,7 +1444,9 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
             count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
         }
     }
-    if count > 1 { return Err(Refusal::Duplicate { table: table.clone(), index: index.name.clone() }); }
+    if count > 1 { return Err(Refusal::Duplicate {
+        table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
+    }); }
     Ok(())
 }
 

@@ -71,6 +71,7 @@ message Refusal {
   message Duplicate {
     Table table = 1;
     string index = 2;
+    optional uint32 mutation_index = 3;
   }
   message CapacityExceeded {
     // The bound's identity, as the refused write itself supplied it: the table it writes, the bounded total's index, and the

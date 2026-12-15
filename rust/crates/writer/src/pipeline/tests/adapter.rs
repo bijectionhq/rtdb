@@ -1717,6 +1717,52 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
 }
 
+#[tokio::test]
+async fn ordered_mandatory_duplicate_precedes_selectable_uniqueness() {
+    use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let tuple = |value: &[u8]| adapter::UniqueCondition {
+        table: definition.table.clone(), index: "by_value".into(), place: ADAPTER_PLACE.to_vec(),
+        values: vec![CellValue::Binary(value.to_vec())],
+    };
+    cell.at(1_000);
+    let initial = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone())]);
+    assert!(matches!(submit(&mut writer, epoch, initial).await.adapter, Some(Evidence::Applied { .. })));
+
+    for (key, selected) in [(3, b"shared".as_slice()), (4, b"free".as_slice())] {
+        let mut candidate = submission(&cell, &writer, key, vec![], vec![
+            put_value(b"candidate-shared", selected),
+            adapter::Mutation::RequireUnique(tuple(b"local")),
+            put_value(b"candidate-local", b"local"),
+        ]);
+        candidate.alternative = Some(adapter::Alternative {
+            condition: adapter::Condition::RequireUnique(tuple(selected)),
+            on_false: vec![adapter::Mutation::Observe(absent(b"winner")), put_value(b"receipt", b"refused")],
+        });
+        if key == 3 {
+            cell.at(2_000);
+            let winner = submission(&cell, &writer, 2, vec![], vec![put_value(b"winner", b"local"), put_value(b"other", b"shared")]);
+            assert!(matches!(submit(&mut writer, epoch, winner).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        cell.at(i64::from(key) * 1_000);
+        assert_eq!(
+            submit(&mut writer, epoch, candidate).await.adapter,
+            Some(Evidence::Unrecorded(Refusal::Duplicate {
+                table: definition.table.clone(), index: "by_value".into(), mutation: Some(1),
+            }.at(adapter::SubmitSite::Primary))),
+        );
+        let mut rows = adapter_rows(&writer).await;
+        rows.sort();
+        assert_eq!(rows, [(b"other".to_vec(), b"shared".to_vec()), (b"winner".to_vec(), b"local".to_vec())]);
+    }
+}
+
 /// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
 /// of the same row that carries none stays visible at the head and in history.
 #[tokio::test]

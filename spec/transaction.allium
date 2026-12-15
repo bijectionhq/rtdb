@@ -285,6 +285,9 @@ rule CommitTransaction {
 -- A writer takeover still judges against the signed predecessor of the current placement.
 -- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
 -- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
+-- The completed primary overlay is checked against its mandatory local RequireUnique mutations before the judge asks for any selectable uniqueness evidence.
+-- A mandatory duplicate refuses at the primary site and identifies the original mutation ordinal.
+-- This refusal makes no selected-arm observation and commits no mutation of either arm.
 -- Alternative.require_unique tests the same signed count adjusted by the proposed primary overlay at the assigned instant.
 -- Alternative.require_unique_all judges every tuple in its nonempty list using that same overlay and ordered instant.
 -- A duplicate cannot select an arm while any listed tuple lacks admissible evidence or clearance.

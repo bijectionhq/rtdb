@@ -545,6 +545,7 @@ message AdapterRefusal {
   message Duplicate {
     optional TypedTable table = 1;
     optional string index = 2;
+    optional uint64 mutation = 3;
   }
   // SHARD-v2 R59, R45: the bound a capacity refusal names, as the refused write supplied it (its table, the bounded total's index,
   // its scope columns' values in their declared order), and the one fit/full bit, present only for a writer cleared for the bound.

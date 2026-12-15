@@ -1201,7 +1201,12 @@ pub enum Refusal {
     #[serde(skip)]
     HoldDestinationsUnread(BTreeSet<Vec<u8>>),
     /// More than one holder of the submitted unique index tuple would survive ordering.
-    Duplicate { table: TableName, index: String },
+    Duplicate {
+        table: TableName,
+        index: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation: Option<usize>,
+    },
     /// The writer cannot observe the domain of an ordered constraint or condition.
     #[serde(skip)]
     ConstraintAboveWriter,

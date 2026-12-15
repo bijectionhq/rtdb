@@ -354,6 +354,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::Duplicate(reason) => Refusal::Duplicate {
             table: typed::table(reason.table.as_ref())?,
             index: reason.index,
+            mutation: reason.mutation_index.map(|ordinal| ordinal as usize),
         },
         Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
         Reason::Forbidden(_) => Refusal::Unauthorized,
