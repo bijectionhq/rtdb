@@ -558,7 +558,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     ).unwrap();
     let renewed = rotated.read(with_chain(read, &replacement)).await.unwrap().into_inner().message().await.unwrap().unwrap();
     assert!(matches!(renewed.outcome, Some(ReadOutcome::Page(page))
-        if page.cut.is_some_and(|cut| cut.database_id == create.database_id)));
+        if page.cut.as_ref().is_some_and(|cut| cut.database_id == create.database_id)));
     let replayed = client.create(with_chain(create, &recover)).await.unwrap().into_inner();
     assert_eq!(replayed.outcome, Some(proto::create_reply::Outcome::Created(created)));
 

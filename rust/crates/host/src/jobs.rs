@@ -36,7 +36,7 @@ mod tests {
     use rtdb_catalog::PublishRecord;
     use rtdb_identity::{
         NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
-        network::{self, JobClient, JobServer, MemberContext, NamedMember},
+        network_caps::{self, JobClient, JobServer, MemberContext, NamedMember},
     };
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
     use rtdb_value::{id::TableRef, timestamp::Timestamp};
@@ -72,14 +72,14 @@ mod tests {
         let worker_node = worker.node();
         let cancellation = CancellationToken::new();
         let context = |identity| MemberContext { identity, wall: rtdb_effects::system::wall() };
-        let endpoint = network::bind(JobServer, &network, &context(worker)).unwrap();
+        let endpoint = network_caps::bind(JobServer, &network, &context(worker)).unwrap();
         let served = tokio::spawn(serve(listener, endpoint, Arc::new(Unoffered), cancellation.clone()));
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
-        let admitted = network::bind(JobClient, &network, &context(writer)).unwrap();
+        let admitted = network_caps::bind(JobClient, &network, &context(writer)).unwrap();
         let mut channel = admitted.open(NamedMember {
             scope: &admitted.scope(), node: worker_node, address: "mem://worker", key: None,
         }).await.unwrap();

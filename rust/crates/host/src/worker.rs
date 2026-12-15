@@ -212,8 +212,7 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 24);
-            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
-            assert!(telemetry(&configuration(), "worker-1", &memory, None, &effects, &network).await.unwrap().is_none());
+            assert!(telemetry(&configuration(), "worker-1", &memory, None, &effects).await.unwrap().is_none());
             assert_eq!(memory.used_bytes(), 0);
         });
     }
@@ -225,10 +224,9 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 24);
-            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
             let mut configuration = configuration();
             configuration.modules = vec![crate::config::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
-            let result = telemetry(&configuration, "worker-1", &memory, None, &effects, &network).await;
+            let result = telemetry(&configuration, "worker-1", &memory, None, &effects).await;
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
             assert_eq!(memory.used_bytes(), 0);
         });
