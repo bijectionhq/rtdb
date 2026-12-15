@@ -359,7 +359,7 @@ mod tests {
             events.push(StoredEvent {
                 admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
                 system_from: Timestamp(position as i64), valid_time: interval(&defined.def, row.valid).unwrap(),
-                operation: StoredOperation::Put(cells), recency: None, admission: None,
+                operation: StoredOperation::Put(cells), recency: None,
             });
         }
         let memory = MemoryBudget::new(1 << 20);
