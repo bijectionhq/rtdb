@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
-use rtdb_catalog::{Limits, derived::DerivedBuilder};
+use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use {
@@ -23,7 +23,6 @@ pub const DEFAULT_MEMORY_BYTES: usize = 64 << 20;
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
-const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
 /// Passive: one cell's databases, logged on in-process keepers ([`CellLogs`]) and stored in one storage domain opened
 /// at a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], with the lease clock its keyrings and masking
@@ -116,6 +115,8 @@ impl HostedCell {
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
     ) -> Self {
         let memory = Arc::clone(&settings.memory);
+        let defaults = CellLimits::TEST_DEFAULT;
+        let limits = CellLimits { quota_bytes: defaults.quota_bytes.max(settings.limits.unpublished_bytes), ..defaults };
         let leaf = MemoryBlobStore::new("test");
         let (opened, retirement) = leaf
             .open_with_retirement(&StorageRoot::root())
@@ -165,7 +166,7 @@ impl HostedCell {
             Arc::clone(&settings.monotonic),
         ).with_head_codec(opener.head_codec()));
         let store = Arc::clone(opener.store());
-        let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
+        let logs = CellLogs::new(opener, jobs, store).with_limits(limits);
         logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease }
     }
