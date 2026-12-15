@@ -2,6 +2,8 @@
 //!
 //! The exporter uses resolved MIR definitions and owned argument types.
 //! Calls whose targets cannot be fixed by the compiler remain explicit OPEN candidates.
+//! A drop becomes edges to the destructors its type's drop glue can run, and stays open only where that set is not
+//! fixed by the compiled types.
 //! Every definition is keyed by its canonical crate-qualified path, so a caller in one crate and the callee's own
 //! export name the same definition.
 
@@ -151,6 +153,7 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
     let tcx = keys.tcx;
     let body = tcx.optimized_mir(definition);
     let env = TypingEnv::post_analysis(tcx, definition);
+    let mut dropped = HashSet::new();
     let mut node = Node {
         exported: tcx.codegen_fn_attrs(definition).contains_extern_indicator(),
         c_abi: matches!(tcx.def_kind(definition), DefKind::Fn | DefKind::AssocFn)
@@ -175,8 +178,11 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
                         Err(kind) => { node.unresolved.insert(format!("bb{index}:{kind}")); }
                     }
                 }
-                TerminatorKind::Drop { place, .. } if place.ty(&body.local_decls, tcx).ty.needs_drop(tcx, env) => {
-                    node.unresolved.insert(format!("bb{index}:drop"));
+                TerminatorKind::Drop { place, .. } => {
+                    let ty = place.ty(&body.local_decls, tcx).ty;
+                    destructors(keys, env, ty, &mut dropped, &mut node.calls, &mut |open| {
+                        node.unresolved.insert(format!("bb{index}:drop:{open}"));
+                    });
                 }
                 TerminatorKind::InlineAsm { .. } => { node.unresolved.insert(format!("bb{index}:asm")); }
                 _ => {}
@@ -206,6 +212,48 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
         }
     }
     node
+}
+
+/// Adds the destructors that dropping `ty` can run: an ADT's own `Drop::drop` and those of its fields, the elements
+/// of tuples, arrays and slices, and the captures of closures and coroutines.
+/// A destructor defined outside this crate can drop values of its type arguments through pointers its fields do not
+/// name, so those arguments are dropped too.
+/// Dropping a suspended local coroutine runs the drops of its own body, so the coroutine itself is a callee.
+/// A trait object, type parameter or other type whose drop glue the compiled types do not fix is reported as open.
+/// `seen` spans one function body, whose drops all land in the same node.
+fn destructors<'tcx>(
+    keys: &Keys<'tcx>, env: TypingEnv<'tcx>, ty: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>, calls: &mut BTreeSet<String>,
+    open: &mut dyn FnMut(String),
+) {
+    let tcx = keys.tcx;
+    let ty = tcx.try_normalize_erasing_regions(env, ty).unwrap_or(ty);
+    if !ty.needs_drop(tcx, env) || !seen.insert(ty) {
+        return;
+    }
+    let mut next = Vec::new();
+    match *ty.kind() {
+        ty::Adt(adt, args) => {
+            if let Some(destructor) = tcx.adt_destructor(adt.did()) {
+                calls.insert(keys.of(destructor.did));
+                if !adt.did().is_local() {
+                    next.extend(args.types());
+                }
+            }
+            next.extend(adt.all_fields().map(|field| field.ty(tcx, args)));
+        }
+        ty::Tuple(elements) => next.extend(elements.iter()),
+        ty::Array(element, _) | ty::Slice(element) => next.push(element),
+        ty::Closure(_, args) => next.extend(args.as_closure().upvar_tys().iter()),
+        ty::CoroutineClosure(_, args) => next.push(args.as_coroutine_closure().tupled_upvars_ty()),
+        ty::Coroutine(definition, args) if definition.is_local() => {
+            calls.insert(keys.of(definition));
+            next.extend(args.as_coroutine().upvar_tys().iter());
+        }
+        _ => open(printed(|| ty.to_string())),
+    }
+    for ty in next {
+        destructors(keys, env, ty, seen, calls, open);
+    }
 }
 
 fn callee<'tcx>(

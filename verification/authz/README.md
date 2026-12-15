@@ -79,7 +79,7 @@ RTDB projects a consumed permit into a deadline or visibility that its caller th
 The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
 The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
-Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and every destructor call is unresolved until the exporter enumerates drop glue.
+Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and so is every destructor defined outside the workspace.
 
 ## Gates
 
@@ -105,4 +105,7 @@ LD_LIBRARY_PATH="$sysroot/lib" DYLD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_
 python3 -B verification/authz/call_graph.py verification/authz/policy.json --mir release target/authz/mir/release
 ```
 
-The exporter still reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.
+The exporter turns each drop into edges to the destructors its type's drop glue can run: an ADT's own `Drop::drop` and those of its fields, the elements of tuples, arrays and slices, and the captures of closures and coroutines.
+A destructor defined outside the crate can drop its type arguments through pointers its fields do not name, so the exporter also drops those arguments.
+Dropping a suspended local coroutine runs the drops of its own body, so the coroutine is a callee of the drop.
+The exporter still reports function pointers, open trait dispatch and the drop of a trait object, type parameter or external coroutine as unresolved, naming the dropped type.
