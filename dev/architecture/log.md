@@ -61,6 +61,12 @@ Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code an
 An authenticated frame with a retired critical opening returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to the existing `rtdb/frame-extension-unsupported` anomaly.
 Append recovery without a writer capability returns the typed refusal and closes the roll attempt.
 RTDB's in-process keeper set models each placement zone as an AWS Availability Zone ID and carries it into the segment's genesis members.
+Each in-process keeper owns a separate lifecycle lock.
+A call binds to the current store through a weak reference and holds the shared side of the lock only while deciding on that incarnation.
+Stop and start take the exclusive side, so queued calls cannot keep old media open or deliver to a replacement.
+The in-process adapter runs potentially durable steps on Tokio's blocking pool.
+That lets other keeper lanes make progress while a WAL thread flushes.
+Logkeeper still orders the requests in each writer lane, decides when a reply is durable and validates the quorum.
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
 After a covered drop deletes the segment key, Logkeeper attempts to fence any keeper that returns `NotFenced` and retries that keeper's ciphertext drop once if fencing succeeds.

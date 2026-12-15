@@ -1,6 +1,7 @@
 //! In-process keeper cell with a manually advanced clock and injectable network faults.
 
 use super::*;
+use parking_lot::Mutex;
 use logkeeper_contract::SegmentKeys;
 use rtdb_effects::WallTime;
 

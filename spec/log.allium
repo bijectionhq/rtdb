@@ -7,6 +7,10 @@
 -- A fresh read may share a round only if the round is sent after the read is invoked.
 -- A pending fresh round stays registered only while an awaiting read depends on it.
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
+-- In-process keepers decide independently and return only after the store has satisfied its durability contract.
+-- An admitted call, including a held read, cannot decide on a later incarnation of the same keeper.
+-- Stopping a keeper waits for its executing store decisions and ends its holds before the media can reopen.
+-- Starting a running keeper refuses without opening or deleting its media.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
 -- The admitted Logkeeper contract is the release selected by [Cargo.lock](../Cargo.lock).

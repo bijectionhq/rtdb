@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     fs, io,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 use logkeeper::{KeeperPort, PortError};
@@ -17,7 +17,7 @@ use logkeeper_contract::{
 };
 use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
-use parking_lot::Mutex;
+use parking_lot::RwLock;
 use rtdb_effects::{Effects, Skew, Skewed, WallClock};
 use rtdb_value::error::{Anomaly, Result};
 use tempfile::TempDir;
@@ -102,7 +102,6 @@ impl IdentityVerifier for KeeperPublicKeys {
 }
 
 struct SharedKeepers {
-    _root_guard: TempDir,
     root: PathBuf,
     cell: CellId,
     quiet_ms: u64,
@@ -111,7 +110,9 @@ struct SharedKeepers {
     writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
     wall: Arc<dyn WallClock>,
-    slots: Mutex<HashMap<KeeperId, Option<KeeperStore>>>,
+    slots: HashMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
+    // Drop the stores and their WAL workers before removing the media.
+    _root_guard: TempDir,
 }
 
 impl SharedKeepers {
@@ -159,7 +160,9 @@ impl KeeperSet {
     /// Stops `keeper`, dropping its running store while keeping its media directory intact. Its held reads decide
     /// again at once, as a stopping keeper ends them, and find it stopped. Returns `true` if `keeper` was running.
     pub fn stop(&self, keeper: KeeperId) -> bool {
-        let stopped = self.shared.slots.lock().get_mut(&keeper).and_then(Option::take);
+        let Some(slot) = self.shared.slots.get(&keeper) else { return false };
+        let mut current = slot.write();
+        let stopped = current.take();
         stopped.inspect(|store| store.owners.end_holds()).is_some()
     }
 
@@ -176,8 +179,11 @@ impl KeeperSet {
             .ok_or_else(|| {
                 Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
             })?;
-        let store = self.shared.open_one(&member, media, skew)?;
-        self.shared.slots.lock().insert(keeper, Some(store));
+        let mut current = self.shared.slots[&keeper].write();
+        if current.is_some() {
+            return Err(Anomaly::from_code(crate::errors::KEEPER_OPEN, "The in-process keeper is already running"));
+        }
+        *current = Some(Arc::new(self.shared.open_one(&member, media, skew)?));
         Ok(())
     }
 }
@@ -260,17 +266,29 @@ impl KeeperPort for InProcessKeeperPort {
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
+            let call = KeeperCall::admit(&self.shared, keeper)?;
             let Some(bound) = request.hold_bound() else {
-                return self.decide(keeper, |store, caller| store.step(caller, request));
+                let caller = self.caller.clone();
+                return match request {
+                    SegRequest::Witness { .. } | SegRequest::Query { .. } | SegRequest::Read { .. }
+                    | SegRequest::Describe { .. } | SegRequest::PlainBatch { .. } => {
+                        call.decide(|store| store.step(&caller, request))
+                    }
+                    SegRequest::Append { .. } | SegRequest::Beacon { .. } | SegRequest::Stamp { .. }
+                    | SegRequest::Fence { .. } | SegRequest::Repair { .. } | SegRequest::Genesis { .. }
+                    | SegRequest::Trim { .. } | SegRequest::Drop { .. } | SegRequest::Owner(_) => {
+                        call.blocking(move |store| store.step(&caller, request)).await
+                    }
+                };
             };
             let deadline = tokio::time::Instant::now() + bound;
             loop {
                 let asked = request.clone();
-                match self.decide(keeper, |store, caller| store.hold(caller, asked))? {
+                match call.decide(|store| store.hold(&self.caller, asked))? {
                     Held::Answer(reply) => return Ok(reply),
                     Held::Wait(wake) => {
                         if tokio::time::timeout_at(deadline, wake).await.is_err() {
-                            return self.decide(keeper, |store, caller| store.step(caller, request));
+                            return call.decide(|store| store.step(&self.caller, request));
                         }
                     }
                 }
@@ -279,19 +297,31 @@ impl KeeperPort for InProcessKeeperPort {
     }
 }
 
-impl InProcessKeeperPort {
-    /// One decision of `keeper`'s running store, refused `Unreachable` while it is stopped.
-    fn decide<T>(
-        &self,
-        keeper: KeeperId,
-        decision: impl FnOnce(&KeeperStore, &Caller) -> std::io::Result<T>,
-    ) -> std::result::Result<T, PortError> {
-        let slots = self.shared.slots.lock();
-        let store = slots
-            .get(&keeper)
-            .and_then(Option::as_ref)
+/// Passive admission for one keeper incarnation. A queued call does not keep a stopped store open.
+struct KeeperCall {
+    shared: Arc<SharedKeepers>,
+    keeper: KeeperId,
+    incarnation: Weak<KeeperStore>,
+}
+
+impl KeeperCall {
+    fn admit(shared: &Arc<SharedKeepers>, keeper: KeeperId) -> std::result::Result<Self, PortError> {
+        let slot = shared.slots.get(&keeper).ok_or(PortError::Unreachable)?.read();
+        let incarnation = Arc::downgrade(slot.as_ref().ok_or(PortError::Unreachable)?);
+        Ok(Self { shared: Arc::clone(shared), keeper, incarnation })
+    }
+
+    fn decide<T>(&self, decision: impl FnOnce(&KeeperStore) -> io::Result<T>) -> std::result::Result<T, PortError> {
+        let slot = self.shared.slots[&self.keeper].read();
+        let store = slot.as_ref().filter(|store| Weak::ptr_eq(&Arc::downgrade(store), &self.incarnation))
             .ok_or(PortError::Unreachable)?;
-        decision(store, &self.caller).map_err(|_| PortError::Unreachable)
+        decision(store).map_err(|_| PortError::Unreachable)
+    }
+
+    async fn blocking<T: Send + 'static>(
+        self, decision: impl FnOnce(&KeeperStore) -> io::Result<T> + Send + 'static,
+    ) -> std::result::Result<T, PortError> {
+        tokio::task::spawn_blocking(move || self.decide(decision)).await.map_err(|_| PortError::Unreachable)?
     }
 }
 
@@ -356,11 +386,11 @@ fn open_keepers(
         writer_authority,
         verifier,
         wall,
-        slots: Mutex::new(HashMap::with_capacity(keeper_count)),
+        slots: HashMap::with_capacity(keeper_count),
     };
     for member in &shared.members {
         let store = shared.open_one(member, KeeperMedia::Retained, Skew::NONE)?;
-        shared.slots.get_mut().insert(member.keeper, Some(store));
+        shared.slots.insert(member.keeper, RwLock::new(Some(Arc::new(store))));
     }
     let shared = Arc::new(shared);
     Ok((
@@ -384,6 +414,46 @@ mod held_read_tests {
     use logkeeper_proto::{OwnerHold, OwnerRequest, SegRefusal};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_keeper_waiting_on_durability_does_not_block_another_keeper_or_the_runtime() {
+        let cell = CellId::new("cell").unwrap();
+        let (keepers, _) = in_process(cell, 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let members = keepers.members();
+        let first = KeeperCall::admit(&keepers.shared, members[0].keeper).unwrap();
+        let second = KeeperCall::admit(&keepers.shared, members[1].keeper).unwrap();
+        let runtime = std::thread::current().id();
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let first = tokio::spawn(first.blocking(move |_| {
+            assert_ne!(runtime, std::thread::current().id());
+            entered.send(()).unwrap();
+            released.recv_timeout(Duration::from_secs(5)).unwrap();
+            Ok(())
+        }));
+        waiting.await.unwrap();
+        second.blocking(move |_| {
+            release.send(()).unwrap();
+            Ok(())
+        }).await.unwrap();
+        first.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_admitted_call_cannot_cross_a_keeper_restart() {
+        let cell = CellId::new("cell").unwrap();
+        let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let keeper = keepers.members()[0].keeper;
+        for media in [KeeperMedia::Retained, KeeperMedia::Fresh] {
+            let old = KeeperCall::admit(&keepers.shared, keeper).unwrap();
+            assert!(keepers.start(keeper, media, Skew::NONE).is_err());
+            assert!(keepers.stop(keeper));
+            assert!(matches!(KeeperCall::admit(&keepers.shared, keeper), Err(PortError::Unreachable)));
+            keepers.start(keeper, media, Skew::NONE).unwrap();
+            assert!(matches!(old.blocking(|_| Ok(())).await, Err(PortError::Unreachable)));
+            KeeperCall::admit(&keepers.shared, keeper).unwrap().blocking(|_| Ok(())).await.unwrap();
+        }
+    }
 
     #[test]
     fn in_process_keepers_supply_availability_zone_ids_to_segment_placement() {
