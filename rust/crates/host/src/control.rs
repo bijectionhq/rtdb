@@ -33,7 +33,7 @@ impl GrantRootAdmin for RootAdmin {
 
 /// Assembles the operator API under the control pool's identity behind one [`HostDriver`] (Pass C §3.3, I05-36;
 /// Pass O §3.1: wiring only).
-pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let ControlSections {
         listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound, configured_access,
     } = sections;
@@ -93,7 +93,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     let membership = Arc::clone(plane.membership());
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
-    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     {
         let plane = Arc::clone(&plane);

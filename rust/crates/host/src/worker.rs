@@ -69,7 +69,7 @@ async fn telemetry(
 
 /// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
 /// (Pass C §3.3, I05-37; Pass O §3.1).
-pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let WorkerSections { configuration, memory, peer, advertise_host, zone, member_ttl } = sections;
     let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
@@ -117,7 +117,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     };
     let listening = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&listening, advertise_host.as_deref())?;
-    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     if let Some(Telemetry { handle, exporter, registrations }) = telemetry {
         driver.hold(registrations);

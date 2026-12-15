@@ -119,7 +119,7 @@ impl PoolNodes for MemberNodes {
 /// Assembles a read follower under one [`HostDriver`]: its log tier, its serving engine with the pool data service,
 /// its read-only storage domain, its member record and its peer listener. It serves once its listener is bound and its
 /// member record names its peer address.
-pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
         effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, storage,
         due_keys, session_state, network,
@@ -204,7 +204,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.as_uuid().hyphenated().to_string()),
         _ => None,
     };
-    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();

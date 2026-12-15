@@ -25,12 +25,13 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         }
         _ => {}
     }
+    let supervision = HostDriver::supervise();
     match (spec.role, providers) {
-        (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers).await,
-        (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers).await,
-        (Role::Ingress(sections), Providers::Ingress(providers)) => crate::process::start_ingress(sections, providers).await,
-        (Role::Control(sections), Providers::Control(providers)) => crate::control::start_control(sections, providers).await,
-        (Role::Follower(sections), Providers::Follower(providers)) => crate::follower::start_follower(sections, providers).await,
+        (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers, supervision).await,
+        (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers, supervision).await,
+        (Role::Ingress(sections), Providers::Ingress(providers)) => crate::process::start_ingress(sections, providers, supervision).await,
+        (Role::Control(sections), Providers::Control(providers)) => crate::control::start_control(sections, providers, supervision).await,
+        (Role::Follower(sections), Providers::Follower(providers)) => crate::follower::start_follower(sections, providers, supervision).await,
         (role, providers) => Err(Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {} does not match {} providers", role.name(), providers.role_name()))),
     }
 }

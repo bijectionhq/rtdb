@@ -555,7 +555,7 @@ impl AdapterIngress for PoolGrpc {
 
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
-pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
         effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
         region_recovery, network,
@@ -602,7 +602,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
-    let (handle, mut driver) = node(settings, domain).await?;
+    let (handle, mut driver) = node(settings, domain, supervision).await?;
     let cancellation = driver.cancellation();
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     driver.hold(certification);
@@ -635,7 +635,7 @@ pub(crate) async fn staged_session_state_keyring(
     ))
 }
 
-async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHandle, HostDriver)> {
+async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
     if settings.configuration.disk_cache.is_none() {
@@ -775,7 +775,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     };
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
-    let Supervision { mut driver, commands, lifecycle: host_lifecycle } = HostDriver::supervise();
+    let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
     let cancellation = driver.cancellation();
     {
         let cancellation = cancellation.clone();
@@ -930,7 +930,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
 /// The edge runs one client listener and one cell membership subscription.
-pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let IngressSections { cell, listen, options } = sections;
     let IngressProviders { effects, identity, certification, clients, registers: store, network } = providers;
     if identity.scope().cell.as_str() != cell.as_str() {
@@ -947,7 +947,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let splice = Splice::new(network.clone(), router, options)?;
     let listener = network.bind(listen.into()).await?;
     let bound = listener.local_addr();
-    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     driver.hold(certification);
     driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
