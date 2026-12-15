@@ -64,7 +64,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
         while let Some(page) = cursor.next_batch().await.unwrap() {
             let batch = page.as_record_batch();
             for row in 0..batch.num_rows() {
-                rows.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<Vec<_>>>().unwrap());
+                rows.push(batch.schema().fields().iter().zip(batch.columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<Vec<_>, _>>().unwrap());
             }
         }
         assert_eq!(rows, [vec![Value::I64(1), Value::Utf8("toto".into())], vec![Value::I64(2), Value::Utf8("bar".into())], vec![Value::I64(4), Value::Utf8("parameter".into())]]);
@@ -79,7 +79,7 @@ fn returned_values(result: &ReturnedRows) -> Vec<Vec<Value>> {
         for row in 0..batch.num_rows() {
             values.push(batch.schema_ref().fields().iter().zip(batch.columns())
                 .map(|(field, array)| read_value(field, array.as_ref(), row))
-                .collect::<Result<Vec<_>>>().unwrap());
+                .collect::<Result<Vec<_>, _>>().unwrap());
         }
     }
     values
