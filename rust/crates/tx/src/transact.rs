@@ -426,7 +426,7 @@ async fn open_adapter_guards(
                 let opened = match tokens::open_derived_witness(database, keys, sealed).await {
                     Ok(witness) => Ok(OpenedWitness::Derived(witness)),
                     Err(error) if error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
-                        reaction_layout::LayoutWitness::open(database, keys, sealed).await.map(OpenedWitness::ReactionLayout),
+                        reaction_layout::open_layout_witness(database, keys, sealed).await.map(OpenedWitness::ReactionLayout),
                     Err(error) => Err(error),
                 };
                 if let Some(work) = &adapter.work { work.witness_checked(); }

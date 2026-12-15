@@ -4,7 +4,7 @@ use super::*;
 use rtdb_typed::{
     changes::DeclaredReactionKey,
     erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
-    submit::reaction::DeclaredReactionKeys,
+    submit::reaction::{DeclaredReactionKeys, LayoutToken, LayoutWitness},
 };
 
 pub(super) struct PredecessorView<'a> {
@@ -13,6 +13,7 @@ pub(super) struct PredecessorView<'a> {
     family: &'a purge::Family,
     pub(super) erased: &'a BTreeSet<UnitDigest>,
     pub(super) scope: &'a ReaderScope,
+    principal: Digest,
     changes: Vec<(Predicate, Version, TableChanges)>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
@@ -76,7 +77,7 @@ impl<'a> PredecessorView<'a> {
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
-        binding_time: BindingTime,
+        binding_time: BindingTime, principal: Digest,
     ) -> Result<Self, Refusal> {
         let requested = submit.erased_units();
         let mut units = Vec::new();
@@ -106,7 +107,7 @@ impl<'a> PredecessorView<'a> {
         let adoption = AdoptionEvidence { births, ..Default::default() };
         let scope = visibility.read_scope();
         let mut view = Self {
-            db, reflected, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
+            db, reflected, family, erased, scope, principal, changes: Vec::new(), indexed_guards: BTreeMap::new(),
             units, observed_arm: None, adoption, reaction_keys, binding_time,
         };
         view.read_guards(submit.selection_guards());
@@ -253,6 +254,19 @@ impl Predecessor for PredecessorView<'_> {
         self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).map(|(_, _, changes)| changes).ok_or(ChangeError::Unavailable)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+        let codec = TokenSealer::new(self.db.id);
+        if codec.generation::<LayoutToken>(sealed).is_ok() {
+            let invalid = |_| Refusal::InvalidReadWitness;
+            let bytes = codec.open::<LayoutToken>(0, &self.db.key, sealed).map_err(invalid)?;
+            let witness = LayoutWitness::decode(&bytes).map_err(invalid)?;
+            let at = Version(self.db.head);
+            if witness.principal != self.principal || self.scope != &ReaderScope::Unrestricted || witness.observed > at {
+                return Err(Refusal::InvalidReadWitness);
+            }
+            let unchanged = self.db.state.incarnation == witness.incarnation
+                && self.db.reaction_layout(witness.id) == Some((witness.principal, witness.layout));
+            return Ok((!unchanged).then_some(at));
+        }
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
         if let Some(premise) = witness.footprint().place_census_premise() {

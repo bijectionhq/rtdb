@@ -154,7 +154,7 @@ impl MemoryDatabase {
         );
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time)?;
+        let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal)?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(
                 &view, visibility, principal, request, time, |request| fingerprint(request, cover),

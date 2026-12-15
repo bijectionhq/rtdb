@@ -4,6 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_history::fork_filter::ForkFilter;
+use rtdb_index::read_token::TokenSealer;
 use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, reconcile_restored_slots};
 use rtdb_value::{
     coord::Version,
@@ -15,9 +16,9 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication}},
+    changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, Layout}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, LayoutRead, LayoutToken, LayoutWitness, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
 
 use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
@@ -113,6 +114,29 @@ impl MemoryDatabase {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         self.require_live()?;
         Ok(self.state.deadlines.reaction_debt(place))
+    }
+
+    /// Read and seal the current keyed enrollment for an unrestricted reader that enrolled it.
+    pub fn lookup_reaction_layout(
+        &self, id: Uuid, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+    ) -> Result<LayoutRead> {
+        rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
+        self.require_live()?;
+        let entry = self.state.reactions.enrollments().find(|entry| entry.interest.id == id)
+            .ok_or_else(stale_lane)?;
+        entry.require_principal(principal)?;
+        let layout = entry.layout().ok_or_else(stale_lane)?;
+        let cut = self.cut();
+        let witness = LayoutWitness {
+            incarnation: self.state.incarnation, observed: cut.basis.version(), principal, id, layout,
+        };
+        let witness = TokenSealer::new(self.id).seal::<LayoutToken>(0, &self.key, &witness.encode())?.into_bytes();
+        Ok(LayoutRead { cut, layout, witness })
+    }
+
+    pub(super) fn reaction_layout(&self, id: Uuid) -> Option<(Digest, Layout)> {
+        let entry = self.state.reactions.enrollments().find(|entry| entry.interest.id == id)?;
+        Some((entry.principal, entry.layout()?))
     }
 
     /// Open a current lane by its enroller, exact place, selector and revision.

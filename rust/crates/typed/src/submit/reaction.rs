@@ -21,6 +21,8 @@ use crate::{
 };
 
 mod decision;
+mod layout;
+pub use layout::{LayoutRead, LayoutToken, LayoutWitness};
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
 
 pub const MAX_OWNER_INTERESTS: u32 = 32;

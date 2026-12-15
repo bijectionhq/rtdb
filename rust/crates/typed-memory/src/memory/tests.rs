@@ -3276,6 +3276,34 @@ fn commit_embedded_repartition(
 }
 
 #[test]
+fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
+    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let id = uuid::Uuid::from_u128(75);
+    let enrollment = ReactionInterest::new_keyed(id, table(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
+    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrollment))]);
+    let layout = db.lookup_reaction_layout(id, [4; 32], &ReaderScope::Unrestricted).unwrap();
+    assert_eq!(layout.cut, db.cut());
+    assert_eq!(layout.layout.count, LaneCount::ONE);
+    assert!(db.lookup_reaction_layout(id, [5; 32], &ReaderScope::Unrestricted).is_err());
+    assert!(db.lookup_reaction_layout(id, [4; 32], &ReaderScope::PublicOnly).is_err());
+
+    let guarded = |retry| Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![retry; 16],
+        guards: vec![Guard::Witnessed { sealed: layout.witness.clone() }], alternative: None, within: None,
+        ops: vec![put(retry, "observed", b"fixture/a")],
+    };
+    let visibility = DecisionVisibility::unrestricted();
+    assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness)));
+    assert!(matches!(db.submit(&guarded(3), [4; 32], &visibility, Timestamp(3)), Ok(Evidence::Applied { .. })));
+    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+    assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 })));
+}
+
+#[test]
 fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{
