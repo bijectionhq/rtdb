@@ -2764,6 +2764,8 @@ class TransactionShellTests(ShellCase):
              "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "\n                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))", ""),
+            ("an unchanged guard conflicts at the head with a matching row expired since its basis",
+             "else { return Ok(known); };", "else { return Ok(None); };"),
             ("a row the predicate matches that has expired by the commit went absent since the basis",
              "changes.expiring.iter().filter(|row| !row.live_at(self.time))", "changes.expiring.iter().filter(|row| row.live_at(self.time))"),
             ("an add's expiry only rises: a created row takes the add's, a live row the later of both",

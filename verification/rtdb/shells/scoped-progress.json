@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/session/src/connection/control.rs"],
       "require": {
-        "session progress refuses before evaluating raw inputs or opening a catalog": "ControlStatement::SetAwaitToken\\(_\\) => self\\.service\\.require_progress_authority\\(\\)\\?,\\s*ControlStatement::Show \\{ name \\} if matches!\\(name\\.as_str\\(\\),\\s*\"await_token\" \\| \"latest_submitted_tx\" \\| \"latest_completed_txs\" \\| \"snapshot_token\"\\) =>\\s*self\\.service\\.require_progress_authority\\(\\)\\?,[\\s\\S]+?let needs_catalog"
+        "session progress refuses before evaluating raw inputs or opening a catalog": "ControlStatement::SetAwaitToken\\(_\\) => self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*ControlStatement::Show \\{ name \\} if matches!\\(name\\.as_str\\(\\),\\s*\"await_token\" \\| \"latest_submitted_tx\" \\| \"latest_completed_txs\" \\| \"snapshot_token\"\\) =>\\s*self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*_ => \\{\\}\\s*\\}\\s*if arguments\\.width\\(\\) < statement\\.parameter_count\\(\\)[\\s\\S]+?let allocation = self\\.admit_control_arguments\\(arguments\\)\\?;[\\s\\S]+?let needs_catalog"
       }
     },
     {
