@@ -22,7 +22,7 @@ pub struct HostedOptions {
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
-    pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     pub key_home: Option<Arc<keyhome::KeyHome>>,
     /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.

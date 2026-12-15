@@ -1649,7 +1649,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use std::{time::{Duration, SystemTime}, sync::Mutex};
     use rtdb_auth::{AuthConfig, Authenticator, Secret};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_cell::{control::{ControlHandler, ControlLifecycleClient, ControlPlane}, peer::{self, Dialer}};
+    use rtdb_cell::{control::{ControlHandler, ControlPlane}, peer::{self, Dialer, control_client::ControlLifecycleClient}};
     use rtdb_cell_records::{grant_roots::GrantSource, records::{ControlRecords, MemberRecord, MemberRole}};
     use rtdb_crypto::signed::Signed;
     use rtdb_effects::system;

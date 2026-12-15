@@ -29,10 +29,14 @@ use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, NetStream, Network,
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
+pub mod control_client;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
 pub(crate) mod operator;
+
+/// How many ranked candidates one act tries when they refuse or are unreachable.
+pub(crate) const CANDIDATES: usize = 3;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
 pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";

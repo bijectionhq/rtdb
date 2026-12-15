@@ -241,7 +241,7 @@ struct TestControl {
 /// A control desk wired directly to the fixture pool's node acts.
 pub struct ForkDesk {
     desk: LifecycleDesk,
-    control: rtdb_cell::control::ControlLifecycleClient,
+    control: rtdb_cell::peer::control_client::ControlLifecycleClient,
     pool: Pool,
     caller: CallerScope,
     audience: rtdb_domain::tenant::TenantSelectors,
@@ -490,7 +490,7 @@ impl Cell {
             Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())),
             node.identity().clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
-        let control = rtdb_cell::control::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
+        let control = rtdb_cell::peer::control_client::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };

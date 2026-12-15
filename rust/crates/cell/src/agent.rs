@@ -361,7 +361,7 @@ impl Agent {
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX).with_attachments(Arc::clone(&attachments)));
-        let route_control = Arc::new(crate::control::ControlLifecycleClient::new(
+        let route_control = Arc::new(crate::peer::control_client::ControlLifecycleClient::new(
             registers.control_records(),
             crate::peer::Dialer::new(network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(&wall))?,
             Arc::clone(&wall),

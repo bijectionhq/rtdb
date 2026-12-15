@@ -678,7 +678,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let successor = Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
     )?);
-    let control_lifecycle = Arc::new(rtdb_cell::control::ControlLifecycleClient::new(
+    let control_lifecycle = Arc::new(rtdb_cell::peer::control_client::ControlLifecycleClient::new(
         settings.registers.control_records(),
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),

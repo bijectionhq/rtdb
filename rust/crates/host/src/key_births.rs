@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::Principal;
-use rtdb_cell::control::ControlLifecycleClient;
+use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
 use rtdb_native_api::grpc::{KeyBirths, KeyOrigin};
 use rtdb_store::register::{Cell, Db};

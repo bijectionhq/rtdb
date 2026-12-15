@@ -1,0 +1,163 @@
+//! Pool-side peer calls to the control lifecycle desk.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_cell_membership::{
+    dispatch::DispatchBudget,
+    membership::{ControlQuery, ControlRank, Membership},
+};
+use rtdb_cell_records::{
+    records::{ControlRecords, LifecycleOutcome, ReceiptBirth, ReceiptBirthOwner},
+    standing::ReceiptKey,
+};
+use rtdb_domain::tenant::{TenantMember, TenantSelector};
+use rtdb_effects::WallClock;
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::error::{Anomaly, Result};
+
+use crate::lifecycle::{desk::PoolRetirement, dispatch_unavailable, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::peer::{self, Answer, CANDIDATES, Dialer};
+
+/// A pool's passive forwarding port to the control lifecycle desk.
+pub struct ControlLifecycleClient {
+    records: ControlRecords,
+    dialer: Dialer,
+    wall: Arc<dyn WallClock>,
+}
+
+impl ControlLifecycleClient {
+    pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
+        Self { records, dialer, wall }
+    }
+
+    pub async fn rotate_grant_root(
+        &self, rotation: rtdb_trust::rotation::Rotation,
+    ) -> Result<u64> {
+        if rotation.statement(&self.dialer.identity().scope().cell).is_none() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
+        }
+        if !rotation.has_bounded_signatures() {
+            return Err(Anomaly::from_code(
+                rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
+            ));
+        }
+        let key = rotation.root_id.as_str().to_owned();
+        match self.ask(&key, peer::Request::RotateGrantRoot(rotation)).await? {
+            Answer::GrantRootRotated(rotated) => Ok(rotated),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    pub async fn retire(
+        &self, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+    ) -> Result<LifecycleOutcome> {
+        let request = peer::Request::RetirePool { pool: pool.clone(), mode, retry_key, chain, proved_key };
+        match self.ask(pool.as_str(), request).await? {
+            Answer::Acted(outcome @ (LifecycleOutcome::PoolRetired { .. } | LifecycleOutcome::PoolDraining { .. })) => {
+                match &outcome {
+                    LifecycleOutcome::PoolRetired { pool: returned, .. } if *returned == pool => Ok(outcome),
+                    LifecycleOutcome::PoolDraining { pool: returned, .. } if *returned == pool && mode == PoolRetirement::BeginDrain => {
+                        Ok(outcome)
+                    }
+                    _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Control returned another pool retirement")),
+                }
+            }
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    pub async fn original_receipt_birth(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<Option<ReceiptBirth>> {
+        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
+        match self.ask(key.as_str(), peer::Request::ReadReceiptBirth(owner)).await.map_err(Anomaly::with_prior_use_unknown)? {
+            Answer::ReceiptBirth(birth) => Ok(birth),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
+    pub async fn bind_original_receipt_birth(
+        &self, actor: TenantMember<'_>, issued_key: &[u8], birth: ReceiptBirth,
+    ) -> Result<ReceiptBirth> {
+        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
+        match self.ask(key.as_str(), peer::Request::BindReceiptBirth { owner, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
+            Answer::ReceiptBirth(Some(birth)) => Ok(birth),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
+    fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
+        let realm = &self.dialer.identity().scope().cell;
+        let actor = TenantSelector::from_member(realm, actor).ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
+        })?;
+        let owner = ReceiptBirthOwner::new(actor, issued_key.to_vec());
+        Ok((owner.key(&Cell::new(realm.as_str()))?, owner))
+    }
+
+    async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
+        let budget = DispatchBudget::standard();
+        let ordered = budget.run(Membership::resolve_control(
+            &self.records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::Lifecycle(key)),
+        )).await.ok_or_else(dispatch_unavailable)??;
+        for member in ordered.iter().take(CANDIDATES) {
+            if budget.expired() { return Err(dispatch_unavailable()); }
+            match budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
+                .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
+            {
+                Ok(Answer::Refused(error)) => return Err(error),
+                Ok(answer) => return Ok(answer),
+                Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request"),
+            }
+        }
+        Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request"))
+    }
+}
+
+#[async_trait]
+impl BirthPlacement for ControlLifecycleClient {
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+        let key = request.database.to_string();
+        match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request }).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
+        let key = request.database.to_string();
+        match self.ask(&key, peer::Request::CreateInstallation { order: order.clone(), request }).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
+        let key = request.child.to_string();
+        match self.ask(&key, peer::Request::AttachPlaced(request)).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+}
+
+fn unexpected_control_answer(answer: &Answer) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
+}
+
+#[async_trait::async_trait]
+impl rtdb_cell_records::records::RoutePublication for ControlLifecycleClient {
+    async fn claim_route(&self, name: Option<&str>, db: Db, vacant: bool) -> Result<()> {
+        let key = db.to_string();
+        match self.ask(&key, peer::Request::ClaimRoute { name: name.map(str::to_owned), db, vacant }).await? {
+            Answer::Done => Ok(()),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn succeed_route(&self, name: &str, lost: Db, successor: Db) -> Result<()> {
+        match self.ask(name, peer::Request::SucceedRoute { name: name.to_owned(), lost, successor }).await? {
+            Answer::Done => Ok(()),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+}

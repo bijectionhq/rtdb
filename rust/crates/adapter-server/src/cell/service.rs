@@ -59,7 +59,7 @@ pub struct CellRoutes {
     /// The directory reads and the watch session.
     pub heads: Option<Arc<NodeHeads>>,
     /// Cell-scoped lifecycle transitions forwarded to the control desk.
-    pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn CellCoverageRead>>,
 }
 
