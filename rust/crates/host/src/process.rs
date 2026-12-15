@@ -296,9 +296,9 @@ struct NodeSettings {
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
-    /// The source Cell's recovery shipping and bucket lifecycle, on the node configured to ship.
-    /// The designated recovery node's source shipping and partner import plane, on the Cell's one designated node.
-    recovery_designated: Option<rtdb_cell::lifecycle::region_recovery::assembly::DesignatedRecoveryPorts>,
+    /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
+    /// node, the pass coordination, the bucket lifecycle and a partner Cell's import plane.
+    recovery_shipping: Option<rtdb_cell::lifecycle::region_recovery::assembly::ShippingRecoveryPorts>,
     runtime: Installation,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
@@ -598,7 +598,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let settings = NodeSettings {
         effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
-        recovery_designated: region_recovery.and_then(|recovery| recovery.designated),
+        recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
@@ -651,7 +651,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
-    let recovery_designated = settings.recovery_designated.take();
+    let recovery_shipping = settings.recovery_shipping.take();
     if let Some(class) = &settings.pool_class {
         settings.registers.control_records().bind_pool_class(&pool, class).await?;
     }
@@ -791,7 +791,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
     }
-    let recovery_databases = recovery_designated.as_ref().map(|_| Arc::clone(&databases));
+    let recovery_databases = recovery_shipping.as_ref().map(|_| Arc::clone(&databases));
+    let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
@@ -857,30 +858,50 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
         driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     }
-    // The Cell's one designated recovery node ships its images and owns its recovery buckets under the writer tenures
-    // its own seats hold, and, in a partner Cell, serves its Control the declared-loss opening and replacement births.
-    let partner = match (recovery_designated, recovery_databases) {
-        (Some(designated), Some(databases)) => {
-            use rtdb_cell::lifecycle::region_recovery::{assembly::{DesignatedRecoveryPorts, SourceRecovery}, source::ResidentTenures};
-            let DesignatedRecoveryPorts { source, partner } = designated;
+    // Every node of a shipping Cell ships the databases whose writer seat it holds, under that seat's writer tenure,
+    // when the Cell's one designated recovery node asks. The designated node coordinates the passes and owns the
+    // recovery buckets, and, in a partner Cell, serves its Control the declared-loss opening and replacement births.
+    let (images, partner) = match (recovery_shipping, recovery_databases) {
+        (Some(shipping), Some(databases)) => {
+            use rtdb_cell::lifecycle::region_recovery::{
+                assembly::{ShippingRecoveryPorts, ShippingRole, SourceRecovery}, barrier::CellDatabaseLogs,
+                holders::PeerImageHolders, source::ResidentTenures,
+            };
+            let ShippingRecoveryPorts { source, role } = shipping;
+            let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
             let tenures = Arc::new(ResidentTenures::new(Arc::clone(&source.keeper), Arc::clone(agent.residency().table())));
-            let shipping = SourceRecovery::assemble(
-                source, tenures, rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
-                settings.own_log.clone(), databases, registers.control_records(),
-            )?;
-            let cancellation = cancellation.clone();
-            driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
-            let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;
-            partner.map(|partner| Arc::new(partner.assemble(realm, units, families, agent.seats().replacement_root())))
+            let images = Arc::new(source.held_images(
+                tenures, cell.clone(), settings.own_log.clone(), Arc::clone(&databases), registers.control_records(),
+            )?);
+            let partner = match role {
+                ShippingRole::Holder => None,
+                ShippingRole::Designated { partner } => {
+                    let period = source.shipper_period;
+                    let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
+                        pool.clone(), settings.own_log.clone(), registers.control_records(), Arc::clone(effects.wall()),
+                    ));
+                    let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), period, Arc::clone(effects.wall()))?;
+                    let logs = CellDatabaseLogs::new(cell.clone(), registers.control_records(), recovery_pools);
+                    let shipping = SourceRecovery::assemble(
+                        source, Arc::new(PeerImageHolders::new(route, dialer, period)), cell, logs, databases,
+                        registers.control_records(),
+                    )?;
+                    let cancellation = cancellation.clone();
+                    driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
+                    let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;
+                    partner.map(|partner| Arc::new(partner.assemble(realm, units, families, agent.seats().replacement_root())))
+                }
+            };
+            (Some(images), partner)
         }
-        _ => None,
+        _ => (None, None),
     };
     let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],
-        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner,
+        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

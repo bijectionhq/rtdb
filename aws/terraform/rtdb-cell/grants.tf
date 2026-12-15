@@ -224,7 +224,7 @@ locals {
       local.key_describe,
       # Wrap and unwrap the pool KEKs and token-key generations.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption_write)
+    ], local.bucket_encryption_write, local.recovery_serving_grants)
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
     # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or

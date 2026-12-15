@@ -12,6 +12,7 @@
 //! then the witness closes it, so a retried pass finishes a destruction an interrupted one left undone and a closed
 //! epoch is never registered again.
 //! A database whose head ended keeps its buckets until they expire.
+//! Each database's head is read in the pool its route names ([`CellDatabaseLogs`]), whichever pool serves it.
 
 use std::{sync::Arc, time::Duration};
 
@@ -23,12 +24,13 @@ use rtdb_keys::family_head::recovery::{
     cell::LiveBucket,
     witness::RecoveryWitness,
 };
-use rtdb_log::{database_scope::PoolLog, restorable_floor::RestorableFloor};
+use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_store::register::Cell;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::barrier::CellDatabaseLogs;
 use crate::databases::WriterDatabases;
 
 /// Every period a shipping pass may take, so its newest coverage stays live: `2 · shipper < window − width`.
@@ -49,7 +51,7 @@ pub fn check_cadence(window: Window, lifecycle: Duration, shipper: Duration) -> 
 pub struct RecoveryBuckets {
     ledger: BucketLedger,
     period: Duration,
-    logs: PoolLog,
+    logs: CellDatabaseLogs,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
 }
@@ -73,7 +75,7 @@ impl RecoveryBuckets {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, schedule: BucketSchedule, generations: Arc<BucketGenerations>,
-        period: Duration, shipper_period: Duration, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
+        period: Duration, shipper_period: Duration, logs: CellDatabaseLogs, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<Self> {
         check_cadence(schedule.window(), period, shipper_period)?;
@@ -107,7 +109,8 @@ impl RecoveryBuckets {
     async fn census(&self) -> Result<Vec<Census>> {
         let mut census = Vec::new();
         for db in self.records.named_databases(&self.ledger.cell).await? {
-            let head = self.logs.database(db.0).head().await.map_err(rtdb_log::log_error)?;
+            let Some(log) = self.logs.routed(db).await? else { continue };
+            let head = log.head().await.map_err(rtdb_log::log_error)?;
             if matches!(head.value, Head::End { .. }) {
                 continue;
             }

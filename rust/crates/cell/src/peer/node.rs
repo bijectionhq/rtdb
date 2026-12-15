@@ -52,6 +52,8 @@ pub struct NodeHandler {
     pub membership: Arc<rtdb_cell_membership::membership::Membership>,
     /// The partner Cell's import plane, on the Cell's one designated recovery node.
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
+    /// A source Cell's recovery images of the databases whose writer seat this node holds.
+    pub images: Option<Arc<crate::lifecycle::region_recovery::shipping::HeldImages>>,
 }
 
 #[async_trait::async_trait]
@@ -155,6 +157,16 @@ impl Handler for NodeHandler {
                 )),
             },
             Request::PartnerRecovery(_) => Answer::refused(&peer::unauthenticated()),
+            Request::ShipRecoveryImage(shipment) => match &self.images {
+                Some(images) if images.admits(&peer) => match images.ship(&shipment).await {
+                    Ok(cut) => Answer::RecoveryImageShipped(cut),
+                    Err(error) => Answer::refused(&error),
+                },
+                Some(_) => Answer::refused(&peer::unauthenticated()),
+                None => Answer::refused(&Anomaly::from_code(
+                    rtdb_keys::errors::KEY_HOME, "This node ships no recovery images",
+                )),
+            },
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -281,7 +293,7 @@ impl Handler for FollowerHandler {
             }
             Request::Move { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
-            | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
+            | Request::ShipRecoveryImage(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

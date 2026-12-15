@@ -3,8 +3,9 @@
 //! A barrier's census is every database with a birth record in this Cell, whatever pool serves it: a Cell-pool
 //! database (such as the Cell catalog's root database) and an installation database alike, so a whole-Cell manifest
 //! never omits one. A database whose head has ended has no history left to recover and leaves the census.
-//! Each live database enters at its committed cut, read from durable state (`DatabaseOpener::committed_cut`), so the
-//! shipper's export at that cut reaches it exactly under the same writer epoch.
+//! Each live database enters at its committed cut, read from durable state (`DatabaseOpener::committed_cut`) through
+//! its log in the pool its route names ([`CellDatabaseLogs`]), so the holding node's export at that cut reaches it
+//! exactly under the same writer epoch. A database no route names serves no history and leaves the census.
 //! Commits after the reservation stay above the cut; effects with causes above a certified position wait for its
 //! coverage, which keeps the per-database cuts dependency-closed.
 
@@ -17,12 +18,12 @@ use rtdb_keys::family_head::recovery::{
     cell::{BarrierDatabase, CellBarrier},
     witness::RecoveryWitness,
 };
-use rtdb_log::database_scope::PoolLog;
-use rtdb_store::register::Cell;
+use rtdb_log::database_scope::DatabaseLog;
+use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::shipping::BarrierReservation;
-use crate::databases::WriterDatabases;
+use crate::{PoolLogs, databases::WriterDatabases};
 
 /// The fixed region pair and history root every barrier of this Cell names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,19 +34,40 @@ pub struct BarrierPlacement {
     pub root: String,
 }
 
+/// Each database of this Cell's log, in the pool its route names, so the designated recovery node reads every database
+/// whichever pool serves it.
+#[derive(Clone)]
+pub struct CellDatabaseLogs {
+    cell: Cell,
+    records: ControlRecords,
+    pools: Arc<dyn PoolLogs>,
+}
+
+impl CellDatabaseLogs {
+    pub fn new(cell: Cell, records: ControlRecords, pools: Arc<dyn PoolLogs>) -> Self {
+        Self { cell, records, pools }
+    }
+
+    /// The log of `db` in its routed pool; `None` when no route names it.
+    pub async fn routed(&self, db: Db) -> Result<Option<DatabaseLog>> {
+        let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(None) };
+        Ok(Some(self.pools.of(&route.value.pool).await?.database(db.0)))
+    }
+}
+
 /// Passive Object over this Cell's birth records, its database logs and the recovery witness.
 pub struct WitnessBarriers {
     witness: Arc<RecoveryWitness>,
     cell: Cell,
     placement: BarrierPlacement,
-    logs: PoolLog,
+    logs: CellDatabaseLogs,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
 }
 
 impl WitnessBarriers {
     pub fn new(
-        witness: Arc<RecoveryWitness>, cell: Cell, placement: BarrierPlacement, logs: PoolLog,
+        witness: Arc<RecoveryWitness>, cell: Cell, placement: BarrierPlacement, logs: CellDatabaseLogs,
         databases: Arc<dyn WriterDatabases>, records: ControlRecords,
     ) -> Result<Self> {
         let BarrierPlacement { source_region, partner_region, root } = &placement;
@@ -59,7 +81,7 @@ impl WitnessBarriers {
     async fn census(&self) -> Result<Vec<BarrierDatabase>> {
         let mut census = Vec::new();
         for db in self.records.named_databases(&self.cell).await? {
-            let log = self.logs.database(db.0);
+            let Some(log) = self.logs.routed(db).await? else { continue };
             let head = log.head().await.map_err(rtdb_log::log_error)?;
             if matches!(head.value, Head::End { .. }) {
                 continue;

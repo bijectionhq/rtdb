@@ -656,6 +656,7 @@ impl Cell {
             roots_rotated: Arc::new(|_| {}),
             membership,
             partner: None,
+            images: None,
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {

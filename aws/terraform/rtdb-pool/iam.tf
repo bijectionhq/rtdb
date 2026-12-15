@@ -183,19 +183,20 @@ resource "aws_iam_role_policy" "node_disposal" {
   policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_disposal) })
 }
 
-# The designated recovery node's serving-region recovery bucket and, in a partner Cell, its reads of the source
-# (rtdb-cell recovery_node.tf). Only the designated pool's node role carries it, and only in the Cell's home account,
-# where the serving bucket's policy names it.
+# In a partner Cell, the designated recovery node's reads of the source and its assume-role of the source's
+# declared-loss reader (rtdb-cell recovery_node.tf). Only the designated pool's node role carries them, and only in the
+# Cell's home account, whose node roles the source's resource policies and reader trust name. A Cell that is no
+# partner grants nothing here: every node role already reaches the serving recovery bucket (rtdb-cell grants.tf).
 resource "aws_iam_role_policy" "recovery_node" {
-  count  = local.designated ? 1 : 0
+  count  = local.designated && length(jsondecode(var.cell.grants.recovery_node)) > 0 ? 1 : 0
   name   = "rtdb-recovery-node"
   role   = aws_iam_role.unit["node"].id
   policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.recovery_node) })
 
   lifecycle {
     precondition {
-      condition     = !local.member && var.cell.recovery_deployment != null
-      error_message = "Run the designated recovery pool in the Cell's home account, with the Cell's recovery deployment."
+      condition     = !local.member
+      error_message = "Run a partner Cell's designated recovery pool in the Cell's home account."
     }
   }
 }

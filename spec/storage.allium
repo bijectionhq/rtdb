@@ -210,10 +210,12 @@ entity PublicationReceipt {
 
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
--- Exactly one node per cell, the one node of its designated recovery pool, ships recovery images and owns the recovery buckets.
--- That pool runs one task, which stops before its successor starts, so two nodes never ship at once.
--- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the designated pool's node role, with create-only conditional writes and no deletion.
--- The designated node signs a certificate only under the keeper-authenticated tenure of a seat it holds at the certified epoch.
+-- Exactly one node per cell, the one node of its designated recovery pool, coordinates recovery image passes and owns the recovery buckets.
+-- That pool runs one task, which stops before its successor starts, so two nodes never coordinate at once.
+-- Each barrier database is captured, sealed and certified only by the node holding its writer seat, under the keeper-authenticated tenure of that seat at the certified epoch, and only when the designated node asks.
+-- A node holding no seat of the database at the barrier's writer epoch refuses before writing anything, and the next barrier certifies the database under its current writer.
+-- The designated node admits a returned cut into the cell manifest only after reading its certificate back from both regions under the witness-recorded tenure.
+-- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the cell's node roles, with create-only conditional writes and no deletion.
 -- In a partner cell the designated node reads the source cell's recovery-region key objects, domain-key replica, witness replica and declared-loss reader, and nothing else of the source.
 -- A partner cell's Control reads the source witness replica and alone writes the loss fence, import claims, birth records, inherited founder entries and admissions; it reaches the source's storage only through its designated node.
 -- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
@@ -227,7 +229,7 @@ entity PublicationReceipt {
 -- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
--- The source Cell's shipper reserves a witness barrier, captures every database at exactly its barrier cut and writer tenure, and publishes the Cell manifest only when every database shipped.
+-- The source Cell's designated node reserves a witness barrier, has every database shipped at exactly its barrier cut by its writer tenure's holder, and publishes the Cell manifest only when every database shipped.
 -- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
 -- One bucket lifecycle owner per source Cell registers, raises and closes buckets in the witness; nothing else does.
 -- A database's buckets of one class tile witnessed time by the class width, and each owns one generation per region and one escrow generation in the domain's key home.

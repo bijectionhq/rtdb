@@ -36,11 +36,12 @@ pub struct Cloud {
     pub keys: KmsKeyHome,
     pub recovery_history_bucket: String,
     pub recovery_witness: RecoveryWitnessTable,
-    /// Present on exactly one node of the Cell, its designated recovery node: the one process that ships this Cell's
-    /// recovery images, owns its recovery buckets and, in a partner Cell, bears its replacements.
+    /// Present on every process of a Cell that ships recovery images: every node ships the databases whose writer seat
+    /// it holds, and the one node of `pool`, the Cell's designated recovery node, coordinates the passes, owns the
+    /// recovery buckets and, in a partner Cell, bears its replacements.
     #[serde(default)]
     pub recovery_shipping: Option<RecoveryShipping>,
-    /// Present on every process of a Cell commissioned as the partner of a source Cell.
+    /// Present on every process of a Cell commissioned as the partner of a source Cell, beside `recoveryShipping`.
     #[serde(default)]
     pub recovery_partner: Option<RecoveryPartner>,
     pub metrics: CloudMetrics,
@@ -59,11 +60,14 @@ pub struct RecoveryWitnessTable {
     pub clock_error_bound_ms: u64,
 }
 
-/// A source Cell's recovery shipping: its certified bucket class, its cadence and its serving-region recovery bucket.
+/// A source Cell's recovery shipping: its designated recovery node's pool, its certified bucket class, its cadence and
+/// its serving-region recovery bucket.
 /// The recovery region's copies go to `recoveryHistoryBucket`; the serving region's to `servingBucket`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryShipping {
+    /// The pool of the Cell's designated recovery node, which runs exactly one node.
+    pub pool: String,
     pub class: String,
     pub width_seconds: u64,
     pub window_seconds: u64,
@@ -77,11 +81,11 @@ pub struct RecoveryShipping {
 impl RecoveryShipping {
     fn validate(&self, cloud: &Cloud, objects: &str) -> Result<()> {
         let bucket = &self.serving_bucket;
-        if self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
+        if self.pool.is_empty() || self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
             || [self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds].contains(&0)
             || self.window_seconds < self.width_seconds
         {
-            return Err(invalid("recoveryShipping needs a class, a history root, positive periods and a window at least its width"));
+            return Err(invalid("recoveryShipping needs its designated pool, a class, a history root, positive periods and a window at least its width"));
         }
         if bucket.is_empty() || bucket == &cloud.recovery_history_bucket || bucket == &cloud.registers.bucket
             || bucket == &cloud.keys.primary_bucket || bucket == &cloud.keys.replica_bucket || bucket == objects
@@ -94,12 +98,10 @@ impl RecoveryShipping {
 
 /// The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region).
 /// Control reads and fences the source through the source's witness replica here, and dials the designated recovery
-/// node in `pool`, the one node whose document names `recoveryShipping`, to open the source and bear replacements.
+/// node, the one node of `recoveryShipping.pool`, to open the source and bear replacements.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryPartner {
-    /// The pool of this Cell's designated recovery node.
-    pub pool: String,
     pub source_cell: String,
     pub source_domain: String,
     /// The source Cell's recovery witness; this process reads its replica in this region.
@@ -118,11 +120,14 @@ pub struct RecoveryPartner {
 impl RecoveryPartner {
     fn validate(&self, cloud: &Cloud) -> Result<()> {
         let region = cloud.keys.kms_key_arn.region();
-        if self.pool.is_empty() || self.source_cell.is_empty() || self.source_domain.is_empty()
+        if cloud.recovery_shipping.is_none() {
+            return Err(invalid("recoveryPartner needs recoveryShipping, whose designated node bears the replacements"));
+        }
+        if self.source_cell.is_empty() || self.source_domain.is_empty()
             || self.source_history_bucket.is_empty() || self.source_replica_key_bucket.is_empty()
             || self.source_trust_pem.is_empty() || !self.reader_role_arn.contains(":role/rtdb-loss/")
         {
-            return Err(invalid("recoveryPartner names the designated pool, the source Cell, its media, trust and dedicated reader role"));
+            return Err(invalid("recoveryPartner names the source Cell, its media, trust and dedicated reader role"));
         }
         if self.source_replica_kms_key_arn.region() != region {
             return Err(invalid("recoveryPartner reads the source's media in this Cell's own region"));

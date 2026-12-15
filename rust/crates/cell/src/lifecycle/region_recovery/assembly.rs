@@ -1,8 +1,10 @@
-//! The designated recovery node's assembly, constructed only behind an open `RecoveryActivation`: as a source Cell,
-//! the image shipper and the bucket lifecycle over one witness, one authority and one regional custody; as a partner
-//! Cell, the import plane its Control dials ([`super::partner`]).
-//! Deploy selects exactly one node per Cell (the one whose cloud document names `recoveryShipping`), so one process
-//! ships the Cell's images, owns its recovery buckets and bears its replacements.
+//! The recovery assemblies of a source Cell's nodes, constructed only behind an open `RecoveryActivation`.
+//!
+//! Every serving node ships the databases whose writer seat it holds ([`HeldImages`]), since only that seat's writer
+//! tenure may sign their certificates.
+//! The Cell's one designated recovery node (the one node of the pool `recoveryShipping.pool` names) coordinates the
+//! passes and owns the recovery buckets ([`SourceRecovery`]), and, in a partner Cell, is the import plane its Control
+//! dials ([`super::partner`]).
 
 use std::{sync::Arc, time::Duration};
 
@@ -22,26 +24,33 @@ use rtdb_keys::{
     },
 };
 use rtdb_log::database_scope::PoolLog;
-use rtdb_store::register::Cell;
+use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use super::{
     RegionalSource,
-    barrier::{BarrierPlacement, WitnessBarriers},
+    barrier::{BarrierPlacement, CellDatabaseLogs, WitnessBarriers},
     history::ReplacementRoot,
     partner::{PartnerRecovery, PartnerRecoveryPorts, ReplacementPlane},
     buckets::RecoveryBuckets,
-    shipping::{ImageShipper, ShipperPorts},
+    shipping::{HeldImagePorts, HeldImages, ImageHolders, ImageShipper, ShipperPorts},
     source::{WitnessCaptureBinding, WriterImageSource},
 };
 use crate::databases::WriterDatabases;
 
-/// What deploy opens on a Cell's one designated recovery node.
-pub struct DesignatedRecoveryPorts {
+/// What deploy opens on every node of a Cell that ships recovery images.
+pub struct ShippingRecoveryPorts {
     pub source: SourceRecoveryPorts,
-    /// Present when this Cell is the partner of a source Cell.
-    pub partner: Option<PartnerOpeningPorts>,
+    pub role: ShippingRole,
+}
+
+/// Whether this node is the Cell's designated recovery node.
+pub enum ShippingRole {
+    /// Ships only the databases whose writer seat it holds, when the designated node asks.
+    Holder,
+    /// Also coordinates the passes and owns the recovery buckets; in a partner Cell, also the import plane.
+    Designated { partner: Option<PartnerOpeningPorts> },
 }
 
 /// What deploy opens for the partner side: the declared-loss source opening over the source Cell's surviving witness
@@ -74,7 +83,7 @@ impl PartnerOpeningPorts {
     }
 }
 
-/// What the deployment opens for a source Cell's recovery.
+/// What the deployment opens for a source Cell's recovery, on each of its serving nodes.
 pub struct SourceRecoveryPorts {
     pub active: Arc<RecoveryActivation>,
     pub witness: Arc<RecoveryWitness>,
@@ -88,38 +97,59 @@ pub struct SourceRecoveryPorts {
     pub schedule: BucketSchedule,
     pub class: String,
     pub placement: BarrierPlacement,
+    /// The designated recovery node's pool, the only pool that asks a holder to ship.
+    pub designated: Pool,
     pub shipper_period: Duration,
     pub bucket_period: Duration,
 }
 
-/// The two Active Objects of a source Cell's recovery.
+impl SourceRecoveryPorts {
+    /// This node's [`HeldImages`] over its own writer tenures, pool log, databases and Control records: it captures from
+    /// its own seats' durable state and signs only under the tenures those seats hold.
+    pub fn held_images(
+        &self, tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
+        records: ControlRecords,
+    ) -> Result<HeldImages> {
+        let binding = WitnessCaptureBinding::new(
+            self.witness.clone(), self.heads.clone(), tenures, databases.clone(), self.domain.clone(), self.class.clone(),
+        )?;
+        let source = WriterImageSource::new(cell.clone(), logs, databases, records, Arc::new(binding));
+        HeldImages::new(self.active.clone(), cell.as_str().to_owned(), self.designated.clone(), self.shipper_period, HeldImagePorts {
+            journal: self.witness.clone(),
+            source: Arc::new(source),
+            custody: self.custody.clone(),
+            authority: self.authority.clone(),
+        })
+    }
+}
+
+/// The two Active Objects of a source Cell's recovery, on its designated recovery node.
 pub struct SourceRecovery {
     shipper: ImageShipper,
     buckets: RecoveryBuckets,
 }
 
 impl SourceRecovery {
-    /// Assemble over the node's own writer tenures, Cell, pool log, databases and Control records.
+    /// Assemble over the node holders it asks to ship, the Cell's database logs in their routed pools, and the node's
+    /// databases and Control records.
     pub fn assemble(
-        ports: SourceRecoveryPorts, tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog,
+        ports: SourceRecoveryPorts, holders: Arc<dyn ImageHolders>, cell: Cell, logs: CellDatabaseLogs,
         databases: Arc<dyn WriterDatabases>, records: ControlRecords,
     ) -> Result<Self> {
         let SourceRecoveryPorts {
-            active, witness, authority, custody, heads, generations, keeper: _, domain, schedule, class, placement,
-            shipper_period, bucket_period,
+            active, witness, authority, custody, heads: _, generations, keeper: _, domain: _, schedule, class: _,
+            placement, designated: _, shipper_period, bucket_period,
         } = ports;
         let buckets = RecoveryBuckets::new(
             witness.clone(), cell.clone(), schedule, generations, bucket_period, shipper_period, logs.clone(),
             databases.clone(), records.clone(),
         )?;
-        let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs.clone(), databases.clone(), records.clone())?;
-        let binding = WitnessCaptureBinding::new(witness.clone(), heads, tenures, databases.clone(), domain, class)?;
-        let source = WriterImageSource::new(cell.clone(), logs, databases, records, Arc::new(binding));
+        let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs, databases, records)?;
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipper_period, ShipperPorts {
             barriers: Arc::new(barriers),
             journal: witness.clone(),
             publications: witness,
-            source: Arc::new(source),
+            holders,
             custody,
             authority,
         })?;

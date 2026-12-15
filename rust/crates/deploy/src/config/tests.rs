@@ -83,17 +83,37 @@ fn a_cloud_document_names_its_media_and_its_node() {
 }
 
 #[test]
-fn a_partner_cell_names_its_source_in_its_own_region_and_its_designated_pool() {
+fn every_process_of_a_shipping_cell_names_its_designated_pool() {
     const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
-    let partner = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryPartner: {{{fields}}}\n"));
-    let valid = "pool: recovery, sourceCell: cell-b, sourceDomain: source, \
+    let shipping = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryShipping: {{{fields}}}\n"));
+    let valid = "pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, shipperPeriodSeconds: 600, \
+        bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery";
+    let config = Config::decode(&shipping(valid)).unwrap();
+    let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
+    assert_eq!(cloud.recovery_shipping.as_ref().unwrap().pool, "recovery");
+    for refused in [
+        valid.replace("pool: recovery, ", "pool: '', "),
+        valid.replace("pool: recovery, ", ""),
+        valid.replace("windowSeconds: 14400", "windowSeconds: 60"),
+        valid.replace("servingBucket: cell-recovery", "servingBucket: history"),
+    ] {
+        assert!(Config::decode(&shipping(&refused)).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn a_partner_cell_names_its_source_in_its_own_region_beside_its_shipping() {
+    const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
+    const SHIPPING: &str = "    recoveryShipping: {pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
+        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery}\n";
+    let partner = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}{SHIPPING}    recoveryPartner: {{{fields}}}\n"));
+    let valid = "sourceCell: cell-b, sourceDomain: source, \
         sourceWitness: {table: rtdb-cell-b-witness, clockErrorBoundMs: 5}, sourceHistoryBucket: cell-b-history, \
         sourceReplicaKeyBucket: cell-b-keys, sourceReplicaKmsKeyArn: 'arn:aws:kms:eu-north-1:111122223333:key/mrk-1', \
         readerRoleArn: 'arn:aws:iam::111122223333:role/rtdb-loss/cell-b', sourceTrustPem: pem";
     let config = Config::decode(&partner(valid)).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
-    let source = cloud.recovery_partner.as_ref().unwrap();
-    assert_eq!((source.pool.as_str(), source.source_cell.as_str()), ("recovery", "cell-b"));
+    assert_eq!(cloud.recovery_partner.as_ref().unwrap().source_cell, "cell-b");
     let Deployment::Cloud(plain) = Config::decode(CLOUD).unwrap().deployment else { panic!("a cloud deployment") };
     assert!(plain.recovery_partner.is_none());
     for refused in [
@@ -101,10 +121,12 @@ fn a_partner_cell_names_its_source_in_its_own_region_and_its_designated_pool() {
         valid.replace("role/rtdb-loss/cell-b", "role/other"),
         valid.replace("sourceDomain: source", "sourceDomain: pool"),
         valid.replace("table: rtdb-cell-b-witness", "table: rtdb-cell-witness"),
-        valid.replace("pool: recovery, ", "pool: '', "),
+        format!("pool: recovery, {valid}"),
     ] {
         assert!(Config::decode(&partner(&refused)).is_err(), "{refused}");
     }
+    let unshipped = CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryPartner: {{{valid}}}\n"));
+    assert!(Config::decode(&unshipped).is_err(), "a partner Cell bears its replacements on its designated node");
 }
 
 #[test]

@@ -29,6 +29,7 @@ pub mod assembly;
 pub mod barrier;
 pub mod buckets;
 pub mod history;
+pub mod holders;
 pub mod installer;
 pub mod partner;
 pub mod root;
@@ -152,8 +153,9 @@ pub struct CommissionedPorts {
 pub struct NodeRecoveryPorts {
     pub writer: Arc<CellWriterEnrollment>,
     pub coverage: Arc<dyn CellCoverageRead>,
-    /// The source Cell's shipping assembly and the partner Cell's import plane, on the one designated recovery node.
-    pub designated: Option<assembly::DesignatedRecoveryPorts>,
+    /// Present on every node of a Cell that ships recovery images: its held images and, on the one designated recovery
+    /// node, the source Cell's pass coordination and bucket lifecycle and the partner Cell's import plane.
+    pub shipping: Option<assembly::ShippingRecoveryPorts>,
 }
 
 /// The installer owns durable replacement birth and exact retry. Each intent permanently binds the

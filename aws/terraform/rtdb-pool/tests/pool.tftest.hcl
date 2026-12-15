@@ -208,31 +208,29 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
   }
 }
 
-run "a_pool_runs_no_recovery_shipping_unless_designated" {
+run "a_pool_runs_no_recovery_coordinator_unless_designated" {
   command = apply
   variables {
-    cell = merge(var.cell, { recovery_pool = "other", recovery_deployment = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n    recoveryShipping: {class: standard}\n" })
+    cell = merge(var.cell, {
+      recovery_pool = "other"
+      grants = merge(var.cell.grants, {
+        recovery_node = "[{\"Sid\":\"AssumeSourceDeclaredLossReader\",\"Effect\":\"Allow\",\"Action\":[\"sts:AssumeRole\"],\"Resource\":\"arn:aws:iam::111122223333:role/rtdb-loss/cell-b\"}]"
+      })
+    })
   }
   assert {
     condition = (
       length(aws_iam_role_policy.recovery_node) == 0 &&
-      !strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "recoveryShipping") &&
       aws_ecs_service.unit["node"].deployment_minimum_healthy_percent == 100
     )
-    error_message = "Only the designated recovery pool's node ships, holds the recovery grants or rolls one-for-one."
+    error_message = "Only the designated recovery pool's node holds the partner recovery grants or rolls one-for-one."
   }
 }
 
-run "the_designated_recovery_pool_runs_exactly_one_shipping_node" {
+run "the_designated_recovery_pool_runs_exactly_one_coordinating_node" {
   command = apply
   variables {
-    cell = merge(var.cell, {
-      recovery_pool       = "app"
-      recovery_deployment = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n    recoveryShipping: {class: standard}\n"
-      grants = merge(var.cell.grants, {
-        recovery_node = "[{\"Sid\":\"ServingRecoveryObjects\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\",\"s3:PutObject\"],\"Resource\":\"arn:aws:s3:::rtdb-test-recovery/*\"}]"
-      })
-    })
+    cell = merge(var.cell, { recovery_pool = "app" })
     node = { min = 3, max = 9 }
   }
   assert {
@@ -246,12 +244,24 @@ run "the_designated_recovery_pool_runs_exactly_one_shipping_node" {
     error_message = "The designated recovery pool runs one node, which stops before its successor starts."
   }
   assert {
-    condition = (
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "recoveryShipping") &&
-      !strcontains(aws_ecs_task_definition.unit["worker"].container_definitions, "recoveryShipping") &&
-      jsondecode(one(aws_iam_role_policy.recovery_node).policy).Statement[0].Sid == "ServingRecoveryObjects"
-    )
-    error_message = "Only the designated node's document names recoveryShipping, and only its role holds the recovery grants."
+    condition     = length(aws_iam_role_policy.recovery_node) == 0
+    error_message = "A Cell that is no partner grants its designated node nothing beyond every node's grants."
+  }
+}
+
+run "a_partner_cells_designated_pool_alone_carries_the_source_grants" {
+  command = apply
+  variables {
+    cell = merge(var.cell, {
+      recovery_pool = "app"
+      grants = merge(var.cell.grants, {
+        recovery_node = "[{\"Sid\":\"AssumeSourceDeclaredLossReader\",\"Effect\":\"Allow\",\"Action\":[\"sts:AssumeRole\"],\"Resource\":\"arn:aws:iam::111122223333:role/rtdb-loss/cell-b\"}]"
+      })
+    })
+  }
+  assert {
+    condition     = jsondecode(one(aws_iam_role_policy.recovery_node).policy).Statement[0].Sid == "AssumeSourceDeclaredLossReader"
+    error_message = "Only the designated node's role holds a partner Cell's source grants."
   }
 }
 

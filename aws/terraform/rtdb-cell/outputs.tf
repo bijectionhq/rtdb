@@ -7,10 +7,10 @@ output "pool_contract" {
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on; `recovery_pool` the pool of the
-    designated recovery node, null when the Cell ships nothing, and `recovery_deployment` that node's document;
+    designated recovery node, null when the Cell ships nothing;
     `domain_storage` the engine's `domainStorage` timings; `configured_access` the cell's one access policy, which
     every pool's nodes take as their engine `authn` and Control records; `node_configuration_secret` the optional node
-    engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal, and the designated recovery node's `recovery_node`);
+    engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal, and a partner Cell's designated recovery node's `recovery_node`);
     `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
   EOT
   value = {
@@ -43,7 +43,6 @@ output "pool_contract" {
     key_homes                 = local.key_homes
     deployment                = local.deployment
     recovery_pool             = local.recovery_pool
-    recovery_deployment       = local.recovery_deployment
     trust                     = local.trust
     launcher                  = local.launcher
     domain_storage            = local.domain_storage

@@ -1,7 +1,7 @@
 //! The partner Cell's designated recovery node: the storage half of a regional import.
 //!
 //! Control opens no storage domain, so it never opens a declared loss's source history nor bears a replacement. One
-//! designated node of the partner Cell (the one node deploy configures with `recoveryShipping`) holds the source
+//! designated node of the partner Cell (the one node of `recoveryShipping.pool`) holds the source
 //! opening (the scoped partner-region reader, the surviving family read and the recovery authority) and this Cell's
 //! storage plane (its unit store, its fork families' key home and the [`ReplacementRoot`]).
 //! Control dials it over the authenticated peer channel (`peer::Request::PartnerRecovery`, admitted only from this

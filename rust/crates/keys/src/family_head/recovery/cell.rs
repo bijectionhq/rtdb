@@ -37,6 +37,13 @@ pub struct DatabaseCut {
 /// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
 pub struct ShippedDatabaseCut(pub(super) DatabaseCut);
 
+impl ShippedDatabaseCut {
+    /// The confirmed cut, which the node holding the writer seat returns to the pass's coordinator.
+    pub fn into_cut(self) -> DatabaseCut {
+        self.0
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CellManifest {

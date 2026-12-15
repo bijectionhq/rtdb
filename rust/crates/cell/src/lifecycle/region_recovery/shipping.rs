@@ -1,9 +1,14 @@
-//! The source Cell's recovery image shipper: the production caller of `prepare_shipment`.
+//! The source Cell's recovery image shipping, split by who may sign each certificate.
 //!
-//! Every pass reserves a witness barrier, captures each database at exactly its barrier cut, seals the certified image
-//! into the recovery region's bucket, signs its certificate once every object reads back from both regions, and
-//! publishes the whole-Cell manifest only when every database of the barrier shipped, then records each database's
-//! newest certificate publication for its family and writer generation.
+//! A database's recovery certificate is signed by the writer tenure holding its cut, so only the node holding that
+//! database's writer seat captures, seals and publishes it ([`HeldImages`], on every serving node of the Cell).
+//! The Cell's designated recovery node coordinates ([`ImageShipper`]): every pass reserves a witness barrier, asks the
+//! node holding each barrier database's writer seat to ship it at exactly its barrier cut ([`ImageHolders`]), confirms
+//! each returned cut from both regions under the tenure the witness recorded for it, and publishes the whole-Cell
+//! manifest only when every database of the barrier shipped, then records each database's newest certificate
+//! publication for its family and writer generation.
+//! A database whose seat moved during the pass is refused by every other node (no node signs for a seat it does not
+//! hold), so the pass publishes nothing and the next barrier certifies the database under its new writer.
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
@@ -11,19 +16,22 @@ use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypto::Signer;
+use rtdb_identity::{Certified, PoolRole};
 use rtdb_keys::{
     StorageDomain,
     family_head::{
         FamilyAddress, FamilyHead,
         recovery::{
-            RecoveryActivation, RecoveryAuthority, RecoveryCustody,
-            cell::{BarrierDatabase, CellCertificate, CoverageJournal, DatabaseCut, publish_cell_cut},
+            RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut,
+            cell::{BarrierDatabase, CellBarrier, CellCertificate, CoverageJournal, DatabaseCut, publish_cell_cut},
             image::{ImageCapture, prepare_image_shipment},
             witness::RecoveryWitness,
         },
     },
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_store::register::Pool;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -61,16 +69,113 @@ pub struct SourceCapture {
     pub image: ImageCapture,
 }
 
-pub struct ShipperPorts {
-    pub barriers: Arc<dyn BarrierReservation>,
+/// One database cut of a reserved barrier, which the node holding the database's writer seat ships.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldShipment {
+    pub cell: String,
+    pub barrier: NonZeroU64,
+    pub database: Uuid,
+    pub writer_epoch: NonZeroU64,
+    pub position: u64,
+    pub recorded_time: Timestamp,
+}
+
+impl HeldShipment {
+    pub fn new(cell: &str, barrier: NonZeroU64, at: &BarrierDatabase) -> Self {
+        Self {
+            cell: cell.to_owned(),
+            barrier,
+            database: at.database,
+            writer_epoch: at.writer_epoch,
+            position: at.position,
+            recorded_time: at.recorded_time,
+        }
+    }
+
+    pub fn at(&self) -> BarrierDatabase {
+        BarrierDatabase {
+            database: self.database,
+            writer_epoch: self.writer_epoch,
+            position: self.position,
+            recorded_time: self.recorded_time,
+        }
+    }
+}
+
+/// The coordinator's port to the node holding each barrier database's writer seat.
+#[async_trait]
+pub trait ImageHolders: Send + Sync {
+    /// Ship `shipment` on the node holding its database's writer seat, which captures the database at exactly the
+    /// barrier cut, seals and publishes its certificate under its own writer tenure, and answers the published cut.
+    /// No other node ships it: a seat that moved refuses, and the next barrier certifies the new writer's cut.
+    async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut>;
+}
+
+/// What every serving node of a source Cell ships its held databases through.
+pub struct HeldImagePorts {
+    /// The witness barriers each shipment must name.
     pub journal: Arc<dyn CoverageJournal>,
-    pub publications: Arc<dyn PublicationJournal>,
     pub source: Arc<dyn ImageSource>,
     pub custody: Arc<dyn RecoveryCustody>,
     pub authority: Arc<dyn RecoveryAuthority>,
 }
 
-/// Active Object: owns the shipping cadence of one source Cell.
+/// Passive Object on every serving node of a source Cell: ships the barrier databases whose writer seat this node
+/// holds, at the request of the Cell's designated recovery node alone.
+pub struct HeldImages {
+    active: Arc<RecoveryActivation>,
+    cell: String,
+    /// The designated recovery node's pool, the only pool that asks for a shipment.
+    coordinator: Pool,
+    period: Duration,
+    ports: HeldImagePorts,
+}
+
+impl HeldImages {
+    pub fn new(
+        active: Arc<RecoveryActivation>, cell: String, coordinator: Pool, period: Duration, ports: HeldImagePorts,
+    ) -> Result<Self> {
+        if cell.is_empty() || coordinator.as_str().is_empty() || period.is_zero() {
+            return Err(fault("Held recovery images need a Cell, its designated pool and a positive period"));
+        }
+        Ok(Self { active, cell, coordinator, period, ports })
+    }
+
+    /// Whether `peer` is the Cell's designated recovery node, the only process that asks for a shipment.
+    pub fn admits(&self, peer: &Certified) -> bool {
+        admits_coordinator(&self.coordinator, peer)
+    }
+
+    /// Capture, seal and publish one database of a witnessed barrier at exactly its barrier cut. The capture's writer
+    /// tenure signer is lent only for a seat this node holds at the barrier's writer epoch; otherwise nothing is
+    /// written and the shipment is refused.
+    pub async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
+        let HeldImagePorts { journal, source, custody, authority } = &self.ports;
+        let barrier = journal.barrier(&self.cell, shipment.barrier).await?;
+        let at = held_cut(&self.cell, shipment, &barrier)?;
+        let SourceCapture { family, writer, image } = source.capture(&self.cell, &at).await?;
+        check_capture(&at, &image)?;
+        check_cadence(self.period, authority.as_ref(), &image).await?;
+        let shipment = prepare_image_shipment(
+            &self.active, &family, image, &barrier.prefix, Uuid::new_v4(), writer.as_ref(), custody.as_ref(),
+            authority.as_ref(),
+        ).await?;
+        Ok(shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await?.into_cut())
+    }
+}
+
+pub struct ShipperPorts {
+    pub barriers: Arc<dyn BarrierReservation>,
+    pub journal: Arc<dyn CoverageJournal>,
+    pub publications: Arc<dyn PublicationJournal>,
+    pub holders: Arc<dyn ImageHolders>,
+    /// Reads each returned certificate back from both regions.
+    pub custody: Arc<dyn RecoveryCustody>,
+    pub authority: Arc<dyn RecoveryAuthority>,
+}
+
+/// Active Object on the Cell's designated recovery node: owns the shipping cadence of one source Cell.
 pub struct ImageShipper {
     active: Arc<RecoveryActivation>,
     cell: String,
@@ -105,41 +210,60 @@ impl ImageShipper {
         }
     }
 
-    /// One whole-Cell pass. Any refusal leaves the previous coverage selected.
+    /// One whole-Cell pass. Each barrier database ships on the node holding its writer seat, all at once; any refusal
+    /// leaves the previous coverage selected and the next barrier retries.
     pub async fn ship_once(&self) -> Result<CellCertificate> {
-        let ShipperPorts { barriers, journal, publications, source, custody, authority } = &self.ports;
+        let ShipperPorts { barriers, journal, publications, holders, custody, authority } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
         if barrier.cell != self.cell || barrier.barrier != barrier_id {
             return Err(fault("The witness returned another Cell barrier"));
         }
-        let mut shipped = Vec::with_capacity(barrier.databases.len());
-        for at in &barrier.databases {
-            let SourceCapture { family, writer, image } = source.capture(&self.cell, at).await?;
-            check_capture(at, &image)?;
-            self.check_cadence(authority.as_ref(), &image).await?;
-            let shipment = prepare_image_shipment(
-                &self.active, &family, image, &barrier.prefix, Uuid::new_v4(), writer.as_ref(), custody.as_ref(),
-                authority.as_ref(),
-            ).await?;
-            shipped.push(shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await?);
-        }
+        let prefix = format!("{}/", barrier.prefix);
+        let prefix = prefix.as_str();
+        let shipped = futures::future::try_join_all(barrier.databases.iter().map(|at| async move {
+            let cut = holders.ship(&HeldShipment::new(&self.cell, barrier_id, at)).await?;
+            check_returned(at, prefix, &cut)?;
+            confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
+        })).await?;
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
         record_publications(publications.as_ref(), &certificate).await?;
         Ok(certificate)
     }
+}
 
-    /// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
-    async fn check_cadence(&self, authority: &dyn RecoveryAuthority, image: &ImageCapture) -> Result<()> {
-        let live = authority.eligible_bucket(&image.bucket).await?;
-        let lifetime = live.window.window_micros.get().saturating_sub(live.window.width_micros.get());
-        drop(live);
-        let horizon = u64::try_from(self.period.as_micros().saturating_mul(2)).unwrap_or(u64::MAX);
-        if horizon >= lifetime {
-            return Err(fault("The recovery image period cannot keep this bucket class covered"));
-        }
-        Ok(())
+/// Only a member of the designated recovery node's pool asks a node to ship.
+fn admits_coordinator(coordinator: &Pool, peer: &Certified) -> bool {
+    peer.role == PoolRole::Member && peer.scope.pool() == coordinator.as_str()
+}
+
+/// The shipment's database cut, exactly as its witnessed barrier of this Cell froze it.
+fn held_cut(cell: &str, shipment: &HeldShipment, barrier: &CellBarrier) -> Result<BarrierDatabase> {
+    let at = shipment.at();
+    if shipment.cell != cell || barrier.cell != cell || barrier.barrier != shipment.barrier || !barrier.databases.contains(&at) {
+        return Err(fault("A held shipment names no database cut of its witnessed barrier"));
     }
+    Ok(at)
+}
+
+/// A holder's answer is its barrier database's exact cut, under the barrier's prefix.
+fn check_returned(at: &BarrierDatabase, prefix: &str, cut: &DatabaseCut) -> Result<()> {
+    if BarrierDatabase::from(cut) != *at || !cut.certificate_locator.starts_with(prefix) {
+        return Err(fault("A holder shipped another cut than its barrier database"));
+    }
+    Ok(())
+}
+
+/// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
+async fn check_cadence(period: Duration, authority: &dyn RecoveryAuthority, image: &ImageCapture) -> Result<()> {
+    let live = authority.eligible_bucket(&image.bucket).await?;
+    let lifetime = live.window.window_micros.get().saturating_sub(live.window.width_micros.get());
+    drop(live);
+    let horizon = u64::try_from(period.as_micros().saturating_mul(2)).unwrap_or(u64::MAX);
+    if horizon >= lifetime {
+        return Err(fault("The recovery image period cannot keep this bucket class covered"));
+    }
+    Ok(())
 }
 
 /// After the Cell manifest commits, each database's cut becomes its family's newest publication for its writer
@@ -240,5 +364,66 @@ mod tests {
             (FamilyAddress { domain: domain.clone(), founder: Uuid::from_u128(11) }, installation.bucket.database, 7),
             (FamilyAddress { domain, founder: Uuid::from_u128(2) }, catalog_root.bucket.database, 7),
         ]);
+
+    fn barrier(databases: Vec<BarrierDatabase>) -> CellBarrier {
+        CellBarrier {
+            cell: "source".into(), source_region: "a".into(), partner_region: "b".into(),
+            prefix: "recovery/source/1".into(), barrier: NonZeroU64::MIN, databases,
+        }
+    }
+
+    fn certified(pool: &str, role: PoolRole) -> Certified {
+        Certified {
+            placement: None,
+            node: rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(),
+            scope: rtdb_identity::PoolAddress::new("source", pool).unwrap(),
+            role,
+            not_after: std::time::SystemTime::UNIX_EPOCH,
+            key: [0; 32],
+        }
+    }
+
+    #[test]
+    fn only_the_designated_pools_member_asks_a_node_to_ship() {
+        let coordinator = Pool::new("recovery");
+        assert!(admits_coordinator(&coordinator, &certified("recovery", PoolRole::Member)));
+        assert!(!admits_coordinator(&coordinator, &certified("app", PoolRole::Member)));
+        assert!(!admits_coordinator(&coordinator, &certified("recovery", PoolRole::Follower)));
+    }
+
+    #[test]
+    fn a_held_shipment_names_exactly_one_cut_of_its_witnessed_barrier() {
+        let shipped = BarrierDatabase::from(&cut(1, 11));
+        let frozen = barrier(vec![shipped.clone()]);
+        let request = HeldShipment::new("source", NonZeroU64::MIN, &shipped);
+        assert_eq!(held_cut("source", &request, &frozen).unwrap(), shipped);
+        for refused in [
+            HeldShipment { cell: "other".into(), ..request.clone() },
+            HeldShipment { barrier: NonZeroU64::new(2).unwrap(), ..request.clone() },
+            HeldShipment { position: 8, ..request.clone() },
+            HeldShipment { writer_epoch: NonZeroU64::new(2).unwrap(), ..request.clone() },
+            HeldShipment { recorded_time: Timestamp(6), ..request.clone() },
+            HeldShipment { database: Uuid::from_u128(5), ..request.clone() },
+        ] {
+            assert!(held_cut("source", &refused, &frozen).is_err(), "{refused:?}");
+        }
+        assert!(held_cut("other", &HeldShipment { cell: "other".into(), ..request }, &frozen).is_err());
+    }
+
+    #[test]
+    fn the_coordinator_admits_only_its_barrier_databases_exact_cut_under_the_barrier_prefix() {
+        let expected = cut(1, 11);
+        let at = BarrierDatabase::from(&expected);
+        let prefix = "recovery/source/1/";
+        assert!(check_returned(&at, prefix, &expected).is_ok());
+        for answer in [
+            DatabaseCut { covered_position: 8, ..expected.clone() },
+            DatabaseCut { covered_time: Timestamp(6), ..expected.clone() },
+            DatabaseCut { writer_epoch: NonZeroU64::new(2).unwrap(), ..expected.clone() },
+            DatabaseCut { certificate_locator: "recovery/source/10/certificate".into(), ..expected.clone() },
+            cut(2, 11),
+        ] {
+            assert!(check_returned(&at, prefix, &answer).is_err());
+        }
     }
 }

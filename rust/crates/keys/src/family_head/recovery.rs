@@ -335,6 +335,34 @@ impl CertifiedShipment {
     }
 }
 
+/// Confirm a database cut the node holding its writer seat shipped and returned: the certificate it names reads back
+/// from both regions, opens under each region's own bucket generation, authenticates under the writer tenure the witness
+/// recorded for its exact cut, and is the cut's exact signed certificate, in a live bucket.
+/// A whole-Cell pass admits a cut into its manifest only this way, so no holder's answer alone certifies a cut.
+pub async fn confirm_shipped_cut(
+    active: &RecoveryActivation, cut: cell::DatabaseCut, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+) -> Result<cell::ShippedDatabaseCut> {
+    let bucket = &cut.bucket;
+    let through = cut.covered_position;
+    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+    let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
+    for regional in &bucket.regional_keys {
+        let stored = custody.read_sealed(bucket, &regional.region, &cut.certificate_locator).await?;
+        let live = authority.open_regional_bucket(bucket, regional).await?;
+        live.check_cut(bucket, through)?;
+        let (body, signed) = open_certificate(active, bucket, &live, &tenure, &cut.certificate_locator, &stored)?;
+        drop(live);
+        let digest: [u8; 32] = Sha256::digest(&signed).into();
+        if digest != cut.certificate_digest || body.writer_epoch != cut.writer_epoch || body.through != through
+            || body.through_version != cut.covered_version || body.through_time != cut.covered_time
+        {
+            return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
+        }
+    }
+    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
+    Ok(cell::ShippedDatabaseCut(cut))
+}
+
 /// Check the plaintext capture against its certificate body and the committed family chain, then seal every inventoried
 /// object into each region under that region's own bucket generation and read it back there, and sign the certificate.
 /// A region's copy counts only once it opens under that region's generation to exactly the inventoried plaintext.

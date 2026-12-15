@@ -131,6 +131,12 @@ locals {
 
   home_history_role   = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
   member_history_role = try(local.member_conditions.node.ArnLike["aws:PrincipalArn"], null)
+  # A member node role outside the member organization, OU or pool tag matches none of these predicates' negations.
+  member_node_boundaries = {
+    WrongOrg  = { StringNotEquals = { "aws:PrincipalOrgID" = local.member_org } }
+    WrongPool = { StringNotLike = { "aws:PrincipalTag/rtdb_pool" = "m-$${aws:PrincipalAccount}-*" } }
+    WrongOu   = { "ForAllValues:StringNotEquals" = { "aws:PrincipalOrgPaths" = try(var.cell_accounts.organization_path, null) } }
+  }
   history_io_actions = [
     "s3:*Object*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:ListBucket*", "s3:Replicate*",
   ]
@@ -164,11 +170,7 @@ locals {
       }
     },
   ], [
-    for sid, boundary in {
-      WrongOrg  = { StringNotEquals = { "aws:PrincipalOrgID" = local.member_org } }
-      WrongPool = { StringNotLike = { "aws:PrincipalTag/rtdb_pool" = "m-$${aws:PrincipalAccount}-*" } }
-      WrongOu   = { "ForAllValues:StringNotEquals" = { "aws:PrincipalOrgPaths" = try(var.cell_accounts.organization_path, null) } }
-    } : {
+    for sid, boundary in local.member_node_boundaries : {
       Sid       = "DenyHistoryMember${sid}"
       Effect    = "Deny"
       Principal = "*"

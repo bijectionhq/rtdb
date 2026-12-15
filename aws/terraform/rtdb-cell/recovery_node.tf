@@ -1,7 +1,9 @@
-# The Cell's designated recovery node (dev/architecture/storage.md, "Recovery witness"): exactly one node, the one
-# node of `recovery_node.pool`, ships this Cell's recovery images and owns its recovery buckets. Only its document
-# names `recoveryShipping`, and only its role writes the serving region's recovery bucket. The recovery region's copies
-# go to the recovery history bucket every node role already reaches (grants.tf).
+# The Cell's recovery shipping and its designated recovery node (dev/architecture/storage.md, "Recovery witness").
+# Every node ships the databases whose writer seat it holds, since only that seat's writer tenure signs their
+# certificates, so every process's document names `recoveryShipping` and every node role writes the serving region's
+# recovery bucket (grants.tf); the recovery region's copies go to the recovery history bucket every node role already
+# reaches. Exactly one node, the one node of `recovery_node.pool`, coordinates the passes and owns the recovery
+# buckets.
 #
 # In a Cell commissioned as the partner of a source Cell (`recovery_source`), the same node opens the declared-loss
 # source and bears replacements, and Control fences and admits them. Their identity grants here are the partner half
@@ -74,25 +76,13 @@ variable "recovery_source" {
 
 locals {
   recovery_pool      = try(var.recovery_node.pool, null)
-  recovery_node_role = local.recovery_pool == null ? null : "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.${local.recovery_pool}.node"
 
-  # The designated node's document: the Cell's deployment and its shipping.
-  recovery_deployment = var.recovery_node == null ? null : <<-YAML
-    ${trimsuffix(local.deployment, "\n")}
-        recoveryShipping:
-          class: ${var.recovery_node.class}
-          widthSeconds: ${var.recovery_node.width_seconds}
-          windowSeconds: ${var.recovery_node.window_seconds}
-          shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}
-          bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}
-          servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}
-          historyRoot: ${var.recovery_node.history_root}
-  YAML
+  serving_recovery_arn     = var.recovery_node == null ? null : aws_s3_bucket.recovery_serving[0].arn
+  serving_recovery_actions = ["s3:*Object*", "s3:ListBucket*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
 
-  serving_recovery_arn = var.recovery_node == null ? null : aws_s3_bucket.recovery_serving[0].arn
-
-  # The designated node's serving-region recovery bucket: conditional writes of new names and reads, nothing else.
-  recovery_node_grants = var.recovery_node == null ? [] : [
+  # Every node role's serving-region recovery bucket: conditional writes of new names and reads, nothing else.
+  # The node grants carry it (grants.tf).
+  recovery_serving_grants = var.recovery_node == null ? [] : [
     {
       Sid      = "ServingRecoveryList"
       Effect   = "Allow"
@@ -156,8 +146,12 @@ locals {
     },
   ])
 
-  # Statements of the designated pool's node role (rtdb-pool `cell.grants.recovery_node`).
-  recovery_node_statements = concat(local.recovery_node_grants, local.recovery_source_node_grants)
+  # Statements of a partner Cell's designated pool's node role (rtdb-pool `cell.grants.recovery_node`).
+  recovery_node_statements = local.recovery_source_node_grants
+
+  # The node roles that seal into the serving recovery bucket: every home node role and, under the member boundaries,
+  # every member node role.
+  recovery_serving_roles = compact([local.home_history_role, local.member_history_role])
 }
 
 resource "aws_s3_bucket" "recovery_serving" {
@@ -202,21 +196,21 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "recovery_serving"
   }
 }
 
-# Only the designated node's role reaches the bucket; names are written once, conditionally, and never removed, and
-# every write is under the domain key.
+# Only the Cell's node roles reach the bucket, a member's only within the member boundaries; names are written once,
+# conditionally, and never removed, and every write is under the domain key.
 resource "aws_s3_bucket_policy" "recovery_serving" {
   count  = length(aws_s3_bucket.recovery_serving)
   bucket = aws_s3_bucket.recovery_serving[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
-        Sid       = "DenyServingRecoveryOutsideDesignatedNode"
+        Sid       = "DenyServingRecoveryOutsideNodeRoles"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:*Object*", "s3:ListBucket*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+        Action    = local.serving_recovery_actions
         Resource  = [local.serving_recovery_arn, "${local.serving_recovery_arn}/*"]
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.recovery_node_role } }
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.recovery_serving_roles } }
       },
       {
         Sid       = "DenyRemovingServingRecoveryNames"
@@ -241,7 +235,16 @@ resource "aws_s3_bucket_policy" "recovery_serving" {
         Resource  = ["${local.serving_recovery_arn}/*"]
         Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.domain.arn } }
       },
-    ]
+      ], [
+      for sid, boundary in local.member_node_boundaries : {
+        Sid       = "DenyServingRecoveryMember${sid}"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = local.serving_recovery_actions
+        Resource  = [local.serving_recovery_arn, "${local.serving_recovery_arn}/*"]
+        Condition = merge(boundary, { ArnNotLike = { "aws:PrincipalArn" = [local.home_history_role] } })
+      } if var.cell_accounts != null
+    ])
   })
   depends_on = [aws_s3_bucket_public_access_block.recovery_serving, aws_s3_bucket_server_side_encryption_configuration.recovery_serving]
 }

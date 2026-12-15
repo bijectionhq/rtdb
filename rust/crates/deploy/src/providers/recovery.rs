@@ -11,7 +11,7 @@ use logkeeper_contract::CellId;
 use logkeeper_contract::IdentityVerifier;
 use rtdb_cell::lifecycle::region_recovery::{
     CellWriterEnrollment, ControlRecoveryPorts, NodeRecoveryPorts, RegionalOpening, RegionalSource, RegionalSourceCut,
-    assembly::{DesignatedRecoveryPorts, PartnerOpeningPorts, SourceRecoveryPorts},
+    assembly::{PartnerOpeningPorts, ShippingRecoveryPorts, ShippingRole, SourceRecoveryPorts},
     barrier::BarrierPlacement,
 };
 use rtdb_host::KeyHomeMedia;
@@ -59,9 +59,10 @@ pub(super) fn witness(aws: &Aws, wall: Arc<dyn WallClock>, table: &RecoveryWitne
     Ok(Arc::new(RecoveryWitness::new(registers, time)))
 }
 
-/// A cloud node's writer enrollment and coverage read, mounted only once the recovery activation opens, and the
-/// designated recovery node's ports on the one node configured with `recoveryShipping`. `keepers` verifies this
-/// Cell's keepers' tenure evidence under its own trust anchors.
+/// A cloud node's writer enrollment and coverage read, mounted only once the recovery activation opens, and, in a Cell
+/// with `recoveryShipping`, its shipping ports: every node ships the databases whose writer seat it holds, and the one
+/// node of `recoveryShipping.pool` is the designated recovery node. `keepers` verifies this Cell's keepers' tenure
+/// evidence under its own trust anchors.
 pub(super) async fn node_ports(
     bound: &Bound<'_>, cell: &CellName, key_home: &KeyHomeMedia, scope: &PoolAddress, keepers: Arc<dyn IdentityVerifier>,
 ) -> Result<Option<NodeRecoveryPorts>> {
@@ -77,22 +78,27 @@ pub(super) async fn node_ports(
     let cell = CellId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let active = Arc::new(active);
-    let designated = match &cloud.recovery_shipping {
+    let shipping = match &cloud.recovery_shipping {
         Some(shipping) => {
             let keeper = Arc::new(KeeperTenures::new(witness.clone(), keepers));
             let source = source_ports(bound, shipping, key_home, scope, active.clone(), witness.clone(), keeper).await?;
-            let partner = match &cloud.recovery_partner {
-                Some(partner) => Some(partner_ports(bound, cloud, partner, scope, active.clone()).await?),
-                None => None,
+            let role = if scope.pool.as_str() == shipping.pool {
+                let partner = match &cloud.recovery_partner {
+                    Some(partner) => Some(partner_ports(bound, cloud, partner, active.clone()).await?),
+                    None => None,
+                };
+                ShippingRole::Designated { partner }
+            } else {
+                ShippingRole::Holder
             };
-            Some(DesignatedRecoveryPorts { source, partner })
+            Some(ShippingRecoveryPorts { source, role })
         }
         None => None,
     };
     Ok(Some(NodeRecoveryPorts {
         writer: Arc::new(CellWriterEnrollment::new(active, witness.clone(), cell, generation)),
         coverage: witness,
-        designated,
+        shipping,
     }))
 }
 
@@ -100,7 +106,7 @@ pub(super) async fn node_ports(
 /// in this region as its view and the journal its loss fence commits through, and the designated recovery node's pool.
 pub(super) fn control_ports(bound: &Bound<'_>) -> Result<Option<ControlRecoveryPorts>> {
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
-    let Some(partner) = &cloud.recovery_partner else { return Ok(None) };
+    let (Some(partner), Some(shipping)) = (&cloud.recovery_partner, &cloud.recovery_shipping) else { return Ok(None) };
     let Ok(active) = RecoveryActivation::require() else { return Ok(None) };
     let active = Arc::new(active);
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &partner.source_witness)?;
@@ -109,7 +115,7 @@ pub(super) fn control_ports(bound: &Bound<'_>) -> Result<Option<ControlRecoveryP
         region: cloud.keys.kms_key_arn.region().to_owned(),
         view: witness.clone(),
         writer: Arc::new(JournalWriterAuthority::new(active, witness)),
-        pool: rtdb_store::register::Pool::new(partner.pool.as_str()),
+        pool: rtdb_store::register::Pool::new(shipping.pool.as_str()),
     }))
 }
 
@@ -118,13 +124,10 @@ pub(super) fn control_ports(bound: &Bound<'_>) -> Result<Option<ControlRecoveryP
 /// its history bucket, its bucket generations and lineage keys read from its key-home replica bucket under the source
 /// domain key's regional replica, and the declared-loss reader. The host adds this Cell's own storage plane.
 async fn partner_ports(
-    bound: &Bound<'_>, cloud: &Cloud, partner: &RecoveryPartner, scope: &PoolAddress, active: Arc<RecoveryActivation>,
+    bound: &Bound<'_>, cloud: &Cloud, partner: &RecoveryPartner, active: Arc<RecoveryActivation>,
 ) -> Result<PartnerOpeningPorts> {
     let aws = bound.aws()?;
     let wall = Arc::clone(bound.effects().wall());
-    if scope.pool.as_str() != partner.pool {
-        return Err(out_of_scope("Only a node of recoveryPartner.pool is the partner Cell's designated recovery node"));
-    }
     let region = cloud.keys.kms_key_arn.region().to_owned();
     let key = &partner.source_replica_kms_key_arn;
     let witness = witness(aws, Arc::clone(&wall), &partner.source_witness)?;
@@ -162,7 +165,8 @@ async fn partner_ports(
 /// The source Cell's shipping and bucket ports: the serving region's copies in `servingBucket` under the domain key, the
 /// recovery region's in the history bucket under the domain key's replica, family material in both, the bucket keys
 /// from this region's key home and the bucket generations through the domain's key retirement. Writer tenure evidence
-/// is read through `keeper`; the host lends signers only for the seats this node holds.
+/// is read through `keeper`; the host lends signers only for the seats this node holds, so each node seals only the
+/// databases it holds and the designated node reads every region's copy back.
 async fn source_ports(
     bound: &Bound<'_>, shipping: &RecoveryShipping, key_home: &KeyHomeMedia, scope: &PoolAddress,
     active: Arc<RecoveryActivation>, witness: Arc<RecoveryWitness>, keeper: Arc<KeeperTenures>,
@@ -209,6 +213,7 @@ async fn source_ports(
         schedule,
         class: shipping.class.clone(),
         placement: BarrierPlacement { source_region: serving_region, partner_region, root: shipping.history_root.clone() },
+        designated: rtdb_store::register::Pool::new(shipping.pool.as_str()),
         shipper_period: Duration::from_secs(shipping.shipper_period_seconds),
         bucket_period: Duration::from_secs(shipping.bucket_period_seconds),
     })

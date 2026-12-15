@@ -1325,7 +1325,8 @@ run "a_cell_without_a_designated_recovery_node_ships_nothing" {
   assert {
     condition = (
       length(aws_s3_bucket.recovery_serving) == 0 && output.pool_contract.recovery_pool == null &&
-      output.pool_contract.recovery_deployment == null && jsondecode(output.pool_contract.grants.recovery_node) == [] &&
+      jsondecode(output.pool_contract.grants.recovery_node) == [] &&
+      !contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects") &&
       !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
       !strcontains(output.pool_contract.deployment, "recoveryPartner") &&
       length(aws_iam_role_policy.control_recovery_source) == 0
@@ -1334,7 +1335,7 @@ run "a_cell_without_a_designated_recovery_node_ships_nothing" {
   }
 }
 
-run "the_designated_recovery_node_alone_ships_to_its_encrypted_serving_bucket" {
+run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   command = apply
   variables {
     recovery_node = {
@@ -1345,12 +1346,14 @@ run "the_designated_recovery_node_alone_ships_to_its_encrypted_serving_bucket" {
   assert {
     condition = (
       output.pool_contract.recovery_pool == "recovery" &&
-      !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
-      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
-      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
-      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.domain == "main"
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.domain == "main" &&
+      !strcontains(output.pool_contract.deployment, "recoveryPartner")
     )
-    error_message = "Only the designated node's document names recoveryShipping and its serving bucket."
+    error_message = "Every process's document names recoveryShipping, its designated pool and its serving bucket."
   }
   assert {
     condition = (
@@ -1364,20 +1367,21 @@ run "the_designated_recovery_node_alone_ships_to_its_encrypted_serving_bucket" {
     condition = length([
       for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement : statement.Sid
       if try(
-        statement.Sid == "DenyServingRecoveryOutsideDesignatedNode" && statement.Effect == "Deny" &&
-        statement.Condition.ArnNotLike["aws:PrincipalArn"] == "arn:aws:iam::123456789012:role/rtdb.${var.cell}.recovery.node",
+        statement.Sid == "DenyServingRecoveryOutsideNodeRoles" && statement.Effect == "Deny" &&
+        statement.Condition.ArnNotLike["aws:PrincipalArn"] == ["arn:aws:iam::123456789012:role/rtdb.${var.cell}.*.node"],
         false,
       )
     ]) == 1
-    error_message = "Every principal but the designated pool's node role is denied the serving recovery bucket."
+    error_message = "Every principal but the Cell's node roles is denied the serving recovery bucket."
   }
   assert {
     condition = (
-      toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) ==
-      toset(["ServingRecoveryList", "ServingRecoveryObjects"]) &&
-      !contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects")
+      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects") &&
+      contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryList") &&
+      !contains([for g in jsondecode(output.pool_contract.grants.worker) : g.Sid], "ServingRecoveryObjects") &&
+      jsondecode(output.pool_contract.grants.recovery_node) == []
     )
-    error_message = "Only the designated node's grants reach the serving recovery bucket."
+    error_message = "Every node role, and no worker, seals the databases it holds into the serving recovery bucket; a Cell that is no partner grants its designated node nothing more."
   }
 }
 
@@ -1402,7 +1406,8 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = (
-      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.pool == "recovery" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      !can(yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.pool) &&
       yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
       yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == var.recovery_source.reader_role_arn &&
       yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
@@ -1412,15 +1417,16 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   assert {
     condition = (
       toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
-        "ServingRecoveryList", "ServingRecoveryObjects", "ReadSourceWitnessReplica", "ReadSourceRecoveryKeys",
-        "DecryptSourceKeyEnvelopes", "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
+        "ReadSourceWitnessReplica", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes", "DecryptSourceKeyBucket",
+        "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([
         for statement in jsondecode(output.pool_contract.grants.recovery_node) :
-        statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") || statement.Sid == "ServingRecoveryObjects"
+        statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") &&
+        !contains(flatten([statement.Action]), "dynamodb:PutItem")
       ])
     )
-    error_message = "The designated node reads the source and writes only its own serving recovery bucket."
+    error_message = "The designated node only reads the source and assumes its declared-loss reader."
   }
   assert {
     condition = (

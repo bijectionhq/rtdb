@@ -69,7 +69,7 @@ locals {
   class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
   limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
   # The Cell's designated recovery node is the one node of its pool (rtdb-cell recovery_node.tf): the pool runs it
-  # alone, and a rollout stops it before its successor starts, so two nodes never ship at once.
+  # alone, and a rollout stops it before its successor starts, so two nodes never coordinate recovery passes at once.
   designated = var.cell.recovery_pool == var.pool
   sizing = {
     node = { for name, value in local.class.node : name => (
@@ -247,7 +247,7 @@ resource "aws_ecs_task_definition" "unit" {
       {
         AWS_REGION      = var.cell.region
         RTDB_TRUST      = var.cell.trust
-        RTDB_DEPLOYMENT = local.designated && each.key == "node" ? var.cell.recovery_deployment : var.cell.deployment
+        RTDB_DEPLOYMENT = var.cell.deployment
         RTDB_PROCESS    = local.process[each.key]
         RTDB_ZONES      = local.member ? jsonencode(local.zone_names) : null
       },

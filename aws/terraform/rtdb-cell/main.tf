@@ -38,8 +38,8 @@ locals {
   })
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, the keepers' zones and `q`, the storage domain's media, a partner Cell's source (recovery_node.tf), and the
-  # nodes' CloudWatch destination. The designated recovery node alone adds its shipping (`recovery_deployment`).
+  # bucket, the keepers' zones and `q`, the storage domain's media, its recovery shipping and designated recovery pool
+  # and a partner Cell's source (recovery_node.tf), and the nodes' CloudWatch destination.
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
     deployment:
@@ -63,7 +63,8 @@ locals {
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
         recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
         recoveryWitness: {table: ${aws_dynamodb_table.recovery_witness.name}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}
-        %{if var.recovery_source != null}recoveryPartner: {pool: ${local.recovery_pool}, sourceCell: ${var.recovery_source.cell}, sourceDomain: ${var.recovery_source.domain}, sourceWitness: {table: ${var.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${var.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${var.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(var.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(var.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(var.recovery_source.trust_pem)}}
+        %{if var.recovery_node != null}recoveryShipping: {pool: ${var.recovery_node.pool}, class: ${jsonencode(var.recovery_node.class)}, widthSeconds: ${var.recovery_node.width_seconds}, windowSeconds: ${var.recovery_node.window_seconds}, shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}, bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}, servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}, historyRoot: ${jsonencode(var.recovery_node.history_root)}}
+        %{endif}%{if var.recovery_source != null}recoveryPartner: {sourceCell: ${var.recovery_source.cell}, sourceDomain: ${var.recovery_source.domain}, sourceWitness: {table: ${var.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${var.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${var.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(var.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(var.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(var.recovery_source.trust_pem)}}
         %{endif}metrics: {namespace: rtdb.metrics}
   YAML
 

@@ -20,7 +20,6 @@ variable "cell" {
     key_homes                  = list(string)
     deployment                 = string
     recovery_pool              = optional(string)
-    recovery_deployment        = optional(string)
     trust                      = string
     launcher                   = string
     domain_storage             = string

@@ -314,6 +314,20 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(candidate(body.clone()).publish(&active, &source_sealed_partner, &authority).await.is_err(),
         "a partner copy sealed under the source region's generation never counts as the partner's");
 
+    let confirmed = confirm_shipped_cut(&active, settled.0.clone(), &custody, &authority).await.unwrap();
+    assert_eq!(confirmed.0, settled.0, "the coordinator confirms the holder's cut from both regions");
+    for altered in [
+        cell::DatabaseCut { certificate_digest: [9; 32], ..settled.0.clone() },
+        cell::DatabaseCut { covered_time: Timestamp(19), ..settled.0.clone() },
+        cell::DatabaseCut { covered_version: 46, ..settled.0.clone() },
+        cell::DatabaseCut { writer_epoch: NonZeroU64::new(2).unwrap(), ..settled.0.clone() },
+    ] {
+        assert!(confirm_shipped_cut(&active, altered, &custody, &authority).await.is_err(),
+            "a cut the regions' certificate does not name is never confirmed");
+    }
+    assert!(confirm_shipped_cut(&active, settled.0.clone(), &source_sealed_partner, &authority).await.is_err(),
+        "a cut the two regions do not both hold under their own generations is never confirmed");
+
     check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, east, first.signed, sealed_base).await;
 
     for (after_partner_read, expected) in [
