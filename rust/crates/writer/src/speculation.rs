@@ -308,6 +308,35 @@ impl SpeculativeHead {
             .unzip())
     }
 
+    /// Advance receipt evidence only through the durable part of the retained decision history.
+    /// A snapshot can include staged positions beyond either end of this interval.
+    pub(crate) fn advance_receipts(
+        &self, generation: SpeculativeGeneration, mut reads: ReadSet, admission: &mut Admission,
+    ) -> Result<Option<ReadSet>> {
+        let cut = self.durable.cut();
+        let position = reads.cut().basis.position();
+        let through = cut.basis.position();
+        if generation != self.generation || position >= through {
+            return Ok(None);
+        }
+        let Some(history) = self.written_since(SnapshotMark { generation, position }) else {
+            return Ok(None);
+        };
+        let (written, staged): (Vec<_>, Vec<_>) = history
+            .take_while(|entry| entry.footprint.position() <= through)
+            .map(|entry| (&entry.footprint, entry.write.as_ref()))
+            .unzip();
+        if written.last().map(|footprint| footprint.position()) != Some(through) {
+            return Ok(None);
+        }
+        let touched = reads.touched(position, &written);
+        let masks = self.durable.head().snapshot().lineage_erasures();
+        if !reads.bring_forward(touched, &staged, cut, masks, admission)?.is_empty() {
+            return Ok(None);
+        }
+        reads.rebase(cut, ReadSet::empty(cut)).map(Some)
+    }
+
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub fn durable(&self) -> &TransactState { &self.durable }
     pub fn durable_mut(&mut self) -> &mut TransactState {
@@ -954,6 +983,31 @@ mod tests {
         head.withdraw();
         assert!(head.written_since(mark).is_none());
         assert!(head.written_since(later).is_none());
+    }
+
+    #[tokio::test]
+    async fn advancing_receipts_excludes_the_unacknowledged_tail() {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = Admission::read(&budget).unwrap();
+        let snapshot = head.decision_snapshot().unwrap();
+        let first = delete(&[1; 16]);
+        let second = delete(&[2; 16]);
+        let a = snapshot.receipt_reads(&first, None, &storage, &mut admission).await.unwrap();
+        let b = snapshot.receipt_reads(&second, None, &storage, &mut admission).await.unwrap();
+        let next = snapshot.mark.position + 1;
+        decide_at(&mut head, &store, Frame::at(Version(next)), &first).await.unwrap();
+        decide_at(&mut head, &store, Frame::at(Version(next + 1)), &second).await.unwrap();
+        head.acknowledge(next).unwrap();
+        let a = head.advance_receipts(snapshot.mark.generation, a, &mut admission).unwrap().unwrap();
+        let b = head.advance_receipts(snapshot.mark.generation, b, &mut admission).unwrap().unwrap();
+        assert_eq!(a.cut(), head.durable().cut());
+        assert_eq!(b.cut(), head.durable().cut());
+        use rtdb_tx::transact::Lookup;
+        assert!(matches!(head.durable().retry_receipt(&a, &first, None).unwrap(), Lookup::Found(Some(_))));
+        assert!(matches!(head.durable().retry_receipt(&b, &second, None).unwrap(), Lookup::Found(None)));
     }
 
     #[tokio::test]

@@ -467,7 +467,8 @@ rule GroupCommitQueuedWrites {
     -- Preparation also reads the anchored retry key on the separate acknowledged prefix.
     -- A retry joining an in-flight key releases its prepared reads and waits for that key's settlement.
     -- A durable receipt comparison can use prepared evidence only for the same key, owner, generation and acknowledged cut.
-    -- Otherwise a reader fetches the key at the current acknowledged prefix before fresh admission.
+    -- A contiguous retained history can update a prepared receipt through the acknowledged cut, excluding every later staged event.
+    -- A gap, an invalidated generation or incomplete evidence requires a fresh read at the acknowledged prefix before fresh admission.
     -- Preparation supplies no verdict, time grant, signed answer comparison or authority to stage.
     -- The writer derives the initial keys again under the ordered authority and checks the generation and contiguous suffix before using prepared histories.
     -- A key is touched when a later decision wrote its entity, put a row in its range, or wrote the table it counts.

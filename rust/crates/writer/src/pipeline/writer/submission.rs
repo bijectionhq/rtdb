@@ -598,6 +598,19 @@ async fn stage_distinct_batch(
         }
         return Vec::new();
     }
+    if let Some(writer) = database.seat.phase.serving() {
+        for prepared in queued.iter_mut().filter_map(|work| work.prefetched.as_mut()) {
+            let from = prepared.durable.cut();
+            if from == writer.pipeline.durable().cut() { continue; }
+            let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+            // An unprovable interval or exhausted preparation budget leaves no usable evidence.
+            match writer.pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
+                Ok(Some(current)) => prepared.durable = current,
+                Ok(None) => {}
+                Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+            }
+        }
+    }
     let requests = queued.iter_mut()
         .map(|work| (&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation(),
             work.preparation, &work.claims))

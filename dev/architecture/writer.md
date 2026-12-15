@@ -108,6 +108,9 @@ The writer checks a pending reservation against the candidate effects before it 
 Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
 A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
 The caller and refresh worker share `Work::prepare`, including scoped features, request-local claims, visibility and the separate anchored receipt read at the acknowledged cut.
+An acknowledgement can advance a prepared receipt through the retained interval from its durable basis to the current durable position.
+Only the acknowledged events enter this comparison, even if the decision snapshot already contained a longer speculative suffix.
+Unprovable intervals, generation changes and incomplete history leave the key for a fresh read.
 A short `decide_group` result stops staging at the first missing preparation, obsolete receipt cut or unresolved read round.
 The proposed grant and admission drop before the worker starts.
 The writer keeps one abortable task in the barrier slot and selects its completion alongside controls, checkpoint completion, recovery and expiry.
