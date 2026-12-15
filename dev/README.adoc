@@ -95,3 +95,24 @@ The second command times independent autocommit inserts in one table per concurr
 Compare repeated runs on equivalent hardware, build profiles, replica counts and durable media.
 A loopback test measures client concurrency and cannot establish horizontal capacity across hosts.
 
+== Replaying XTDB history
+
+Set `XTDB_SOURCE` and `RTDB_TARGET` to connection URIs for a quiescent source and a fresh isolated target.
+Use a principal with complete history visibility on both sides and write authority on the target.
+Supply table names as separate arguments, optionally qualified by schema.
+
+[source,shell]
+----
+python3 tools/xtdb_history.py orders public.customers
+python3 tools/xtdb_history.py --verify-only orders public.customers
+----
+
+The tool reads visible SQL history into memory in one source transaction.
+It groups interval endings and beginnings by system time across tables, applies deletions before insertions, and checks every resulting interval and document.
+The target must accept the requested system times exactly.
+A failed run can leave earlier timestamps committed.
+Use a fresh target before retrying.
+Erased records, failed transactions, transaction metadata and distinctions lost by the source pgwire representation cannot be reconstructed.
+SQL null and missing top-level columns are treated alike.
+The tool supports finite numeric primitives, booleans, text, dates, zoned timestamps, UUIDs, lists and objects.
+Unsupported value types stop the import.
