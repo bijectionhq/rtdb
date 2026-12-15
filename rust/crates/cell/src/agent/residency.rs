@@ -499,9 +499,9 @@ impl NodeServing {
         Ok(owed)
     }
 
-    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::node_dues::HoldCloseOutcome> {
+    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {
         let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        Ok(crate::node_dues::HoldCloseOutcome::Nothing)
+        Ok(crate::peer::HoldCloseOutcome::Nothing)
     }
 
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {

@@ -31,6 +31,7 @@ use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
+use crate::peer::HoldCloseOutcome;
 use crate::residency::TenancyState;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
@@ -150,45 +151,6 @@ fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> R
         }
         QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),
         QuorumFenced::Unknown => Ok(None),
-    }
-}
-
-/// The base results of a hold-close visit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(try_from = "ScopeJobLeft", into = "ScopeJobLeft")]
-pub enum HoldCloseOutcome {
-    Nothing,
-    /// The visit needs a later attempt to reach Home.
-    Elsewhere,
-}
-
-/// The frozen peer reply, including the retired discriminants.
-#[derive(serde::Deserialize, serde::Serialize)]
-enum ScopeJobLeft {
-    Nothing,
-    Until(i64),
-    Waiting,
-    Elsewhere,
-}
-
-impl From<HoldCloseOutcome> for ScopeJobLeft {
-    fn from(outcome: HoldCloseOutcome) -> Self {
-        match outcome {
-            HoldCloseOutcome::Nothing => Self::Nothing,
-            HoldCloseOutcome::Elsewhere => Self::Elsewhere,
-        }
-    }
-}
-
-impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
-    type Error = &'static str;
-
-    fn try_from(reply: ScopeJobLeft) -> std::result::Result<Self, Self::Error> {
-        match reply {
-            ScopeJobLeft::Nothing => Ok(Self::Nothing),
-            ScopeJobLeft::Elsewhere => Ok(Self::Elsewhere),
-            ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Err("The peer replied with a retired hold-close result"),
-        }
     }
 }
 

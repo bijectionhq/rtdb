@@ -1011,7 +1011,7 @@ struct RecordingPoolWork {
     collection_pending: Mutex<usize>,
     /// The erase follow-ups whose owner's witness is recorded.
     settled: Mutex<BTreeSet<rtdb_cell_due::due::AfterErase>>,
-    scope_left: Mutex<Option<rtdb_cell::node_dues::HoldCloseOutcome>>,
+    scope_left: Mutex<Option<rtdb_cell::peer::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
 }
@@ -1074,9 +1074,9 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(after.clone());
         Ok(())
     }
-    async fn hold_fence_close(&self, issuer: rtdb_cell_due::due::HoldFenceClose) -> Result<rtdb_cell::node_dues::HoldCloseOutcome> {
+    async fn hold_fence_close(&self, issuer: rtdb_cell_due::due::HoldFenceClose) -> Result<rtdb_cell::peer::HoldCloseOutcome> {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
-        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::node_dues::HoldCloseOutcome::Nothing))
+        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::peer::HoldCloseOutcome::Nothing))
     }
     async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
@@ -1110,7 +1110,7 @@ async fn a_router_retirement_wakes_its_cold_issuer_once() {
 async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
     use rtdb_cell_due::due::{DuePurpose, HoldFenceClose, ScopeJobDue};
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell::node_dues::HoldCloseOutcome;
+    use rtdb_cell::peer::HoldCloseOutcome;
 
     let registers = rtdb_cell_due::due_store::DueStore::in_memory();
     let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers);

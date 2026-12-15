@@ -160,6 +160,45 @@ pub enum Verdict {
     Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
 }
 
+/// The base results of a hold-close visit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(try_from = "ScopeJobLeft", into = "ScopeJobLeft")]
+pub enum HoldCloseOutcome {
+    Nothing,
+    /// The visit needs a later attempt to reach Home.
+    Elsewhere,
+}
+
+/// The frozen peer reply, including the retired discriminants.
+#[derive(serde::Deserialize, serde::Serialize)]
+enum ScopeJobLeft {
+    Nothing,
+    Until(i64),
+    Waiting,
+    Elsewhere,
+}
+
+impl From<HoldCloseOutcome> for ScopeJobLeft {
+    fn from(outcome: HoldCloseOutcome) -> Self {
+        match outcome {
+            HoldCloseOutcome::Nothing => Self::Nothing,
+            HoldCloseOutcome::Elsewhere => Self::Elsewhere,
+        }
+    }
+}
+
+impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
+    type Error = &'static str;
+
+    fn try_from(reply: ScopeJobLeft) -> std::result::Result<Self, Self::Error> {
+        match reply {
+            ScopeJobLeft::Nothing => Ok(Self::Nothing),
+            ScopeJobLeft::Elsewhere => Ok(Self::Elsewhere),
+            ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Err("The peer replied with a retired hold-close result"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answer {
     Verdict(Verdict),
@@ -174,7 +213,7 @@ pub enum Answer {
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
     RecoveryImageShipped(rtdb_keys::family_head::recovery::cell::DatabaseCut),
     Maintenance { owed: bool },
-    ScopeJob(crate::node_dues::HoldCloseOutcome),
+    ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
 }
 
@@ -936,7 +975,6 @@ mod tests {
     }
     #[tokio::test]
     async fn hold_close_peer_frames_keep_home_results_and_refuse_retired_results() {
-        use crate::node_dues::HoldCloseOutcome;
 
         let (mut tx, mut rx) = tokio::io::duplex(4096);
         for (outcome, json) in [(HoldCloseOutcome::Nothing, "Nothing"), (HoldCloseOutcome::Elsewhere, "Elsewhere")] {

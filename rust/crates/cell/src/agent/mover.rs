@@ -175,8 +175,8 @@ impl Mover {
 
     pub(crate) async fn scope_job_at_home(
         &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue,
-    ) -> Result<crate::node_dues::HoldCloseOutcome> {
-        use crate::node_dues::HoldCloseOutcome;
+    ) -> Result<crate::peer::HoldCloseOutcome> {
+        use crate::peer::HoldCloseOutcome;
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
         match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
@@ -189,7 +189,7 @@ impl Mover {
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
         &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
-    ) -> Result<crate::node_dues::HoldCloseOutcome> {
+    ) -> Result<crate::peer::HoldCloseOutcome> {
         let seats = self.residency.seats();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let marker = rtdb_cell_due::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
