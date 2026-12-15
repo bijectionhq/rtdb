@@ -35,13 +35,62 @@ impl SendGate {
     }
 }
 
-/// Leave space to decide the next group while the first is at the keepers.
-/// The seat still decides how many claims it can accept right now.
-fn first_group_limit(capacity: usize, pipeline_depth: usize) -> usize {
-    if pipeline_depth > 1 { capacity.div_ceil(2) } else { capacity }
+/// A released publication gets the next turn after one resident window.
+/// An ordinary turn may refill until policy work is due or its finite intake budget is spent.
+pub(super) enum Turn<'a> {
+    BeforePublication,
+    Foreground(Option<&'a CutTask>),
 }
 
-/// Decides up to one burst capacity of batchable writes starting with `first`, in arrival order on
+impl Turn<'_> {
+    fn yield_due(&self, database: &WriterCore) -> bool {
+        match self {
+            Self::BeforePublication => false,
+            Self::Foreground(Some(CutTask::Files { task, .. })) => task.is_finished(),
+            Self::Foreground(Some(CutTask::Checkpoint { task, .. })) => task.is_finished(),
+            Self::Foreground(None) => {
+                let state = database.state();
+                state.cut.is_some() || database.flush_cut.due(
+                    state.transactions.head(), Timestamp(database.options.wall.now().as_micros()),
+                    super::super::flush::Trigger::Policy,
+                )
+            }
+        }
+    }
+}
+
+/// A resident slot is reusable only after a successful ordered publication.
+/// Replays, joined retries, and refusals conservatively keep their slot until the turn ends.
+struct Intake {
+    capacity: usize,
+    budget: usize,
+    published: usize,
+}
+
+impl Intake {
+    fn new(capacity: usize, depth: usize, turn: &Turn<'_>) -> Self {
+        let windows = match turn {
+            Turn::BeforePublication => 1,
+            Turn::Foreground(_) => depth.clamp(1, capacity),
+        };
+        Self { capacity, budget: capacity.saturating_mul(windows), published: 0 }
+    }
+
+    fn limit(&self, admitted: usize, depth: usize) -> usize {
+        let resident = admitted - self.published;
+        let free = self.capacity - resident;
+        free.min(self.budget - admitted).min(self.capacity.div_ceil(depth.max(1)))
+    }
+}
+
+fn target_depth(database: &WriterCore, configured: usize) -> usize {
+    if configured <= 1 { return 1; }
+    // Leave room for a successor even while the seat is probing its second slot.
+    database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+        .map_or(1, |capacity| capacity.effective_depth().max(2))
+}
+
+/// Decides a bounded stream of batchable writes starting with `first`, in arrival order on
 /// the speculative head, and keeps several of their batches in flight (Logkeeper API-v1 §5.4): each batch claims its
 /// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
 /// with its own receipt.
@@ -63,13 +112,14 @@ pub(super) async fn burst(
     pending: &mut Option<Control>,
     revocations: &mut RevocationPoll,
     first: Work,
+    turn: Turn<'_>,
 ) {
     let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
         .map_or(0, |capacity| capacity.pipeline_depth().get());
     let clock = database.monotonic();
     let started = clock.now();
     let mut time = BurstTime::default();
-    drive(database, status, input, barrier, controls, pending, revocations, first, pipeline_depth, &mut time).await;
+    drive(database, status, input, barrier, controls, pending, revocations, first, turn, pipeline_depth, &mut time).await;
     time.report(&database.options.database, clock.now().saturating_duration_since(started), pipeline_depth);
 }
 
@@ -82,16 +132,18 @@ async fn drive(
     pending: &mut Option<Control>,
     revocations: &mut RevocationPoll,
     first: Work,
+    turn: Turn<'_>,
     pipeline_depth: usize,
     time: &mut BurstTime,
 ) {
     let capacity = database.write_view().burst_capacity();
     let clock = database.monotonic();
     let deciding = clock.now();
-    let limit = first_group_limit(capacity, pipeline_depth);
+    let depth = target_depth(database, pipeline_depth);
+    let mut intake = Intake::new(capacity, depth, &turn);
+    let limit = intake.limit(0, depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
-    // Returning credits at each landing lets a permanent backlog keep this actor turn alive forever.
     // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
     let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
     time.stage(clock.now() - deciding, admitted);
@@ -206,8 +258,14 @@ async fn drive(
             }
             continue;
         };
+        let limit = if stopped.is_none() && pending.is_none() && barrier.is_none()
+            && gate != SendGate::Drain && !turn.yield_due(database)
+        {
+            intake.limit(admitted, target_depth(database, pipeline_depth))
+        } else { 0 };
         let waiting = clock.now();
         let landed = tokio::select! {
+            biased;
             landed = &mut front.sent => landed,
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
                 time.quorum += clock.now() - waiting;
@@ -221,12 +279,12 @@ async fn drive(
                 continue;
             }
             submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
-                && admitted < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
+                && limit > 0 && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
-                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, capacity - admitted).await;
+                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, limit).await;
                         time.stage(clock.now() - deciding, admitted - time.admitted);
                         publish_decided(database, status, &mut staged);
                     }
@@ -321,6 +379,7 @@ async fn drive(
             // Nothing of this authority's is in flight: the next batch is prepared against the published head.
             authority = None;
         }
+        intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions) {
             let result = match receipts.next() {
                 Some(receipt)
@@ -612,12 +671,26 @@ mod tests {
     }
 
     #[test]
-    fn burst_leaves_room_for_a_successor_only_with_multiple_slots() {
-        assert_eq!(first_group_limit(64, 0), 64);
-        assert_eq!(first_group_limit(64, 1), 64);
-        assert_eq!(first_group_limit(64, 8), 32);
-        assert_eq!(first_group_limit(5, 2), 3);
-        assert_eq!(first_group_limit(1, 2), 1);
+    fn refill_requires_publication_and_stops_at_the_turn_budget() {
+        let mut intake = Intake::new(8, 3, &Turn::Foreground(None));
+        assert_eq!(intake.limit(0, 3), 3);
+        assert_eq!(intake.limit(8, 3), 0);
+        intake.published = 2;
+        assert_eq!(intake.limit(8, 3), 2);
+        intake.published = 18;
+        assert_eq!(intake.limit(23, 3), 1);
+        assert_eq!(intake.limit(24, 3), 0);
+    }
+
+    #[test]
+    fn maintenance_turn_never_recycles_and_one_slot_cannot_split() {
+        let mut intake = Intake::new(5, 2, &Turn::BeforePublication);
+        assert_eq!(intake.limit(0, 2), 3);
+        intake.published = 3;
+        assert_eq!(intake.limit(3, 2), 2);
+        assert_eq!(intake.limit(5, 2), 0);
+        assert_eq!(Intake::new(1, 16, &Turn::Foreground(None)).limit(0, 16), 1);
+        assert_eq!(Intake::new(64, 1, &Turn::Foreground(None)).limit(0, 1), 64);
     }
 
     #[test]
@@ -695,7 +768,7 @@ mod tests {
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
         let mut barrier = None;
-        burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first).await;
+        burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first, Turn::Foreground(None)).await;
 
         assert!(matches!(barrier, Some(Submission::Flush(_))));
         assert!(matches!(third_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));

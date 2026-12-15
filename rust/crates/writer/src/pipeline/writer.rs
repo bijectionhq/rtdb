@@ -1155,7 +1155,7 @@ impl Writer {
                                     match input.try_recv() {
                                         Ok(Submission::Write(work)) if work.batchable() => {
                                             Box::pin(burst(&mut database, &status, &mut input, &mut barrier,
-                                                &mut controls, &mut pending, &mut revocations, work)).await;
+                                                &mut controls, &mut pending, &mut revocations, work, submission::Turn::BeforePublication)).await;
                                             reconsider = true;
                                         }
                                         Ok(other) => barrier = Some(other),
@@ -1272,7 +1272,7 @@ impl Writer {
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
-                        &mut revocations, work)).await;
+                        &mut revocations, work, submission::Turn::Foreground(upload.as_ref()))).await;
                     if upload.is_none() {
                         upload = start_cut(&mut database).await;
                         status.publish(&database);

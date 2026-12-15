@@ -124,7 +124,13 @@ The prepared group carries an `acknowledged::Cut` with its log number, writer ep
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
-Each admission consumes a burst slot until the writer returns to its actor loop, even if an earlier append has already landed.
+The writer divides resident capacity by the current adaptive depth, rounding up and planning for at least two groups if the tier supports pipelining.
+The first target depth, capped at the resident capacity, also bounds the number of resident windows admitted in the turn.
+After a successful publication the ordered writer can refill its freed slots while other groups remain outstanding.
+Replays, refusals and joined retries retain their admission charge through the end of the turn.
+A ready outcome takes priority over new intake.
+A due policy cut or a completed background phase closes refill.
+A foreground turn between prepared publications has one window regardless of depth.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
 A completed burst reports total and longest intake staging time, capacity waits, and time selecting with an outstanding append, including wakeups for controls and new work.
 The sum of outstanding group lifetimes divided by burst duration gives time-weighted occupancy.
