@@ -21,7 +21,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
-use crate::transact::TxKey;
+use crate::ledger::TxKey;
 
 pub use rtdb_index::generation::{router_generations_table, router_models_table};
 

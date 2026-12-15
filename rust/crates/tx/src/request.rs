@@ -13,8 +13,8 @@ use prost::Message as _;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ledger::SubmitRefusal,
-    transact::{Receipt, GuardedWrite, TxKey},
+    ledger::{SubmitRefusal, TxKey},
+    transact::{Receipt, GuardedWrite},
 };
 
 /// The admission kind of a request, for writer admission checks: each [`Request`] family's own kind, and

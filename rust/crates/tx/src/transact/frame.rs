@@ -73,13 +73,6 @@ impl Frame {
     }
 }
 
-/// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TxKey {
-    pub namespace: Option<[u8; 32]>,
-    pub key: Vec<u8>,
-}
-
 pub(crate) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }

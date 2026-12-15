@@ -21,11 +21,12 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
+    ledger::TxKey,
     request::{PublicationDecision, Request},
     transact::{
         Frame, HeadState, Lookup,
         Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
-        TransactionRecord, TxKey,
+        TransactionRecord,
     },
 };
 use rtdb_value::{

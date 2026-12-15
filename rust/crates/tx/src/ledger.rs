@@ -23,7 +23,14 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::transact::{Lookup, Receipt, TxKey, db_writer::ReceiptRow};
+use crate::transact::{Lookup, Receipt, db_writer::ReceiptRow};
+
+/// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TxKey {
+    pub namespace: Option<[u8; 32]>,
+    pub key: Vec<u8>,
+}
 
 /// Default upper bound on `not_after - witnessed_lower` when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);

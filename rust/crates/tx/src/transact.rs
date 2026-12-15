@@ -20,7 +20,7 @@ use {
 mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 
-use crate::{errors::invalid_record, valid_time::ValidTime};
+use crate::{errors::invalid_record, ledger::TxKey, valid_time::ValidTime};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -73,7 +73,7 @@ pub use state::{
 };
 pub mod system_tables;
 
-pub use frame::{Decision, Frame, GrantedTime, TxKey};
+pub use frame::{Decision, Frame, GrantedTime};
 
 pub enum LiveWitness {
     Stable { expiry: Option<Timestamp> },
