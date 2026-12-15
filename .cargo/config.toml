@@ -1,2 +1,9 @@
 [build]
 rustflags = ["--cfg", "tokio_unstable"]
+
+# Test threads get the production worker stack (rtdb-host process_runtime WORKER_STACK_BYTES = 16 MiB).
+# Unoptimized (opt-level 0) builds give every awaited future its own stack slot, so the writer's decision
+# path needs ~2.6 MB at opt-level 0 (under 1 MB at opt-level 1); `#[tokio::test]` polls the spawned
+# writer on the 2 MiB default test thread. See holistic-rtdb status/stack-fix.md.
+[env]
+RUST_MIN_STACK = "16777216"
