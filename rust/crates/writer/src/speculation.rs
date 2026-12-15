@@ -73,6 +73,8 @@ pub(crate) struct DecisionSnapshot {
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     pub(crate) mark: SnapshotMark,
     head: HeadState,
+    durable: HeadState,
+    deadlines: Option<DeadlineReader>,
     /// Only the live head owns this generation's strong reference.
     live: Weak<()>,
     memory: Arc<MemoryBudget>,
@@ -84,6 +86,14 @@ impl DecisionSnapshot {
     pub(crate) fn head(&self) -> &HeadState { &self.head }
 
     pub(crate) fn is_live(&self) -> bool { self.live.strong_count() != 0 }
+
+    pub(crate) async fn receipt_reads(
+        &self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>, buffers: &Arc<BufferPool>, admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let namespace = request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
+        let key = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
+        prefetch(&self.durable, buffers, &BTreeSet::from([key]), self.durable.cut(), admission).await
+    }
 
     /// Every read a decision of `request` makes at this snapshot, round by round as the pure decision asks for them,
     /// charged to `admission`. The decision itself is discarded: the writer decides again at its own head with these
@@ -97,20 +107,70 @@ impl DecisionSnapshot {
         let cut = self.head.cut();
         let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = prefetch(&self.head, buffers, &keys, cut, admission).await?;
+        let mut replay_admission = Admission::read(&self.memory)?;
+        let replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory);
         loop {
-            let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
+            if let Some(deadlines) = &self.deadlines {
+                deadlines.settle(&self.head, &mut reads, admission).await?;
+            }
+            let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility)
+                .with_answer_replays(&replays);
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             write.legal_erasure_bound = self.legal_erasure_bound;
             let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(cut.system_time);
-            let context = DecisionContext::for_write(frame, cut.system_time, write);
+            let context = DecisionContext::for_write(frame, cut.system_time, write)
+                .with_committed_fence_head(&self.durable.meta);
             let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts)? {
                 Dispatched::NeedReads(more) => more,
                 Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Decided(..) | Dispatched::Publication(_) => {
                     return Ok(reads);
                 }
             };
+            replays.read_at(&self.head, buffers, &mut replay_admission).await?;
             reads.merge(prefetch(&self.head, buffers, &more, cut, admission).await?)?;
         }
+    }
+}
+
+/// A passive reader captures the acknowledgement boundary along with the deadline ports.
+/// Armings above that boundary still belong to the speculative suffix.
+pub(crate) struct DeadlineReader {
+    log: rtdb_log::DatabaseLog,
+    objects: rtdb_store::register::RegisterStore,
+    durable: Cut,
+}
+
+impl DeadlineReader {
+    fn armings(&self, head: &HeadState, reads: &ReadSet) -> Result<UnsettledArmings> {
+        if head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty() {
+            reads.unsettled_armings(self.durable)
+        } else {
+            Ok(UnsettledArmings::default())
+        }
+    }
+
+    pub(crate) fn needed(&self, head: &HeadState, reads: &ReadSet) -> Result<bool> {
+        Ok((!head.meta.placed() && reads.needs_reaction_keys()) || !self.armings(head, reads)?.is_empty())
+    }
+
+    pub(crate) async fn settle(&self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission) -> Result<()> {
+        let Self { log, objects, .. } = self;
+        let reactions = !head.meta.placed() && reads.needs_reaction_keys();
+        let armings = self.armings(head, reads)?;
+        if !reactions && armings.is_empty() { return Ok(()) }
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()) };
+        let memory = Arc::clone(admission.reservation_mut().budget());
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let deadlines = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
+        if reactions {
+            reads.settle_reaction_keys(&deadlines, roots, admission).await?;
+        }
+        if !armings.is_empty() {
+            reads.settle_deadline_reads(armings, &deadlines, roots, admission).await?;
+        }
+        Ok(())
     }
 }
 
@@ -188,31 +248,10 @@ impl SpeculativeHead {
         self
     }
 
-    /// Finishes deadline reads that require retained restore or ancestor evidence.
-    pub async fn settle_deadline_reads(
-        &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
-    ) -> Result<()> {
-        let Some((log, objects)) = &self.deadline_index else { return Ok(()) };
-        let reactions = !head.meta.placed() && reads.needs_reaction_keys();
-        let armings = if head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty() {
-            reads.unsettled_armings(self.durable.cut())?
-        } else {
-            UnsettledArmings::default()
-        };
-        if !reactions && armings.is_empty() { return Ok(()) }
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()) };
-        let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let deadlines = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
-        if reactions {
-            reads.settle_reaction_keys(&deadlines, roots, admission).await?;
-        }
-        if !armings.is_empty() {
-            reads.settle_deadline_reads(armings, &deadlines, roots, admission).await?;
-        }
-        Ok(())
+    pub(crate) fn deadline_reader(&self) -> Option<DeadlineReader> {
+        self.deadline_index.as_ref().map(|(log, objects)| DeadlineReader {
+            log: log.clone(), objects: objects.clone(), durable: self.durable.cut(),
+        })
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
@@ -239,6 +278,8 @@ impl SpeculativeHead {
             record_facts: self.durable.record_facts(),
             mark: SnapshotMark { generation: self.generation, position: self.predecessor().basis.position() },
             head: self.speculative()?,
+            durable: self.durable.head().clone(),
+            deadlines: self.deadline_reader(),
             live: Arc::downgrade(&self.live),
             memory: Arc::clone(self.durable.memory()),
             adapter_receipt_retention: self.durable.adapter_receipt_retention(),

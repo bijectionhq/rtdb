@@ -56,7 +56,7 @@ impl Writes<'_> {
     }
 
     async fn apply_resolution_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
-        let mut admission = self.database.write_view().admit_resolution()?;
+        let admission = self.database.write_view().admit_resolution()?;
         let authority = self.database.authority()?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
@@ -72,12 +72,12 @@ impl Writes<'_> {
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let decision = resolve_prefetched(
+        let (decision, admission) = resolve_prefetched(
             &writer.pipeline,
             head,
             &self.database.buffers,
             reads,
-            &mut admission,
+            admission,
             &kernel,
             context,
             None,
@@ -102,7 +102,7 @@ impl Writes<'_> {
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
-        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {
+        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(receipt));
         }
         self.decide_fresh(request, order, claims, prefetched, basis).await
@@ -171,7 +171,7 @@ impl Writes<'_> {
         }
         let kernel = Request::Write(Box::new(write));
         let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
-        let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
+        let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
             .with_answer_replays(&answer_replays).with_firing_refusal(firing);
         if request.validates_only() {
@@ -190,7 +190,7 @@ impl Writes<'_> {
             };
             // A validation answers at the durable head and takes no position.
             let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
-            let reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
+            let reads = ReadRound::missing(&head, keys);
             let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
                 .with_witnessed_lower(time.lower()).with_census_moment(time.upper()));
             let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
@@ -199,13 +199,13 @@ impl Writes<'_> {
                 head,
                 &buffers,
                 reads,
-                &mut admission,
+                admission,
                 Some(&answer_replays),
                 None,
                 &kernel,
                 context,
                 None,
-            ).await? {
+            ).await?.0 {
                 SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
                 SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
                 SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
@@ -231,17 +231,16 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
-        let prefetched = prefetched.filter(|_| scope.is_none());
-        let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
+        let reads = first_reads(&writer.pipeline, &head, keys, prefetched, &mut admission)?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
             grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,
             write_ctx.with_counter_epoch(writer_epoch.epoch));
-        let decision = resolve_reads(
+        let (decision, admission) = resolve_reads(
             &writer.pipeline,
             head,
             &buffers,
             reads,
-            &mut admission,
+            admission,
             Some(&answer_replays),
             checked.as_ref(),
             &kernel,
@@ -281,7 +280,7 @@ impl Writes<'_> {
         let mut group_census_moment = None;
         for (request, prefetched, order, basis) in requests {
             let decision = async {
-                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {
+                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {
                     return Ok(Planned::Answer(receipt));
                 }
                 closure.as_ref().map_err(Clone::clone)?;
@@ -309,20 +308,20 @@ impl Writes<'_> {
                 let census_moment = census_moment.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
-                let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
-                let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
+                let reads = first_reads(&writer.pipeline, &head, keys, prefetched, &mut admission)?;
+                let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),
                     now,
                     rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                         .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
                 );
-                let decision = resolve_reads(
+                let (decision, admission) = resolve_reads(
                     &writer.pipeline,
                     head,
                     &buffers,
                     reads,
-                    &mut admission,
+                    admission,
                     Some(&answer_replays),
                     checked.as_ref(),
                     &kernel,
@@ -344,75 +343,119 @@ pub(super) async fn resolve_prefetched(
     head: HeadState,
     buffers: &Arc<BufferPool>,
     keys: BTreeSet<ReadKey>,
-    admission: &mut Admission,
+    admission: Admission,
     kernel: &Request,
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
-) -> Result<SpeculationDecision> {
-    let reads = prefetch(&head, buffers, &keys, head.cut(), admission).await?;
+) -> Result<(SpeculationDecision, Admission)> {
+    let reads = ReadRound::missing(&head, keys);
     resolve_reads(pipeline, head, buffers, reads, admission, None, None, kernel, context, resident).await
 }
 
-/// The first round of a write's reads at `head`, the writer's speculative head: the reads its caller prefetched at a
-/// snapshot, brought forward by reading again only the keys the decisions staged since touched
-/// ([`ReadSet::touched`], [`ReadSet::rebase`]) and any first-round key the snapshot did not read. Without a usable
-/// snapshot read (none was prefetched, or the head is no longer the snapshot plus decisions staged on it) every key is
-/// read at `head`. The prefetched reads move from their read admission to `admission`, the write's.
-async fn first_reads(
+/// A child owns only its immutable input and private read budget.
+/// Joining at the front of the queue pins the predecessor and grant through every round.
+/// Dropping the ordering future requests cancellation of its child.
+pub(super) async fn read_task<T: Send + 'static>(
+    read: impl std::future::Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    AbortOnDropHandle::new(tokio::spawn(read)).await.map_err(|_| order_error("Decision read task stopped"))?
+}
+
+/// No read in this set can be used until its missing keys have been replaced at the ordered cut.
+struct ReadRound {
+    reads: ReadSet,
+    missing: BTreeSet<ReadKey>,
+}
+
+impl ReadRound {
+    fn missing(head: &HeadState, missing: BTreeSet<ReadKey>) -> Self {
+        Self { reads: ReadSet::empty(head.cut()), missing }
+    }
+}
+
+/// Validate the complete suffix before transferring any prepared evidence to the write.
+fn first_reads(
     pipeline: &SpeculativeHead,
     head: &HeadState,
-    buffers: &Arc<BufferPool>,
     keys: BTreeSet<ReadKey>,
     prefetched: Option<Prefetched>,
     admission: &mut Admission,
-) -> Result<ReadSet> {
+) -> Result<ReadRound> {
     let cut = head.cut();
-    let Some(Prefetched { mark, mut reads, admission: snapshot_admission }) = prefetched else {
-        return prefetch(head, buffers, &keys, cut, admission).await;
+    let Some(Prefetched { mark, mut reads, durable, admission: snapshot_admission }) = prefetched else {
+        return Ok(ReadRound::missing(head, keys));
     };
     let Some((written, staged)) = pipeline.staged_since(mark) else {
-        return prefetch(head, buffers, &keys, cut, admission).await;
+        return Ok(ReadRound::missing(head, keys));
     };
+    if reads.cut().basis.position() != mark.position || (written.is_empty() && reads.cut() != cut) {
+        return Ok(ReadRound::missing(head, keys));
+    }
     let touched = reads.touched(mark.position, &written);
     admission.charge(reads.bytes() as u64)?;
+    if reads.cut() == cut {
+        admission.charge(snapshot_admission.charged())?;
+    }
+    drop(durable);
     drop(snapshot_admission);
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
-    let fresh = prefetch(head, buffers, &stale, cut, admission).await?;
-    reads.rebase(cut, fresh)
+    Ok(ReadRound { reads, missing: stale })
 }
 
-/// Decides with `reads`, read at `head`; a decision that names more keys prefetches them at the same cut and decides
-/// again (§2.5).
+/// The only dispatch is synchronous. No candidate or verdict crosses the read boundary.
 #[allow(clippy::too_many_arguments)]
 async fn resolve_reads(
     pipeline: &SpeculativeHead,
     head: HeadState,
     buffers: &Arc<BufferPool>,
-    mut reads: ReadSet,
-    admission: &mut Admission,
-    answer_replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
+    round: ReadRound,
+    mut admission: Admission,
+    answer_replays: Option<&Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
     reservation: Option<&rtdb_typed::reservation::Check>,
     kernel: &Request,
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
-) -> Result<SpeculationDecision> {
+) -> Result<(SpeculationDecision, Admission)> {
     let cut = head.cut();
+    let ReadRound { mut reads, mut missing } = round;
+    let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
     loop {
-        pipeline.settle_deadline_reads(&head, &mut reads, admission).await?;
+        let deadlines = pipeline.deadline_reader();
+        if reads.cut() != cut && missing.is_empty() && replay.is_none() {
+            reads = reads.rebase(cut, ReadSet::empty(cut))?;
+        }
+        if !missing.is_empty() || replay.is_some()
+            || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
+        {
+            let base = head.clone();
+            let storage = Arc::clone(buffers);
+            let answers = replay.take();
+            (reads, admission) = read_task(async move {
+                if let Some(replays) = answers {
+                    replays.read_at(&base, &storage, &mut admission).await?;
+                }
+                let fresh = prefetch(&base, &storage, &missing, cut, &mut admission).await?;
+                let mut complete = reads.rebase(cut, fresh)?;
+                if let Some(deadlines) = deadlines {
+                    deadlines.settle(&base, &mut complete, &mut admission).await?;
+                }
+                Ok((complete, admission))
+            }).await?;
+        }
         match pipeline.decide_kernel(kernel, &reads, context, resident, admission.staging_room())? {
             SpeculationDecision::NeedReads(more) => {
-                if let Some(replays) = answer_replays { replays.read_at(&head, buffers, admission).await?; }
-                reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?;
+                replay = answer_replays.cloned();
+                missing = more;
             }
             SpeculationDecision::Append(candidate) => {
                 if let Some(check) = reservation {
                     order_local_candidate(&candidate, check, &reads, &head, buffers).await?;
                 }
                 admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                return Ok(SpeculationDecision::Append(candidate));
+                return Ok((SpeculationDecision::Append(candidate), admission));
             }
-            decided => return Ok(decided),
+            decided => return Ok((decided, admission)),
         }
     }
 }
@@ -420,7 +463,7 @@ async fn resolve_reads(
 /// A held candidate is decided over the same read set as its effects, before taking its position.
 async fn order_local_candidate(
     candidate: &UnpublishedDecision, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
-    buffers: &BufferPool,
+    buffers: &Arc<BufferPool>,
 ) -> Result<()> {
     if check.lapse.is_some_and(|lapse| candidate.cut().system_time >= lapse) {
         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
@@ -432,20 +475,31 @@ async fn order_local_candidate(
     let probes = check.occupancy_probes(write.index());
     let mut occupied = BTreeSet::new();
     if !probes.is_empty() {
-        let tables = probes.iter().map(|probe| probe.table).collect::<BTreeSet<_>>();
-        let tables = tables.into_iter().cloned().collect::<Vec<_>>();
-        let cut = base.cut();
-        let open = rtdb_fold_persisted::read::open(base, cut, &tables).await?;
-        for probe in probes {
-            let mut retained = false;
-            rtdb_fold_persisted::index::visit_occupancy_runs(
-                open.snapshot(), buffers, probe.table, &probe.range(), cut.basis.position(), buffers.read_memory(),
-                |entries| {
-                    retained |= rtdb_index::occupancy::has_retained(entries, probe.generation)?;
-                    Ok(())
-                },
-            ).await?;
-            if retained { occupied.insert(probe); }
+        let ranges = probes.iter().map(|probe| (probe.table.clone(), probe.range(), probe.generation))
+            .collect::<Vec<_>>();
+        let base = base.clone();
+        let buffers = Arc::clone(buffers);
+        let retained = read_task(async move {
+            let tables = ranges.iter().map(|(table, ..)| table.clone()).collect::<BTreeSet<_>>();
+            let tables = tables.into_iter().collect::<Vec<_>>();
+            let cut = base.cut();
+            let open = rtdb_fold_persisted::read::open(&base, cut, &tables).await?;
+            let mut retained = Vec::with_capacity(ranges.len());
+            for (table, range, generation) in ranges {
+                let mut found = false;
+                rtdb_fold_persisted::index::visit_occupancy_runs(
+                    open.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),
+                    |entries| {
+                        found |= rtdb_index::occupancy::has_retained(entries, generation)?;
+                        Ok(())
+                    },
+                ).await?;
+                retained.push(found);
+            }
+            Ok(retained)
+        }).await?;
+        for (probe, found) in probes.into_iter().zip(retained) {
+            if found { occupied.insert(probe); }
         }
     }
     if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
@@ -498,7 +552,7 @@ impl WriterCore {
 
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_transaction(
-        &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
         match order {
@@ -510,7 +564,7 @@ impl WriterCore {
             }
         }
         let view = self.write_view();
-        match view.retry_receipt(request, order.authority()).await? {
+        match view.retry_receipt(request, order.authority(), prepared).await? {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
             Some(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, order.authority(), request).await),
             None => {
@@ -564,7 +618,7 @@ impl WriterCore {
     ) -> Result<SerialReceipt> {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         refreshed.map_err(Anomaly::with_prior_use_unknown)?;
-        if let Some(receipt) = self.retry_transaction(request, order, basis).await? {
+        if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {
             return self.finish_transaction_replay(receipt).await;
         }
         if basis.is_some() && request.validates_only() {
@@ -618,7 +672,7 @@ impl WriterCore {
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
                 // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
-                match self.retry_transaction(request, order, basis).await? {
+                match self.retry_transaction(request, order, basis, None).await? {
                     Some(receipt) => Planned::Answer(receipt),
                     None => {
                         let regated = self.gate_firing(request).await?;
@@ -712,6 +766,86 @@ mod tests {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     #[tokio::test]
+    async fn scoped_preparation_reads_only_its_receipt_namespace_on_both_prefixes() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let request = put(1, 1, "scoped");
+        let labels = LabelScope::default();
+        let visibility = rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision();
+        let scope = Scope { labels, namespace: [7; 32], visibility };
+        let prepared = handle.prefetch(&request, &VerifiedClaims::default(), Some(scope.authority()), Some(&scope.visibility))
+            .await.unwrap().unwrap();
+        for reads in [&prepared.durable, &prepared.reads] {
+            assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(scope.namespace), request.anchor)));
+            assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_prepared_receipt_miss_cannot_hide_a_later_commit_before_fresh_admission() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "once");
+        let claims = VerifiedClaims::default();
+        let before = database.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
+        let committed = database.apply_transaction(&request).await.unwrap();
+        assert_ne!(before.durable.cut(), database.durable_transactions().cut());
+        database.seat.phase.begin_parking().unwrap();
+        let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), None).await.unwrap();
+        let Planned::Answer(receipt) = planned else { panic!("a durable retry cannot append") };
+        assert!(receipt.replayed);
+        assert_eq!(receipt.basis, committed.basis);
+    }
+
+    #[tokio::test]
+    async fn a_missing_round_and_an_ended_snapshot_keep_their_order_and_grants() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let first = put(1, 1, "first");
+        let mut second = put(2, 1, "second");
+        second.guards.push(rtdb_tx::transact::Guard::Version {
+            table: crate::pipeline::tests::table(), id: rtdb_value::id::EntityId::Integer(1),
+            valid_at: None, expect: rtdb_tx::transact::Version::Absent,
+        });
+        let claims = VerifiedClaims::default();
+        let ended = database.writes().prefetch_at_snapshot(&first, &claims).await.unwrap();
+        database.seat.phase.writer_mut().unwrap().pipeline.next_generation();
+        let mut incomplete = database.writes().prefetch_at_snapshot(&second, &claims).await.unwrap();
+        incomplete.reads = ReadSet::empty(incomplete.reads.cut());
+        let next = database.seat.phase.writer().unwrap().next;
+        let decisions = database.writes().decide_group(vec![
+            (&first, Some(ended), TransactionOrder::Local, None),
+            (&second, Some(incomplete), TransactionOrder::Local, None),
+        ], &claims).await;
+        let mut decisions = decisions.into_iter();
+        for offset in 0..2 {
+            let Planned::Append(write) = decisions.next().unwrap().unwrap() else { panic!("expected an append") };
+            assert_eq!(write.at, Lsn(next.0 + offset));
+            if offset == 1 {
+                let Some(EntryBatch::Application(tx)) = EntryBatch::read(
+                    &write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts,
+                ).unwrap() else { panic!("expected a transaction") };
+                assert_eq!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
+            }
+        }
+        assert!(decisions.next().is_none());
+        assert_eq!(database.seat.phase.writer().unwrap().pipeline.in_flight(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_runs_outside_the_ordering_task_and_propagates_its_failure() {
+        tokio::task_local! { static ORDERING: (); }
+        let result = ORDERING.scope((), read_task(async {
+            assert!(ORDERING.try_with(|_| ()).is_err());
+            Err::<(), _>(no_writer())
+        })).await;
+        assert_eq!(result.unwrap_err().code, no_writer().code);
+    }
+
+    #[tokio::test]
     async fn an_expired_reservation_leaves_the_published_prefix_and_footprints_intact() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -719,7 +853,7 @@ mod tests {
         database.apply_transaction(&put(9, 9, "prefix")).await.unwrap();
         let rejected = put(1, 1, "rejected");
         let kernel = Request::Write(Box::new(rejected.clone()));
-        let mut admission = database.write_view().admit(&rejected).unwrap();
+        let admission = database.write_view().admit(&rejected).unwrap();
         let stream = database.state().stream;
         let writer = database.seat.phase.writer().unwrap();
         let snapshot = writer.pipeline.decision_snapshot().unwrap();
@@ -728,7 +862,7 @@ mod tests {
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
         let reservation = rtdb_typed::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();
-        let reads = prefetch(&head, &database.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+        let reads = ReadRound::missing(&head, keys);
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_write(
             grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(witnessed.upper()),
@@ -737,7 +871,7 @@ mod tests {
         );
 
         let refused = resolve_reads(
-            &writer.pipeline, head, &database.buffers, reads, &mut admission, None, Some(&reservation), &kernel, context, None,
+            &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None,
         ).await.err().expect("the reservation expires at the decision time");
 
         let expired = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
@@ -746,7 +880,6 @@ mod tests {
         assert!(!writer.pipeline.is_deciding(&rejected.key, None));
         assert_eq!(writer.pipeline.decision_snapshot().unwrap().mark, snapshot.mark);
         assert_eq!(writer.next, next);
-        drop(admission);
 
         let replacement = put(2, 2, "replacement");
         let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, None).await.unwrap()

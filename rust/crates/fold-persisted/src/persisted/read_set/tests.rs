@@ -9,13 +9,16 @@ fn changing_the_read_cut_discards_predecessor_reaction_keys() {
     let enrollment = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),
         None, KeySelector::DeclaredColumn("tenant".into()), LaneCount::ONE).unwrap();
     let mut reads = ReadSet::new(cut(1));
+    reads.settled_deadlines.insert(enrollment.id, None);
     reads.reaction_keys = Some(DeclaredReactionKeys::from_interests([&enrollment]));
     let layout = Layout { generation: Version(1), count: LaneCount::ONE };
     reads.reaction_layouts.insert(enrollment.id, ([7; 32], layout));
     let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
+    assert!(same.settled_deadlines.contains_key(&enrollment.id));
     assert!(same.reaction_keys().is_some());
     assert_eq!(same.reaction_layout(enrollment.id), Some(([7; 32], layout)));
     let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
+    assert!(newer.settled_deadlines.is_empty());
     assert!(newer.reaction_keys().is_none());
     assert_eq!(newer.reaction_layout(enrollment.id), None);
 }
@@ -202,6 +205,23 @@ fn coverage_read(position: u64, coverage: crate::index::SectionCoverage) -> Read
     let mut set = read_at(position);
     set.coverages.insert((TableRef::new("app", "parts"), [7; 32], 3), coverage);
     set
+}
+
+#[test]
+fn refreshed_clearance_replaces_the_snapshot_verdict() -> Result<()> {
+    let table = TableRef::new("app", "parts");
+    let range = CountRange::TotalClearance {
+        identity: [7; 32], generation: 3, scope: b"one".to_vec(), token: [8; 32], at: Timestamp(10),
+    };
+    let mut before = read_at(5);
+    let mut after = read_at(6);
+    before.clearance.insert((table.clone(), range.clone()), GroupSupport { presence: 2, support: 2 });
+    after.clearance.insert((table.clone(), range.clone()), GroupSupport { presence: 3, support: 2 });
+    let touched = before.touched(5, &[&footprint(6, &table, &[(1, None)])]);
+    assert!(touched.contains(&ReadKey::Count { table: table.clone(), range: range.clone() }));
+    let rebased = before.rebase(after.cut(), after)?;
+    assert!(!rebased.clearance(&table, &range)?.clears());
+    Ok(())
 }
 
 #[test]

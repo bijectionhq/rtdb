@@ -264,6 +264,8 @@ struct Work {
 /// the read admission they are charged to until the writer decides the write.
 pub(super) struct Prefetched {
     mark: SnapshotMark,
+    /// Receipt comparison is always against the acknowledged ledger, even with a staged suffix.
+    durable: ReadSet,
     reads: ReadSet,
     admission: Admission,
 }
@@ -672,9 +674,7 @@ impl WriterHandle {
     }
 
     /// Queues `request` in arrival order behind every write before it.
-    /// Queues `request` for the writer. A write the writer decides in a group is first read here, on the caller's task,
-    /// at the speculative head the writer last published ([`Self::prefetch`]), so the writer's own task reads only what
-    /// the writes staged since have touched.
+    /// The caller prepares batchable writes at the last published prefix before joining the queue.
     async fn order<T>(
         &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
     ) -> Result<T> {
@@ -685,10 +685,10 @@ impl WriterHandle {
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None, offered: None };
         let started = self.monotonic.now();
-        if work.batchable() && work.origin.scope().is_none() {
+        if work.batchable() {
             match self.prefetch(&work.request, &work.claims, work.origin.transaction().authority(), work.origin.visibility()).await {
                 Ok(reads) => work.prefetched = reads,
-                Err(error) => tracing::debug!(code = %error.code.name, "Prefetch failed; the ordered write will read the current head"),
+                Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
             }
         }
         let offered = self.monotonic.now();
@@ -772,8 +772,10 @@ impl WriterHandle {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
         let snapshot = &snapshot.decision;
         let mut admission = Admission::read(&self.memory)?;
-        let reads = snapshot.prefetch(request, self.write_features, claims, authority, visibility, &self.buffers, &mut admission).await?;
-        Ok(Some(Prefetched { mark: snapshot.mark, reads, admission }))
+        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { self.write_features };
+        let durable = snapshot.receipt_reads(request, authority, &self.buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(request, features, claims, authority, visibility, &self.buffers, &mut admission).await?;
+        Ok(Some(Prefetched { mark: snapshot.mark, durable, reads, admission }))
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -1724,15 +1726,36 @@ impl WriteView<'_> {
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 
-    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<rtdb_tx::transact::RetryVerdict>> {
+    async fn retry_receipt(
+        &self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>, prepared: Option<&Prefetched>,
+    ) -> Result<Option<rtdb_tx::transact::RetryVerdict>> {
         self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer().with_prior_use_unknown());
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
-        let receipt = self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
-            .await.map(|(receipt, _)| receipt);
+        let state = self.database.durable_transactions();
+        let receipt = async {
+            if let Some(prepared) = prepared
+                && let Some(writer) = self.database.seat.phase.writer()
+                && writer.pipeline.generation() == prepared.mark.generation
+                && std::ptr::eq(state, writer.pipeline.durable())
+                && prepared.durable.cut() == state.cut()
+                && prepared.durable.contains(&key)
+                && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace)?
+            {
+                return Ok(verdict);
+            }
+            let state = state.clone();
+            let request = request.clone();
+            let buffers = Arc::clone(&self.database.buffers);
+            let mut admission = Admission::read(&self.database.options.memory)?;
+            decisions::read_task(async move {
+                read_until(state.head(), &buffers, &mut admission, BTreeSet::from([key]),
+                    |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
+            }).await
+        }.await;
         if request.adapter_submit().is_some() {
             return receipt.map_err(Anomaly::with_prior_use_unknown);
         }
@@ -1844,7 +1867,7 @@ impl Writes<'_> {
         };
         let family_mask_read = self.database.family_hold_mask_read();
         self.database.require_admitted(kernel.kind())?;
-        let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
+        let admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
         let authority = self.database.authority()?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
@@ -1858,8 +1881,8 @@ impl Writes<'_> {
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
         let missing = head.unresident([&scope_table]);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
-        let decision = resolve_prefetched(
-            &writer.pipeline, resident.clone(), &self.database.buffers, reads, &mut admission,
+        let (decision, admission) = resolve_prefetched(
+            &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
             &kernel, context, Some(&resident),
         ).await?;
         let write = match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
@@ -2276,10 +2299,25 @@ impl WriteView<'_> {
         receipt: Receipt,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
-        rtdb_tx::ledger::ProjectedReceipt::project(
-            self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory,
-            receipt, scope.and_then(|authority| authority.labels),
-        ).await
+        self.project_with_labels(receipt, scope.and_then(|authority| authority.labels)).await
+    }
+
+    async fn project_with_labels(
+        &self, receipt: Receipt, labels: Option<&LabelScope>,
+    ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
+        let head = self.database.durable_transactions().head();
+        let buffers = &self.database.buffers;
+        let memory = &self.database.options.memory;
+        let Some(labels) = labels else {
+            return rtdb_tx::ledger::ProjectedReceipt::project(head, buffers, memory, receipt, None).await;
+        };
+        let head = head.clone();
+        let buffers = Arc::clone(buffers);
+        let memory = Arc::clone(memory);
+        let labels = labels.clone();
+        decisions::read_task(async move {
+            rtdb_tx::ledger::ProjectedReceipt::project(&head, &buffers, &memory, receipt, Some(&labels)).await
+        }).await
     }
 
     pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
@@ -2291,9 +2329,7 @@ impl WriteView<'_> {
             Some(ReaderScope::PublicOnly) => Some(&public),
             Some(ReaderScope::Unrestricted) | None => None,
         });
-        let projected = rtdb_tx::ledger::ProjectedReceipt::project(
-            self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, labels,
-        ).await;
+        let projected = self.project_with_labels(receipt, labels).await;
         match projected {
             Ok(projected) => rtdb_tx::ledger::SubmitRefusal::KeyConflict { receipt: projected }.into(),
             Err(error) => error,
@@ -2440,8 +2476,9 @@ impl Writes<'_> {
         let snapshot = writer.pipeline.decision_snapshot()?;
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
+        let durable = snapshot.receipt_reads(request, None, &self.database.buffers, &mut admission).await?;
         let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission).await?;
-        Ok(Prefetched { mark: snapshot.mark, reads, admission })
+        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission })
     }
 }
 

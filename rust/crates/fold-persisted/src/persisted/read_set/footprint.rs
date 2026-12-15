@@ -265,23 +265,12 @@ impl ReadSet {
         }
         if self.cut != at {
             self.coverages.clear();
+            self.settled_deadlines.clear();
             self.reaction_keys = None;
             self.reaction_layouts.clear();
         }
         self.cut = at;
-        self.points.extend(fresh.points);
-        self.ranges.extend(fresh.ranges);
-        self.seeks.extend(fresh.seeks);
-        self.counts.extend(fresh.counts);
-        self.receipts.extend(fresh.receipts);
-        self.batch_times.extend(fresh.batch_times);
-        self.cut_times.extend(fresh.cut_times);
-        self.coverages.extend(fresh.coverages);
-        self.anchors.extend(fresh.anchors);
-        self.markers.extend(fresh.markers);
-        self.binding_premises.extend(fresh.binding_premises);
-        self.across = self.across.or(fresh.across);
-        self.bytes = self.bytes.saturating_add(fresh.bytes);
+        self.merge(fresh)?;
         Ok(self)
     }
 }

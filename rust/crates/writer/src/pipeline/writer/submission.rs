@@ -422,6 +422,7 @@ pub(super) async fn stage_batch(
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
         if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
+            drop(work.prefetched.take());
             joined.0.entry(key).or_default().push(work);
         } else {
             keys.insert(key);
@@ -736,7 +737,8 @@ mod tests {
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let request = put(1, 1, "once");
         let (original, original_reply) = work(request.clone(), epoch, basis);
-        let (retry, mut retry_reply) = work(request, epoch, basis);
+        let (mut retry, mut retry_reply) = work(request, epoch, basis);
+        retry.prefetched = Some(writer.writes().prefetch_at_snapshot(&retry.request, &retry.claims).await.unwrap());
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
 
@@ -746,6 +748,7 @@ mod tests {
         stage_batch(&mut writer, &mut staged, &mut joined, vec![retry]).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(joined.len(), 1);
+        assert!(joined.0.values().flatten().all(|work| work.prefetched.is_none()));
         assert!(matches!(retry_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
 
         let Staged { work, write } = staged.pop_front().unwrap();

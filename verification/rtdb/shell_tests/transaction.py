@@ -1871,6 +1871,12 @@ class TransactionShellTests(ShellCase):
             "if self.cut != at {\n            self.coverages.clear();",
             ("if self.cut == at {\n            self.coverages.clear();", "if self.cut != at {\n            let _ = &self.coverages;"))
         self.check_rejected_replacements(
+            shell, "coverage evidence cannot be reused at another decision basis",
+            "self.settled_deadlines.clear();", ("",))
+        self.check_rejected_replacements(
+            shell, "coverage evidence cannot be reused at another decision basis",
+            "self.merge(fresh)?;", ("",))
+        self.check_rejected_replacements(
             shell, "unrecorded index building has a retryable decision kind",
             "Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>\n            Outcome::Refused { error: index_building() }",
             ("Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) => Outcome::Then",))

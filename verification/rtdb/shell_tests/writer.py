@@ -459,8 +459,8 @@ class WriterShellTests(ShellCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(witnessed_lo < start)", "(witnessed_lo <= start)"),
@@ -485,6 +485,12 @@ class WriterShellTests(ShellCase):
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
             (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
                                                "writer.grant(stream, GrantRequest::of(request, now, false))?")),
+            ("a retry receipt is read from the durable ledger",
+             "&& prepared.durable.cut() == state.cut()", "&& true"),
+            ("a retry receipt is read from the durable ledger",
+             "&& writer.pipeline.generation() == prepared.mark.generation", "&& true"),
+            ("a retry receipt is read from the durable ledger",
+             "&& prepared.durable.contains(&key)", "&& true"),
             (one, one_retry, ""),
             (one, "self.database.require_speculative_basis(basis)?;\n        if let Some(turn)",
              "if let Some(turn)"),
@@ -1052,6 +1058,16 @@ class WriterShellTests(ShellCase):
              "    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));\n", ""),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
              "pipeline.staged_since(mark)", "Some((Vec::new(), Vec::new()))"),
+            ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
+             "if work.batchable() {", "if work.batchable() && work.origin.scope().is_none() {"),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "let mut complete = reads.rebase(cut, fresh)?;", "let mut complete = reads;"),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "missing = more;", "missing = BTreeSet::new();"),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "if !missing.is_empty() || replay.is_some()", "if replay.is_some()"),
+            ("the writer joins each owned read task and cancels it on drop",
+             "AbortOnDropHandle::new(tokio::spawn(read)).await", "tokio::spawn(read).await"),
             ("the overlay brings touched reads forward from the contiguous staged decisions under the head's erasures",
              "let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;",
              "let mut stale = touched;"),
@@ -1793,8 +1809,8 @@ class WriterShellTests(ShellCase):
              "self.require_speculative_basis(basis)?;\n        let refreshed = if request.validates_only()"),
             (serial, "refreshed.map_err(Anomaly::with_prior_use_unknown)?;",
              "refreshed?;"),
-            (serial, "if let Some(receipt) = self.retry_transaction(request, order, basis).await? {",
-             "self.require_speculative_basis(basis)?;\n        if let Some(receipt) = self.retry_transaction(request, order, basis).await? {"),
+            (serial, "if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {",
+             "self.require_speculative_basis(basis)?;\n        if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {"),
             ("the fresh typed order checks its serving scope",
              "self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;",
              "let _ = scope;"),
