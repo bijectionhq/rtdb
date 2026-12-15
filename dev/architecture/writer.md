@@ -205,6 +205,15 @@ Once a policy cut finishes, the writer freezes its queue of derived publications
 Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.
 An explicit barrier finishes the frozen queue without interleaving later writes.
 Enable these samples with `RTDB_LOGGING_LEVEL_WRITER_BURST=debug`.
+Each `frontier` event on this target describes one database and `writer_epoch` in inclusive log positions.
+Read `decided_lsn` from the speculative head through the stream map, `submitted_lsn` from the newest outstanding claim and `applied_lsn` from the writer's published acknowledgement.
+An empty queue uses the applied prefix for submission.
+The `quorum_confirmed` event advances `quorum_confirmed_lsn` to the exact oldest landing while `applied_lsn` still shows the previous publication.
+Only successful publication emits `applied`.
+For example, decided 19, submitted 16, confirmed 12 and applied 9 means the writer can publish through 12 while a later group is outstanding.
+A `rewound` event releases a wholly definite failed suffix, while `unknown` retains the pre-drain submitted extent and confirms only the applied prefix.
+Use each event as a snapshot, since retries can reclaim positions and recovery can replace the speculative suffix.
+The writer keeps no additional frontier counters.
 Pipeline depth is reported as zero when the seat has no configured depth.
 A `Busy` send claims nothing and goes first again once room returns.
 Deadline arms and cancellations join the same contiguous groups as their neighbours.

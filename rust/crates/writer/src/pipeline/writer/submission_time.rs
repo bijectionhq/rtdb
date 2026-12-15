@@ -1,6 +1,68 @@
 //! Passive accounting for one actor turn. Intervals use the writer's monotonic clock.
-use super::Tick;
+use super::{FrameCoordinates, Lsn, Tick, Version, WriterCore, WriterEpoch};
 use std::time::Duration;
+
+/// Only the ordered landing can lead publication. A failed drain either releases
+/// every claim or retains the original submitted extent pending recovery.
+#[derive(Clone, Copy)]
+pub(super) enum FrontierEvent {
+    Decided,
+    Submitted,
+    QuorumConfirmed(WriterEpoch, Lsn),
+    Applied(WriterEpoch),
+    Rewound,
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Frontiers {
+    decided: Lsn,
+    submitted: Lsn,
+    quorum_confirmed: Lsn,
+    applied: Lsn,
+}
+
+impl FrontierEvent {
+    fn sample(
+        self, epoch: WriterEpoch, stream: FrameCoordinates, decided: Version, applied: Lsn,
+        tail: Option<(WriterEpoch, Lsn)>,
+    ) -> Option<Frontiers> {
+        let decided = stream.lsn(decided)?;
+        let submitted = match tail {
+            Some((owner, through)) if owner == epoch => through,
+            Some(_) => return None,
+            None => applied,
+        };
+        let quorum_confirmed = match self {
+            Self::QuorumConfirmed(owner, through) if owner == epoch => through,
+            Self::Applied(owner) if owner == epoch => applied,
+            Self::QuorumConfirmed(..) | Self::Applied(_) => return None,
+            Self::Decided | Self::Submitted | Self::Rewound | Self::Unknown => applied,
+        };
+        (applied <= quorum_confirmed && quorum_confirmed <= submitted && submitted <= decided)
+            .then_some(Frontiers { decided, submitted, quorum_confirmed, applied })
+    }
+
+    pub(super) fn report(self, database: &WriterCore, tail: Option<(WriterEpoch, Lsn)>) {
+        if !tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG) { return; }
+        let Some(writer) = database.seat.phase.serving() else { return };
+        let epoch = writer.writer_epoch.epoch;
+        let Some(sample) = self.sample(
+            epoch, database.state().stream, Version(writer.pipeline.decided_through()), writer.acknowledged, tail,
+        ) else { return };
+        let frontier = match self {
+            Self::Decided => "decided",
+            Self::Submitted => "submitted",
+            Self::QuorumConfirmed(..) => "quorum_confirmed",
+            Self::Applied(_) => "applied",
+            Self::Rewound => "rewound",
+            Self::Unknown => "unknown",
+        };
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+            writer_epoch = epoch.0, frontier, decided_lsn = sample.decided.0, submitted_lsn = sample.submitted.0,
+            quorum_confirmed_lsn = sample.quorum_confirmed.0, applied_lsn = sample.applied.0);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct BurstTime {
@@ -49,6 +111,45 @@ impl BurstTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordered_landing_separates_the_claimed_tail_from_publication_in_log_coordinates() {
+        let epoch = WriterEpoch(7);
+        let sample = |event: FrontierEvent, applied, tail: Option<u64>| {
+            event.sample(epoch, FrameCoordinates::aligned(100), Version(119), Lsn(applied),
+                tail.map(|at| (epoch, Lsn(at)))).unwrap()
+        };
+        let staged = sample(FrontierEvent::Decided, 9, None);
+        assert_eq!(staged, Frontiers { decided: Lsn(19), submitted: Lsn(9), quorum_confirmed: Lsn(9), applied: Lsn(9) });
+        let sent = sample(FrontierEvent::Submitted, 9, Some(16));
+        assert_eq!(sent, Frontiers { submitted: Lsn(16), ..staged });
+        let landed = sample(FrontierEvent::QuorumConfirmed(epoch, Lsn(12)), 9, Some(16));
+        assert_eq!(landed, Frontiers { quorum_confirmed: Lsn(12), ..sent });
+        let published = sample(FrontierEvent::Applied(epoch), 12, Some(16));
+        assert_eq!(published, Frontiers { applied: Lsn(12), ..landed });
+        assert_eq!(sample(FrontierEvent::Unknown, 12, Some(16)), published);
+        assert_eq!(sample(FrontierEvent::Rewound, 12, None), Frontiers { submitted: Lsn(12), ..published });
+        assert_eq!(sample(FrontierEvent::Submitted, 12, Some(16)), published);
+        assert_eq!(sample(FrontierEvent::QuorumConfirmed(epoch, Lsn(19)), 12, Some(19)),
+            Frontiers { decided: Lsn(19), submitted: Lsn(19), quorum_confirmed: Lsn(19), applied: Lsn(12) });
+        assert_eq!(sample(FrontierEvent::Applied(epoch), 19, None),
+            Frontiers { decided: Lsn(19), submitted: Lsn(19), quorum_confirmed: Lsn(19), applied: Lsn(19) });
+    }
+
+    #[test]
+    fn frontiers_do_not_mix_epochs_or_invent_unmapped_positions() {
+        let epoch = WriterEpoch(8);
+        let old = WriterEpoch(7);
+        let sample = |event: FrontierEvent, owner, decided| {
+            event.sample(epoch, FrameCoordinates::aligned(100), Version(decided), Lsn(9), Some((owner, Lsn(16))))
+        };
+        assert_eq!(sample(FrontierEvent::Submitted, old, 119), None);
+        assert_eq!(sample(FrontierEvent::QuorumConfirmed(old, Lsn(12)), epoch, 119), None);
+        assert_eq!(sample(FrontierEvent::Applied(old), epoch, 119), None);
+        assert_eq!(sample(FrontierEvent::Decided, epoch, 99), None);
+        assert_eq!(sample(FrontierEvent::Submitted, epoch, 115), None);
+        assert_eq!(sample(FrontierEvent::QuorumConfirmed(epoch, Lsn(17)), epoch, 119), None);
+    }
 
     #[test]
     fn overlapping_claims_integrate_occupancy_and_count_retransmissions() {

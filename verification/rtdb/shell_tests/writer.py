@@ -949,6 +949,27 @@ class WriterShellTests(ShellCase):
             "#[serde(deny_unknown_fields)]\npub struct Entry {", ("pub struct Entry {",),
         )
 
+    def test_ordered_append_frontiers(self):
+        drive = "ordered frontier samples preserve the FIFO tail across landing and distinguish confirmation from publication"
+        coordinates = "frontiers use the serving epoch and map the speculative version into the acknowledged log coordinates"
+        for law, original, mutant in (
+            (drive, "flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))",
+             "flight.front().map(|batch| (batch.writer_epoch.epoch, batch.through))"),
+            (drive, "let claimed = submitted(&flight);", "let claimed = None;"),
+            (drive, "FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);", ""),
+            (drive, "FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));", ""),
+            ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
+             "FrontierEvent::Unknown.report(database, claimed);", "FrontierEvent::Rewound.report(database, None);"),
+            (coordinates, "let decided = stream.lsn(decided)?;", "let decided = Lsn(decided.0);"),
+            (coordinates, "Some((owner, through)) if owner == epoch => through,", "Some((_, through)) => through,"),
+            (coordinates, "Self::QuorumConfirmed(owner, through) if owner == epoch => through,",
+             "Self::QuorumConfirmed(_, _) => submitted,"),
+            (coordinates, "Self::Rewound | Self::Unknown => applied,", "Self::Rewound | Self::Unknown => submitted,"),
+            ("the frontier trace distinguishes the submitted, confirmed and applied prefixes",
+             "applied_lsn = sample.applied.0", "applied_lsn = sample.quorum_confirmed.0"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
         shell = "group-commit"
         for law, original, replacement in (
@@ -981,7 +1002,7 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
-             "if !resent && stopped.is_none() && failures", "if stopped.is_none() && failures"),
+             "if !resent && stopped.is_none() && definite", "if stopped.is_none() && definite"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::super::segment_log_error(error)),",
              "AppendFailed::Unknown(AttemptError::SegmentLog(_)) => withdrawn(),"),

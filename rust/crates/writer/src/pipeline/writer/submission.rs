@@ -1,7 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
-use super::submission_time::BurstTime;
+use super::submission_time::{BurstTime, FrontierEvent};
 
 pub(super) struct Staged {
     pub(super) work: Work,
@@ -15,6 +15,10 @@ struct InFlight {
     sent: Sent,
     sent_at: Tick,
     through: Lsn,
+}
+
+fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
+    flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }
 
 /// A full seat can accept another claim after one landing. A refusal may reflect
@@ -152,6 +156,7 @@ async fn drive(
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
+    FrontierEvent::Decided.report(database, submitted(&flight));
     let mut gate = SendGate::Open;
     // A failure before any claim: nothing more is sent, and once the batches in flight return the writer recovers.
     let mut stopped: Option<(Vec<Work>, AttemptError)> = None;
@@ -218,6 +223,7 @@ async fn drive(
                     time.sent(group_size, flight.len() + 1);
                     let sent_at = clock.now();
                     flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });
+                    FrontierEvent::Submitted.report(database, submitted(&flight));
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
                 }
@@ -288,6 +294,7 @@ async fn drive(
                         admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, limit).await;
                         time.stage(clock.now() - deciding, admitted - time.admitted);
                         publish_decided(database, status, &mut staged);
+                        FrontierEvent::Decided.report(database, submitted(&flight));
                     }
                     Some(submission) => *barrier = Some(submission),
                     None if resuming => continue,
@@ -297,6 +304,8 @@ async fn drive(
             }
         };
         let landed_at = clock.now();
+        // Preserve the claimed extent even when this is the last batch or a failure drains the FIFO.
+        let claimed = submitted(&flight);
         let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");
         time.quorum += landed_at - waiting;
         time.settled(sent_at, landed_at);
@@ -321,7 +330,13 @@ async fn drive(
                     time.settled(sent_at, observed);
                     failures.push((waiters, failed));
                 }
-                if !resent && stopped.is_none() && failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. })) {
+                let definite = failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. }));
+                if definite {
+                    FrontierEvent::Rewound.report(database, submitted(&flight));
+                } else {
+                    FrontierEvent::Unknown.report(database, claimed);
+                }
+                if !resent && stopped.is_none() && definite {
                     // No member holds any of them: send them again, as prepared, from the first one's position.
                     gate = SendGate::Open;
                     resent = true;
@@ -362,6 +377,7 @@ async fn drive(
                 return;
             }
         };
+        FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);
         let publishing = clock.now();
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests).await {
@@ -377,6 +393,7 @@ async fn drive(
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
             publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
+        FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));
         if flight.is_empty() && unclaimed.is_empty() {
             // Nothing of this authority's is in flight: the next batch is prepared against the published head.
             authority = None;

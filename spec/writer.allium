@@ -440,6 +440,12 @@ rule GroupCommitQueuedWrites {
     -- Embedded receipts expose that same coordinate as the version of the recorded cut.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.
+    -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.
+    -- The stream maps the speculative decision version to a log position, and only a sent group extends the submitted tail.
+    -- The exact successful oldest landing confirms its group before publication advances the applied prefix.
+    -- A wholly definite failed suffix releases its claims before any resend.
+    -- An uncertain drain retains the submitted extent in its observation without inferring quorum or application from it.
+    -- A failed publication supplies no applied observation, and recovery supplies the next serving prefix independently.
     -- The sum of observed group lifetimes integrates outstanding groups, counting resends independently of admitted work.
     -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
     -- With multiple configured slots, each intake targets the resident capacity divided by the current effective depth rounded up, reserving room for at least two groups where capacity permits.
