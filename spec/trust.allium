@@ -499,8 +499,7 @@ rule LeafLivesAtMostFiveMinutes {
 -- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
 -- Transport faults delay or sever handshake bytes as well as application bytes.
 
--- PostgreSQL SSLRequest upgrades the accepted stream under a monotonic deadline.
--- A TLS-configured PostgreSQL listener refuses plaintext startup and derives its proof from the presented client chain.
+-- A node's client front terminates client TLS before pgwire startup, and pgwire derives its proof from the presented client chain.
 -- Development Flight TLS binds only to loopback addresses.
 
 -- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.
@@ -509,17 +508,6 @@ rule LeafLivesAtMostFiveMinutes {
 -- The issuer's register reads never infer absence: a storage 403 on an account or PoolDomain read is the typed `rtdb.storage/permission-denied` denial, definite and never retried, and the issuance function answers it 403 with that code before signing.
 -- Only the provider's own no-such-key answer reads as absent; the issuer holds no list grant to confirm absence, so an unprovisioned record refuses as a denial.
 -- Certificates of the reserved control and keepers pools carry no storage-domain SAN.
-
-rule ListenerKeyMaterialIsPem {
-    -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
-    -- TLS certificates and private keys enter the runtime as PEM.
-    -- A configuration that names a keystore (`server.ssl.keyStore` or `server.ssl.keyStorePassword`) is refused `rtdb.server/java-keystore`, never ignored.
-    when: ListenerTlsConfigured(listener, material)
-    requires: material.format == "pem" and not material.names_keystore
-
-    ensures:
-        listener.identity_installed = true
-}
 
 rule NodePresentsItsOwnIdentityToClients {
     -- A node's client listener presents the node's own identity certificate, the one it holds by its tenure in the pool, and follows every renewal of it without a restart.

@@ -30,10 +30,6 @@ pub const COPY_OUTPUT: Code = Code::new(
     "rtdb.pgwire/copy-output",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const DML_IN_READ_ONLY_SERVER: Code = Code::new(
-    "rtdb.pgwire/dml-in-read-only-server",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const DML_IN_READ_ONLY_TX: Code = Code::new(
     "rtdb.pgwire/dml-in-read-only-tx",
     Kind::Incorrect(IncorrectKind::Invalid),

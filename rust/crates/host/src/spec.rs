@@ -44,6 +44,34 @@ impl Role {
     }
 }
 
+/// The loopback-only plaintext listener a `Deployment::Local` node serves its developer clients on, beside its client
+/// front. Every address it holds is loopback, so it can never face a network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalListener {
+    pgwire: Option<SocketAddr>,
+    grpc: Option<SocketAddr>,
+}
+
+impl LocalListener {
+    /// - Errors: `rtdb.host/invalid-node-config` for an address that is not loopback, or when neither protocol is named.
+    pub fn new(pgwire: Option<SocketAddr>, grpc: Option<SocketAddr>) -> rtdb_value::error::Result<Self> {
+        if pgwire.is_none() && grpc.is_none() {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "A local listener names pgwire, grpc or both"));
+        }
+        if let Some(address) = pgwire.into_iter().chain(grpc).find(|address| !address.ip().to_canonical().is_loopback()) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG,
+                format!("A local listener binds only loopback addresses, not {address}")));
+        }
+        Ok(Self { pgwire, grpc })
+    }
+
+    /// Where developer clients reach the node's pgwire service in plaintext.
+    pub fn pgwire(&self) -> Option<SocketAddr> { self.pgwire }
+
+    /// Where developer clients reach the node's gRPC services, Flight SQL among them, in plaintext.
+    pub fn grpc(&self) -> Option<SocketAddr> { self.grpc }
+}
+
 /// A node's sections.
 pub struct NodeSections {
     /// The serving engine's and storage domain's settings.
@@ -60,6 +88,8 @@ pub struct NodeSections {
     pub peer: SocketAddr,
     /// Where the node accepts client TLS from the edge.
     pub client: SocketAddr,
+    /// The developer listener of a `Deployment::Local` node; no other deployment carries one.
+    pub local: Option<LocalListener>,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
     /// Where the node serves its disk cache to its zone; `None` keeps it out of the peer cache.

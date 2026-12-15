@@ -16,29 +16,22 @@ pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguratio
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
-#[derive(Clone, Copy)]
-enum ClientDefaults {
-    Enabled,
-    Explicit,
-}
+/// `pgwire`: the PostgreSQL wire service's settings. The engine binds no socket: a node's client front, and a local
+/// deployment's loopback listener, hand it their connections, and the process decides whether it is served.
+#[derive(Clone, Debug)]
+pub struct PgwireSettings { pub connections: usize }
+impl Default for PgwireSettings { fn default() -> Self { Self { connections: 42 } } }
 
+/// The gRPC services' settings: `paging.pageTokenTtl` bounds the continuation tokens they issue, Native and Flight SQL
+/// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1` unless
+/// it is null. The engine binds no socket: a node's client front, its peer relay, the cell ingress and a local
+/// deployment's loopback listener hand the services their connections.
 #[derive(Clone, Debug)]
-pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }
-impl Default for PgwireSettings { fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, read_only_port: -1, connections: 42, ssl: None } } }
-/// `server.ssl`: the pgwire listener's PEM certificate chain, leaf first, and its unencrypted PEM private key.
-/// The runtime reads no Java keystore: `server.ssl.keyStore` is refused `rtdb.server/java-keystore`.
-#[derive(Clone, Debug)]
-pub struct PemIdentitySettings { pub certificate: PathBuf, pub private_key: PathBuf }
-
-/// `grpc`: the node's one HTTP/2 gRPC listener, serving `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and,
-/// unless `flightSql` is null, Flight SQL. A negative port binds no listener.
-/// `pageTokenTtl` bounds the continuation tokens its services issue, Native and Flight SQL alike.
-#[derive(Clone, Debug)]
-pub struct GrpcSettings { pub host: String, pub port: i32, pub page_token_ttl: Duration, pub flight_sql: Option<FlightSettings> }
+pub struct GrpcSettings { pub page_token_ttl: Duration, pub flight_sql: Option<FlightSettings> }
 impl Default for GrpcSettings {
-    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, page_token_ttl: Duration::from_secs(900), flight_sql: Some(FlightSettings::default()) } }
+    fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), flight_sql: Some(FlightSettings::default()) } }
 }
-/// `flightSql`: the session leases of the Flight SQL service mounted on the gRPC listener.
+/// `flightSql`: the session leases of the Flight SQL service.
 #[derive(Clone, Debug)]
 pub struct FlightSettings {
     pub transaction_idle_timeout: Duration, pub prepared_statement_idle_timeout: Duration,
@@ -107,7 +100,9 @@ pub(crate) struct CellTrust {
 #[derive(Clone)]
 pub struct NodeConfiguration {
     pub playground: bool,
-    pub server: Option<PgwireSettings>,
+    /// The pgwire service, absent when the process serves no pgwire.
+    pub pgwire: Option<PgwireSettings>,
+    /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
@@ -180,36 +175,22 @@ impl NodeConfiguration {
     /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     /// CloudWatch export comes from the deployment document.
-    pub fn from_engine(value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
-        Self::from_engine_with_client_defaults(value, wall, ClientDefaults::Enabled)
-    }
-
-    /// A local deployment's node serves pgwire, gRPC and Flight SQL only when its engine requests them.
-    pub fn from_local_engine(value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
-        Self::from_engine_with_client_defaults(value, wall, ClientDefaults::Explicit)
-    }
-
-    fn from_engine_with_client_defaults(
-        mut value: Yaml, wall: std::time::SystemTime, client_defaults: ClientDefaults,
-    ) -> Result<Self> {
+    pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
-        reject_java_keystore(&value)?;
         hosted::check(&value)?;
-        Self::from_value(value, &|_| None, false, wall, client_defaults)
+        Self::from_value(value, &|_| None, false, wall)
     }
 
     pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
     pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
         reject_retired_compactor_setting(&value)?;
-        reject_java_keystore(&value)?;
         resolve_env_vars(&mut value, environment)?;
-        Self::from_value(value, environment, ingest, wall, ClientDefaults::Enabled)
+        Self::from_value(value, environment, ingest, wall)
     }
     fn from_value(
         value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime,
-        client_defaults: ClientDefaults,
     ) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
         let remotes = remotes::decode_map(fields.take("remotes"))?;
@@ -230,7 +211,7 @@ impl NodeConfiguration {
         let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
-            Self { playground: false, server: None, grpc: None,
+            Self { playground: false, pgwire: None, grpc: None,
                 installation_admin: None,
                 adapter_lifecycle: None,
                 adapter_heads: None,
@@ -243,12 +224,8 @@ impl NodeConfiguration {
                 domain_storage,
             }
         } else {
-            let server = match fields.take("server") {
-                None if matches!(client_defaults, ClientDefaults::Enabled) => Some(PgwireSettings::default()),
-                None | Some(Yaml::Null) => None,
-                Some(value) => Some(pgwire(value)?),
-            };
-            let grpc = grpc(fields.take("grpc"), fields.take("flightSql"), client_defaults)?;
+            let pgwire = Some(fields.take("pgwire").map(pgwire).transpose()?.unwrap_or_default());
+            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"))?);
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
             let compactor = compactor(fields.take("compactor"), environment)?;
@@ -258,9 +235,6 @@ impl NodeConfiguration {
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
-            if installation_admin.is_some() && !grpc.as_ref().is_some_and(|grpc| grpc.port >= 0) {
-                return Err(invalid("Installation administration grants require an ordinary gRPC listener"));
-            }
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
             let read_only_databases = fields.boolean("readOnlyDatabases")?.unwrap_or(false);
@@ -269,7 +243,7 @@ impl NodeConfiguration {
                 Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
                 None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
-            Self { playground: false, server, grpc,
+            Self { playground: false, pgwire, grpc,
                 installation_admin,
                 adapter_lifecycle: None,
                 adapter_heads: None,
@@ -287,17 +261,6 @@ impl NodeConfiguration {
 fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
     if value.get("compactor").and_then(|compactor| compactor.get("automatic")).is_some() {
         return Err(invalid("Remove the retired configuration key 'compactor.automatic'"));
-    }
-    Ok(())
-}
-
-/// `server.ssl.keyStore` and `server.ssl.keyStorePassword` named a JKS or PKCS#12 keystore, which the runtime no longer
-/// reads: refused `rtdb.server/java-keystore` before any other check, so the operator learns to convert it to PEM.
-fn reject_java_keystore(value: &Yaml) -> Result<()> {
-    let ssl = value.get("server").and_then(|server| server.get("ssl"));
-    if let Some(key) = ["keyStore", "keyStorePassword"].into_iter().find(|key| ssl.is_some_and(|ssl| ssl.get(*key).is_some())) {
-        return Err(Anomaly::from_code(crate::errors::JAVA_KEYSTORE, format!(
-            "server.ssl.{key} names a Java keystore, which the server does not read: convert it offline to PEM and set server.ssl.certificate and server.ssl.privateKey")));
     }
     Ok(())
 }
@@ -346,48 +309,25 @@ fn join_threshold(value: &str) -> Option<i64> {
 }
 
 fn pgwire(value: Yaml) -> Result<PgwireSettings> {
-    let mut fields = YamlFields::new(value, "server")?;
-    let host = bind_host(&mut fields)?;
-    let port = decode_port(&mut fields, "port", 0)?;
-    let read_only_port = decode_port(&mut fields, "readOnlyPort", -1)?;
-    let connections = positive(fields.integer("numThreads")?.unwrap_or(42) as i64, "numThreads")?;
-    let ssl = fields.take_nullable("ssl").map(|value| {
-        let mut fields = YamlFields::new(value, "ssl")?;
-        let ssl = PemIdentitySettings { certificate: fields.required_string("certificate")?.into(), private_key: fields.required_string("privateKey")?.into() };
-        fields.finish()?;
-        Ok::<_, Anomaly>(ssl)
-    }).transpose()?;
+    let mut fields = YamlFields::new(value, "pgwire")?;
+    let connections = positive(fields.integer("maxConnections")?.unwrap_or(42) as i64, "pgwire.maxConnections")?;
     fields.finish()?;
-    Ok(PgwireSettings { host, port, read_only_port, connections, ssl })
+    Ok(PgwireSettings { connections })
 }
-/// Decodes the shared gRPC listener and its optional Flight SQL service.
-fn grpc(listener: Option<Yaml>, flight_sql: Option<Yaml>, client_defaults: ClientDefaults) -> Result<Option<GrpcSettings>> {
+/// Decodes the gRPC services' paging and their optional Flight SQL service, which `flightSql: null` unmounts.
+fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<GrpcSettings> {
     let flight_sql = match flight_sql {
-        None if matches!(client_defaults, ClientDefaults::Enabled) && !matches!(listener, Some(Yaml::Null)) =>
-            Some(FlightSettings::default()),
-        None | Some(Yaml::Null) => None,
+        None => Some(FlightSettings::default()),
+        Some(Yaml::Null) => None,
         Some(value) => Some(flight(value)?),
     };
-    let (host, port, page_token_ttl) = match listener {
-        Some(Yaml::Null) if flight_sql.is_some() => {
-            return Err(invalid("flightSql requires the gRPC listener, which grpc: null turns off"));
-        }
-        Some(Yaml::Null) => return Ok(None),
-        None if matches!(client_defaults, ClientDefaults::Explicit) && flight_sql.is_none() => return Ok(None),
-        None => ("127.0.0.1".to_owned(), 0, GrpcSettings::default().page_token_ttl),
-        Some(value) => {
-            let mut fields = YamlFields::new(value, "grpc")?;
-            let host = fields.string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into());
-            let port = decode_port(&mut fields, "port", 0)?;
-            let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
-            if page_token_ttl.is_zero() {
-                return Err(invalid("grpc.pageTokenTtl must be positive"));
-            }
-            fields.finish()?;
-            (host, port, page_token_ttl)
-        }
-    };
-    Ok(Some(GrpcSettings { host, port, page_token_ttl, flight_sql }))
+    let mut fields = YamlFields::new(paging.unwrap_or_else(empty), "paging")?;
+    let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
+    if page_token_ttl.is_zero() {
+        return Err(invalid("paging.pageTokenTtl must be positive"));
+    }
+    fields.finish()?;
+    Ok(GrpcSettings { page_token_ttl, flight_sql })
 }
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;
@@ -495,13 +435,6 @@ fn module(value: Yaml) -> Result<ModuleSettings> {
     Ok(result)
 }
 fn empty() -> Yaml { Yaml::Mapping(Default::default()) }
-fn bind_host(fields: &mut YamlFields) -> Result<String> {
-    match fields.take("host") {
-        None => Ok("127.0.0.1".into()),
-        Some(Yaml::Null) => Ok("0.0.0.0".into()),
-        Some(value) => scalar_string(&value, "host").map(normalize_bind_host),
-    }
-}
 fn normalize_bind_host(host: String) -> String {
     if host == "*" { "0.0.0.0".into() } else { host }
 }

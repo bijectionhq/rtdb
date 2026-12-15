@@ -31,7 +31,7 @@ An account without either grant is still admitted, and its scrape returns no ser
 
 == Exported series
 
-Series carry a `node_id` label; listener series also carry `listener` (`pgwire`, `pgwire_ro`, `grpc` or `health`).
+Series carry a `node_id` label; listener series also carry `listener` (`health`, or `local_pgwire` and `local_grpc` on a local deployment's node).
 
 [cols="1,2"]
 |===

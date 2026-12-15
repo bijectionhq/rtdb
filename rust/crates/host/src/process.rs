@@ -312,6 +312,8 @@ struct NodeSettings {
     peer: SocketAddr,
     /// Where the node accepts client TLS from the edge (`front`): the peer listener's host at the cell's client port.
     client: SocketAddr,
+    /// A local deployment node's developer listener.
+    local: Option<crate::spec::LocalListener>,
     /// What the node presents to clients: its own identity, following renewals, under its pool's client hostname.
     client_tls: Arc<rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
@@ -564,7 +566,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let client_tls = Arc::new(identity.client_listener_config()?);
     let standing = certification.standing();
     let NodeSections {
-        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
+        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, local, advertise_host, peer_cache, cache_dir,
         local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
@@ -599,7 +601,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
-        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
+        peer, client, local, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = node(settings, domain).await?;
@@ -638,9 +640,6 @@ pub(crate) async fn staged_session_state_keyring(
 async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
-    // The node's own listeners are reached only through its client front, which terminates client TLS.
-    if let Some(server) = settings.configuration.server.as_mut() { server.host = std::net::Ipv6Addr::LOCALHOST.to_string(); server.ssl = None; }
-    if let Some(grpc) = settings.configuration.grpc.as_mut() { grpc.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
@@ -759,7 +758,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 Ok((placed, (heads, databases, roots, demand_registration, (units, families))))
             },
         )).await?;
-    let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
+    let pgwire = server.pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
     let peer_address = peer.local_addr();
@@ -777,6 +776,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Some(settings.network.bind(client_bind).await?)
     } else {
         None
+    };
+    let local = match &settings.local {
+        Some(local) => Some(crate::local_listener::bind(local, &server, &settings.network, &storage_configuration, effects.monotonic()).await?),
+        None => None,
     };
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
@@ -830,13 +833,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     heads.access().install_owner_time_seats(agent.seats());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
-        let client_address = client.as_ref().map(|client| client.local_addr());
-        let pgwire_address = pgwire.as_ref().and(client_address.as_ref()).cloned();
-        let grpc_address = server.addresses().grpc.as_ref();
-        let flight_address = server.flight().and(grpc_address).cloned();
         let addresses = Addresses {
-            peer: Some(peer_address), client: client_address, pgwire: pgwire_address,
-            grpc: grpc_address.cloned(), flight: flight_address,
+            peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
+            local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
+            local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());
@@ -866,6 +866,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     if let Some(client) = client {
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
         driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+    }
+    if let Some(local) = local {
+        for accept in local.serve(Arc::clone(server.node().memory()), cancellation.clone()) { driver.spawn(accept); }
     }
     // Every node of a shipping Cell ships the databases whose writer seat it holds, under that seat's writer tenure,
     // when the Cell's one designated recovery node asks. The designated node coordinates the passes and owns the

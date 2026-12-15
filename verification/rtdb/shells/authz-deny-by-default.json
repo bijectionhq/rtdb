@@ -70,7 +70,7 @@
         "rust/crates/host/src/config/node.rs"
       ],
       "require": {
-        "disabled authentication refuses startup with any client listener": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+grpc\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+listeners\\s+require\\s+RTDB_PASSWORD\\s+or\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
+        "disabled authentication refuses startup with any client service": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+grpc\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+services\\s+require\\s+RTDB_PASSWORD\\s+or\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
         "a passwordless listener requires a literal loopback address": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::InsecureLocalRoot\\)\\s+\\&\\&\\s+!address\\.is_some_and\\(\\|address\\|\\s+address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\)\\s+\\{"
       }
     },
@@ -79,8 +79,15 @@
         "rust/crates/host/src/runtime.rs"
       ],
       "require": {
-        "listeners validate authentication and log the explicit insecure root mode": "config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);",
-        "both pgwire and gRPC check the actual listener bind": "let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+mut\\s+configuration\\s+=\\s+rtdb_pgwire::ServerConfig[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+\\(handle,\\s+driver\\)\\s+=\\s+rtdb_grpc::server::ServerDriver::new\\(cancellation\\.child_token\\(\\)\\)"
+        "listeners validate authentication and log the explicit insecure root mode": "config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/local_listener.rs"
+      ],
+      "require": {
+        "the local listener checks each actual pgwire and gRPC bind": "let\\s+service\\s+=\\s+server\\.pgwire\\(\\)[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;[\\s\\S]*?let\\s+service\\s+=\\s+server\\.grpc\\(\\)[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;"
       }
     },
     {

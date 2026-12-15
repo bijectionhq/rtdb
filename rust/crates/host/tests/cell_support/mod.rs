@@ -585,21 +585,22 @@ impl Cell {
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
-        let yaml = format!("server: {{port: 0}}\ngrpc: null\nhealthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
-        let mut configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
+        let yaml = format!("healthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
+        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let keys = rcgen::generate_simple_self_signed(vec![PGWIRE_TLS_NAME.to_owned()]).expect("a pgwire fixture identity");
         let mut roots = rustls::RootCertStore::empty();
         roots.add(keys.cert.der().clone()).expect("the pgwire fixture certificate");
         let pgwire_tls = Arc::new(rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().expect("the fixture TLS provider supports the default versions")
             .with_root_certificates(roots).with_no_client_auth());
-        let certificate = tempfile::NamedTempFile::new().expect("a temporary certificate file");
-        let private_key = tempfile::NamedTempFile::new().expect("a temporary private key file");
-        std::fs::write(certificate.path(), keys.cert.pem()).expect("write the pgwire fixture certificate");
-        std::fs::write(private_key.path(), keys.signing_key.serialize_pem()).expect("write the pgwire fixture private key");
-        configuration.server.as_mut().expect("a pgwire listener is configured").ssl = Some(rtdb_host::config::PemIdentitySettings {
-            certificate: certificate.path().to_owned(), private_key: private_key.path().to_owned(),
-        });
+        // The fixture's pgwire front: direct TLS under the fixture identity, as a node's client front terminates it.
+        let pgwire_acceptance = Arc::new(rtdb_net::tls::Acceptance::Tls(Arc::new(
+            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+                .with_safe_default_protocol_versions().expect("the fixture TLS provider supports the default versions")
+                .with_no_client_auth()
+                .with_single_cert(vec![keys.cert.der().clone()], rustls::pki_types::PrivateKeyDer::Pkcs8(keys.signing_key.serialize_der().into()))
+                .expect("the pgwire fixture identity"),
+        )));
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = HostedOptions::default();
         let effects = rtdb_effects::system::effects();
@@ -615,8 +616,11 @@ impl Cell {
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership: Arc::clone(&membership) });
-        let pgwire = server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp())
-            .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
+        let mut pgwire_listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
+        let pgwire = pgwire_listener.local_addr().as_tcp()
+            .ok_or_else(|| Anomaly::from_code(PGWIRE, "The fixture's pgwire front is not a TCP listener"))?;
+        let pgwire_service = server.pgwire().cloned()
+            .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node serves no pgwire"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let installation = rtdb_host::database_runtime::install();
         let job_network: Arc<dyn rtdb_net::Network> = network.clone();
@@ -648,6 +652,23 @@ impl Cell {
         let cancellation = CancellationToken::new();
         let mut tasks = JoinSet::new();
         tasks.spawn(driver.run());
+        {
+            let cancellation = cancellation.clone();
+            tasks.spawn(async move {
+                loop {
+                    let stream = tokio::select! {
+                        _ = cancellation.cancelled() => return Ok(()),
+                        accepted = pgwire_listener.accept() => accepted?,
+                    };
+                    let (acceptance, pgwire) = (Arc::clone(&pgwire_acceptance), pgwire_service.clone());
+                    tokio::spawn(async move {
+                        if let Ok(stream) = stream.secure_server(&acceptance, Duration::from_secs(10)).await {
+                            let _ = pgwire.serve_connection(stream);
+                        }
+                    });
+                }
+            });
+        }
         let handler = Arc::new(NodeHandler {
             node: Arc::clone(&agent),
             records: self.registers.control_records(),
@@ -1546,19 +1567,10 @@ pub struct Session {
 
 impl Session {
     async fn connect(address: std::net::SocketAddr, tls: Arc<rustls::ClientConfig>, database: &str, hold: InUse) -> Result<Self> {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
         let timeout = Duration::from_secs(10);
         let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-        let connect_error = |error: std::io::Error| Anomaly::from_code(PGWIRE_CONNECT_2, error.to_string());
-        let mut stream = network.dial(&address.into(), timeout).await?;
-        // PostgreSQL's SSLRequest upgrades the stream before sending credentials.
-        stream.write_i32(8).await.map_err(connect_error)?;
-        stream.write_i32(80877103).await.map_err(connect_error)?;
-        stream.flush().await.map_err(connect_error)?;
-        if stream.read_u8().await.map_err(connect_error)? != b'S' {
-            return Err(Anomaly::from_code(PGWIRE_CONNECT_2, "The listener refused TLS"));
-        }
+        let stream = network.dial(&address.into(), timeout).await?;
+        // Direct TLS, as a node's client front accepts it, before sending credentials.
         let stream = stream.secure_client(PGWIRE_TLS_NAME.try_into().expect("the fixture DNS name"), tls, timeout).await?;
         let mut config = tokio_postgres::Config::new();
         config.dbname(database).user(rtdb_auth::ROOT_USERNAME).password(PGWIRE_PASSWORD)

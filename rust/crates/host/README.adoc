@@ -26,8 +26,10 @@ The Prometheus renderer exports counters, gauges and timer observations from the
 Rendered byte slices keep their memory reservation alive.
 Each family is written once under Micrometer's `# HELP` and `# TYPE` lines, with a timer or distribution summary's maximum as its own `_max` gauge family.
 
-`ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, pgwire listeners, the gRPC listener and health listener.
-The gRPC listener (`grpc`, served by `rtdb-grpc::server`) carries `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null; `grpc: null` binds no gRPC listener, and a `flightSql` section beside it is refused.
+`ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, the pgwire service, the gRPC services and the health listener.
+The engine binds no client socket: the client front, the peer relay, the cell ingress and a local deployment's loopback listener hand the pgwire and gRPC services their connections.
+The gRPC services (`rtdb-grpc::server`) are `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null.
+`pgwire: {maxConnections}` bounds the pgwire service's connections and `paging: {pageTokenTtl}` bounds every gRPC service's continuation tokens.
 Every bind completes before a driver starts.
 Ordinary listener-setup failures close the unstarted node and drain its resource region.
 Inspection-only callers use `ServerDriver::close_without_run` to release bound listeners and drain resources without starting database workers.
@@ -80,9 +82,6 @@ JVM object-valued configuration hooks require native replacements; the EDN reade
 The process listens for interrupt and termination signals and reports shutdowns that take longer than ten seconds.
 After that diagnostic deadline it continues joining the server owner, including admitted blocking I/O, before returning a failure status.
 Publication, export-capture and signal-registration errors also close or join their already-opened server resources.
-Pgwire TLS reads PEM only: `server.ssl.certificate` names the certificate chain, leaf first, and `server.ssl.privateKey` names its unencrypted private key, a regular file no group or other user can read.
-The loaded identity retains a memory charge with the TLS certificate resolver until every listener releases it.
-The server reads no Java keystore: `server.ssl.keyStore` or `server.ssl.keyStorePassword` is refused `rtdb.server/java-keystore`, and an operator converts a JKS or PKCS#12 store to PEM offline.
 
 == Node configuration
 

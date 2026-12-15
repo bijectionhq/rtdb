@@ -8,13 +8,9 @@ use super::{NodeConfiguration, invalid};
 
 impl NodeConfiguration {
     pub(crate) fn validate_client_auth(&self) -> Result<()> {
-        let pgwire = self.server.as_ref().filter(|server| server.port >= 0 || server.read_only_port >= 0);
-        let grpc = self.grpc.as_ref().filter(|grpc| grpc.port >= 0);
+        let (pgwire, grpc) = (self.pgwire.as_ref(), self.grpc.as_ref());
         if matches!(self.auth, AuthConfig::Disabled) && (pgwire.is_some() || grpc.is_some()) {
-            return Err(invalid("Client listeners require RTDB_PASSWORD or explicit authn configuration"));
-        }
-        for host in pgwire.map(|server| server.host.as_str()).into_iter().chain(grpc.map(|grpc| grpc.host.as_str())) {
-            self.require_local_root_loopback(host.parse::<IpAddr>().ok())?;
+            return Err(invalid("Client services require RTDB_PASSWORD or explicit authn configuration"));
         }
         Ok(())
     }

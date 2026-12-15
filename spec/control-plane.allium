@@ -1033,7 +1033,6 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The AWS ingress NLB admits the trusted IPv6 list and reaches ingress targets over IPv6 for requests and health checks.
 -- RTDB node, worker, follower, control and ingress IPv6 socket binds accept only IPv6.
 -- Deployed Cell services bind and dial only native IPv6.
--- Node and follower engines bind their internal pgwire and gRPC listeners to IPv6 loopback.
 -- IPv4 literals, IPv4-mapped IPv6 and member DNS answers containing IPv4 are refused with the MemberIpv4 kind.
 -- Member address admission applies to the member record, a joined membership view and incoming authenticated peer transport.
 -- The AWS cell module passes private IPv6-enabled keeper subnets and the trusted IPv6 prefix list to Logkeeper.
@@ -2594,16 +2593,17 @@ rule FeedSubscriptionCancellationWins {
 
 entity ClientFront {
     -- Wave 46 P4: a hosted node selects pgwire with the typed `process.node.pgwire` switch, served or off.
-    -- A local node enables pgwire with `engine.server` and Flight SQL with `engine.flightSql`.
-    -- The local Flight SQL service shares its listener with ordinary gRPC, which a local node can also enable independently.
-    -- A node with pgwire off runs no pgwire server and binds no pgwire listener.
-    -- Its front never negotiates ALPN `postgresql` and accepts h2 when gRPC is enabled.
+    -- The engine binds no client socket: the front, the peer relay, the cell ingress and a local deployment's developer listener hand its pgwire and gRPC services their connections.
+    -- Flight SQL is mounted beside the other gRPC services unless the engine's `flightSql` is null.
+    -- Only a local deployment's node serves a developer listener, `process.node.local`, and every address it binds is loopback.
+    -- A node with pgwire off runs no pgwire service.
+    -- Its front never negotiates ALPN `postgresql`, its local listener binds no pgwire address, and its front accepts h2.
     serves_pgwire: Boolean
-    pgwire_listener_bound: Boolean
+    local_pgwire_bound: Boolean
     negotiated_pgwire: Boolean
 
     invariant PgwireOnlyWhenServed {
-        (not negotiated_pgwire and not pgwire_listener_bound) or serves_pgwire
+        (not negotiated_pgwire and not local_pgwire_bound) or serves_pgwire
     }
 }
 

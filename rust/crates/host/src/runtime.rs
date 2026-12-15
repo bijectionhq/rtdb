@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
 use crate::metrics::Registry;
-use rtdb_net::{NetAddress, Network, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+use rtdb_net::{NetAddress, Network};
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
@@ -29,8 +29,10 @@ pub struct HostedOptions {
     pub key_births: Option<Arc<dyn rtdb_native_api::grpc::KeyBirths>>,
 }
 
+/// The sockets the serving engine binds itself: only its health listener. Its pgwire and gRPC services bind none; the
+/// process's client front, peer relay, cell ingress and a local deployment's loopback listener hand them connections.
 #[derive(Clone, Debug, Default)]
-pub struct ListenerAddresses { pub pgwire: Option<NetAddress>, pub read_only_pgwire: Option<NetAddress>, pub grpc: Option<NetAddress>, pub health: Option<NetAddress> }
+pub struct ListenerAddresses { pub health: Option<NetAddress> }
 
 #[derive(Clone)]
 pub struct ServerHandle {
@@ -38,7 +40,7 @@ pub struct ServerHandle {
     auth: Arc<Authenticator>,
     metrics: Arc<Registry>,
     addresses: ListenerAddresses,
-    primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
+    pgwire: Option<rtdb_pgwire::ServerHandle>,
     grpc: Option<rtdb_grpc::server::ServerHandle>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
     cancellation: CancellationToken,
@@ -52,55 +54,19 @@ impl ServerHandle {
     pub fn metrics(&self) -> &impl rtdb_observe::CatalogMetrics { self.metrics.as_ref() }
     pub(crate) fn metric_registry(&self) -> &Arc<Registry> { &self.metrics }
     pub fn addresses(&self) -> &ListenerAddresses { &self.addresses }
-    /// The node's gRPC listener, absent when `grpc` is off.
+    /// The node's gRPC services, absent only for an ingest configuration.
     pub fn grpc(&self) -> Option<&rtdb_grpc::server::ServerHandle> { self.grpc.as_ref() }
-    /// The Flight SQL service mounted on the gRPC listener, absent when either is off.
+    /// The Flight SQL service mounted beside the gRPC services, absent when `flightSql` is null.
     pub fn flight(&self) -> Option<&rtdb_flight_sql::ServerHandle> { self.flight.as_ref() }
-    pub fn primary_pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.primary_pgwire.as_ref() }
+    /// The pgwire service, absent when the process serves no pgwire.
+    pub fn pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.pgwire.as_ref() }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
-}
-
-enum ListenerAccept {
-    Pgwire {
-        accept: Listening,
-        handle: rtdb_pgwire::ServerHandle,
-        memory: Arc<MemoryBudget>,
-    },
-    Grpc {
-        accept: Listening,
-        handle: rtdb_grpc::server::ServerHandle,
-    },
-}
-
-impl ListenerAccept {
-    async fn run(self) -> Result<()> {
-        match self {
-            Self::Pgwire { accept, handle, memory } => {
-                accept.run(
-                    move |conn| {
-                        let handle = handle.clone();
-                        async move {
-                            let _ = handle.serve_connection(conn);
-                        }
-                    },
-                    move |mut stream| {
-                        let memory = Arc::clone(&memory);
-                        async move {
-                            let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await;
-                        }
-                    },
-                ).await
-            }
-            Self::Grpc { accept, handle } => handle.listen(accept).await,
-        }
-    }
 }
 
 pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
-    accept_loops: Vec<ListenerAccept>,
-    pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
+    pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     health: Option<(HealthHandle, HealthDriver)>,
@@ -238,54 +204,26 @@ impl ServerDriver {
             registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
         }
         let mut addresses = ListenerAddresses::default();
-        let mut accept_loops = Vec::new();
-        let mut pgwire = Vec::new();
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(session_state));
-        if let Some(settings) = &config.server {
-            let timezone = config.pgwire_timezone().to_owned();
-            let tls = settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?;
-            for (port, read_only) in [(settings.port, false), (settings.read_only_port, true)] {
-                if port < 0 { continue; }
-                let transport = match tls.clone() {
-                    Some(tls) => rtdb_pgwire::ListenerTransport::Tls(tls),
-                    None => rtdb_pgwire::ListenerTransport::Plain,
-                };
-                let listener = network.bind(address(network.as_ref(), &settings.host, port).await?).await?;
-                let bound = listener.local_addr();
-                config.require_bound_local_root_loopback(bound.as_tcp())?;
+        let pgwire = match &config.pgwire {
+            Some(settings) => {
                 let mut configuration = rtdb_pgwire::ServerConfig { maximum_connections: settings.connections,
-                    pending_connections: settings.connections, read_only, transport, ..Default::default() };
-                configuration.parameters.insert("timezone".into(), timezone.clone());
+                    pending_connections: settings.connections, ..Default::default() };
+                configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
-                if read_only { addresses.read_only_pgwire = Some(bound); } else { addresses.pgwire = Some(bound); }
-                let accept_metrics = Arc::new(AcceptMetrics::default());
-                registrations.push(metrics.register_accept(if read_only { "pgwire_ro" } else { "pgwire" }, Arc::clone(&accept_metrics))?);
-                let accept = Listening::new(
-                    listener,
-                    ListenerMode::Plain,
-                    AcceptConfig { max_connections: settings.connections, ..AcceptConfig::default() },
-                    accept_metrics,
-                    Arc::clone(effects.monotonic()),
-                    cancellation.child_token(),
-                );
-                accept_loops.push(ListenerAccept::Pgwire { accept, handle: handle.clone(), memory: Arc::clone(node.memory()) });
-                pgwire.push((handle, driver));
+                Some((handle, driver))
             }
-        }
+            None => None,
+        };
         let mut grpc = None;
         let mut flight = None;
-        if let Some(settings) = &config.grpc
-            && settings.port >= 0
-        {
-            let listener = network.bind(address(network.as_ref(), &settings.host, settings.port).await?).await?;
-            let bound = listener.local_addr();
-            config.require_bound_local_root_loopback(bound.as_tcp())?;
+        if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
-            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share the
-            // gRPC listener, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
+            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share one
+            // gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::default();
             let admission = rtdb_grpc::admission::AdmissionLayer::new(
@@ -342,19 +280,6 @@ impl ServerDriver {
                 flight_driver.register_flight(&mut router);
                 flight = Some((flight_handle, flight_driver));
             }
-            addresses.grpc = Some(bound);
-            // Flight SQL shares this listener, so its connections are counted under `grpc`.
-            let accept_metrics = Arc::new(AcceptMetrics::default());
-            registrations.push(metrics.register_accept("grpc", Arc::clone(&accept_metrics))?);
-            let accept = Listening::new(
-                listener,
-                ListenerMode::Plain,
-                AcceptConfig::default(),
-                accept_metrics,
-                Arc::clone(effects.monotonic()),
-                cancellation.child_token(),
-            );
-            accept_loops.push(ListenerAccept::Grpc { accept, handle: handle.clone() });
             grpc = Some((handle, driver, router));
         }
         let health = match &config.health {
@@ -367,9 +292,9 @@ impl ServerDriver {
             }
             _ => None,
         };
-        Ok::<_, Anomaly>((addresses, accept_loops, pgwire, grpc, flight, health))
+        Ok::<_, Anomaly>((addresses, pgwire, grpc, flight, health))
         }.await;
-        let (addresses, accept_loops, pgwire, grpc, flight, health) = match listeners {
+        let (addresses, pgwire, grpc, flight, health) = match listeners {
             Ok(listeners) => listeners,
             Err(error) => {
                 let closed = driver.close_without_run().await;
@@ -377,19 +302,18 @@ impl ServerDriver {
                 return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
             }
         };
-        // The primary port binds before the read-only one, so it is the first server when it is bound at all.
-        let primary_pgwire = addresses.pgwire.as_ref().and(pgwire.first()).map(|(listener, _)| listener.clone());
         let handle = ServerHandle {
             grpc: grpc.as_ref().map(|(handle, _, _)| handle.clone()), flight: flight.as_ref().map(|(handle, _)| handle.clone()),
-            node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
+            pgwire: pgwire.as_ref().map(|(handle, _)| handle.clone()),
+            node, auth, metrics, addresses, cancellation, disk_cache,
         };
-        Ok(((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, grpc, flight, health, registrations, tracing, metric_export }), placement))
+        Ok(((handle.clone(), Self { handle, node: driver, pgwire, grpc, flight, health, registrations, tracing, metric_export }), placement))
     }
 
     /// Releases bound listeners and drains an unstarted node's resources without starting its workers.
     pub async fn close_without_run(self) -> Result<()> {
         self.handle.shutdown();
-        drop(self.accept_loops); drop(self.pgwire); drop(self.grpc); drop(self.flight); drop(self.health);
+        drop(self.pgwire); drop(self.grpc); drop(self.flight); drop(self.health);
         if let Some((handle, _)) = &self.tracing { handle.close(); }
         if let Some((handle, _)) = &self.metric_export { handle.close(); }
         let closed = self.node.close_without_run().await;
@@ -405,9 +329,7 @@ impl ServerDriver {
         let metric_export = self.metric_export.map(|(handle, exporter)| { exporters.spawn(exporter.run()); handle });
         let mut node = tokio::spawn(self.node.run());
         let mut listeners = JoinSet::new();
-        for accept in self.accept_loops { listeners.spawn(accept.run()); }
-        let mut pgwire = Vec::new();
-        for (handle, driver) in self.pgwire { pgwire.push(handle); listeners.spawn(driver.run()); }
+        let pgwire = self.pgwire.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         let grpc = self.grpc.map(|(handle, driver, router)| { listeners.spawn(driver.run(router)); handle });
         let flight = self.flight.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         let health = self.health.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
@@ -424,7 +346,7 @@ impl ServerDriver {
             Exit::Node(result) => joined(result).err().or_else(|| Some(unexpected("node"))),
             Exit::Listener(result) => result.and_then(|result| joined(result).err()).or_else(|| Some(unexpected("listener"))),
         };
-        for listener in pgwire { listener.shutdown(); }
+        if let Some(listener) = pgwire { listener.shutdown(); }
         if let Some(listener) = grpc { listener.shutdown(); }
         if let Some(service) = flight { service.shutdown(); }
         if let Some(listener) = health { listener.shutdown(); }

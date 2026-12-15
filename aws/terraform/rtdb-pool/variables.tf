@@ -148,7 +148,7 @@ variable "limits" {
 variable "pgwire" {
   description = <<-EOT
     Whether the pool's nodes serve pgwire beside Flight SQL: `served`, or `off` for a pool its clients reach only by
-    typed gRPC. Off, a node runs no pgwire server, binds no pgwire listener and refuses ALPN `postgresql`.
+    typed gRPC. Off, a node runs no pgwire service and its client front refuses ALPN `postgresql`.
   EOT
   type        = string
   default     = "served"

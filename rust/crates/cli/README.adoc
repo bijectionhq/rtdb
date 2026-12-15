@@ -26,6 +26,7 @@ process:
 Bind the node's pool to the storage domain with `bind-pool-domain` and provision its signer with `due-signing-key` before starting the process.
 Pass `--ready-file /absolute/path/ready.json` to receive one readiness receipt after both hosts serve.
 The receipt includes the format version, Control's peer endpoint, and the node's member ID.
-The node's shared TLS endpoint is `client`, its gRPC endpoint is `grpc`, and `pgwire` and `flight` are null when their protocols are disabled.
-Local nodes enable pgwire with `engine.server` and Flight SQL with `engine.flightSql`.
-Use `engine.grpc` to enable the other gRPC services independently of Flight SQL.
+The receipt's format is 2.
+The node's TLS client front is `client`.
+A local deployment's node serves developer clients in plaintext on the loopback addresses `process.node.local: {pgwire, grpc}` names, announced as `localPgwire` and `localGrpc`, each null when not named.
+The engine's `flightSql: null` unmounts Flight SQL from the gRPC services.

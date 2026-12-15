@@ -30,8 +30,6 @@ pub(crate) const INSTALLED: Code = Code::new("rtdb.logging/installed", Kind::Fau
 pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-memory-budget", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node's configuration cannot be applied.
 pub const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const INVALID_TLS_IDENTITY: Code = Code::new("rtdb.server/invalid-tls-identity", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const JAVA_KEYSTORE: Code = Code::new("rtdb.server/java-keystore", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const JSON_TEMPLATE: Code = Code::new("rtdb.logging/json-template", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const KEEPER_HINTS: Code = Code::new("rtdb.multi/keeper-hints", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -47,7 +45,6 @@ pub(crate) const METRICS_EXPORT: Code = Code::new("rtdb.metrics/export", Kind::I
 pub const NOT_SERVED: Code = Code::new("rtdb.multi/embedded-not-served", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const NOT_SERVING: Code = Code::new("rtdb.host/not-serving", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const PORT: Code = Code::new("rtdb.server/port", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const PRIVATE_INPUT: Code = Code::new("rtdb.server/private-input", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const RENDER_LIMIT: Code = Code::new("rtdb.metrics/render-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// The `Providers` variant does not match the `ProcessSpec`'s `Role`.
 pub const ROLE_MISMATCH: Code = Code::new("rtdb.host/role-mismatch", Kind::Incorrect(IncorrectKind::Invalid));

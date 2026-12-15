@@ -26,7 +26,7 @@ use rtdb_host::driver::Addresses;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-const LOCAL_PROCESS_PROTOCOL: u32 = 1;
+const LOCAL_PROCESS_PROTOCOL: u32 = 2;
 
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
@@ -230,9 +230,8 @@ fn node_ready_payload(addresses: &Addresses, control: Option<&rtdb_net::NetAddre
         "peer": addresses.peer.as_ref().map(ToString::to_string),
         "node": addresses.node,
         "client": addresses.client.as_ref().map(ToString::to_string),
-        "grpc": addresses.grpc.as_ref().map(ToString::to_string),
-        "pgwire": addresses.pgwire.as_ref().map(ToString::to_string),
-        "flight": addresses.flight.as_ref().map(ToString::to_string),
+        "localPgwire": addresses.local_pgwire.as_ref().map(ToString::to_string),
+        "localGrpc": addresses.local_grpc.as_ref().map(ToString::to_string),
     });
     if let Some(control) = control {
         payload["control"] = serde_json::Value::String(control.to_string());
@@ -347,34 +346,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn combined_readiness_names_control_and_node_and_reports_each_sql_protocol_independently() {
+    fn combined_readiness_names_control_and_node_and_reports_each_local_listener_independently() {
         let endpoint = |address: &str| rtdb_net::NetAddress::from(address.parse::<std::net::SocketAddr>().unwrap());
         let control = endpoint("[::1]:3005");
-        let client = endpoint("[::1]:6432");
-        let grpc = endpoint("[::1]:50051");
         let mut addresses = Addresses {
             peer: Some(endpoint("[::1]:3001")),
             node: Some("node-id".into()),
-            client: Some(client.clone()),
-            grpc: Some(grpc.clone()),
+            client: Some(endpoint("[::1]:6432")),
+            local_grpc: Some(endpoint("[::1]:50051")),
             ..Addresses::default()
         };
         let receipt = node_ready_payload(&addresses, Some(&control));
         assert_eq!(receipt, serde_json::json!({
-            "format": 1, "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
-            "client": "[::1]:6432", "grpc": "[::1]:50051", "pgwire": null, "flight": null,
+            "format": 2, "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
+            "client": "[::1]:6432", "localPgwire": null, "localGrpc": "[::1]:50051",
         }));
 
-        addresses.flight = Some(grpc);
-        let receipt = node_ready_payload(&addresses, Some(&control));
-        assert!(receipt["pgwire"].is_null());
-        assert_eq!(receipt["flight"], "[::1]:50051");
-
-        addresses.pgwire = Some(client);
-        addresses.flight = None;
+        addresses.local_pgwire = Some(endpoint("[::1]:5432"));
+        addresses.local_grpc = None;
         let receipt = node_ready_payload(&addresses, None);
         assert!(receipt.get("control").is_none());
-        assert_eq!(receipt["pgwire"], "[::1]:6432");
-        assert!(receipt["flight"].is_null());
+        assert_eq!(receipt["localPgwire"], "[::1]:5432");
+        assert!(receipt["localGrpc"].is_null());
     }
 }

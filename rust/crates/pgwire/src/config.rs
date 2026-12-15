@@ -33,7 +33,6 @@ pub struct ServerConfig {
     /// Maximum authenticated message body length, excluding the tag and four-byte length prefix.
     pub maximum_message_bytes: usize,
     pub maximum_copy_bytes: u64,
-    pub read_only: bool,
     pub transport: ListenerTransport,
     pub parameters: BTreeMap<String, String>,
 }
@@ -47,7 +46,6 @@ impl Default for ServerConfig {
             drain_timeout: Duration::from_secs(5),
             maximum_message_bytes: 0x3fff_ffff,
             maximum_copy_bytes: 1024 * 1024 * 1024,
-            read_only: false,
             transport: ListenerTransport::Plain,
             parameters: BTreeMap::from([
                 ("server_version".into(), "16".into()),

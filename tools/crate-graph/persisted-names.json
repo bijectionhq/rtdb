@@ -1210,7 +1210,6 @@
    "rtdb.pgwire/copy-input",
    "rtdb.pgwire/copy-limit",
    "rtdb.pgwire/copy-output",
-   "rtdb.pgwire/dml-in-read-only-server",
    "rtdb.pgwire/dml-in-read-only-tx",
    "rtdb.pgwire/installation",
    "rtdb.pgwire/invalid-arg-binary",
@@ -1487,12 +1486,9 @@
    "rtdb.server/disk-cache",
    "rtdb.server/host",
    "rtdb.server/invalid-memory-budget",
-   "rtdb.server/invalid-tls-identity",
-   "rtdb.server/java-keystore",
    "rtdb.server/key-home",
    "rtdb.server/key-home-versioned",
    "rtdb.server/port",
-   "rtdb.server/private-input",
    "rtdb.server/task",
    "rtdb.session/await-tx-timeout",
    "rtdb.session/characteristics-fixed",
@@ -8643,6 +8639,7 @@
    "LabelCoverage=snake_case",
    "LimitKind=kebab-case",
    "Local=camelCase",
+   "LocalListener=camelCase",
    "LocalProcess=camelCase",
    "LossStage=snake_case",
    "Measurement=snake_case",
@@ -16618,6 +16615,15 @@
     "error.code rtdb.blob/ack-lost"
    ],
    "reason": "rtdb.blob/ack-lost moved to test-only fault decorator (6a60792d23)"
+  },
+  {
+   "names": [
+    "error.code rtdb.pgwire/dml-in-read-only-server",
+    "error.code rtdb.server/invalid-tls-identity",
+    "error.code rtdb.server/java-keystore",
+    "error.code rtdb.server/private-input"
+   ],
+   "reason": "The engine binds no socket: the read-only pgwire port, the engine's own pgwire TLS identity (server.ssl) and its keystore refusal are retired with the listeners that carried them; read-only access is a grant refused as rtdb.auth/read-only-grant."
   }
  ]
 }

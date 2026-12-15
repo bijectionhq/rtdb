@@ -29,12 +29,13 @@ use rtdb_store::register::RegisterStore;
 use support::CellMedia;
 
 fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
-    let configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("server: null\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}")
-            .unwrap(),
+    let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
+        rtdb_host::config::yaml::parse_yaml("healthz: null\ncompactor: {threads: 0}").unwrap(),
         std::time::UNIX_EPOCH,
     )
     .unwrap();
+    configuration.pgwire = None;
+    configuration.grpc = None;
     let allocation_limit_bytes = 256 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
     ProcessSpec {
@@ -46,6 +47,7 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             scale: rtdb_log::keeper::Scale::default(),
             peer: "127.0.0.1:0".parse().unwrap(),
             client: "127.0.0.1:0".parse().unwrap(),
+            local: None,
             advertise_host: None,
             peer_cache: None,
             cache_dir,

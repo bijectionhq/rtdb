@@ -117,20 +117,13 @@ locals {
   }
   memory_limit = { for role, unit in local.units : role => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
-  # A node serving pgwire runs its pgwire server on loopback, which its client front hands `postgresql` connections to;
-  # a node with pgwire off names no `server` section and binds no pgwire listener (`process.node.pgwire`).
-  pgwire_server = var.pgwire == "served" ? "server:\n  host: '::1'\n  port: 0\n" : ""
-
-  # The node binds both client listeners to loopback; the host enforces it as well. A client's authority is a
-  # capability chain from a registered root, admitted against the key its TLS connection proved (Pass M §3.1), or a
-  # grant of the cell's one configured access policy.
+  # The engine binds no client socket: the node's client front hands its pgwire service `postgresql` connections and its
+  # gRPC services `h2` ones. A client's authority is a capability chain from a registered root, admitted against the key
+  # its TLS connection proved (Pass M §3.1), or a grant of the cell's one configured access policy.
   node_settings = <<-YAML
     diskCache:
       path: ${local.cache}
       maxSizeBytes: ${local.cache_bytes.node}
-    ${local.pgwire_server}grpc:
-      host: '::1'
-      port: 0
   YAML
 
   # Each unit's `process` section. No node id is passed: a node's `me` is its transport's SPKI digest, taken from the

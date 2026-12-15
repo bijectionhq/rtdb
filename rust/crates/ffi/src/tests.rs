@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v3() }
+    unsafe { &*rtdb_abi_v4() }
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -54,11 +54,11 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
 
 #[test]
-fn abi_v3_table_reports_major_size_and_non_null_entries() {
+fn abi_v4_table_reports_major_size_and_non_null_entries() {
     let table = abi();
-    assert_eq!(table.major, 3);
+    assert_eq!(table.major, 4);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v3(), table as *const RtdbAbi);
+    assert_eq!(rtdb_abi_v4(), table as *const RtdbAbi);
 }
 
 #[test]
@@ -71,15 +71,13 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
         port
     };
     let pgwire = port(abi().database_pgwire_port);
-    assert!(pgwire > 0, "a node always serves pgwire behind its client front");
+    assert!(pgwire > 0, "a node serving pgwire reports where its clients reach it");
     let (mut host, mut length) = ([0u8; 64], 0usize);
     ok(unsafe { (abi().database_pgwire_client_host)(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
-    assert_eq!(&host[..length], b"::1");
-    let loopback = std::net::Ipv6Addr::LOCALHOST;
-    assert!(std::net::TcpStream::connect((loopback, pgwire as u16)).is_ok());
-    for other in [port(abi().database_flight_sql_port), port(abi().database_read_only_pgwire_port)] {
-        assert!(other == -1 || std::net::TcpStream::connect((loopback, other as u16)).is_ok());
-    }
+    let host: std::net::IpAddr = std::str::from_utf8(&host[..length]).unwrap().parse().unwrap();
+    assert!(std::net::TcpStream::connect((host, pgwire as u16)).is_ok());
+    let flight = port(abi().database_flight_sql_port);
+    assert!(flight == -1 || std::net::TcpStream::connect((host, flight as u16)).is_ok());
     let health = port(abi().database_healthz_port);
     if health != -1 {
         let database = handles::database(native.database).unwrap();

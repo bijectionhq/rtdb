@@ -111,7 +111,7 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-owned cases for this acceptance tier.
 
 # rtdb-ffi
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v3	Exports the single versioned RTDB C ABI function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v4	Exports the single versioned RTDB C ABI function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI v2 function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
@@ -169,7 +169,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	struct KeyVaultSettings	Parses or c
 rtdb-host	rust/crates/host/src/config/mod.rs	struct MemoryCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct NodeConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PeerCacheSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	struct PemIdentitySettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PgwireSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct SearchSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct TracingSettings	Parses or carries typed host startup configuration.
@@ -182,7 +181,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_local_engine	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	mod yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::EraseRetirementSettings	Exposes the erase-retirement policy in the host configuration API.
 rtdb-host	rust/crates/host/src/config/yaml.rs	fn parse_yaml	Parses or carries typed host startup configuration.
@@ -249,7 +247,6 @@ rtdb-host	rust/crates/host/src/lib.rs	mod process_runtime	Exposes the shared hos
 rtdb-host	rust/crates/host/src/lib.rs	mod prometheus	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/lib.rs	mod tls	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ListenerAddresses	Exposes the shared host assembly and lifecycle API to launchers.
@@ -347,7 +344,7 @@ rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn flight	Configur
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn grpc	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn metrics	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn node	Configures or drives the shared server lifecycle and listeners.
-rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn primary_pgwire	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn pgwire	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn shutdown	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ListenerAddresses	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct HostedOptions	Configures or drives the shared server lifecycle and listeners.
@@ -361,8 +358,10 @@ rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process f
 rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct FollowerSections	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
-rtdb-host	rust/crates/host/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
+rtdb-host	rust/crates/host/src/spec.rs	struct LocalListener	Carries a local deployment node's loopback developer listener from its deployment document.
+rtdb-host	rust/crates/host/src/spec.rs	impl LocalListener > fn new	Admits only loopback addresses into a local deployment node's developer listener.
+rtdb-host	rust/crates/host/src/spec.rs	impl LocalListener > fn pgwire	Names where a local deployment node serves plaintext pgwire.
+rtdb-host	rust/crates/host/src/spec.rs	impl LocalListener > fn grpc	Names where a local deployment node serves plaintext gRPC.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExportHandle > fn close	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExportHandle > fn recorder	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn open	Installs, drives or tears down the host tracing exporter.

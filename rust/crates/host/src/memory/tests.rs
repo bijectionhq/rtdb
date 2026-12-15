@@ -26,7 +26,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
     assert_eq!(node.allocation_limit_bytes, allocation_limit);
     assert_eq!(node.limits.quiet_ms(), media.limits().quiet_ms());
     assert_eq!(node.cache_dir, cache_dir);
-    assert!(node.configuration.server.is_none());
+    assert!(node.configuration.pgwire.is_none());
     assert!(node.configuration.grpc.is_none());
     assert!(node.configuration.health.is_none());
     assert_eq!(node.peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
@@ -34,10 +34,12 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
 }
 
 fn minimal_configuration() -> crate::config::NodeConfiguration {
-    crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+    let mut configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
+        "healthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
         &|_| None, false, std::time::UNIX_EPOCH,
-    ).unwrap()
+    ).unwrap();
+    configuration.grpc = None;
+    configuration
 }
 
 #[tokio::test]
@@ -76,6 +78,7 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         scale: rtdb_log::keeper::Scale::default(),
         peer: "127.0.0.1:0".parse().unwrap(),
         client: "127.0.0.1:0".parse().unwrap(),
+        local: None,
         advertise_host: None,
         peer_cache: None,
         cache_dir: cache.to_owned(),
@@ -266,8 +269,8 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let (node, node_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
-    assert!(serving.grpc.is_some());
-    assert_eq!(serving.flight, serving.grpc);
+    assert!(serving.client.is_some());
+    assert!(node.server().unwrap().flight().is_some());
     tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
     let (mut client, holder, _) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
 
@@ -582,11 +585,13 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
 }
 
 #[tokio::test]
-async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
+async fn a_node_assembled_over_memory_media_serves_its_local_listener_and_drains_on_shutdown() {
     let media = media();
     let providers = media.providers("pool-a").await.unwrap();
     let cache = tempfile::tempdir().unwrap();
-    let spec = node_spec(&media, cache.path());
+    let mut spec = node_spec(&media, cache.path());
+    let Role::Node(node) = &mut spec.role else { unreachable!() };
+    node.local = Some(crate::spec::LocalListener::new(Some("127.0.0.1:0".parse().unwrap()), None).unwrap());
     let (handle, driver) = assemble(spec, providers).await.unwrap();
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
@@ -596,10 +601,8 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
     let peer = addresses.peer.as_ref().unwrap();
     assert!(peer.as_memory().is_some());
     assert!(addresses.client.as_ref().unwrap().as_memory().is_some());
-    assert_eq!(addresses.pgwire, addresses.client);
-    assert_eq!(addresses.flight, None);
-    let server = handle.server().unwrap();
-    let pgwire = server.addresses().pgwire.as_ref().unwrap();
+    assert_eq!(addresses.local_grpc, None, "the local listener binds only what it names");
+    let pgwire = addresses.local_pgwire.as_ref().unwrap();
     assert!(pgwire.as_memory().is_some());
     let mut stream = media.network().dial(pgwire, Duration::from_secs(5)).await.unwrap();
     stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
@@ -621,9 +624,7 @@ async fn a_node_without_client_protocols_serves_peers_without_a_client_front() {
     let addresses = tokio::time::timeout(Duration::from_secs(30), lifecycle.serving()).await.unwrap().unwrap();
     assert!(addresses.peer.is_some());
     assert_eq!(addresses.client, None);
-    assert_eq!(addresses.pgwire, None);
-    assert_eq!(addresses.grpc, None);
-    assert_eq!(addresses.flight, None);
+    assert_eq!((addresses.local_pgwire, addresses.local_grpc), (None, None));
     handle.shutdown();
     running.await.unwrap().unwrap();
 }
@@ -1222,7 +1223,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let mut node = node_spec(&media, cache.path());
     let Role::Node(sections) = &mut node.role else { unreachable!() };
     sections.configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}",
+        "healthz: null\ncompactor: {threads: 0}",
         &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
     ).unwrap();
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();

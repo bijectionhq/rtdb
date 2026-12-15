@@ -201,7 +201,7 @@ mod tests {
 
     fn configuration() -> NodeConfiguration {
         NodeConfiguration::from_yaml_with_environment(
-            "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+            "healthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
             &|_| None, false, std::time::UNIX_EPOCH,
         ).unwrap()
     }

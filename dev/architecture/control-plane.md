@@ -106,7 +106,7 @@ The initial SNI selects the client DNS endpoint and contributes to member rankin
 The ingress authenticates the target member and reuses bounded upstream HTTP/2 channels across clients.
 Protected replies install the target's delivery cutoff on the client socket before forwarding the response.
 The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool name from SNI.
-Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire server and binds no pgwire listener, its engine settings name no `server` section, and a client offering both protocols speaks Flight SQL.
+Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
 It retains the invitation while the head is Hot or suspended, wakes a Cold serving database, and settles an invitation for an ended database.
@@ -785,14 +785,16 @@ The `flightListen` key and its separate port do not exist.
 ### Configuration
 
 Process configuration owns every socket: `process.node.{peer, clientPort}`, `process.worker.peer`, `process.follower.peer`, `process.control.{peer, operator}`, `process.ingress.listen` and an optional `probe` per process.
-Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent means Flight SQL is not served), `paging: {pageTokenTtl}`.
-The engine keys `server`, `grpc` and `healthz` and every engine `host`, `port`, `readOnlyPort` and `ssl` field do not exist.
+A `Deployment::Local` node names its developer listener in `process.node.local: {pgwire, grpc}`, loopback addresses only, and announces what it bound as `localPgwire` and `localGrpc` in its ready receipt.
+Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`.
+The engine binds no socket: its pgwire and gRPC services take connections from the client front, the peer relay, the cell ingress and the local listener.
+The engine keys `server` and `grpc` and every engine `host`, `port`, `readOnlyPort` and `ssl` field do not exist; `healthz` remains until the probe plane (stage 6).
 
 ### Cutover
 
 | Stage | Change | Status |
 | --- | --- | --- |
-| 1 | Remove the engine sockets and the read-only port; engine keys become service settings; `LocalListener` for `Deployment::Local`; tests serve over memory streams | planned |
+| 1 | Remove the engine sockets and the read-only port; engine keys become service settings; `LocalListener` for `Deployment::Local`; tests serve over memory streams | done |
 | 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | planned |
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | planned |
 | 4 | One edge port; `flightListen` goes | planned |

@@ -54,8 +54,28 @@ struct RunningNode {
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
+/// Where an embedding's clients reach the node: a local deployment's loopback listener in plaintext, or else the node's
+/// client front, which terminates client TLS.
+pub(crate) struct Endpoints {
+    pub pgwire: Option<std::net::SocketAddr>,
+    pub flight_sql: Option<std::net::SocketAddr>,
+}
+
+impl Endpoints {
+    fn of(server: &ServerHandle, addresses: &rtdb_host::driver::Addresses) -> Self {
+        let client = addresses.client.as_ref().and_then(|address| address.as_tcp());
+        let local_pgwire = addresses.local_pgwire.as_ref().and_then(|address| address.as_tcp());
+        let local_grpc = addresses.local_grpc.as_ref().and_then(|address| address.as_tcp());
+        Self {
+            pgwire: server.pgwire().and(local_pgwire.or(client)),
+            flight_sql: server.flight().and(local_grpc.or(client)),
+        }
+    }
+}
+
 pub(crate) struct EmbeddedRegion {
     pub server: ServerHandle,
+    pub endpoints: Endpoints,
     /// The attached database's name in the cell, and the catalog name its sessions open under.
     name: String,
     catalog: String,
@@ -151,8 +171,12 @@ impl EmbeddedRegion {
         ephemeral: Option<EphemeralResources>,
     ) -> Result<Arc<Self>> {
         let server = attachment.session().clone();
-        let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {
-            Ok(reservation) => reservation,
+        let served = runtime.block_on(handle.lifecycle().serving()).and_then(|addresses| {
+            let reservation = server.node().memory().reserve(std::mem::size_of::<Self>() + 8192)?;
+            Ok((addresses, reservation))
+        });
+        let (addresses, reservation) = match served {
+            Ok(served) => served,
             Err(error) => {
                 drop(attachment);
                 handle.shutdown();
@@ -164,8 +188,9 @@ impl EmbeddedRegion {
             }
         };
         let (name, catalog) = (attachment.name().to_owned(), attachment.catalog().to_owned());
+        let endpoints = Endpoints::of(&server, &addresses);
         Ok(Arc::new(Self {
-            server, name, catalog, runtime, handle,
+            server, endpoints, name, catalog, runtime, handle,
             node: Mutex::new(Some(RunningNode { attachment, driver, ephemeral })),
             admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
             #[cfg(test)]

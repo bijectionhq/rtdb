@@ -832,7 +832,6 @@ impl ProtocolSession {
                     .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::Dml(statement), _) => {
-                if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server").into()); }
                 if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", prepared.source().into()).into()); }
                 self.begin_implicit(Some(false))?;
                 if statement.prepared_schema().is_some() {
@@ -874,7 +873,6 @@ impl ProtocolSession {
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {
                         self.session.authorize_write()?;
-                        if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "COPY is not allowed on the READ ONLY server").into()); }
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(

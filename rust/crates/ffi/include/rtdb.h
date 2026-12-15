@@ -1,5 +1,5 @@
-#ifndef RTDB_ABI_V3_H
-#define RTDB_ABI_V3_H
+#ifndef RTDB_ABI_V4_H
+#define RTDB_ABI_V4_H
 #include <stddef.h>
 #include <stdint.h>
 
@@ -81,10 +81,10 @@ typedef struct RtdbAbi {
         RtdbHandle *out, RtdbHandle *error);
 
     int32_t (*database_serving_scope)(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
+    /* pgwire and Flight SQL are reached on a local deployment node's plaintext loopback listener, or else on the
+     * node's client front, which terminates client TLS; -1 when the node serves neither. */
     int32_t (*database_pgwire_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_pgwire_client_host)(RtdbHandle database, uint8_t *out, size_t capacity, size_t *length, RtdbHandle *error);
-    int32_t (*database_read_only_pgwire_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
-    int32_t (*database_read_only_pgwire_client_host)(RtdbHandle database, uint8_t *out, size_t capacity, size_t *length, RtdbHandle *error);
     int32_t (*database_flight_sql_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_healthz_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_catalog_status)(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
@@ -165,7 +165,7 @@ typedef struct RtdbAbi {
 } RtdbAbi;
 
 /* Single exported symbol returning the immutable ABI v3 function table. */
-const RtdbAbi *rtdb_abi_v3(void);
+const RtdbAbi *rtdb_abi_v4(void);
 
 #ifdef __cplusplus
 }

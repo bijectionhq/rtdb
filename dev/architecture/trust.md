@@ -100,7 +100,6 @@ Their source receives only the listener shutdown token.
 The retired `assert-reader-scope` right is refused in rights masks and names.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.
 `rtdb-tls` owns PEM key-material loading and the certificate path validation used by RTDB's node identity and outbound HTTPS client.
-The host refuses `server.ssl.keyStore` with `rtdb.server/java-keystore`.
 No application-specific issuer topology and no Store-writer fence grant live in RTDB.
 
 ## Node identity and client TLS

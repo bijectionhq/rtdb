@@ -21,7 +21,7 @@ async fn placed_replay_slots_follow_the_runtime_execution_budget() {
     let mut previous = 0;
     for allocation in [128 << 20, 2 << 30] {
         let config = NodeConfiguration::from_yaml_with_environment(
-            "server: null\ngrpc: null\nhealthz: null", &|_| None, false, std::time::UNIX_EPOCH,
+            "healthz: null\nauthn: !UserList {users: {}, rules: [], grants: {}}", &|_| None, false, std::time::UNIX_EPOCH,
         ).unwrap();
         let (server, driver) = open_with_allocation(config, allocation).await.unwrap();
         let node = server.node();
@@ -47,36 +47,18 @@ fn a_funded_receiver_clock_is_no_longer_configurable() {
 }
 
 #[tokio::test]
-async fn client_listeners_refuse_to_start_without_authentication_configuration() {
-    let config = NodeConfiguration::from_yaml_with_environment(
-        include_str!("../../../release/default.yaml"), &|_| None, false, std::time::UNIX_EPOCH,
-    ).unwrap();
+async fn client_services_refuse_to_start_without_authentication_configuration() {
+    let config = NodeConfiguration::from_yaml_with_environment("healthz: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let refused = open(config).await.err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::INVALID_NODE_CONFIG);
     assert!(refused.message.as_deref().unwrap().contains("RTDB_PASSWORD"));
 }
 
 #[tokio::test]
-async fn insecure_local_root_refuses_non_loopback_client_listeners() {
-    for listeners in [
-        "server: {host: 0.0.0.0}\ngrpc: null",
-        "server: {host: '::', port: -1, readOnlyPort: 0}\ngrpc: null",
-        "server: null\ngrpc: {host: '*'}",
-        "server: null\ngrpc: {host: localhost}",
-    ] {
-        let config = NodeConfiguration::from_yaml_with_environment(
-            &format!("authn: !SingleRootUser {{insecureLocal: true}}\n{listeners}"), &|_| None, false, std::time::UNIX_EPOCH,
-        ).unwrap();
-        let refused = open(config).await.err().unwrap();
-        assert_eq!(refused.code, rtdb_host::errors::INVALID_NODE_CONFIG);
-        assert!(refused.message.as_deref().unwrap().contains("loopback"));
-    }
-}
-
-#[tokio::test]
-async fn production_composition_binds_drives_and_joins_all_listeners() {
-    let config = NodeConfiguration::from_yaml_with_environment("server: {port: 0, readOnlyPort: 0}\ngrpc: {port: 0}\nhealthz: {port: 0}\nauthn: !SingleRootUser {insecureLocal: true}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+async fn production_composition_binds_only_its_health_listener_and_serves_its_client_services_without_sockets() {
+    let config = NodeConfiguration::from_yaml_with_environment("healthz: {port: 0}\nauthn: !SingleRootUser {insecureLocal: true}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
+    assert!(server.pgwire().is_some() && server.grpc().is_some() && server.flight().is_some());
     let addresses = server.addresses().clone();
     let task = tokio::spawn(driver.run());
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
@@ -90,24 +72,10 @@ async fn production_composition_binds_drives_and_joins_all_listeners() {
     let mut response = Vec::new();
     tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();
     assert!(response.starts_with(b"HTTP/1.1 401"));
-    let idle = TcpStream::connect(addresses.pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
-    let read_only = TcpStream::connect(addresses.read_only_pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
     server.shutdown();
     tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
-    for address in [addresses.pgwire, addresses.read_only_pgwire, addresses.grpc, addresses.health].into_iter().flatten() { assert!(TcpStream::connect(address.as_tcp().unwrap()).await.is_err()); }
+    assert!(TcpStream::connect(addresses.health.unwrap().as_tcp().unwrap()).await.is_err());
     assert!(server.node().cancellation().is_cancelled());
-    drop((idle, read_only));
-}
-
-#[tokio::test]
-async fn grpc_accepts_the_upstream_wildcard_host() {
-    let yaml = "server: null\ngrpc: {host: '*', port: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}";
-    let config = NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    let (server, driver) = open(config).await.unwrap();
-    let address = server.addresses().grpc.as_ref().unwrap().as_tcp().unwrap();
-    assert_eq!(address.ip(), std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    assert_ne!(address.port(), 0);
-    driver.close_without_run().await.unwrap();
 }
 
 #[tokio::test]
@@ -115,7 +83,7 @@ async fn bind_failure_drops_previously_opened_listeners_without_starting_node_ta
     let directory = tempfile::tempdir().unwrap();
     let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = occupied.local_addr().unwrap().port();
-    let config = NodeConfiguration::from_yaml_with_environment(&format!("server: {{port: 0}}\ngrpc: null\nhealthz: {{port: {port}}}\nauthn: !SingleRootUser {{insecureLocal: true}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display()), &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment(&format!("healthz: {{port: {port}}}\nauthn: !SingleRootUser {{insecureLocal: true}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display()), &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(open(config).await.is_err());
     assert!(TcpStream::connect(occupied.local_addr().unwrap()).await.is_ok());
     let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 12345, rtdb_budget::memory::MemoryBudget::new(1 << 20), std::sync::Arc::clone(rtdb_effects::system::effects().monotonic())).unwrap(); cache.close_and_wait().await;
@@ -124,11 +92,11 @@ async fn bind_failure_drops_previously_opened_listeners_without_starting_node_ta
 #[tokio::test]
 async fn closing_without_run_releases_bound_listeners_and_resource_owners() {
     let directory = tempfile::tempdir().unwrap();
-    let yaml = format!("server: {{port: 0}}\ngrpc: {{port: 0}}\nhealthz: null\nauthn: !SingleRootUser {{insecureLocal: true}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
+    let yaml = format!("healthz: {{port: 0}}\nauthn: !SingleRootUser {{insecureLocal: true}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
     let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap(); let addresses = server.addresses().clone();
     driver.close_without_run().await.unwrap(); assert!(server.node().cancellation().is_cancelled());
-    for address in [addresses.pgwire, addresses.grpc].into_iter().flatten() { assert!(TcpStream::connect(address.as_tcp().unwrap()).await.is_err()); }
+    assert!(TcpStream::connect(addresses.health.unwrap().as_tcp().unwrap()).await.is_err());
     drop(server);
     let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 12345, rtdb_budget::memory::MemoryBudget::new(1 << 20), std::sync::Arc::clone(rtdb_effects::system::effects().monotonic())).unwrap(); cache.close_and_wait().await;
 }
@@ -137,7 +105,7 @@ async fn closing_without_run_releases_bound_listeners_and_resource_owners() {
 async fn configured_disk_cache_is_opened_and_registered_without_remote_storage() {
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
     let directory = tempfile::tempdir().unwrap();
-    let yaml = format!("server: null\ngrpc: null\nhealthz: null\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
+    let yaml = format!("healthz: null\nauthn: !UserList {{users: {{}}, rules: [], grants: {{}}}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
     let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
     let metrics = server.metrics().metrics().unwrap();

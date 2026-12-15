@@ -93,9 +93,12 @@ pub struct NodeProcess {
     /// The pool class's reads per second per follower.
     #[serde(default)]
     pub follower_read_target: Option<std::num::NonZeroU32>,
-    /// Whether the node serves pgwire. A local node also needs an engine `server` section.
+    /// Whether the node serves pgwire.
     #[serde(default)]
     pub pgwire: Pgwire,
+    /// A local deployment node's loopback developer listener; refused in any other deployment.
+    #[serde(default)]
+    pub local: Option<LocalListener>,
     /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
     #[serde(default)]
     pub node_buckets: Option<usize>,
@@ -126,17 +129,28 @@ pub struct NodeProcess {
 }
 
 /// Whether a node serves pgwire (wave 46 P4: pgwire is optional, and off for a pool reached only by typed gRPC).
-/// A hosted node selects pgwire with this switch; a local node also opts in through the engine's `server` section.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Pgwire {
-    /// The node runs its pgwire server, under the engine's `server` settings, and its client front accepts ALPN
+    /// The node runs its pgwire service, under the engine's `pgwire` settings, and its client front accepts ALPN
     /// `postgresql`.
     #[default]
     Served,
-    /// The node binds no pgwire listener and runs no pgwire server.
-    /// The engine names no `server` section.
+    /// The node runs no pgwire service, and its engine names no `pgwire` section.
     Off,
+}
+
+/// `process.node.local`: the plaintext loopback addresses a local deployment's node serves developer clients on,
+/// beside its client front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalListener {
+    /// Where the node serves pgwire; requires `pgwire: served`.
+    #[serde(default)]
+    pub pgwire: Option<SocketAddr>,
+    /// Where the node serves its gRPC services, Flight SQL among them unless the engine unmounts it.
+    #[serde(default)]
+    pub grpc: Option<SocketAddr>,
 }
 
 /// A worker: compaction jobs from its pool's nodes.
@@ -368,21 +382,22 @@ impl NodeProcess {
     /// The node's process spec, under `deployment`'s keepers.
     pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let local = matches!(deployment, Deployment::Local(_));
-        let mut configuration = if local {
-            NodeConfiguration::from_local_engine(self.engine.clone(), wall)?
-        } else {
-            NodeConfiguration::from_engine(self.engine.clone(), wall)?
-        };
+        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
         match self.pgwire {
-            Pgwire::Served if !local && configuration.server.is_none() => {
-                return Err(invalid("A node serving pgwire takes the engine's server settings, not null; set pgwire: off"));
-            }
             Pgwire::Served => {}
-            Pgwire::Off if self.engine.get("server").is_some() => {
-                return Err(invalid("A node with pgwire off names no engine server section"));
+            Pgwire::Off if self.engine.get("pgwire").is_some() => {
+                return Err(invalid("A node with pgwire off names no engine pgwire section"));
             }
-            Pgwire::Off => configuration.server = None,
+            Pgwire::Off => configuration.pgwire = None,
         }
+        let local_listener = match self.local {
+            None => None,
+            Some(_) if !local => return Err(invalid("Only a local deployment's node serves a local listener")),
+            Some(LocalListener { pgwire: Some(_), .. }) if self.pgwire == Pgwire::Off => {
+                return Err(invalid("A local listener serves pgwire only for a node with pgwire served"));
+            }
+            Some(LocalListener { pgwire, grpc }) => Some(rtdb_host::spec::LocalListener::new(pgwire, grpc)?),
+        };
         configure_metrics(&mut configuration, deployment);
         let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
@@ -408,6 +423,7 @@ impl NodeProcess {
             scale: self.scale()?,
             peer,
             client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(rtdb_cell::edge::ingress::NODE_CLIENT_PORT)),
+            local: local_listener,
             advertise_host: self.advertise_host.clone(),
             peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
             cache_dir: self.cache.clone(),

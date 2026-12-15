@@ -20,26 +20,11 @@ authn: !ManagedWorkloadOidc
 }
 
 #[test]
-fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
-    let config = NodeConfiguration::from_yaml_with_environment(
-        include_str!("../../../release/cluster-default.yaml"), &|_| None, false, std::time::UNIX_EPOCH,
-    ).unwrap();
-    let AuthConfig::UserList { users, grants, .. } = config.auth else {
-        panic!("the cluster config has an explicit account and grant list");
-    };
-    assert!(users.is_empty());
-    assert!(grants.is_empty());
-    let cache = config.disk_cache.unwrap();
-    assert_eq!(cache.path, std::path::Path::new("/var/lib/rtdb/cache"));
-    assert_eq!(cache.maximum_bytes, Some(8 << 30));
-}
-
-#[test]
-fn default_image_config_disables_login_without_a_password_and_takes_rtdb_password() {
-    let image = include_str!("../../../release/default.yaml");
-    let config = NodeConfiguration::from_yaml_with_environment(image, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+fn a_configuration_without_authn_disables_login_without_a_password_and_takes_rtdb_password() {
+    let yaml = "healthz: {port: 8080}";
+    let config = NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(matches!(config.auth, AuthConfig::Disabled));
-    let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment(yaml, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
     let AuthConfig::SingleRootUser { password } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
     let health = config.health.unwrap();
@@ -90,9 +75,8 @@ fn embedded_node_defaults_are_the_server_defaults() {
 #[test]
 fn startup_defaults_match_the_pinned_factories() {
     let config = decode("{}").unwrap();
-    assert_eq!(config.server.unwrap().port, 0);
+    assert_eq!(config.pgwire.unwrap().connections, 42);
     let grpc = config.grpc.unwrap();
-    assert_eq!(grpc.port, 0);
     assert_eq!(grpc.flight_sql.unwrap().transaction_idle_timeout, Duration::from_secs(1800));
     assert_eq!(config.indexer.log_limit, 64);
     assert_eq!(config.indexer.page_limit, 1024);
@@ -103,24 +87,30 @@ fn startup_defaults_match_the_pinned_factories() {
 }
 
 #[test]
-fn grpc_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
+fn paging_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
     assert_eq!(decode("{}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(900));
-    assert_eq!(decode("grpc: {pageTokenTtl: PT2M30S}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(150));
-    assert!(decode("grpc: {pageTokenTtl: PT0S}").is_err());
-    assert!(decode("grpc: {pageTokenTtl: -PT1M}").is_err());
-    assert!(decode("flightSql: {pageTokenTtl: PT2M30S}").is_err(), "the page token lifetime is the listener's");
+    assert_eq!(decode("paging: {pageTokenTtl: PT2M30S}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(150));
+    assert!(decode("paging: {pageTokenTtl: PT0S}").is_err());
+    assert!(decode("paging: {pageTokenTtl: -PT1M}").is_err());
+    assert!(decode("flightSql: {pageTokenTtl: PT2M30S}").is_err(), "the page token lifetime is every gRPC service's");
 }
 
 #[test]
-fn the_grpc_listener_serves_without_flight_sql_and_flight_sql_needs_the_listener() {
-    let grpc = decode("grpc: {host: 127.0.0.1, port: 0}\nflightSql: null").unwrap().grpc.unwrap();
+fn flight_sql_mounts_beside_the_grpc_services_unless_it_is_null() {
+    let grpc = decode("flightSql: null").unwrap().grpc.unwrap();
     assert!(grpc.flight_sql.is_none());
     let mounted = decode("flightSql: {sessionIdleTimeout: PT1M}").unwrap().grpc.unwrap().flight_sql.unwrap();
     assert_eq!(mounted.session_idle_timeout, Duration::from_secs(60));
-    assert!(decode("grpc: null").unwrap().grpc.is_none());
-    assert!(decode("grpc: null\nflightSql: null").unwrap().grpc.is_none());
-    assert!(decode("grpc: null\nflightSql: {sessionIdleTimeout: PT1M}").is_err());
-    assert!(decode("flightSql: {port: 0}").is_err(), "the listener's address is grpc's");
+    assert!(decode("flightSql: {port: 0}").is_err(), "the engine binds no socket");
+}
+
+#[test]
+fn the_engine_names_no_client_socket() {
+    for yaml in ["server: {port: 5432}", "server: null", "grpc: {port: 3000}", "grpc: null", "pgwire: {port: 5432}", "pgwire: {numThreads: 4}"] {
+        assert!(decode(yaml).is_err(), "{yaml}");
+    }
+    assert_eq!(decode("pgwire: {maxConnections: 4}").unwrap().pgwire.unwrap().connections, 4);
+    assert!(decode("pgwire: {maxConnections: 0}").is_err());
 }
 
 #[test]
@@ -197,9 +187,7 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
     let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\ngrpc: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
-    assert!(config.server.is_none());
-    assert!(config.grpc.is_none());
+    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(config.health.as_ref().unwrap().port, 8081);
     assert_eq!(config.indexer.skip_transactions.iter().map(|position| position.0).collect::<Vec<_>>(), vec![2, 9]);
     assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
@@ -229,17 +217,15 @@ fn the_retired_reader_scope_grant_field_is_refused() {
 }
 
 #[test]
-fn installation_administration_grants_require_explicit_principals_and_grpc() {
+fn installation_administration_grants_require_explicit_principals() {
     let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]";
     let issuer = "installationCreatePrincipals: [{kind: oidc, issuer: 'https://issuer.example/team/', subject: automation}]";
     assert!(decode(local).is_ok());
     assert!(decode(&format!("{local}\nflightSql: null")).is_ok());
-    assert!(decode(&format!("{local}\ngrpc: null")).is_err());
     assert!(decode("installationAdminPrincipals: [automation]").is_err());
     assert!(decode("installationAdminPrincipals: [123]").is_err());
     assert!(decode("installationAdminPrincipals: [' ']").is_err());
     assert!(decode(issuer).is_ok());
-    assert!(decode(&format!("{issuer}\ngrpc: null")).is_err());
     assert!(decode("installationCreatePrincipals: [{kind: oidc, subject: automation}]").is_err());
     assert!(decode("installationCreatePrincipals: [123]").is_err());
 }
@@ -255,7 +241,7 @@ fn a_domain_storage_section_names_the_collection_and_job_cadence_and_no_medium()
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
 
-    let defaults = decode("server: null").unwrap().domain_storage;
+    let defaults = decode("{}").unwrap().domain_storage;
     assert_eq!(defaults, rtdb_host::config::DomainSettings::default(), "an absent section takes every default");
     assert_eq!(defaults.collection_interval, Duration::from_secs(10 * 60));
     assert_eq!(defaults.job_interval, Duration::from_secs(30));
@@ -358,7 +344,7 @@ fn oidc_requires_a_nonempty_audience_and_refuses_workload_grants() {
 #[test]
 fn startup_rejects_unknown_fields() {
     assert!(decode("indexer: {logLmit: 5}").is_err());
-    assert!(decode("server: {port: 65536}").is_err());
+    assert!(decode("pgwire: {maxConnection: 4}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
     assert!(decode("remotes: {azure: !AzureBlob {connectionString: secret}}").is_err());
 }
@@ -379,13 +365,13 @@ fn startup_rejects_postgres_remote_configuration() {
 #[test]
 fn ingest_configuration_serves_no_listener_and_names_no_database_media() {
     let config = NodeConfiguration::from_yaml_with_environment("healthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
-    assert!(config.server.is_none());
+    assert!(config.pgwire.is_none());
     assert!(config.grpc.is_none());
     for yaml in ["databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}", "log: !Local {path: /log}", "storage: !Local {path: /objects}"] {
         assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
         assert!(decode(yaml).is_err(), "the deployment names a database's media: {yaml}");
     }
-    assert!(NodeConfiguration::from_yaml_with_environment("server: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).is_err());
+    assert!(NodeConfiguration::from_yaml_with_environment("pgwire: {maxConnections: 4}", &|_| None, true, std::time::UNIX_EPOCH).is_err());
 }
 
 #[test]
@@ -456,36 +442,6 @@ fn compactor_config_refuses_automatic_in_yaml() {
 }
 
 #[test]
-fn server_ssl_names_a_pem_certificate_and_private_key() {
-    let config = decode("server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem}}").unwrap();
-    let ssl = config.server.unwrap().ssl.unwrap();
-    assert_eq!(ssl.certificate, std::path::PathBuf::from("/tls/certificate.pem"));
-    assert_eq!(ssl.private_key, std::path::PathBuf::from("/tls/key.pem"));
-    assert!(decode("server: {ssl: {certificate: /tls/certificate.pem}}").is_err());
-}
-
-#[test]
-fn a_java_keystore_setting_is_refused_by_every_decoder() {
-    let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
-        decode,
-        |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
-        |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
-    ];
-    for (yaml, key) in [
-        ("server: {ssl: {keyStore: /tls/server.jks, keyStorePassword: fixture}}", "server.ssl.keyStore"),
-        ("server: {ssl: {keyStore: /tls/server.p12}}", "server.ssl.keyStore"),
-        ("server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem, keyStorePassword: fixture}}", "server.ssl.keyStorePassword"),
-        ("server: {ssl: {keyStore: !Env RTDB_KEYSTORE}}", "server.ssl.keyStore"),
-    ] {
-        for decode in decoders {
-            let error = decode(yaml).unwrap_err();
-            assert_eq!(error.code.name, "rtdb.server/java-keystore", "{yaml}");
-            assert!(error.to_string().contains(key), "{error}");
-        }
-    }
-}
-
-#[test]
 fn node_options_split_the_shared_memory_between_cache_and_execution() {
     let config = decode("memoryCache: {maxSizeBytes: 1024}").unwrap();
     let options = config.node_options(8192).unwrap();
@@ -524,11 +480,11 @@ fn search_settings_reject_removed_write_format_key() {
 
 #[test]
 fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
-    for (yaml, port) in [("server: {port: 99999}", 99999), ("grpc: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
+    for (yaml, port) in [("healthz: {port: 99999}", 99999), ("healthz: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
         let error = decode(yaml).unwrap_err();
         assert_eq!((error.code.name, error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
     }
-    assert!(decode("server: {port: -1}").is_ok());
+    assert!(decode("healthz: {port: -1}").is_ok());
 }
 
 #[test]
@@ -574,8 +530,8 @@ fn apple_sync_is_validated_from_the_startup_environment() {
     let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
     assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_store_fs::AppleSync::Fsync);
 
-    let full_config = NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();
+    let full_config = NodeConfiguration::from_yaml_with_environment("{}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let fsync_config = NodeConfiguration::from_yaml_with_environment("{}", &weaker, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(full_config.apple_sync, rtdb_store_fs::AppleSync::Full);
     assert_eq!(fsync_config.apple_sync, rtdb_store_fs::AppleSync::Fsync);
 
@@ -587,7 +543,7 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
         assert_ne!(name, "RTDB_CHECKPOINT_SEGMENTS");
         None
     };
-    NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
 #[tokio::test]
@@ -602,7 +558,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         async fn witnessed_lower(&self, _db: uuid::Uuid) -> Option<rtdb_value::timestamp::Timestamp> { None }
     }
 
-    let configuration = decode("server: null").unwrap();
+    let configuration = decode("{}").unwrap();
     let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
         .open_with_retirement(&rtdb_blob::StorageRoot::root())
         .unwrap();

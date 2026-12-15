@@ -20,14 +20,13 @@ mod tests;
 pub struct Addresses {
     /// Where verified peers reach a node or control process.
     pub peer: Option<rtdb_net::NetAddress>,
-    /// Where the edge splices clients to a node.
+    /// Where the node's client front terminates client TLS: pgwire under ALPN `postgresql`, when the node serves it,
+    /// and its gRPC services, Flight SQL among them, under `h2`.
     pub client: Option<rtdb_net::NetAddress>,
-    /// Where the node's client front accepts pgwire, when served there.
-    pub pgwire: Option<rtdb_net::NetAddress>,
-    /// The node's own gRPC listener, which serves RTDB's gRPC services.
-    pub grpc: Option<rtdb_net::NetAddress>,
-    /// The node's gRPC listener when it serves Flight SQL.
-    pub flight: Option<rtdb_net::NetAddress>,
+    /// A local deployment node's loopback listener for pgwire, in plaintext.
+    pub local_pgwire: Option<rtdb_net::NetAddress>,
+    /// A local deployment node's loopback listener for its gRPC services, in plaintext.
+    pub local_grpc: Option<rtdb_net::NetAddress>,
     /// The listeners of a worker or the edge.
     pub listen: Vec<rtdb_net::NetAddress>,
     /// The node's member id, once it has published its member record.

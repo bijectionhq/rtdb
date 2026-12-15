@@ -30,7 +30,6 @@
     "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true
   },
   "garbageCollector": {"enabled": true},
-  "grpc": {"host": true, "port": true, "pageTokenTtl": true},
   "healthz": {"host": true, "port": true},
   "indexer": {
     "logLimit": true, "pageLimit": true, "flushDuration": true,
@@ -38,8 +37,10 @@
   },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
+  "pgwire": {"maxConnections": true},
   "modules": [{"$tags": {}}],
   "nodeId": true,
+  "paging": {"pageTokenTtl": true},
   "query": {"spillLimitBytes": true},
   "readOnlyDatabases": true,
   "remotes": {"*": {"$tags": {
@@ -47,10 +48,6 @@
   }}},
   "search": {"enabled": true, "threads": true, "writeFormat": true},
   "statementTimeout": true,
-  "server": {
-    "host": true, "port": true, "readOnlyPort": true, "numThreads": true,
-    "ssl": {"certificate": true, "privateKey": true}
-  },
   "tracer": {
     "enabled": true, "endpoint": true, "caCertificate": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
   }

@@ -216,10 +216,11 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
                     Some(other) => Err(format!("ready receipt {name} is not an address: {other}")),
                 }
             };
-            let pgwire = address("pgwire")?.ok_or_else(|| format!("ready receipt {} names no pgwire address", ready.display()))?;
+            let pgwire = address("localPgwire")?
+                .ok_or_else(|| format!("ready receipt {} names no local pgwire address", ready.display()))?;
             Ok(Some(ServiceEndpoints {
                 pgwire,
-                flight: address("flight")?,
+                flight: address("localGrpc")?,
                 database: DATABASE.to_owned(),
                 username: USERNAME.to_owned(),
             }))

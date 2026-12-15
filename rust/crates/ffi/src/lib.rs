@@ -1,4 +1,4 @@
-//! Versioned blocking C ABI (`rtdb_abi_v3()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//! Versioned blocking C ABI (`rtdb_abi_v4()`); ownership and thread-safety requirements are in `include/rtdb.h`.
 #![recursion_limit = "256"]
 mod arrow;
 mod auth;
@@ -80,8 +80,6 @@ pub struct RtdbAbi {
     pub database_serving_scope: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
     pub database_pgwire_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_pgwire_client_host: unsafe extern "C" fn(database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64) -> i32,
-    pub database_read_only_pgwire_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
-    pub database_read_only_pgwire_client_host: unsafe extern "C" fn(database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64) -> i32,
     pub database_flight_sql_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_healthz_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_catalog_status: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
@@ -168,8 +166,8 @@ pub struct RtdbAbi {
     pub cursor_consumer_error: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
 }
 
-static ABI_V3: RtdbAbi = RtdbAbi {
-    major: 3,
+static ABI_V4: RtdbAbi = RtdbAbi {
+    major: 4,
     size: std::mem::size_of::<RtdbAbi>(),
     database_attach,
     database_attach_scoped,
@@ -177,8 +175,6 @@ static ABI_V3: RtdbAbi = RtdbAbi {
     database_serving_scope,
     database_pgwire_port,
     database_pgwire_client_host,
-    database_read_only_pgwire_port,
-    database_read_only_pgwire_client_host,
     database_flight_sql_port,
     database_healthz_port,
     database_catalog_status,
@@ -218,10 +214,10 @@ static ABI_V3: RtdbAbi = RtdbAbi {
     cursor_consumer_error,
 };
 
-/// Single exported C ABI entry point returning the complete ABI v3 function table.
+/// Single exported C ABI entry point returning the complete ABI v4 function table.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v3() -> *const RtdbAbi {
-    &ABI_V3
+pub extern "C" fn rtdb_abi_v4() -> *const RtdbAbi {
+    &ABI_V4
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -913,8 +909,7 @@ unsafe extern "C" fn memory_used(database: u64, out: *mut usize, error: *mut u64
 unsafe extern "C" fn database_pgwire_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            let port = handles::database(database)?.0.server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
-            *output(out)? = port;
+            *output(out)? = handles::database(database)?.0.endpoints.pgwire.map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }
@@ -925,8 +920,7 @@ unsafe extern "C" fn database_pgwire_client_host(
 ) -> i32 {
     unsafe {
         call(error, || {
-            let address = handles::database(database)?.0.server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp());
-            write_client_host(address, out, capacity, length)
+            write_client_host(handles::database(database)?.0.endpoints.pgwire, out, capacity, length)
         })
     }
 }
@@ -949,30 +943,6 @@ unsafe fn write_client_host(
     }
     *length = host.len();
     Ok(())
-}
-
-unsafe extern "C" fn database_read_only_pgwire_client_host(
-    database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            write_client_host(database.0.server.addresses().read_only_pgwire.as_ref().and_then(|address| address.as_tcp()), out, capacity, length)
-        })
-    }
-}
-
-unsafe extern "C" fn database_read_only_pgwire_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            *output(out)? =
-                database.0.server.addresses().read_only_pgwire.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
-            Ok(())
-        })
-    }
 }
 
 unsafe extern "C" fn database_healthz_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
@@ -1062,15 +1032,7 @@ unsafe extern "C" fn database_auth_method(
 unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            let database = handles::database(database)?;
-            let server = &database.0.server;
-            // Flight SQL is served on the gRPC listener when it is mounted there.
-            let port = server
-                .flight()
-                .and(server.addresses().grpc.as_ref())
-                .and_then(|address| address.as_tcp())
-                .map_or(-1, |address| i32::from(address.port()));
-            *output(out)? = port;
+            *output(out)? = handles::database(database)?.0.endpoints.flight_sql.map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }

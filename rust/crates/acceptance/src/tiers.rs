@@ -142,7 +142,13 @@ deployment:
     domain: local
     keys: {directory: {state}/keys}
 process:
-  node: {peer: '[::1]:0', cache: {state}/cache, peerCachePort: 0, quotaBytes: 1073741824, maxRecordBytes: 1048576}
+  node:
+    peer: '[::1]:0'
+    cache: {state}/cache
+    peerCachePort: 0
+    quotaBytes: 1073741824
+    maxRecordBytes: 1048576
+    local: {pgwire: '[::1]:0', grpc: '[::1]:0'}
 ";
 
 /// Kill-and-restart recovery cases over `Deployment::Local` documents (Pass H X11).

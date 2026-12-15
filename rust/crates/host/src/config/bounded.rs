@@ -56,7 +56,7 @@ impl ParsedYamlDocument {
     /// The same environment must be supplied for implicit settings as for explicit `!Env` expansion.
     pub fn into_node_configuration(self, environment: &impl ConfigurationEnvironment, ingest: bool, wall: std::time::SystemTime) -> Result<ParsedConfiguration> {
         let configuration = NodeConfiguration::from_value(
-            self.value, &|name| self.charges.environment(name, environment), ingest, wall, super::ClientDefaults::Enabled,
+            self.value, &|name| self.charges.environment(name, environment), ingest, wall,
         );
         self.charges.check()?;
         Ok(ParsedConfiguration { configuration: configuration?, warnings: Vec::new(), charges: self.charges })

@@ -28,7 +28,7 @@ process:
     maxRecordBytes: 1048576
     maxNodes: 12
     engine:
-      server: {host: 127.0.0.1, port: 0}
+      pgwire: {maxConnections: 8}
 ";
 
 const CLOUD_METRICS: &str = "    metrics: {namespace: rtdb.test.metrics}\n";
@@ -302,23 +302,37 @@ fn process_local_requires_loopback_listeners_an_absolute_control_identity_and_lo
 }
 
 #[test]
-fn local_node_pgwire_and_flight_sql_are_independent_opt_ins() {
-    for (engine, pgwire, grpc, flight) in [
-        ("{}", false, false, false),
-        ("{server: {}}", true, false, false),
-        ("{flightSql: {}}", false, true, true),
-        ("{grpc: {}}", false, true, false),
-        ("{server: {}, flightSql: {}}", true, true, true),
-        ("{server: null, grpc: {}, flightSql: null}", false, true, false),
-    ] {
-        let document = local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64, engine: {engine}")));
-        let config = Config::decode(&document).unwrap();
-        let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH).unwrap() else { panic!("a node spec") };
-        let configuration = sections.configuration;
-        assert_eq!(configuration.server.is_some(), pgwire, "{engine}");
-        assert_eq!(configuration.grpc.is_some(), grpc, "{engine}");
-        assert_eq!(configuration.grpc.as_ref().is_some_and(|grpc| grpc.flight_sql.is_some()), flight, "{engine}");
-    }
+fn a_local_node_serves_its_services_on_the_loopback_listener_it_names() {
+    let spec = |node: &str| {
+        let document = local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{node}")));
+        let ProcessSpec { role: Role::Node(sections) } = Config::decode(&document)?.spec(UNIX_EPOCH)? else { panic!("a node spec") };
+        Ok::<_, Anomaly>(sections)
+    };
+    let sections = spec("").unwrap();
+    assert_eq!(sections.local, None);
+    assert!(sections.configuration.pgwire.is_some());
+    assert!(sections.configuration.grpc.as_ref().is_some_and(|grpc| grpc.flight_sql.is_some()));
+
+    let sections = spec(", local: {pgwire: '[::1]:5432', grpc: '127.0.0.1:0'}, engine: {flightSql: null}").unwrap();
+    let listener = sections.local.unwrap();
+    assert_eq!(listener.pgwire(), Some("[::1]:5432".parse().unwrap()));
+    assert_eq!(listener.grpc(), Some("127.0.0.1:0".parse().unwrap()));
+    assert!(sections.configuration.grpc.unwrap().flight_sql.is_none());
+
+    let refused = |node: &str| spec(node).err().map(|error| error.code);
+    assert_eq!(refused(", local: {pgwire: '[::]:5432'}"), Some(rtdb_host::errors::INVALID_NODE_CONFIG));
+    assert_eq!(refused(", local: {grpc: '192.0.2.1:50051'}"), Some(rtdb_host::errors::INVALID_NODE_CONFIG));
+    assert_eq!(refused(", local: {}"), Some(rtdb_host::errors::INVALID_NODE_CONFIG));
+    assert_eq!(refused(", pgwire: off, local: {pgwire: '[::1]:5432'}"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(refused(", local: {pgwire: '[::1]:5432', tls: true}"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(refused(", engine: {server: {port: 5432}}"), Some(rtdb_host::errors::INVALID_NODE_CONFIG));
+}
+
+#[test]
+fn only_a_local_deployment_node_serves_a_local_listener() {
+    let document = CLOUD.replace("    maxNodes: 12\n", "    maxNodes: 12\n    local: {pgwire: '[::1]:5432'}\n");
+    let refused = Config::decode(&document).and_then(|config| config.spec(UNIX_EPOCH)).err().map(|error| error.code);
+    assert_eq!(refused, Some(crate::errors::INVALID_CONFIG));
 }
 
 #[test]
@@ -379,19 +393,17 @@ fn a_node_uses_its_positive_follower_read_target() {
 }
 
 #[test]
-fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
+fn a_node_with_pgwire_off_runs_no_pgwire_service_and_names_no_engine_pgwire() {
     let configuration = |settings: &str| {
-        let config = Config::decode(&CLOUD.replace("    engine:\n      server: {host: 127.0.0.1, port: 0}\n", settings))?;
+        let config = Config::decode(&CLOUD.replace("    engine:\n      pgwire: {maxConnections: 8}\n", settings))?;
         let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH)? else { panic!("expected Role::Node") };
         Ok::<_, Anomaly>(sections.configuration)
     };
-    assert!(configuration("").unwrap().server.is_some());
-    assert!(configuration("    pgwire: served\n").unwrap().server.is_some());
-    assert!(configuration("    pgwire: off\n").unwrap().server.is_none());
+    assert!(configuration("").unwrap().pgwire.is_some());
+    assert_eq!(configuration("    pgwire: served\n    engine: {pgwire: {maxConnections: 8}}\n").unwrap().pgwire.unwrap().connections, 8);
+    assert!(configuration("    pgwire: off\n").unwrap().pgwire.is_none());
     let invalid = |settings: &str| configuration(settings).err().map(|error| error.code);
-    assert_eq!(invalid("    pgwire: off\n    engine: {server: {port: 0}}\n"), Some(crate::errors::INVALID_CONFIG));
-    assert_eq!(invalid("    pgwire: off\n    engine: {server: null}\n"), Some(crate::errors::INVALID_CONFIG));
-    assert_eq!(invalid("    engine: {server: null}\n"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(invalid("    pgwire: off\n    engine: {pgwire: {maxConnections: 8}}\n"), Some(crate::errors::INVALID_CONFIG));
     assert_eq!(invalid("    pgwire: maybe\n"), Some(crate::errors::INVALID_CONFIG));
 }
 
@@ -521,8 +533,8 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
     std::fs::write(&pw_file, "file-secret\n").unwrap();
 
     let with_env_secret = CLOUD.replace(
-        "      server: {host: 127.0.0.1, port: 0}\n",
-        "      server: {host: 127.0.0.1, port: 0}\n      authn: !SingleRootUser {password: {env: ROOT_PW}}\n",
+        "      pgwire: {maxConnections: 8}\n",
+        "      pgwire: {maxConnections: 8}\n      authn: !SingleRootUser {password: {env: ROOT_PW}}\n",
     );
     // Default Config::decode passes an empty environment map, refusing SecretRef::Env.
     assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
@@ -535,8 +547,8 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
     assert!(decoded.spec(UNIX_EPOCH).is_ok());
 
     let with_file_secret = CLOUD.replace(
-        "      server: {host: 127.0.0.1, port: 0}\n",
-        &format!("      server: {{host: 127.0.0.1, port: 0}}\n      authn: !SingleRootUser {{password: {{file: {}}}}}\n", pw_file.display()),
+        "      pgwire: {maxConnections: 8}\n",
+        &format!("      pgwire: {{maxConnections: 8}}\n      authn: !SingleRootUser {{password: {{file: {}}}}}\n", pw_file.display()),
     );
     let decoded = Config::decode(&with_file_secret).unwrap();
     let Process::Node(node) = &decoded.process else { panic!("expected node") };
@@ -546,9 +558,9 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
 
     // Non-secret fields refuse !Env and !File even when the variable exists in the environment map.
     let non_secret = CLOUD.replace(
-        "      server: {host: 127.0.0.1, port: 0}\n",
-        "      server: {host: !Env HOST, port: 0}\n",
+        "      pgwire: {maxConnections: 8}\n",
+        "      pgwire: {maxConnections: !Env CONNECTIONS}\n",
     );
-    let env_with_host = Environment::from_map(BTreeMap::from([("HOST".into(), "127.0.0.1".into())]));
+    let env_with_host = Environment::from_map(BTreeMap::from([("CONNECTIONS".into(), "8".into())]));
     assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
 }

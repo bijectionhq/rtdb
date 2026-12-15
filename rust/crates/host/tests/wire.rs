@@ -619,18 +619,6 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
 }
 
 #[tokio::test]
-async fn a_read_only_pgwire_listener_refuses_copy_before_accepting_input() {
-    let running = Running::start(ServerConfig { read_only: true, ..Default::default() }, None).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let refused = client.query("COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')").await;
-    assert_eq!(tags(&refused), b"EZ");
-    assert!(String::from_utf8_lossy(&refused[0].1).contains("COPY is not allowed on the READ ONLY server"));
-    assert_eq!(tags(&client.query("SELECT 1").await), b"TDCZ");
-    drop(client);
-    running.stop().await;
-}
-
-#[tokio::test]
 async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_rejected() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
