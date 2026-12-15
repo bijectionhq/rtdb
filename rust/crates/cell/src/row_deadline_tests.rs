@@ -1014,6 +1014,11 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     assert_eq!(post_restore.rows[0].row.role, "fire_above");
     assert_eq!(post_restore.rows[0].row.slot.armed.event_id, expected_rekeyed);
     assert_ne!(post_restore.rows[0].row.slot.armed.event_id, fire_above_id);
+    let watermark = post_restore.watermark.expect("the first post-restore page has a watermark");
+    assert!(watermark.cut >= expected_mark.at.0);
+    let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(watermark.into()), 4)
+        .await.ok().expect("a watermark issued after the restore resumes");
+    assert!(resumed.rows.is_empty());
 
     let refired_head = log.head().await.unwrap();
     let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();

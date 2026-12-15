@@ -449,7 +449,7 @@ impl PendingDuesRead<'_> {
         let cut = head.cut().basis.position();
         let lineage = head.state().meta.lineage_id().0;
         let writer_epoch = read.observed.writer_epoch;
-        let last_restore = match head.restore_coverage(cut) {
+        let last_restore = match head.restore_coverage(head.state().ordering_position()) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: rtdb_value::coord::Version(mark.position),
                 at: rtdb_value::coord::Version(mark.at),
@@ -457,6 +457,8 @@ impl PendingDuesRead<'_> {
             }),
             RestoreCoverage::None => None,
         };
+        // A restore marker advances paging before the next row batch advances the exactly sealed data cut.
+        let progress = last_restore.map_or(cut, |mark| cut.max(mark.at.0));
         let home_roots = scope.admits_home().then_some(read.roots);
         // A continuation is bound to the roots of the owners in its scope alone (SHARD-v2 R78): another owner's commit
         // leaves it valid.
@@ -470,7 +472,7 @@ impl PendingDuesRead<'_> {
             return Err(PendingRowDuesError::Restored(mark));
         }
         if raw_progress && let Some(PendingResume::Cursor(position)) = &resume
-            && (Some(position.root) != cursor_root || position.cut != cut || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
+            && (Some(position.root) != cursor_root || position.cut != progress || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
         {
             return Err(PendingRowDuesError::CursorExpired { last_restore });
         }
@@ -540,7 +542,7 @@ impl PendingDuesRead<'_> {
         // A restricted page advances only over disclosed entries. Its next page reopens the same projection
         // after that visible key, independent of raw roots and cuts.
         let (root, position, epoch, terminal) = if raw_progress {
-            (cursor_root, cut, writer_epoch, read.terminal)
+            (cursor_root, progress, writer_epoch, read.terminal)
         } else {
             (Some([0; 32]), 0, 0, false)
         };
@@ -556,8 +558,9 @@ impl PendingDuesRead<'_> {
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
         };
         self.check_delivery().await?;
+        let sealed_position = if raw_progress { cut } else { 0 };
         Ok(PendingRowDues {
-            writer_epoch, lineage, cut: position, time_micros: (position > 0).then_some(head.cut().system_time.0),
+            writer_epoch, lineage, cut: sealed_position, time_micros: (sealed_position > 0).then_some(head.cut().system_time.0),
             terminal, seal, last_restore: last_restore.filter(|_| raw_progress), rows, resume, watermark,
         })
     }
