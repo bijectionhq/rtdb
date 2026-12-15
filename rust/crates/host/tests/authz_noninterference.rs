@@ -356,7 +356,9 @@ impl World {
         use rtdb_value::timestamp::Timestamp;
 
         let database = Db(self.running.uuid(MAIN));
-        let parked = self.running.seat(MAIN).maintenance().park_cold().await.unwrap();
+        let seat = self.running.seat(MAIN);
+        let at = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
+        let parked = seat.maintenance().park_cold().await.unwrap();
         assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
         self.running.detach(MAIN).await;
         let cell = &self.running.cell;
@@ -364,7 +366,7 @@ impl World {
         let logs = Arc::new(CellLogs(cell.logs().clone()));
         let registers = DueStore::in_memory();
         register_database(&registers, MAIN, database).await;
-        let at = seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
+        seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
             Some(Timestamp(1_000_000_000))).await;
         let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
             &rtdb_history::frame_facts::AlignedFacts, rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {

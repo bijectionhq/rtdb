@@ -417,7 +417,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     let retain_until = Timestamp(1_000_000_000);
     cell.logs().set_time(500_000_000);
-    let terminal = seal_with_hold(
+    let end = seal_with_hold(
         &logs,
         &registers,
         "orders",
@@ -426,7 +426,8 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Some((floor_pos, 110)),
         Some(retain_until),
     ).await;
-    assert!(terminal >= erase_pos);
+    let terminal = erase_pos;
+    assert!(end > terminal, "Parking adds log records after the terminal row change");
 
     let authorized = route.bind(reader(&["orders", "live"]).await, None);
 

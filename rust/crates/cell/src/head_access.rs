@@ -129,7 +129,7 @@ pub struct SealedDatabase {
     handle: DatabaseHandle,
     log: DatabaseLog,
     seal: Option<WriterSeal>,
-    terminal: u64,
+    end: u64,
     pinned_floor: RestorableFloor,
 }
 
@@ -147,7 +147,8 @@ impl SealedDatabase {
 
     pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
 
-    pub fn terminal(&self) -> u64 { self.terminal }
+    /// The latest row-fold cut the retained root serves to the adapter.
+    pub fn terminal(&self) -> u64 { self.head.cut().basis.position() }
 
     pub fn pinned_floor(&self) -> RestorableFloor { self.pinned_floor }
 
@@ -173,7 +174,7 @@ impl SealedDatabase {
             Ok(None) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => {}
             Err(error) => return Err(keeper_refusal(error)),
         }
-        if position == self.terminal
+        if position == self.end
             && let Some(witness) = self.seal.clone()
         {
             return Ok(verified_exact(&self.log, witness, position));
@@ -432,7 +433,7 @@ impl HeadAccess {
         }
         Ok(SealedDatabase {
             head, handle, log, seal: hold.seal,
-            terminal: hold.terminal, pinned_floor,
+            end: hold.terminal, pinned_floor,
         })
     }
 

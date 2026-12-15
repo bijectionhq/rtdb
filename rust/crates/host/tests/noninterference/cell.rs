@@ -49,8 +49,9 @@ impl PoolLogs for CountedPoolLogs {
 
 #[tokio::test]
 async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
-    let before = World::start(Difference::TenantExists, false).await;
-    let after = World::start(Difference::TenantExists, true).await;
+    let scoped_heads = fixtures::hosted_cell::HostedCell::with_scoped_heads;
+    let before = World::start_in_cell(Difference::TenantExists, false, scoped_heads).await;
+    let after = World::start_in_cell(Difference::TenantExists, true, scoped_heads).await;
     let db = Db(uuid::Uuid::from_bytes(database_id(TENANT)));
     let cell = Cell::new("cell");
     let pool = Pool::new("pool");
