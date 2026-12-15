@@ -1,6 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
+use super::submission_time::BurstTime;
 
 pub(super) struct Staged {
     pub(super) work: Work,
@@ -63,16 +64,37 @@ pub(super) async fn burst(
     revocations: &mut RevocationPoll,
     first: Work,
 ) {
-    let capacity = database.write_view().burst_capacity();
     let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
         .map_or(0, |capacity| capacity.pipeline_depth().get());
     let clock = database.monotonic();
+    let started = clock.now();
+    let mut time = BurstTime::default();
+    drive(database, status, input, barrier, controls, pending, revocations, first, pipeline_depth, &mut time).await;
+    time.report(&database.options.database, clock.now().saturating_duration_since(started), pipeline_depth);
+}
+
+async fn drive(
+    database: &mut WriterCore,
+    status: &Observations,
+    input: &mut mpsc::Receiver<Submission>,
+    barrier: &mut Option<Submission>,
+    controls: &mut mpsc::Receiver<Control>,
+    pending: &mut Option<Control>,
+    revocations: &mut RevocationPoll,
+    first: Work,
+    pipeline_depth: usize,
+    time: &mut BurstTime,
+) {
+    let capacity = database.write_view().burst_capacity();
+    let clock = database.monotonic();
+    let deciding = clock.now();
     let limit = first_group_limit(capacity, pipeline_depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
     // Returning credits at each landing lets a permanent backlog keep this actor turn alive forever.
     // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
     let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
+    time.stage(clock.now() - deciding, admitted);
     publish_decided(database, status, &mut staged);
     let mut authority: Option<Authority> = None;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
@@ -138,10 +160,11 @@ pub(super) async fn burst(
                 break;
             }
             let through = Lsn(batch.cut.through);
-            let sent_at = clock.now();
             match authority.send(batch, AppendKind::Submits).await {
                 Sending::Sent(sent) => {
                     let group_size = waiters.len();
+                    time.sent(group_size, flight.len() + 1);
+                    let sent_at = clock.now();
                     flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
@@ -177,6 +200,7 @@ pub(super) async fn burst(
             if !unclaimed.is_empty() && let Some(authority) = &authority {
                 let waiting = clock.now();
                 authority.ready().await;
+                time.capacity += clock.now() - waiting;
                 tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                     log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
             }
@@ -186,19 +210,24 @@ pub(super) async fn burst(
         let landed = tokio::select! {
             landed = &mut front.sent => landed,
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
+                time.quorum += clock.now() - waiting;
                 *barrier = Some(Submission::RevocationPoll(epoch, observation));
                 continue;
             }
             control = controls.recv(), if controls_open && pending.is_none() => {
+                time.quorum += clock.now() - waiting;
                 controls_open = control.is_some();
                 *pending = control;
                 continue;
             }
             submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
                 && admitted < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
+                let deciding = clock.now();
+                time.quorum += deciding - waiting;
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
                         admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, capacity - admitted).await;
+                        time.stage(clock.now() - deciding, admitted - time.admitted);
                         publish_decided(database, status, &mut staged);
                     }
                     Some(submission) => *barrier = Some(submission),
@@ -209,6 +238,8 @@ pub(super) async fn burst(
         };
         let landed_at = clock.now();
         let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");
+        time.quorum += landed_at - waiting;
+        time.settled(sent_at, landed_at);
         gate = gate.after_landing(flight.len());
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth, landed_ok = landed.is_ok(),
@@ -219,11 +250,15 @@ pub(super) async fn burst(
             Err(failed) => {
                 // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
                 let mut failures = vec![(waiters, failed)];
-                while let Some(InFlight { waiters, sent, .. }) = flight.pop_front() {
+                while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
+                    let waiting = clock.now();
                     let failed = match sent.await {
                         Err(failed) => failed,
                         Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
                     };
+                    let observed = clock.now();
+                    time.quorum += observed - waiting;
+                    time.settled(sent_at, observed);
                     failures.push((waiters, failed));
                 }
                 if !resent && stopped.is_none() && failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. })) {
@@ -273,7 +308,7 @@ pub(super) async fn burst(
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 status.snapshot.send_replace(None);
-                abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take()).await;
+                abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take(), time, clock.as_ref()).await;
                 fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
             }
@@ -335,12 +370,18 @@ async fn abandon(
     flight: &mut VecDeque<InFlight>,
     unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
     stopped: Option<(Vec<Work>, AttemptError)>,
+    time: &mut BurstTime,
+    clock: &dyn rtdb_effects::Monotonic,
 ) {
-    while let Some(InFlight { waiters, sent, .. }) = flight.pop_front() {
+    while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
+        let waiting = clock.now();
         let error = match sent.await {
             Err(failed) => failed_behind(failed),
             Ok(_) => interrupted(order_error("The batch landed after the writer stopped publishing")),
         };
+        let observed = clock.now();
+        time.quorum += observed - waiting;
+        time.settled(sent_at, observed);
         for work in waiters {
             joined.fail(work, error.clone());
         }

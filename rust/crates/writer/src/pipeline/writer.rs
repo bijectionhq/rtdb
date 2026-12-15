@@ -6,6 +6,7 @@ mod publication;
 mod recovery;
 mod revocations;
 mod submission;
+mod submission_time;
 
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;

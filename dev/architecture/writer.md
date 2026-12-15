@@ -126,6 +126,10 @@ The burst identifies groups of staged submits at this send, one frame per staged
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
 Each admission consumes a burst slot until the writer returns to its actor loop, even if an earlier append has already landed.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
+A completed burst reports total and longest intake staging time, capacity waits, and time selecting with an outstanding append, including wakeups for controls and new work.
+The sum of outstanding group lifetimes divided by burst duration gives time-weighted occupancy.
+A resend contributes another group and its writes to the send counters, while an admission counts once.
+The longest staging intake is a head-of-line indicator and can include useful CPU work.
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
 Once a policy cut finishes, the writer freezes its queue of derived publications and processes erasure deadlines before the catalog seal.
 Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.
