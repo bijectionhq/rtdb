@@ -12,3 +12,8 @@ The fixture's database credential must allow unrestricted reads, schema and row 
 Atlas owns the upstream TLS connection, the disposable cell and cleanup.
 The hosted cases cover the owner-counter contract, read request byte envelopes, and the placement scope, owner and lineage of pending dues, which have no embedded counterpart.
 The Bijection Store contract runs the fork retention vector once on the shared parent, where an earlier fork would change the observed floor.
+
+Run `cargo test --locked -p rtdb-acceptance --test family_conformance` for the five hosted binding and family cases.
+The acceptance harness assembles a disposable cell with a founder, a local child and a child in a second pool.
+It binds a signed capability chain to the TLS client and routes the Data calls through cell ingress.
+These cases use their own family so they do not add birth pins to the shared Atlas parent.

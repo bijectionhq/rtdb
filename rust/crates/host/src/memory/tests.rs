@@ -704,7 +704,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     use rtdb_domain::names::PoolName;
     use super::family_ingress::{FamilyIngress, with_family_ingress};
 
-    with_family_ingress(async |FamilyIngress { channel, root_id, child_id, reader: chain, root_only, .. }| {
+    with_family_ingress(async |FamilyIngress { authorization, channel, root_id, child_id, reader: chain, root_only, .. }| {
         let mut data_client = rtdb_adapter_api::DataClient::new(channel);
         let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();
         let pool_b = PoolName::try_from("pool-b".to_owned()).unwrap();
@@ -729,6 +729,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         };
         let family_read = |capability: &rtdb_trust::capability::Chain| {
             let mut call = with_chain(query.clone(), capability);
+            call.metadata_mut().insert("authorization", authorization.parse().unwrap());
             call.metadata_mut().append("x-rtdb-require", "typed.family-subject-hits".parse().unwrap());
             rtdb_wire::grpc::pool::target(&mut call, &pool_a);
             call
@@ -762,6 +763,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
             }),
             ..Default::default()
         }, &chain);
+        point.metadata_mut().insert("authorization", authorization.parse().unwrap());
         rtdb_wire::grpc::pool::target_family_member(&mut point, &pool_b, &pool_a);
         let member = data_client.family_member_page(point).await.unwrap().into_inner();
         assert_eq!(member.member_database_id.as_ref(), child_id.0.as_bytes());

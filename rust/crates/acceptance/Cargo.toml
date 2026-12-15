@@ -16,5 +16,9 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 
+[dev-dependencies]
+rtdb-conformance = { path = "../conformance", features = ["adapter"] }
+rtdb-host = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

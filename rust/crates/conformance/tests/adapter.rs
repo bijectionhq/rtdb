@@ -111,7 +111,9 @@ async fn adapter_server() -> Result<()> {
     let channel = channel.connect().await?;
     let mut failures = Vec::new();
     let hosted_case_budget = Duration::from_secs(60);
-    for case in HostedCase::ALL {
+    let atlas = HostedCase::ALL.into_iter().filter(|case| !case.requires_family());
+    let hosted_count = u32::try_from(atlas.clone().count())?;
+    for case in atlas {
         let run_case = AssertUnwindSafe(async {
             let mut runner = Adapter::new(
                 channel.clone(),
@@ -167,7 +169,6 @@ async fn adapter_server() -> Result<()> {
         })
         .collect();
     let vector_count = u32::try_from(cases.len())?;
-    let hosted_count = u32::try_from(HostedCase::ALL.len())?;
     let shared = Duration::from_secs(28 * 60)
         .checked_sub(hosted_case_budget * hosted_count)
         .and_then(|remaining| remaining.checked_sub(cases.iter().map(|(_, wait)| *wait).sum()))

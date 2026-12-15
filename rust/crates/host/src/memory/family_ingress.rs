@@ -77,12 +77,18 @@ pub(super) fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> t
     request
 }
 
+/// The account that owns the installation created by HostHandle::attach.
+pub(super) const OWNER: &str = "Basic cnRkYjpzZWNyZXQ=";
+
 pub struct FamilyIngress {
+    pub authorization: &'static str,
     pub channel: tonic::transport::Channel,
     pub root_id: Db,
     pub child_id: Db,
+    pub local_id: Db,
     pub reader: Chain,
     pub root_only: Chain,
+    pub writer: Chain,
 }
 
 /// Run the caller while the family members and the ingress are live, then drain the hosts.
@@ -105,8 +111,11 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     }) };
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
+    let grants = rtdb_cell_records::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let mut nodes = Vec::new();
     for pool in ["pool-a", "pool-b"] {
+        let custody = media.key_home.due_signing_keys(MEMORY_CELL, pool).unwrap();
+        grants.activate_signer(&rtdb_store::register::Pool::new(pool), 1, &custody).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let spec = hosted_node_spec(&media, directory.path(), "installation");
         let (node, driver) = assemble(spec, media.providers(pool).await.unwrap()).await.unwrap();
@@ -184,6 +193,13 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     assert_eq!(founder.founder(), *root_id.0.as_bytes());
     assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
     nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().retained_root(None).await.unwrap();
+    let local_id = Db(uuid::Uuid::new_v4());
+    let local_name = rtdb_cell_records::name::DatabaseName::parse("family-local").unwrap();
+    let local = nodes[0].1.node_agent().acts().fork(
+        root_id, local_id, &local_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
+    ).await.unwrap();
+    assert!(matches!(local, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
+        if child == local_id && pool.as_str() == "pool-a"));
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
@@ -198,7 +214,11 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let root_only = assignment_chain(&signer, holder, Coverage::Database {
         id: *root_id.0.as_bytes(), birth_key: root_id.0.as_bytes().to_vec(), labels: rtdb_trust::capability::LabelCoverage::All,
     }, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
-    let result = exercise(FamilyIngress { channel, root_id, child_id, reader: chain, root_only }).await;
+    let writer = assignment_chain(
+        &signer, holder, Coverage::Cell, RightSet::DATABASE_ALL,
+        Access::READ.union(Access::WRITE).union(Access::SHAPE), media.effects.wall().now(),
+    );
+    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, child_id, local_id, reader: chain, root_only, writer }).await;
     drop(root);
     drop(client);
     ingress.shutdown();

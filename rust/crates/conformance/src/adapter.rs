@@ -1,6 +1,7 @@
 //! Runner for a disposable database on a real RTDB adapter server.
 
 mod due_scope;
+mod family;
 mod read_limits;
 mod work;
 mod submit;
@@ -53,6 +54,7 @@ pub struct Metadata {
 }
 
 pub struct Adapter {
+    route: family::Route,
     data: DataClient<Channel>,
     cell: CellClient<Channel>,
     metadata: Metadata,
@@ -74,6 +76,7 @@ impl Adapter {
         features: &[&str],
     ) -> Result<Self> {
         Ok(Self {
+            route: family::Route::Direct,
             data: DataClient::new(channel.clone()),
             cell: CellClient::new(channel),
             metadata,
@@ -250,6 +253,7 @@ impl Adapter {
 
     fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
+        self.route.target(&mut request);
         let headers = request.metadata_mut();
         if let Some(authorization) = &self.metadata.authorization {
             headers.insert("authorization", authorization.clone());
@@ -813,21 +817,16 @@ impl crate::HostedCase {
             Self::RefusalQueryWork => adapter.refusal_query_work().await,
             Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
             Self::AnswerRecipeBudget => adapter.shared_answer_recipe_budget().await,
+            Self::OrderedUnitBindingProposals => adapter.ordered_proposals().await,
+            Self::UnitBindingLineage => adapter.binding_lineage().await,
+            Self::UnitBindingAdoption => adapter.binding_adoption().await,
+            Self::FamilySubjectHits => adapter.family_subject_hits().await,
             Self::FamilyMemberRelay => adapter.family_member_relay().await,
         }
     }
 }
 
 impl Adapter {
-    async fn family_member_relay(&mut self) -> Result<()> {
-        let feature = rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
-        let request = self.request(wire::Empty {});
-        let features = self.data.capabilities(request).await?.into_inner().features;
-        if !features.iter().any(|advertised| advertised == feature) {
-            return Err(format!("adapter capabilities omit {feature}").into());
-        }
-        Ok(())
-    }
     /// R126 fold and sweep over the revision-bound Atlas fixture.
     async fn owner_counter_contract(&mut self, pool: &str) -> Result<()> {
         use rtdb_adapter_api::evidence::certificate::exact_applied_frame;

@@ -33,7 +33,7 @@ pub use vectors::vectors;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub type Mark = &'static str;
 
-/// Cases that require the Atlas fixture alongside the portable vector corpus.
+/// Cases that require a hosted fixture alongside the portable vector corpus.
 #[derive(Clone, Copy, Debug)]
 pub enum HostedCase {
     OwnerCounter,
@@ -47,15 +47,26 @@ pub enum HostedCase {
     RefusalSubmitWork,
     /// The Submit append envelope funds answer recipes from the shared read envelope.
     AnswerRecipeBudget,
+    OrderedUnitBindingProposals,
+    UnitBindingLineage,
+    UnitBindingAdoption,
+    FamilySubjectHits,
     /// Cross-pool family reads and descendant binding probes relayed through cell ingress.
     FamilyMemberRelay,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 12] = [
         Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
-        Self::RefusalSubmitWork, Self::AnswerRecipeBudget, Self::FamilyMemberRelay,
+        Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
+        Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
+        Self::FamilySubjectHits, Self::FamilyMemberRelay,
     ];
+
+    pub const fn requires_family(&self) -> bool {
+        matches!(self, Self::OrderedUnitBindingProposals | Self::UnitBindingLineage | Self::UnitBindingAdoption
+            | Self::FamilySubjectHits | Self::FamilyMemberRelay)
+    }
 
     pub const fn features(self) -> &'static [&'static str] {
         match self {
@@ -66,6 +77,10 @@ impl HostedCase {
             Self::RefusalQueryWork => &["typed.refusal-query-work"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
+            Self::OrderedUnitBindingProposals => &["typed.ordered-unit-binding-proposals"],
+            Self::UnitBindingLineage => &["typed.unit-binding-lineage"],
+            Self::UnitBindingAdoption => &["typed.unit-binding-adoption"],
+            Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
         }
     }
