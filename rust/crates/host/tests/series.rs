@@ -322,14 +322,24 @@ fn timestamp_literal(micros: i64) -> String {
 
 #[tokio::test]
 async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_outside_it() {
-    let mut fixture = Fixture::open_at(EPOCH + 20 * WEEK).await;
-    // Twelve weeks of instants: each row is valid for the one microsecond it was sampled at.
+    let mut fixture = Fixture::open_at(EPOCH).await;
+    // Keep each sampled week in its own catalog grain so file pruning can distinguish them.
+    // Each batch is accepted after its samples expire, in a different system-time week.
     const WEEKS: i64 = 12;
     const PER_WEEK: i64 = 400;
-    let at = |week: i64, sample: i64| EPOCH + week * WEEK + sample * (WEEK / PER_WEEK) + 1;
-    let rows: Vec<Vec<Value>> = (0..WEEKS).flat_map(|week| (0..PER_WEEK).map(move |sample| (week, sample)))
-        .map(|(week, sample)| vec![uuid(point_id(1, (week * PER_WEEK + sample) as u64, 0)), Value::I64(week * PER_WEEK + sample), instant(at(week, sample)), instant(at(week, sample) + 1)]).collect();
-    fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], rows).await;
+    let grain = rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS;
+    let first = rtdb_format::catalog_time::ceil(EPOCH, grain);
+    let at = |week: i64, sample: i64| first + week * grain + sample * (WEEK / PER_WEEK) + 1;
+    for week in 0..WEEKS {
+        fixture.set_clock(first + week * grain + WEEK);
+        let rows = (0..PER_WEEK).map(|sample| {
+            let number = week * PER_WEEK + sample;
+            let start = at(week, sample);
+            vec![uuid(point_id(1, number as u64, 0)), Value::I64(number), instant(start), instant(start + 1)]
+        }).collect();
+        fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], rows).await;
+    }
+    fixture.set_clock(first + WEEKS * grain);
     fixture.flush().await;
     fixture.compact().await;
     let samples = TableRef::new("public", "samples");
@@ -337,7 +347,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     assert!(tries >= WEEKS, "compaction wrote a file per week of recency: {tries}");
 
     let numbers = |rows: Vec<Vec<Value>>| { let mut numbers: Vec<i64> = rows.into_iter().map(|row| match row[0] { Value::I64(n) => n, _ => panic!("n is an integer") }).collect(); numbers.sort_unstable(); numbers };
-    // One week, the instants at its two ends included and excluded as a half-open period is.
+    // A half-open window includes the first sample group and excludes the next group.
     let week = format!("SELECT n FROM samples FOR VALID_TIME FROM {} TO {}", timestamp_literal(at(5, 0)), timestamp_literal(at(6, 0)));
     assert_eq!(numbers(fixture.rows(&week, vec![]).await), (5 * PER_WEEK..6 * PER_WEEK).collect::<Vec<_>>());
     let counters = fixture.counters(&week, vec![]).await;
@@ -349,7 +359,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     assert!(counters["scan_files_used"] <= 1 && counters["scan_pages_used"] <= 1, "one instant: {counters:?}");
     assert_eq!(numbers(fixture.rows(&format!("SELECT n FROM samples FOR VALID_TIME AS OF {}", timestamp_literal(at(7, 123) + 1)), vec![]).await), Vec::<i64>::new());
 
-    // Three weeks, and every instant: nothing in range is dropped.
+    // Parts of two sample groups and everything between them.
     let span = format!("SELECT n FROM samples FOR VALID_TIME FROM {} TO {}", timestamp_literal(at(2, 100)), timestamp_literal(at(5, 100)));
     assert_eq!(numbers(fixture.rows(&span, vec![]).await), (2 * PER_WEEK + 100..5 * PER_WEEK + 100).collect::<Vec<_>>());
     let counters = fixture.counters(&span, vec![]).await;
