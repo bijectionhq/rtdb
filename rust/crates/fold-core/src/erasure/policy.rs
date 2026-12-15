@@ -15,9 +15,6 @@ pub const ERASE_REWRITE_BOUND: Duration = Duration::from_secs(28 * 24 * 60 * 60)
 /// The deployment-wide valid-time grain held outside a sealed unit: equal to the longest history window (35 days).
 pub const VALID_TIME_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
 
-/// Retryable: a re-opened read holds every erase acknowledged so far.
-pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
-
 /// The deadline window `W` the physical-removal job collects its erases over (SHARD-v2 §5.1 K11): once per window it
 /// reads each file's Bloom filter and rewrites the files that truly hold a closed unit.
 pub const ERASE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
@@ -141,7 +138,7 @@ fn add(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.satu
 
 fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
 
-/// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
+/// Refuses [`crate::errors::ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
 /// `deadline`, the earliest in-flight deadline of an erase the work's masks miss.
 pub fn require_within(deadline: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
     if witnessed_lower <= deadline { return Ok(()); }
@@ -204,7 +201,7 @@ mod tests {
         let t_e = Timestamp(1_000);
         assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).is_ok());
         let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour + 1)).unwrap_err();
-        assert_eq!((refused.code.name, refused.category()), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+        assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
     }
 
     #[test]
@@ -234,7 +231,7 @@ mod tests {
         current.read_own_through(Some(3));
         let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + day);
         assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)));
-        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code.name, ERASED_SINCE_BASIS);
+        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
 
         let mut through_first = held.clone();
         through_first.add(&erased(100, &[1]));
@@ -253,7 +250,7 @@ mod tests {
         let raised = EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).unwrap();
         let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
         assert_eq!(deadline, Timestamp(100 + hour));
-        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code.name, ERASED_SINCE_BASIS);
+        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]

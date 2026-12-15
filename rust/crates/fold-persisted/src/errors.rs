@@ -18,7 +18,6 @@ pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::No
 pub const DEFINITION_HISTORY_FULL: Code = Code::new("rtdb/definition-history-full", Kind::Busy(BusyKind::Busy));
 pub const DELTA: Code = Code::new("rtdb.catalog/delta", Kind::Fault(FaultKind::Internal));
 pub const DELTA_BASE: Code = Code::new("rtdb.catalog/delta-base", Kind::Incorrect(IncorrectKind::Invalid));
-pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
 pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));
 pub const FILE_LAYOUT_SIZE: Code = Code::new("rtdb.query/file-layout-size", Kind::Incorrect(IncorrectKind::Invalid));

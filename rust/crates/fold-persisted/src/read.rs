@@ -153,7 +153,7 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
         {
             return Err(Anomaly::from_code(
-                crate::errors::ERASED_SINCE_BASIS,
+                rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),
             ));
         }

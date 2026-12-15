@@ -8,7 +8,8 @@ pub const CEILING_SIZE: Code =
 pub const CHANGE_FEED_UNCOVERED: Code =
     Code::new("rtdb.owned/change-feed-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", Kind::Incorrect(IncorrectKind::Invalid));
-pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
+/// Retryable: a re-opened read holds every erase acknowledged so far.
+pub const ERASED_SINCE_BASIS: Code = Code::new("rtdb/erased-since-basis", Kind::Busy(BusyKind::Busy));
 pub const HISTORY_ROW_SIZE: Code =
     Code::new("rtdb.temporal/history-row-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const INVALID_ERASURE_BOUNDS: Code =
