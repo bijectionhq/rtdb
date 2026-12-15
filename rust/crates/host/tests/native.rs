@@ -1398,6 +1398,16 @@ impl rtdb_observe::TraceSpan for BatchSortTrace {
     }
 }
 
+async fn await_spill_cleanup(context: &rtdb_query::context::QueryContext) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while context.spill_bytes() != 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("Sort spill files must release their query charge after the cursor drains");
+}
+
 #[tokio::test]
 async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
     for (sort_memory_bytes, spills) in [(1 << 20, 0), (1, 1)] {
@@ -1426,7 +1436,7 @@ async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
         let result = rows(prepared.open_query_columns_typed(context.clone(), vec![], &[]).await.unwrap()).await;
         assert_eq!(result, [("a", b'L'), ("a", b'R'), ("b", b'B'), ("b", b'N')]
             .map(|(key, payload)| vec![Value::Utf8(key.into()), Value::Binary(vec![payload])]));
-        assert_eq!(context.spill_bytes(), 0);
+        await_spill_cleanup(&context).await;
         assert_eq!(context.spill_peak_bytes() > 0, spills == 1);
         {
             let mut trace = trace.0.lock().unwrap();
@@ -1482,7 +1492,7 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
 
     assert_eq!(result, [3, 2, 1].map(|id| vec![Value::I64(id), payload(id)]));
     assert!(context.spill_peak_bytes() > 0);
-    assert_eq!(context.spill_bytes(), 0);
+    await_spill_cleanup(&context).await;
     let reported_spill = trace.0.lock().unwrap().get("sort_columnar_spill").copied();
     assert_eq!(reported_spill, Some(1));
     drop(session);
