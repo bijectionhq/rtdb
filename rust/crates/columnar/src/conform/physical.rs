@@ -15,6 +15,9 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
         let cells = super::multiply(super::multiply(cell_bytes, 4)?, data.len())?;
         super::add(super::multiply(target.size(), 8)?, cells)
     };
+    if data.is_empty() && bottom(source) {
+        return super::multiply(target.size(), 8);
+    }
     if undefined_union(source, target, event) {
         return null_bytes(target, null_copy_bytes(target, Padding::Undefined)?);
     }
@@ -157,9 +160,12 @@ fn collapsible_union(source: &Field, target: &Field) -> Option<(i8, Arc<Field>)>
     data
 }
 
+fn bottom(field: &Field) -> bool {
+    field.data_type() == &DataType::Null && !field.is_nullable()
+}
+
 fn undefined_union(source: &Field, target: &Field, event: bool) -> bool {
-    event && source.data_type() == &DataType::Null && !source.is_nullable()
-        && matches!(target.data_type(), DataType::Union(_, UnionMode::Dense))
+    event && bottom(source) && matches!(target.data_type(), DataType::Union(_, UnionMode::Dense))
 }
 
 enum RelayoutError {
@@ -187,6 +193,14 @@ pub(super) fn relayout(array: ArrayRef, source: &Field, target: &Field, event: b
 }
 
 fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, result: Option<&dyn Fn(usize) -> Result<()>>) -> RelayoutResult<(Field, ArrayRef)> {
+    // An empty bottom array has no cells to convert. The declared field still
+    // determines the child type and its nullability, for example in an empty list.
+    if bottom(source) && !bottom(target) && !event {
+        if !array.is_empty() {
+            return Err(incompatible().into());
+        }
+        return Ok((target.clone(), arrow_array::new_empty_array(target.data_type())));
+    }
     if super::unchanged_leaf(array.as_ref(), source, target) {
         return Ok((super::leaf_field(source, target), array));
     }

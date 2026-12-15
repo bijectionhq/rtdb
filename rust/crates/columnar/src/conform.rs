@@ -251,7 +251,7 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
 }
 
 fn layout(target: &L, source: &L) -> Result<L> {
-    if target == source { return Ok(target.clone()); }
+    if target == source || *source == L::Nothing { return Ok(target.clone()); }
     if *source == L::Null {
         if matches!(target, L::Union(_)) && !target.nullable() { return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "NULL has no leg in the declared union")); }
         return Ok(target.clone().maybe());
