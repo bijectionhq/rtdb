@@ -1,4 +1,6 @@
 use rtdb_trust::rights::{Right, RightSet};
+use tonic::transport::Channel;
+
 use super::*;
 use rtdb_unit_store::cache::BufferPool;
 
