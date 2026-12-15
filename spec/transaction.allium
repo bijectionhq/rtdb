@@ -301,6 +301,7 @@ rule CommitTransaction {
 -- A changed held population gives a preparation refusal without publishing either arm.
 -- After completeness and identity agree, the judge removes each changed projection owner and adds its eligible final row from the primary overlay.
 -- The prepared reply binds each final holder's owner key and custody commitment to its exact tuple.
+-- The commitment covers both the indexed holder's physical attachments and its typed custody provenance when the projection carries it.
 -- The judge compares the prepared final holders with the completed overlay before selecting either arm.
 -- A different final population requires fresh preparation even when the counts and aggregate custody agree.
 -- A swap may fit regardless of the order of its candidate edits.

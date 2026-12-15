@@ -494,15 +494,38 @@ pub struct ScopedHolder {
 }
 
 impl ScopedHolder {
+    /// The installed claim projection's protected typed custody column.
+    pub const CUSTODY_COLUMN: &str = "claim_owner_custody";
+
     /// Commit to the dependencies used to prepare the protected receipt without storing their identities in the condition.
     pub fn custody_digest<'a>(units: impl IntoIterator<Item = &'a [u8]>) -> Digest {
+        Self::custody_with_provenance(units, None)
+    }
+
+    pub fn custody_with_provenance<'a>(units: impl IntoIterator<Item = &'a [u8]>, provenance: Option<&[u8]>) -> Digest {
         use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
 
         let units: BTreeSet<_> = units.into_iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
             .map(|unit| UnitDigest::of(unit).0).collect();
-        let mut hash = Sha256::new_with_prefix(b"rtdb.typed/scoped-holder/custody/v1\0");
+        let mut hash = Sha256::new_with_prefix(b"rtdb.typed/scoped-holder/custody/v2\0");
+        hash.update((units.len() as u64).to_be_bytes());
         for unit in units { hash.update(unit); }
+        if let Some(provenance) = provenance {
+            hash.update([1]);
+            hash.update((provenance.len() as u64).to_be_bytes());
+            hash.update(provenance);
+        } else {
+            hash.update([0]);
+        }
         hash.finalize().into()
+    }
+
+    pub fn row_custody(row: &Row) -> Digest {
+        let provenance = match row.columns.get(Self::CUSTODY_COLUMN) {
+            Some(TypedValue::Binary(provenance)) => Some(provenance.as_slice()),
+            _ => None,
+        };
+        Self::custody_with_provenance(row.units.iter().map(Vec::as_slice), provenance)
     }
 
     pub fn of(row: &Row, database: [u8; 16], position: u64) -> Self {
@@ -512,7 +535,7 @@ impl ScopedHolder {
             position,
             valid_from: row.valid.from,
             valid_to: row.valid.to,
-            custody: Self::custody_digest(row.units.iter().map(Vec::as_slice)),
+            custody: Self::row_custody(row),
         }
     }
 }

@@ -1486,7 +1486,7 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
             let values: Vec<_> = columns.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
             let prefix = crate::seek::ordered_tuple_key(scope.scope(), &values).ok_or_else(invalid)?;
             additions.entry(prefix).or_default().insert(
-                row.id.as_slice(), ScopedHolder::custody_digest(row.units.iter().map(Vec::as_slice)),
+                row.id.as_slice(), ScopedHolder::row_custody(row),
             );
         }
     }
