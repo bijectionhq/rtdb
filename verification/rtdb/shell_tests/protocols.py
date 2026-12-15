@@ -146,7 +146,7 @@ class ProtocolsShellTests(ShellCase):
             ("the two Attach dispositions are mutually exclusive",
              "request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none()", "true"),
             ("first attachment requires explicit Export before resolving a fresh source",
-             "self.capability.held_rights().contains(rtdb_auth::Right::Export)", "self.capability.held_rights().contains(rtdb_auth::Right::Read)"),
+             "!capability.held_rights().contains(rtdb_auth::Right::Export)", "!capability.held_rights().contains(rtdb_auth::Right::Read)"),
             ("Control verifies the source route and signed chain before admitting Export",
              "current.admit(&chain, subject_key, now)", "current.admit_unchecked(&chain, subject_key, now)"),
             ("Control admits the relayed chain only for the key whose consent names exactly this publication",
