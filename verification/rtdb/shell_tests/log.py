@@ -10,6 +10,36 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_keeper_client_group_delivery_and_observation(self):
+        self.check_rejected_replacements(
+            "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
+            "= inflight.pop_front() {\n                                    landed.group", ("= inflight.pop_back() {\n                                    landed.group",),
+        )
+        self.check_rejected_replacements(
+            "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
+            "inflight.push_back((at, expected, pending))", ("inflight.push_front((at, expected, pending))",),
+        )
+        self.check_rejected_replacements(
+            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
+            "self.group(time, quorum, first, last, pending.await)?;", ("drop(pending);",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
+            "overlapping: claimed != 0,", ("overlapping: true,",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
+            "totals.elapsed.saturating_add(elapsed)", ("totals.elapsed",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "keeper client metrics publish coherent acknowledgement totals in process scope",
+            "sample.groups, sample.overlapping_groups", ("sample.overlapping_groups, sample.groups",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "the hosted node registers metrics on its own log capacity",
+            "own_log.append_capacity().map(|capacity|", ("None.map(|capacity|",),
+        )
+
     def test_the_retained_annex_encodes_the_version_ceiling(self):
         """R60 RV2, RV3, §8: the retained head annex version ceiling and namespace prefix."""
         shell = "version-ceiling"

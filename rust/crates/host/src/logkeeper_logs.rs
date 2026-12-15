@@ -90,6 +90,31 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 /// How long a root fetch waits on a read of a database's current head.
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
+pub(crate) fn register_append_metrics(
+    metrics: &crate::metrics::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
+) -> Result<crate::metrics::MetricRegistration> {
+    let tags = std::collections::BTreeMap::from([
+        ("cell".to_owned(), cell.as_str().to_owned()), ("pool".to_owned(), pool.as_str().to_owned()),
+    ]);
+    let series = [
+        "rtdb.keeper.client.ack_groups",
+        "rtdb.keeper.client.overlapping_ack_groups",
+        "rtdb.keeper.client.submit_ack_groups",
+        "rtdb.keeper.client.acked_submits",
+        "rtdb.keeper.client.ack_elapsed_ns",
+    ].map(|name| crate::metrics::ObservedSeries { name, tags: tags.clone() });
+    // The registry serializes observations. Retain the previous coherent sample during a busy scrape.
+    let previous = parking_lot::Mutex::new(rtdb_log::append_capacity::AppendTotals::default());
+    metrics.register_observed_counters(series.into(), Arc::new(move || {
+        let mut sample = previous.lock();
+        if let Some(totals) = capacity.try_totals() {
+            *sample = totals;
+        }
+        vec![sample.groups, sample.overlapping_groups, sample.submit_groups, sample.submits,
+            u64::try_from(sample.elapsed.as_nanos()).unwrap_or(u64::MAX)]
+    }), crate::metrics::MetricScope::Process)
+}
+
 impl LogkeeperLogs {
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints.
     /// The transport dials the learned addresses until their hints expire.
@@ -105,6 +130,12 @@ impl LogkeeperLogs {
             tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = tokio::time::sleep(KEEPER_HINTS_EVERY) => {}
+            }
+            if tracing::enabled!(tracing::Level::DEBUG) && let Some(totals) = self.append_capacity.try_totals() {
+                tracing::debug!(cell = %self.cell_id.as_str(), pool = %self.own.name.as_str(),
+                    ack_groups = totals.groups, overlapping_ack_groups = totals.overlapping_groups,
+                    submit_ack_groups = totals.submit_groups, acked_submits = totals.submits,
+                    ack_elapsed_ns = %totals.elapsed.as_nanos(), "Cumulative keeper client acknowledgements");
             }
             if let Err(error) = self.refresh_keepers().await {
                 tracing::warn!(code = %error.code.name, "The keeper hints could not be read; segments go on the last ones read");

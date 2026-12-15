@@ -110,11 +110,28 @@ Already claimed rounds drain normally after a decrease.
 A group that encounters the adaptive limit partway through defers its remaining appends until the groups already sent return.
 The effective depth divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.
 The node has no estimate once the window contains no acknowledgements.
-`SegmentLog::send` splits a batch at the log's limits and sends its groups behind one another; a later group the seat cannot take now is sent by the pending batch after every earlier group returned, through the rolling `Seat::append`, and the batch `holds` the pipeline until then.
+`SegmentLog::send` splits a batch at the log's limits and reserves any deferred suffix with `SegmentPending::holds`.
+After delivering the prefix, the pending batch pipelines groups beginning with a segment-bound frame up to the seat's current limit.
+On Busy it delivers the oldest pending group and retries the same position, waiting for the capability only when it holds no sends.
+It drains in order before an unframed group's rolling `Seat::append`, a later refusal or final success.
+This gives a busy keeper more chances to group work without adding a timer or changing the sealed positions.
 The writer marks groups of staged submits explicitly, so the seat can count the submits in each acknowledged physical batch, including a split group's deferred batches.
 The same ring records submit-batch count and total submits, giving their arithmetic mean rounded down to thousandths of a submit per batch.
 The grouping observation is absent until one of those batches is sampled and expires when the newest sampled submit batch leaves the window, even while other append rounds keep the latency estimate fresh.
 A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
+
+The host exports process counters under `rtdb.keeper.client.` tagged by cell, pool and node ID and logs cumulative values at debug level on keeper refresh.
+Use matching counter deltas for a measurement interval.
+Divide `ack_elapsed_ns` by `ack_groups` for mean nonempty seat acknowledgement latency in nanoseconds, including ordered observation and the final authority check.
+Divide `acked_submits` by `submit_ack_groups` for submits per marked group, and `overlapping_ack_groups` by `ack_groups` for the fraction claimed with another seat slot occupied.
+A zero denominator leaves the corresponding mean or fraction undefined.
+These totals include zero-time rounds and survive ring expiry.
+The observer reuses its previous snapshot if the capacity lock is busy, so the next successful sample includes any intervening increments.
+Concurrent durations can overlap and their sum is unsuitable as wall time.
+Logkeeper's segment commit worker swaps the pending queue before writing and syncing the WAL.
+Only that worker can measure which changes share a physical sync and how long it takes.
+Client overlap does not establish coalescing on any replica.
+
 Each row-deadline reservation binds the replacement roots to the end and all authenticated commitments of one atomic Logkeeper append.
 A singleton uses its frame commitment and a multi-frame append uses the signed root of its ordered commitments.
 The frame encoder caps overhead above ciphertext for every frame, including a genesis with a signed birth.

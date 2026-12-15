@@ -989,7 +989,7 @@ class WriterShellTests(ShellCase):
             ("only a definite refusal other than equivocation leaves a batch to be sent again",
              "Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })",
              "Self::Definite(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })"),
-            ("a later group the seat cannot take now is sent only after every earlier group returned, through the rolling append, and holds the pipeline",
+            ("a deferred suffix holds the pipeline and drains the prefix before refilling bound groups or rolling unframed groups",
              "let holds = !deferred.is_empty();", "let holds = false;"),
             ("a later group waits for room in the seat's pipeline, never for the capability",
              "&& !sent.is_empty() && seat.writer.room().await {", "&& !sent.is_empty() && { seat.writer.ready().await; true } {"),

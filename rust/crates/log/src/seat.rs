@@ -1043,6 +1043,7 @@ mod tests {
             assert!(!writer.room().await);
             pending.await.unwrap();
             let estimate = capacity.estimate().unwrap();
+            assert_eq!(capacity.try_totals().unwrap().groups, 1);
             assert_eq!(estimate.appends_per_second, 20);
             assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 2_000);
             let first = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other).await.unwrap();
@@ -1050,6 +1051,9 @@ mod tests {
             assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other).await, Err(WriteError::Definite(Refusal::Busy))));
             first.await.unwrap();
             second.await.unwrap();
+            assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
+                groups: 3, overlapping_groups: 1, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(400),
+            }));
         });
     }
 

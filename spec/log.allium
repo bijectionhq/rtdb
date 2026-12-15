@@ -28,6 +28,11 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
+-- A deferred suffix reserves its positions until completion and first drains the prefix already sent.
+-- Segment-bound groups in that suffix may then fill available seat slots in order.
+-- On Busy the suffix observes its oldest pending outcome before retrying and waits for the capability only with no pending sends.
+-- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
+-- Failure after any committed prefix leaves the batch outcome unknown.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
 -- A waiter for a record past its applied position shares one tail poll with the log's other waiters.
 -- A caught-up tail poll rereads the log with bounded exponential backoff until a record follows or the waiter's deadline passes, and never returns early without one.
@@ -297,6 +302,21 @@ rule WriterAppendCapacityEstimated {
     ensures:
         if acknowledged_rounds == 0:
             appends_per_second == null
+}
+
+rule KeeperClientAcknowledgementsObserved {
+    -- Count every successful nonempty seat group once after the final authority check, including zero-time and superseded-depth rounds.
+    -- Sum monotonic claim-to-observed-acknowledgement durations, including ordered delivery and the authority check.
+    -- An overlapping group claimed its seat while another slot was occupied.
+    -- Count marked groups and their submits separately, including each limit split.
+    -- These cumulative node counters survive capacity-window expiry and confer no durability or placement authority.
+    -- Physical WAL sync membership and duration are private to the external keeper.
+    when: KeeperClientTotalsRead(tier, groups, overlapping_groups, submit_groups, submits)
+    requires: tier.open
+    ensures:
+        overlapping_groups <= groups
+        submit_groups <= groups
+        submit_groups <= submits
 }
 
 rule WriterSubmitGroupingEstimated {

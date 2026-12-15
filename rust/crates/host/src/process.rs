@@ -721,7 +721,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
-                let demand_registration = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
+                let demand_registration = (
+                    register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?,
+                    own_log.append_capacity().map(|capacity| {
+                        crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
+                    }).transpose()?,
+                );
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );

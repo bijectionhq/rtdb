@@ -473,3 +473,57 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     assert!(matches!(verifier.links_head(Some(previous.value), None, &Head::hot(genesis), false),
         Err(IncompleteHistory)));
 }
+
+#[tokio::test]
+async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
+    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+    use rtdb_log::append_capacity::AppendKind;
+    use rtdb_log::segment_log::{Claim, SeatedLog, SegmentLog, commitment::StoredFrame};
+    use rtdb_observe::{CatalogMetric, CatalogMetrics};
+
+    let (logs, _) = keeper_logs().await;
+    let pool = Pool::new("pool");
+    let log = logs.of(&pool).await.unwrap().database(uuid::Uuid::from_u128(7));
+    let capacity = Arc::clone(log.append_capacity().unwrap());
+    let registry = crate::metrics::Registry::new(
+        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
+    ).unwrap();
+    let _registration = register_append_metrics(
+        &registry, &rtdb_store::register::Cell::new("cell"), &pool, Arc::clone(&capacity),
+    ).unwrap();
+    let born = log.create(Bytes::from_static(b"empty")).await.unwrap();
+    let (_, writer) = wake_as(&log, born.version).await;
+    let header = FrameHeader::Continuing(ContinuingHeader {
+        segment: writer.segment().id, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+        coordinates: Default::default(), digest: [3; 32], commitment: None,
+    });
+    let opening = FrameOpening { header, record_leaf: [7; 32] };
+    let commitment = opening.commitment().unwrap();
+    let stored = StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
+    let seat = rtdb_log::seat::Seat::new(writer, Vec::new(), std::time::Instant::now)
+        .with_append_capacity(Some(Arc::clone(&capacity)));
+    let segment = SegmentLog::new(log.database()).seated(SeatedLog {
+        log, writer: Arc::new(seat), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+    });
+    let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
+    let records = (1..=count).map(|at| (Lsn(at), Record::plain(stored.clone(), commitment))).collect();
+    let Claim::Sent(pending) = segment.send(records, AppendKind::Submits).await.unwrap() else { panic!("idle seat") };
+    assert!(pending.holds());
+    assert_eq!(capacity.try_totals().unwrap().groups, 0);
+    assert_eq!(pending.await.unwrap().0, Lsn(count));
+    let rows = registry.metrics().unwrap();
+    let counter = |suffix: &str| rows.rows().iter().find_map(|row| match row {
+        CatalogMetric::Counter { name, tags, count } if name == &format!("rtdb.keeper.client.{suffix}") => {
+            assert_eq!(tags["cell"], "cell");
+            assert_eq!(tags["pool"], "pool");
+            assert_eq!(tags["node-id"], "node-1");
+            Some(*count)
+        }
+        _ => None,
+    }).unwrap();
+    assert_eq!(counter("ack_groups"), 3.0);
+    assert_eq!(counter("overlapping_ack_groups"), 1.0);
+    assert_eq!(counter("submit_ack_groups"), 3.0);
+    assert_eq!(counter("acked_submits"), count as f64);
+    assert_eq!(counter("ack_elapsed_ns"), capacity.try_totals().unwrap().elapsed.as_nanos() as f64);
+}

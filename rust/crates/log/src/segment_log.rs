@@ -960,9 +960,9 @@ impl SegmentLog {
     ///
     /// [`Claim::Busy`] claims nothing: the seat is rolling or full. A refusal of the first group claims nothing and is
     /// returned here. Once a group is claimed, the batch is the caller's: a later group waits for room in the seat's
-    /// pipeline, a later group refused `Expired` (or one the seat cannot take while a roll or withdrawal waits) is sent
-    /// by the pending batch only after every earlier group returned, through the seat's rolling [`Seat::append`]
-    /// ([`SegmentPending::holds`] says so: the caller sends nothing behind it until it returns), and any other refusal
+    /// pipeline. After a busy or expired group the pending batch drains its prefix, pipelines segment-bound frames
+    /// and sends unframed groups through the rolling [`Seat::append`] with no outstanding sends.
+    /// [`SegmentPending::holds`] prevents the caller from sending behind that suffix. Any other refusal
     /// of a later group leaves the batch partly sent, so its outcome is unknown.
     ///
     /// [`Seat::append`]: crate::seat::Seat::append
@@ -1015,13 +1015,39 @@ impl SegmentLog {
                 let at = pending.at();
                 landed.group(&witnessed, quorum, at, expected, pending.await)?;
             }
+            let mut inflight = std::collections::VecDeque::new();
             if let Some(error) = refused {
                 return Err(AppendFailure::Unknown(write_error(error)));
             }
             for (at, group) in deferred {
                 let expected = Lsn(at.0 + group.len() as u64 - 1);
+                // A frame bound to this segment cannot roll on pending expiry. Refill the
+                // seat in order, never waiting for the capability while still holding it.
+                if commitment::StoredFrame::bound_segment(&group[0].bytes).is_some() {
+                    loop {
+                        match writer.send(at, group.clone(), kind).await {
+                            Ok(pending) => inflight.push_back((at, expected, pending)),
+                            Err(WriteError::Definite(Refusal::Busy)) => {
+                                if let Some((first, last, pending)) = inflight.pop_front() {
+                                    landed.group(&witnessed, quorum, first, last, pending.await)?;
+                                } else {
+                                    writer.ready().await;
+                                }
+                                continue;
+                            }
+                            Err(error) => {
+                                landed.drain(&witnessed, quorum, &mut inflight).await?;
+                                landed.group(&witnessed, quorum, at, expected, Err(error))?;
+                            }
+                        }
+                        break;
+                    }
+                    continue;
+                }
+                landed.drain(&witnessed, quorum, &mut inflight).await?;
                 landed.group(&witnessed, quorum, at, expected, writer.append(at, group, kind).await)?;
             }
+            landed.drain(&witnessed, quorum, &mut inflight).await?;
             landed.into_head()
         };
         Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
@@ -1048,8 +1074,7 @@ impl SegmentPending {
     /// The batch's last position.
     pub fn last(&self) -> Lsn { self.last }
 
-    /// Whether the rest of the batch is sent only after a roll in place, once every earlier group returned: nothing
-    /// may be sent behind it until it returns, since the roll waits for every append in flight.
+    /// A deferred suffix still owns the next positions. Nothing may be sent behind it until it returns.
     pub fn holds(&self) -> bool { self.holds }
 }
 
@@ -1104,6 +1129,16 @@ struct Landed {
 }
 
 impl Landed {
+    async fn drain(
+        &mut self, time: &crate::WitnessedTime, quorum: usize,
+        inflight: &mut std::collections::VecDeque<(Lsn, Lsn, logkeeper_contract::Pending)>,
+    ) -> std::result::Result<(), AppendFailure> {
+        while let Some((first, last, pending)) = inflight.pop_front() {
+            self.group(time, quorum, first, last, pending.await)?;
+        }
+        Ok(())
+    }
+
     /// Takes one group's outcome: a failure after an earlier group committed leaves the batch partly committed, which
     /// is unknown, never definite.
     fn group(

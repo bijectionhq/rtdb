@@ -40,7 +40,19 @@ pub struct AppendCapacity {
     state: Mutex<CapacityState>,
 }
 
+/// Cumulative nonempty groups acknowledged by this node's seats, including zero-time rounds.
+/// Overlap is measured at claim on the same seat. No counter identifies a keeper WAL sync.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppendTotals {
+    pub groups: u64,
+    pub overlapping_groups: u64,
+    pub submit_groups: u64,
+    pub submits: u64,
+    pub elapsed: Duration,
+}
+
 struct CapacityState {
+    totals: AppendTotals,
     depth: usize,
     generation: u64,
     round_time: Option<Duration>,
@@ -68,6 +80,7 @@ pub(crate) struct Round {
     occupancy: Arc<PipelineOccupancy>,
     generation: u64,
     saturated: bool,
+    overlapping: bool,
     sent: Tick,
 }
 
@@ -97,6 +110,7 @@ pub struct Grouping {
 impl AppendCapacity {
     pub fn new(cap: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
         let state = CapacityState {
+            totals: AppendTotals::default(),
             depth: 1, generation: 0, round_time: None, buckets: [Bucket::default(); WINDOW_SECONDS],
             demand: RecentCounts::default(),
         };
@@ -137,6 +151,7 @@ impl AppendCapacity {
         Some(Round {
             occupancy: Arc::clone(occupancy),
             generation: state.generation,
+            overlapping: claimed != 0,
             saturated: claimed + 1 == state.depth,
             sent: self.clock.now(),
         })
@@ -158,6 +173,14 @@ impl AppendCapacity {
         let elapsed = now - round.sent;
         let second = (now - self.origin).as_secs();
         state.demand.record(second, database, 1);
+        let totals = &mut state.totals;
+        totals.groups = totals.groups.saturating_add(1);
+        totals.overlapping_groups = totals.overlapping_groups.saturating_add(u64::from(round.overlapping));
+        totals.elapsed = totals.elapsed.saturating_add(elapsed);
+        if let Some(submits) = submits {
+            totals.submit_groups = totals.submit_groups.saturating_add(1);
+            totals.submits = totals.submits.saturating_add(submits.get() as u64);
+        }
         if elapsed.is_zero() {
             return;
         }
@@ -187,6 +210,11 @@ impl AppendCapacity {
                 state.set_depth(depth);
             }
         }
+    }
+
+    /// Skip a busy sample instead of contending with admission or feedback on the metrics path.
+    pub fn try_totals(&self) -> Option<AppendTotals> {
+        self.state.try_lock().map(|state| state.totals)
     }
 
     pub fn demand(&self) -> ObservedCounts<u128> {
@@ -277,6 +305,9 @@ mod tests {
             tokio::time::advance(Duration::from_secs(60)).await;
             assert_eq!(capacity.estimate(), None);
             assert_eq!(capacity.demand().total, 0);
+            assert_eq!(capacity.try_totals(), Some(AppendTotals {
+                groups: 4, overlapping_groups: 0, submit_groups: 3, submits: 16, elapsed: Duration::from_millis(1400),
+            }));
         });
     }
 
