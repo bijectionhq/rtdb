@@ -982,12 +982,16 @@ mod tests {
         log.set_fork_birth(birth, None);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let error = log.encode_genesis(Lsn(1), FrameCoordinates::default(), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code.name, "rtdb.history/invalid-birth", "an imported genesis below its cut");
+        let bad_birth = invalid_genesis();
+        assert_eq!(error.code, bad_birth.code, "an imported genesis below its cut");
+        assert_eq!(error.message, bad_birth.message);
         let error = log.encode_genesis(Lsn(2), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code.name, "rtdb.history/invalid-birth", "an imported genesis past its first position");
+        assert_eq!(error.code, bad_birth.code, "an imported genesis past its first position");
+        assert_eq!(error.message, bad_birth.message);
         // At position one above the cut it passes the genesis checks and reaches sealing, which this unprotected log refuses.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
-        assert_eq!(error.code.name, "rtdb.log/plain-commitment");
+        assert_eq!(error.code, rtdb_unit_store::errors::PLAIN_COMMITMENT);
+        assert_ne!(error.message, bad_birth.message);
         Ok(())
     }
 
