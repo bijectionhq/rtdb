@@ -400,6 +400,23 @@ impl AuthConfig {
         Ok(hash.finalize().into())
     }
 
+    /// The configured access policy of `actor` in `realm`, if this configuration names that account.
+    fn account_policy(&self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::TenantSelector) -> Result<Option<AccessPolicy>> {
+        use rtdb_domain::tenant::TenantSelector;
+
+        Ok(match (self, actor) {
+            (Self::SingleRootUser { .. } | Self::InsecureLocalRoot, TenantSelector::Local { realm: named, subject })
+                if named == realm && subject == ROOT_USERNAME => Some(AccessPolicy::superuser()?),
+            (Self::UserList { grants, .. }, TenantSelector::Local { realm: named, subject }) if named == realm => {
+                grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
+            }
+            (Self::OpenIdConnect(config), TenantSelector::Oidc { issuer, subject }) if *issuer == config.issuer_url => {
+                config.grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
+            }
+            _ => None,
+        })
+    }
+
     pub fn uses_remote_address(&self) -> bool {
         let rules = match self {
             Self::Disabled | Self::SingleRootUser { .. } => return false,
@@ -408,6 +425,36 @@ impl AuthConfig {
             Self::OpenIdConnect(config) => &config.rules,
         };
         rules.iter().any(|rule| rule.remote_address.is_some())
+    }
+}
+
+/// The cell's effective configured policy, admitted only as the verified preimage of the configured revision the
+/// grant-root stream recorded: it decides whether a configured or development grant still gives Write on one database.
+pub struct RecordedConfiguredPolicy {
+    config: Arc<AuthConfig>,
+    realm: rtdb_domain::names::CellName,
+    database: String,
+}
+
+impl RecordedConfiguredPolicy {
+    /// Refuses with the definite configuration drift identity unless `config` digests to the `recorded` revision.
+    pub fn verified(config: Arc<AuthConfig>, realm: rtdb_domain::names::CellName, database: String, recorded: &[u8; 32]) -> Result<Self> {
+        if config.policy_digest(&realm)? != *recorded {
+            return Err(Anomaly::from_code(rtdb_trust::errors::CONFIGURATION_DRIFT,
+                "The node's configured access policy differs from the cell's recorded revision"));
+        }
+        Ok(Self { config, realm, database })
+    }
+}
+
+impl rtdb_trust::authorization::RecordedWriteCoverage for RecordedConfiguredPolicy {
+    fn covers_write(&self, actor: &rtdb_domain::tenant::TenantSelector, labels: &[Vec<u8>]) -> bool {
+        let Ok(Some(policy)) = self.config.account_policy(&self.realm, actor) else { return false };
+        let grant = policy.grant_on(&self.database);
+        grant.rights.contains(Right::Write) && match &grant.labels {
+            LabelCoverage::All => true,
+            LabelCoverage::Only(scope) => labels.iter().all(|label| scope.write.contains(label)),
+        }
     }
 }
 
@@ -1323,6 +1370,38 @@ mod tests {
             }
             rtdb_domain::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3)
         }
+    }
+
+    #[test]
+    fn a_recorded_policy_withdraws_only_write_coverage_and_refuses_an_unrecorded_preimage() {
+        use rtdb_trust::authorization::RecordedWriteCoverage;
+        use rtdb_domain::tenant::TenantSelector;
+
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let with = |rights: RightSet, labels: LabelCoverage| AuthConfig::UserList {
+            users: BTreeMap::new(), rules: Vec::new(),
+            grants: [("alice".to_owned(), [("orders".to_owned(), PolicyGrant { rights, labels, control: DatabaseControl::Denied })].into())].into(),
+        };
+        let write = RightSet::only(Right::Write);
+        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into() };
+        let decide = |config: AuthConfig, labels: &[Vec<u8>]| {
+            let digest = config.policy_digest(&realm).unwrap();
+            RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &digest).unwrap()
+                .covers_write(&alice, labels)
+        };
+        assert!(decide(with(write, LabelCoverage::All), &[]));
+        assert!(decide(with(write.with(Right::Read), LabelCoverage::All), &[]), "adding Read keeps Write coverage");
+        assert!(!decide(with(RightSet::only(Right::Read), LabelCoverage::All), &[]), "removing Write withdraws the grant");
+        let scoped = LabelCoverage::Only(LabelScope { read: Default::default(), write: [b"eu".to_vec()].into() });
+        assert!(decide(with(write, scoped.clone()), &[b"eu".to_vec()]));
+        assert!(!decide(with(write, scoped), &[b"us".to_vec()]), "a narrowed write scope withdraws an uncovered label");
+        let other = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "alice".into() };
+        let config = with(write, LabelCoverage::All);
+        let digest = config.policy_digest(&realm).unwrap();
+        let policy = RecordedConfiguredPolicy::verified(Arc::new(config.clone()), realm.clone(), "orders".into(), &digest).unwrap();
+        assert!(!policy.covers_write(&other, &[]), "an actor of another realm is never covered");
+        let drift = RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &[9; 32]).err().unwrap();
+        assert_eq!(drift.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift));
     }
 
     #[tokio::test]

@@ -41,24 +41,39 @@ pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) ->
     current == issued && expires_at > now
 }
 
+/// The decision on one source event of a firing under one authority observation.
+/// `Anomalous` is permanent and fails the firing; `Lagging` is a transient wait; `Revoked` is definite.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ReactionDecision {
-    Unverified,
+    Anomalous,
+    Lagging,
     Revoked,
     Admitted,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if exact_event && same_authority && admitted <= accepted {
-        if actor_revoked || grant_revoked { ReactionDecision::Revoked } else { ReactionDecision::Admitted }
-    } else { ReactionDecision::Unverified },
+    ensures out == if !exact_event || !realm_matches || !same_authority {
+        ReactionDecision::Anomalous
+    } else if accepted < admitted {
+        ReactionDecision::Lagging
+    } else if actor_revoked || grant_revoked || grant_withdrawn {
+        ReactionDecision::Revoked
+    } else {
+        ReactionDecision::Admitted
+    },
 ))]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reaction_decision(
-    exact_event: bool, same_authority: bool, admitted: u64, accepted: u64, actor_revoked: bool, grant_revoked: bool,
+    exact_event: bool, realm_matches: bool, same_authority: bool, admitted: u64, accepted: u64,
+    actor_revoked: bool, grant_revoked: bool, grant_withdrawn: bool,
 ) -> ReactionDecision {
-    if !exact_event || !same_authority || accepted < admitted {
-        ReactionDecision::Unverified
-    } else if actor_revoked || grant_revoked {
+    let lagging = accepted < admitted;
+    let withdrawn = actor_revoked || grant_revoked || grant_withdrawn;
+    if !exact_event || !realm_matches || !same_authority {
+        ReactionDecision::Anomalous
+    } else if lagging {
+        ReactionDecision::Lagging
+    } else if withdrawn {
         ReactionDecision::Revoked
     } else {
         ReactionDecision::Admitted

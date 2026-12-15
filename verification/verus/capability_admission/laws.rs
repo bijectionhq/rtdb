@@ -36,26 +36,40 @@ verus! {
     {}
 
     fn reaction_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
-        let actor = reaction_decision(true, true, position, position, true, false);
-        let grant = reaction_decision(true, true, position, position, false, true);
+        let actor = reaction_decision(true, true, true, position, position, true, false, false);
+        let grant = reaction_decision(true, true, true, position, position, false, true, false);
         assert(actor == ReactionDecision::Revoked && grant == ReactionDecision::Revoked);
     }
 
     fn reaction_needs_the_same_exact_event_and_current_authority() {
-        let different_event = reaction_decision(false, true, 2, 3, false, false);
-        let different_authority = reaction_decision(true, false, 2, 3, false, false);
-        let rolled_back = reaction_decision(true, true, 3, 2, false, false);
-        assert(different_event == ReactionDecision::Unverified);
-        assert(different_authority == ReactionDecision::Unverified);
-        assert(rolled_back == ReactionDecision::Unverified);
+        let different_event = reaction_decision(false, true, true, 2, 3, false, false, false);
+        let different_realm = reaction_decision(true, false, true, 2, 3, false, false, false);
+        let different_authority = reaction_decision(true, true, false, 2, 3, false, false, false);
+        assert(different_event == ReactionDecision::Anomalous);
+        assert(different_realm == ReactionDecision::Anomalous);
+        assert(different_authority == ReactionDecision::Anomalous);
+    }
+
+    fn reaction_waits_for_a_lagging_observation_and_fails_other_authority(admitted: u64, accepted: u64)
+        requires accepted < admitted,
+    {
+        let lagging = reaction_decision(true, true, true, admitted, accepted, true, true, true);
+        let foreign = reaction_decision(true, true, false, admitted, admitted, true, true, true);
+        assert(lagging == ReactionDecision::Lagging && foreign == ReactionDecision::Anomalous);
     }
 
     fn a_definite_revocation_requires_the_current_matching_observation(admitted: u64, accepted: u64)
         requires accepted < admitted,
     {
-        let stale = reaction_decision(true, true, admitted, accepted, true, true);
-        let foreign = reaction_decision(true, false, admitted, admitted, true, true);
-        assert(stale == ReactionDecision::Unverified && foreign == ReactionDecision::Unverified);
+        let stale = reaction_decision(true, true, true, admitted, accepted, true, true, false);
+        let foreign = reaction_decision(true, true, false, admitted, admitted, true, true, false);
+        assert(stale != ReactionDecision::Revoked && foreign != ReactionDecision::Revoked);
+    }
+
+    fn a_recorded_withdrawal_revokes_a_configured_source(position: u64) {
+        let withdrawn = reaction_decision(true, true, true, position, position, false, false, true);
+        let covered = reaction_decision(true, true, true, position, position, false, false, false);
+        assert(withdrawn == ReactionDecision::Revoked && covered == ReactionDecision::Admitted);
     }
 
     fn write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position(position: u64, other: u64)

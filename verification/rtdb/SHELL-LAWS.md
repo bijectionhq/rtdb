@@ -6188,3 +6188,16 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | (new) `policy-codes` · every pool node takes its authn from the pool contract's configured access policy | **ADDED** | A constant node `authn` is killed. |
 | (new) `policy-codes` · no pool renders its own node authn | **ADDED** | Forbids an `authn:` line in `rtdb-pool/main.tf`; the previous hard-coded `!UserList` section is the excluded shape. |
 | (new) `policy-codes` · the launcher appends the node's authn after any engine settings | **ADDED** | Dropping the `RTDB_AUTHN` append is killed. |
+
+## Firing gate, slices 0 and 1a: one-observation source decision (authz root item 4)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-reaction-authority` · reaction authority is bound to the exact authenticated event and birth | **REBOUND** | The realm check now feeds the decision as `realm_matches` (an anomaly) instead of returning early; forcing it true and dropping the birth-key comparison fail. |
+| `authz-reaction-authority` · the recorded actor and grant both reach the compiled reaction decision | **GONE BY DESIGN** | Replaced by the law below: the decision also takes the recorded withdrawal and answers classes instead of a typed revocation error. |
+| `authz-reaction-authority` · the recorded actor, grant and withdrawal all reach the compiled reaction decision | **ADDED** | Dropping the grant tombstone or the withdrawal fails. |
+| `authz-reaction-authority` · only the recorded policy preimage withdraws a configured or development grant | **ADDED** | Treating a missing preimage as covered, or letting a policy withdraw a capability grant, fails. |
+| `authz-reaction-authority` · each decision class keeps its answer: revoked and lagging are classes, anomalous is an error | **ADDED** | Answering Lagging as Revoked, or an anomaly as Lagging, fails. |
+| `authz-reaction-authority` · only the recorded policy preimage decides configured write coverage | **ADDED** | Skipping the recorded-digest comparison fails. |
+| `authz-reaction-authority` · configured write coverage needs Write and every written label | **ADDED** | Dropping the Write right or the per-label check fails. |
+| Verus `capability_admission` · `reaction_decision` | **REBOUND** | The pure decision splits `Unverified` into `Anomalous` (other event, realm, or authority) and `Lagging` (an observation below the admitted position), and adds `grant_withdrawn`. Controls: `fire_other_event`, `fire_other_realm`, `fire_other_authority`, `wait_for_other_authority`, `fire_after_rollback`, `revoke_on_lagging_observation`, `fire_after_actor_revoke`, `fire_after_grant_revoke`, `fire_after_grant_withdrawn`, `attribute_revocation_to_unverified_authority`. |

@@ -394,13 +394,35 @@ class TrustShellTests(ShellCase):
     def test_reaction_authority_mutants(self):
         for law, original, mutant in (
             ("reaction authority is bound to the exact authenticated event and birth",
-             "provenance.require_realm(&requested.cell).map_err(|_| super::invalid_grant())?;", ""),
+             "let realm_matches = provenance.require_realm(&requested.cell).is_ok();", "let realm_matches = true;"),
             ("reaction authority is bound to the exact authenticated event and birth",
              "requested.birth_key.as_slice() == event_birth.key", "true"),
             ("reaction advancement uses one authority stream and incarnation",
              "current.incarnation() == admitted.incarnation() && ", ""),
-            ("the recorded actor and grant both reach the compiled reaction decision",
-             "current.version(), actor_revoked, grant_revoked)", "current.version(), actor_revoked, false)"),
+            ("the recorded actor, grant and withdrawal all reach the compiled reaction decision",
+             "actor_revoked, grant_revoked, grant_withdrawn)", "actor_revoked, false, grant_withdrawn)"),
+            ("the recorded actor, grant and withdrawal all reach the compiled reaction decision",
+             "actor_revoked, grant_revoked, grant_withdrawn)", "actor_revoked, grant_revoked, false)"),
+            ("only the recorded policy preimage withdraws a configured or development grant",
+             "let policy = observation.policy.ok_or_else(super::invalid_grant)?;\n            !policy.covers_write(&actor, labels)",
+             "observation.policy.is_some_and(|policy| !policy.covers_write(&actor, labels))"),
+            ("only the recorded policy preimage withdraws a configured or development grant",
+             "PermitOrigin::Capability { .. } => false,", "PermitOrigin::Capability { .. } => observation.policy.is_some(),"),
+            ("each decision class keeps its answer: revoked and lagging are classes, anomalous is an error",
+             "decision::ReactionDecision::Lagging => Ok(ReactionAuthority::Lagging),",
+             "decision::ReactionDecision::Lagging => Ok(ReactionAuthority::Revoked),"),
+            ("each decision class keeps its answer: revoked and lagging are classes, anomalous is an error",
+             "decision::ReactionDecision::Anomalous => Err(super::invalid_grant()),",
+             "decision::ReactionDecision::Anomalous => Ok(ReactionAuthority::Lagging),"),
+        ):
+            self.check_rejected_replacements("authz-reaction-authority", law, original, (mutant,))
+        for law, original, mutant in (
+            ("only the recorded policy preimage decides configured write coverage",
+             "if config.policy_digest(&realm)? != *recorded {", "if false {"),
+            ("configured write coverage needs Write and every written label",
+             "grant.rights.contains(Right::Write) && match", "true && match"),
+            ("configured write coverage needs Write and every written label",
+             "labels.iter().all(|label| scope.write.contains(label))", "!scope.write.is_empty()"),
         ):
             self.check_rejected_replacements("authz-reaction-authority", law, original, (mutant,))
         self.check_forbidden_replacements(

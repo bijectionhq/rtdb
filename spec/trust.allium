@@ -775,10 +775,16 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Canonical protobuf bytes alone are insufficient evidence of provenance.
 -- Append, replay and feed release verify the typed actor, proof arm, authority identifier and authority coordinates before accepting recorded admission bytes.
 -- Re-authorization opens that evidence only in the authenticated target's realm.
--- Trust re-admits a keyed reaction for the exact event, birth, enrollment, firing and selected effect.
--- The current authority observation must cover the recorded position in the same authority stream and incarnation.
--- Trust attributes a typed revocation only after establishing those event and authority bindings.
--- Either a matching actor tombstone or a matching admitting-authority tombstone refuses the reaction with its definite typed revocation outcome.
+-- Trust re-admits a reaction source for the exact event, birth, enrollment, firing and selected effect against one authority observation for the whole firing.
+-- It classifies each source as Admitted, Revoked or Lagging, and fails as an anomaly on any other evidence.
+-- An event, birth or realm other than the exact target, or an admission under another epoch, source or incarnation, is an anomaly, never a wait.
+-- A cell's authority cut is single: every admission it records carries the cut's one incarnation, so no successor import exists to wait for.
+-- An observation below the recorded position in the same authority is Lagging, a transient wait.
+-- Trust attributes a revocation only after establishing those event and authority bindings.
+-- A matching actor tombstone, a matching admitting-authority tombstone, or a withdrawn configured grant makes the source Revoked, which is definite.
+-- A configured or development grant is withdrawn exactly when the effective policy whose digest the grant-root stream recorded as its latest revision grants the actor no Write covering the event's labels.
+-- An edit that keeps Write coverage never withdraws a grant, and a node's unrecorded policy never decides withdrawal.
+-- A capability grant is withdrawn only by tombstone.
 -- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.
 
 -- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.

@@ -22,7 +22,9 @@
     "proof::production::reaction_decision": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::a_definite_revocation_requires_the_current_matching_observation": "verification/verus/capability_admission/laws.rs",
     "proof::production::write_admission": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs"
+    "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::reaction_waits_for_a_lagging_observation_and_fails_other_authority": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::a_recorded_withdrawal_revokes_a_configured_source": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
     "use_foreign_pool": {
@@ -217,8 +219,25 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !same_authority || accepted < admitted {",
-          "replace": "    if !same_authority || accepted < admitted {"
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n",
+          "replace": "    if !realm_matches || !same_authority {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_other_realm": {
+      "defect": "A firing accepts provenance recorded in another realm.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n",
+          "replace": "    if !exact_event || !same_authority {\n"
         }
       ],
       "expect": [
@@ -234,8 +253,25 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !same_authority || accepted < admitted {",
-          "replace": "    if !exact_event || accepted < admitted {"
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n",
+          "replace": "    if !exact_event || !realm_matches {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wait_for_other_authority": {
+      "defect": "An admission under another epoch, source or incarnation waits instead of failing as an anomaly.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n        ReactionDecision::Anomalous\n",
+          "replace": "    if !exact_event || !realm_matches {\n        ReactionDecision::Anomalous\n    } else if !same_authority {\n        ReactionDecision::Lagging\n"
         }
       ],
       "expect": [
@@ -251,8 +287,25 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !same_authority || accepted < admitted {",
-          "replace": "    if !exact_event || !same_authority || accepted > admitted {"
+          "find": "    let lagging = accepted < admitted;\n",
+          "replace": "    let lagging = accepted > admitted;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revoke_on_lagging_observation": {
+      "defect": "A lagging observation answers a definite revocation instead of a transient wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    } else if lagging {\n        ReactionDecision::Lagging\n",
+          "replace": "    } else if lagging {\n        ReactionDecision::Revoked\n"
         }
       ],
       "expect": [
@@ -268,8 +321,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    } else if actor_revoked || grant_revoked {",
-          "replace": "    } else if grant_revoked {"
+          "find": "    let withdrawn = actor_revoked || grant_revoked || grant_withdrawn;\n",
+          "replace": "    let withdrawn = grant_revoked || grant_withdrawn;\n"
         }
       ],
       "expect": [
@@ -285,8 +338,25 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    } else if actor_revoked || grant_revoked {",
-          "replace": "    } else if actor_revoked {"
+          "find": "    let withdrawn = actor_revoked || grant_revoked || grant_withdrawn;\n",
+          "replace": "    let withdrawn = actor_revoked || grant_withdrawn;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_after_grant_withdrawn": {
+      "defect": "A firing ignores a recorded policy revision that withdrew Write coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    let withdrawn = actor_revoked || grant_revoked || grant_withdrawn;\n",
+          "replace": "    let withdrawn = actor_revoked || grant_revoked;\n"
         }
       ],
       "expect": [
@@ -302,8 +372,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    if !exact_event || !same_authority || accepted < admitted {\n        ReactionDecision::Unverified",
-          "replace": "    if !exact_event || !same_authority || accepted < admitted {\n        if actor_revoked || grant_revoked { ReactionDecision::Revoked } else { ReactionDecision::Unverified }"
+          "find": "    if !exact_event || !realm_matches || !same_authority {\n        ReactionDecision::Anomalous\n",
+          "replace": "    if !exact_event || !realm_matches || !same_authority {\n        if withdrawn { ReactionDecision::Revoked } else { ReactionDecision::Anomalous }\n"
         }
       ],
       "expect": [
