@@ -157,6 +157,10 @@
 -- Its response is an observation on the authenticated operator connection.
 -- The replacement birth receipt authenticates the loss, fenced generation, source cut, sealed certificate digest and committed replacement birth digest.
 -- Installation and its receipt are idempotent on the exact loss and database mapping, and only the installed replacement may serve that birth.
+-- The replacement Cell's Control registers first claim the replacement database for one source database, then record that source's import, which settles once with the signed receipt.
+-- A different fence, writer generation, replacement, covered position or certificate digest for an imported source database is refused as fenced, and starts no birth.
+-- An image whose cut disagrees with the certified database cut is refused before any claim.
+-- The replacement is born as the declared-loss successor of the source database at the certified logical cut, and serves only after its receipt is recorded.
 
 use "./history.allium" as history
 use "./log.allium" as log

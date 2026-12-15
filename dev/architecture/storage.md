@@ -173,6 +173,10 @@ Exposure registers the replacement's custody against the fresh family head, live
 The installation port seals the checked image under the replacement's own keys and durably binds its receipt to the replacement birth.
 `DeclaredLossBirth` signs the selected loss and the exact database certificate, covered position and committed replacement birth digest.
 The verifier needs an independently authenticated replacement signer and birth digest.
+`OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
+The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
+It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.
+A retry returns the recorded receipt; a different fence or mapping for that source is refused as fenced.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
@@ -192,6 +196,8 @@ The production activation remains closed until the owner completes the E2 qualif
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut, issuer marks and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
+The source Cell's `ImageShipper` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`) is its caller: each pass reserves a witness barrier, captures every database at its barrier cut through the `ImageSource` port, ships and publishes each certificate, then publishes the Cell manifest.
+Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.
 Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.

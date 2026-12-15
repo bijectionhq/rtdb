@@ -1,0 +1,141 @@
+//! The source Cell's recovery image shipper: the production caller of `prepare_shipment`.
+//!
+//! Every pass reserves a witness barrier, captures each database at exactly its barrier cut, seals the certified image
+//! into the recovery region's bucket, signs its certificate once every object reads back from both regions, and
+//! publishes the whole-Cell manifest only when every database of the barrier shipped.
+//! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
+//! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
+
+use std::{num::NonZeroU64, sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use rtdb_crypto::Signer;
+use rtdb_keys::family_head::{
+    FamilyHead,
+    recovery::{
+        RecoveryActivation, RecoveryAuthority, RecoveryCustody,
+        cell::{BarrierDatabase, CellCertificate, CoverageJournal, publish_cell_cut},
+        image::{ImageCapture, prepare_image_shipment},
+    },
+};
+use rtdb_value::error::{Anomaly, Result};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+/// Reserves the next consistent-cut barrier of the Cell witness.
+#[async_trait]
+pub trait BarrierReservation: Send + Sync {
+    /// The witness freezes the complete database census and its dependency-closed cut vector at the returned barrier.
+    async fn reserve(&self, cell: &str) -> Result<NonZeroU64>;
+}
+
+/// The serving writer's plaintext capture of one database.
+#[async_trait]
+pub trait ImageSource: Send + Sync {
+    /// Capture the catalog closure and committed suffix through exactly the barrier's position, under the writer
+    /// tenure that holds it, against the live bucket generation covering the barrier's recorded time.
+    async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<SourceCapture>;
+}
+
+pub struct SourceCapture {
+    pub family: Arc<FamilyHead>,
+    pub writer: Arc<dyn Signer>,
+    pub image: ImageCapture,
+}
+
+pub struct ShipperPorts {
+    pub barriers: Arc<dyn BarrierReservation>,
+    pub journal: Arc<dyn CoverageJournal>,
+    pub source: Arc<dyn ImageSource>,
+    pub custody: Arc<dyn RecoveryCustody>,
+    pub authority: Arc<dyn RecoveryAuthority>,
+}
+
+/// Active Object: owns the shipping cadence of one source Cell.
+pub struct ImageShipper {
+    active: Arc<RecoveryActivation>,
+    cell: String,
+    period: Duration,
+    ports: ShipperPorts,
+}
+
+impl ImageShipper {
+    pub fn new(active: Arc<RecoveryActivation>, cell: String, period: Duration, ports: ShipperPorts) -> Result<Self> {
+        if cell.is_empty() || period.is_zero() {
+            return Err(fault("The recovery image shipper needs a Cell and a positive period"));
+        }
+        Ok(Self { active, cell, period, ports })
+    }
+
+    pub async fn run(self, cancel: CancellationToken) {
+        let mut ticks = tokio::time::interval(self.period);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                _ = ticks.tick() => {}
+            }
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                pass = tokio::time::timeout(self.period, self.ship_once()) => match pass {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => tracing::warn!(cell = %self.cell, %error, "recovery image pass did not publish"),
+                    Err(_) => tracing::warn!(cell = %self.cell, "recovery image pass exceeded its period"),
+                },
+            }
+        }
+    }
+
+    /// One whole-Cell pass. Any refusal leaves the previous coverage selected.
+    pub async fn ship_once(&self) -> Result<CellCertificate> {
+        let ShipperPorts { barriers, journal, source, custody, authority } = &self.ports;
+        let barrier_id = barriers.reserve(&self.cell).await?;
+        let barrier = journal.barrier(&self.cell, barrier_id).await?;
+        if barrier.cell != self.cell || barrier.barrier != barrier_id {
+            return Err(fault("The witness returned another Cell barrier"));
+        }
+        let mut shipped = Vec::with_capacity(barrier.databases.len());
+        for at in &barrier.databases {
+            let SourceCapture { family, writer, image } = source.capture(&self.cell, at).await?;
+            check_capture(at, &image)?;
+            self.check_cadence(authority.as_ref(), &image).await?;
+            let shipment = prepare_image_shipment(
+                &self.active, &family, image, &barrier.prefix, Uuid::new_v4(), writer.as_ref(), custody.as_ref(),
+                authority.as_ref(),
+            ).await?;
+            shipped.push(shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await?);
+        }
+        publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await
+    }
+
+    /// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
+    async fn check_cadence(&self, authority: &dyn RecoveryAuthority, image: &ImageCapture) -> Result<()> {
+        let live = authority.eligible_bucket(&image.bucket).await?;
+        let lifetime = live.window.window_micros.get().saturating_sub(live.window.width_micros.get());
+        drop(live);
+        let horizon = u64::try_from(self.period.as_micros().saturating_mul(2)).unwrap_or(u64::MAX);
+        if horizon >= lifetime {
+            return Err(fault("The recovery image period cannot keep this bucket class covered"));
+        }
+        Ok(())
+    }
+}
+
+/// The capture must reach exactly the barrier's database, writer and cut.
+fn check_capture(at: &BarrierDatabase, image: &ImageCapture) -> Result<()> {
+    let (through, through_time) = image.through();
+    if image.bucket.database != at.database
+        || image.base.database != at.database
+        || image.writer_epoch != at.writer_epoch
+        || through != at.position
+        || through_time != at.recorded_time
+        || image.suffix.iter().any(|extent| extent.database != at.database)
+    {
+        return Err(fault("The captured recovery image disagrees with its barrier cut"));
+    }
+    Ok(())
+}
+
+fn fault(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, message)
+}

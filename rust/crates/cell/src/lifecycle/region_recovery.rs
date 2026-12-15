@@ -15,6 +15,7 @@ use rtdb_keys::family_head::recovery::{
         DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
         verify_cell_cut, verify_fenced_database_cut,
     },
+    image::CertifiedImageBuilder,
 };
 use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
@@ -24,6 +25,9 @@ use rtdb_domain::{
     names::CellName,
 };
 use uuid::Uuid;
+
+pub mod installer;
+pub mod shipping;
 
 pub struct ImportRequest {
     pub certificate: CellCertificate,
@@ -72,6 +76,23 @@ impl OperatorRecovery {
         Self::Qualified(QualifiedOperatorRecovery(Arc::new(lifecycle)))
     }
 
+    /// The commissioned partner-Cell lifecycle: certified images, opened through the scoped surviving-region reader,
+    /// install through the Control-registered replacement installer.
+    pub fn commissioned(
+        active: Arc<RecoveryActivation>, cell: String, region: String, clock: Arc<dyn WallClock>,
+        ports: CommissionedPorts,
+    ) -> Self {
+        let CommissionedPorts { view, writer, source, imports, history, signer } = ports;
+        let installer = installer::RegionalReplacementInstaller::new(imports, history, signer);
+        Self::qualified(RecoveryLifecycle::new(active, cell, region, clock, RecoveryPorts {
+            view,
+            writer,
+            source,
+            builder: CertifiedImageBuilder,
+            installer: Arc::new(installer),
+        }))
+    }
+
     pub fn service(&self) -> Result<&dyn RegionalRecovery> {
         match self {
             Self::Disabled => Err(recovery_unavailable("Bucketed family recovery has not passed the activation gate")),
@@ -101,6 +122,16 @@ pub struct RegionalOpening {
     pub family: RegionalFamilyRead,
     pub authority: Arc<dyn RecoveryAuthority>,
     pub read: Box<dyn RecoveryRead>,
+}
+
+/// The mounted authorities of a commissioned replacement Cell.
+pub struct CommissionedPorts {
+    pub view: Arc<dyn CellRecoveryRead>,
+    pub writer: Arc<dyn WriterAuthority>,
+    pub source: Arc<dyn RegionalSource>,
+    pub imports: installer::RegionImports,
+    pub history: Arc<dyn installer::ReplacementHistory>,
+    pub signer: Arc<dyn rtdb_crypto::Signer>,
 }
 
 pub struct NodeRecoveryPorts {

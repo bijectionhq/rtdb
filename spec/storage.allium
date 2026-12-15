@@ -205,6 +205,8 @@ entity PublicationReceipt {
 -- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
+-- The source Cell's shipper reserves a witness barrier, captures every database at exactly its barrier cut and writer tenure, and publishes the Cell manifest only when every database shipped.
+-- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
 -- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and every exact sealed database certificate digest.
 -- The coverage journal commits the manifest link only after both regions return every sealed certificate and covered object byte-for-byte.

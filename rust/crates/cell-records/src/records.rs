@@ -181,10 +181,13 @@ pub enum ControlFamily {
     FenceInstallation,
     /// Control-owned fence recovery progress, outside the fence installation's lost prefix.
     FenceRebuild,
+    /// A replacement Cell's claims for one declared regional loss import: the source database's import record and the
+    /// replacement database's source mapping.
+    RegionImport,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -229,6 +232,7 @@ impl ControlFamily {
         Self::FenceLineage,
         Self::FenceInstallation,
         Self::FenceRebuild,
+        Self::RegionImport,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -306,6 +310,7 @@ impl ControlFamily {
             Self::FenceLineage => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
             Self::FenceInstallation => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
             Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
+            Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 1),
         }
     }
 

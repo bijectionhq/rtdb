@@ -43,7 +43,7 @@ Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
   The S1 contract's 7 `visible_rows` columns (`_id`, `body`, `divisor` and the four temporal columns) come from reading the source, not from a run.
   Process series without a database tag still reflect every attachment's work for an unrestricted reader; the suite does not compare them across tenants.
 - [ ] **Whole-Cell recovery (RG-833) before production use** [L7759].
-  Production still requires the qualified independent witness, a barrier producer and shipping journal with concrete regional custody, live generation and exposure adapters, and the checked image installer that durably registers replacement custody and its signed birth.
+  Production still requires the qualified independent witness and barrier reservation, concrete regional custody, live generation and exposure adapters, and the two data-plane ports the image shipper and installer consume: `ImageSource` (the serving writer's plaintext catalog closure and committed suffix at a barrier cut) and `ReplacementHistory` (sealing a checked image under fresh replacement keys and bearing its `SucceedsLoss` birth).
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
@@ -897,3 +897,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 - `terraform test` in `aws/terraform/rtdb-cell` (`control_and_every_pool_take_the_one_configured_access_policy`, `a_cell_without_configured_access_states_the_empty_policy_once`) and `aws/terraform/rtdb-pool` (node `RTDB_AUTHN`).
 - Qualify end to end: a node rendered with a secret that states `authn` refuses to start on the duplicate key; a fence-writing Submit from a pool-signed ticket returns `Refusal.no_stable_actor`; a hand-drifted node returns `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT` with NOT_APPLIED.
 - `dev/lint-vocabulary.sh` and `tools/crate-graph/persisted.py --check` (cargo metadata) are owed.
+## RG-833 certified recovery images and the commissioned replacement installer
+
+- Built: no. Run `cargo check --locked -p rtdb-keys -p rtdb-cell-records -p rtdb-cell --tests` (new `family_head::recovery::image`, `lifecycle::region_recovery::{installer, shipping}`, `ControlFamily::RegionImport`, `OperatorRecovery::commissioned`).
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::image` (exact round trip, the builder's certified cut, image/certificate mismatch refusals, closure ordering, per-attempt scopes) and `cargo test --locked -p rtdb-keys --lib a_stale_cell_certificate_is_refused_for_recovery`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (idempotent replay of the same birth, a second birth against a different fence, generation or replacement refused as fenced, an image or intent that disagrees with the certificate refused before any claim).
+- Written and unrun: `cargo test --locked -p rtdb-cell-records every_control_family_has_unique_name_and_rtdb_cell_owner`, `cargo test --locked -p rtdb-deploy --lib iam` and `cargo test --locked -p rtdb-cell --lib agent::disposal` for the new `region-import` family.
+- `ImageShipper` has no unit test and no host wiring: nothing constructs a `RecoveryActivation`, so it stays unreachable until the gate opens.
