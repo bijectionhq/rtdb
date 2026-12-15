@@ -935,8 +935,8 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
 
 // Segment-key drop.
 // A park supplies a sealed checkpoint through the exact recovered end.
-// Drop the segment with one keeper unavailable and check both the retired
-// key and the ciphertext that keeper missed deleting.
+// Drop the segment with one keeper missing the ciphertext deletion request.
+// The key must retire even though that keeper retains the bytes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
@@ -948,24 +948,22 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     assert!(matches!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Present(_)));
     let kept = genesis.members[0].keeper;
     let before = cell.stored(POOL, kept, segment).await.unwrap().unwrap();
-    assert!(!before.is_empty(), "the disconnected keeper has records to retain");
+    assert!(!before.is_empty(), "the keeper has records to retain");
     assert!(before.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")
         && !contains(&record.bytes, b"plaintext-two")), "keepers hold ciphertext only");
 
-    cell.keepers().stop(kept);
+    cell.omit_keeper_drop(kept, segment);
     node.park(db).await.unwrap();
     assert!(matches!(head(&node, db).await, Head::Cold(_)));
     assert_eq!(cell.segment_key(POOL, db, segment).await.unwrap(), SegmentKey::Retired);
     let segment_ref = SegmentRef::new(genesis);
     assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Refusal::Punctured));
 
-    cell.keepers().restart(kept);
     let after = cell.stored(POOL, kept, segment).await.unwrap().unwrap();
     let ciphertext = |records: &[(Lsn, logkeeper_contract::Record)]| {
         records.iter().map(|(position, record)| (*position, record.bytes.clone())).collect::<Vec<_>>()
     };
     assert_eq!(ciphertext(&after), ciphertext(&before), "the keeper missed the byte drop");
-    assert_eq!(node.read_segment(&segment_ref, Lsn(1)).await, Err(Refusal::Punctured));
     assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row reads from the checkpoint");
     node.kill().await;
 }

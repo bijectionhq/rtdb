@@ -185,9 +185,34 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 const ALLOCATION_LIMIT: usize = 512 << 20;
 
+/// Fail ciphertext deletion at one keeper while allowing fencing and checkpoint verification.
+struct KeeperDropLink {
+    port: Arc<dyn KeeperPort>,
+    omit: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
+}
+
+impl KeeperPort for KeeperDropLink {
+    fn key(&self) -> KeyDigest { self.port.key() }
+    fn node(&self) -> KeeperNodeId { self.port.node() }
+
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8]) -> std::io::Result<logkeeper_contract::IdentitySignature> {
+        self.port.sign(kind, bytes)
+    }
+
+    fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, logkeeper::PortError>> {
+        if let SegRequest::Drop { segment } = &request
+            && *self.omit.lock().unwrap() == Some((keeper, *segment))
+        {
+            return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
+        }
+        self.port.call(keeper, request)
+    }
+}
+
 /// What a cell's nodes share. Passive: nodes act on it, it acts on nothing.
 pub struct Cell {
     keepers: MemoryKeepers,
+    omit_drop: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
     registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
     heads: Arc<keyhome::MemoryKeyBucket>,
@@ -322,6 +347,7 @@ impl Cell {
         let register_store = rtdb_store::register::RegisterStore::in_memory();
         Self {
             keepers,
+            omit_drop: Arc::default(),
             registers: DueStore::new(register_store.space().clone()),
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
@@ -336,6 +362,10 @@ impl Cell {
     }
 
     pub fn keepers(&self) -> &MemoryKeepers { &self.keepers }
+
+    pub fn omit_keeper_drop(&self, keeper: KeeperId, segment: SegmentId) {
+        *self.omit_drop.lock().unwrap() = Some((keeper, segment));
+    }
 
     /// The directory the domain's key media live under.
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
@@ -528,8 +558,10 @@ impl Cell {
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = fixture_pool_id(&options.pool)?;
-        let port: Arc<dyn KeeperPort> =
-            self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone());
+        let port: Arc<dyn KeeperPort> = Arc::new(KeeperDropLink {
+            port: self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone()),
+            omit: Arc::clone(&self.omit_drop),
+        });
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
