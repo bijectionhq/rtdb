@@ -106,5 +106,5 @@ async fn client_receipt_status_reads_only_its_tagged_key_within_the_database_rea
     let memory = files.engine_files().read_memory();
     let _full = memory.reserve(memory.available_bytes()).unwrap();
     let error = handle.receipt_status(&ledger_key, Timestamp(10)).await.unwrap_err();
-    assert_eq!(error.code, rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly().code);
+    assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
 }
