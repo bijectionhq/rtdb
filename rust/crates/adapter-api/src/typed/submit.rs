@@ -181,6 +181,8 @@ pub fn submit_to_wire(
                 table: Some(table_to_wire(condition.table())),
                 index: condition.index().into(),
                 scope: condition.scope().to_vec().into(),
+                held_log: condition.held_at().log.bytes().to_vec().into(),
+                held_through: condition.held_at().through.0,
                 tuples: condition.tuples().iter().map(|tuple| proto::scoped_unique::Tuple {
                     values: tuple.values.iter().map(super::value_to_wire).collect(),
                     holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {

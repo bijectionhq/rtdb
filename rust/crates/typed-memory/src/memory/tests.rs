@@ -1622,7 +1622,7 @@ fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
         Mutation::Put { table: projection.clone(), row }
     };
     apply(&mut db, 1, vec![
-        Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
+        Mutation::DefineGoverned { def: def.clone(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
         holder_put(1, "fox", b"fixture/a"), holder_put(2, "owl", b"fixture/b"),
     ]);
     let tuple = |id, value: &str, position, unit: &[u8]| ScopedTuple {
@@ -1632,26 +1632,37 @@ fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
             custody: ScopedHolder::custody_digest([unit]),
         }],
     };
-    let request = |time, tuples, ops| Submit {
+    let log = LogId::of(DatabaseId([1; 16]));
+    let request = |time, held, tuples, ops| Submit {
         fence_lineage: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        database_id: log.bytes(),
         retry_key: vec![time; 16], guards: vec![], within: None, ops,
         alternative: Some(Alternative {
-            condition: Condition::ScopedUnique(ScopedUnique::new(projection.clone(), "by_body".into(), b"one".to_vec(), tuples).unwrap()),
+            condition: Condition::ScopedUnique(ScopedUnique::new(projection.clone(), "by_body".into(), b"one".to_vec(),
+                LogCut { log, through: Version(held) }, tuples).unwrap()),
             on_false: vec![holder_put(9, "receipt", b"fixture/receipt")],
         }),
     };
     let held = vec![tuple(1, "fox", 1, b"fixture/a"), tuple(2, "owl", 1, b"fixture/b")];
     let writer = DecisionVisibility::unrestricted();
-    let swap = request(2, held.clone(), vec![holder_put(1, "owl", b"fixture/a"), holder_put(2, "fox", b"fixture/b")]);
+    let swap = request(2, 1, held.clone(), vec![holder_put(1, "owl", b"fixture/a"), holder_put(2, "fox", b"fixture/b")]);
     assert!(matches!(db.submit(&swap, [4; 32], &writer, Timestamp(2)), Ok(Evidence::Applied { branch: Branch::Primary, .. })));
-    let stale = request(3, held, vec![holder_put(3, "fox", b"fixture/c")]);
+    let stale = request(3, 1, held, vec![holder_put(3, "fox", b"fixture/c")]);
     assert_eq!(db.submit(&stale, [4; 32], &writer, Timestamp(3)), Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)));
     assert_eq!(db.cut().basis.position(), 2);
 
     let held = vec![tuple(2, "fox", 2, b"fixture/b")];
-    let duplicate = request(4, held, vec![holder_put(3, "fox", b"fixture/c")]);
+    let duplicate = request(4, 2, held, vec![holder_put(3, "fox", b"fixture/c")]);
     assert!(matches!(db.submit(&duplicate, [4; 32], &writer, Timestamp(4)), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+
+    let vacant = vec![ScopedTuple { values: vec![Value::Utf8("vacant".into())], holders: vec![] }];
+    let before_replacement = request(6, db.cut().basis.position(), vacant, vec![holder_put(4, "vacant", b"fixture/d")]);
+    apply(&mut db, 5, vec![
+        Mutation::DropTable { table: projection.clone(), permit: [1; 32] },
+        Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
+    ]);
+    assert_eq!(db.submit(&before_replacement, [4; 32], &writer, Timestamp(6)),
+        Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)));
 }
 
 #[test]

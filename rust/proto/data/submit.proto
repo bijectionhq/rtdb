@@ -179,6 +179,8 @@ message ScopedUnique {
   string index = 2;
   bytes scope = 3;
   repeated Tuple tuples = 4;
+  bytes held_log = 5;
+  uint64 held_through = 6;
 }
 
 message Mutation {

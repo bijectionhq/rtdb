@@ -530,15 +530,16 @@ pub struct ScopedUnique {
     table: TableName,
     index: String,
     scope: Vec<u8>,
+    held_at: LogCut,
     tuples: Vec<ScopedTuple>,
 }
 
 impl ScopedUnique {
-    pub fn new(table: TableName, index: String, scope: Vec<u8>, tuples: Vec<ScopedTuple>) -> Option<Self> {
+    pub fn new(table: TableName, index: String, scope: Vec<u8>, held_at: LogCut, tuples: Vec<ScopedTuple>) -> Option<Self> {
         use crate::model::MAX_KEY_BYTES;
 
         if table.schema != "sys" || !table.name.starts_with("family_claim_")
-            || index.is_empty() || scope.is_empty() || scope.len() > MAX_KEY_BYTES || tuples.is_empty()
+            || index.is_empty() || scope.is_empty() || scope.len() > MAX_KEY_BYTES || held_at.through.0 == 0 || tuples.is_empty()
         {
             return None;
         }
@@ -551,12 +552,13 @@ impl ScopedUnique {
                 return None;
             }
         }
-        Some(Self { table, index, scope, tuples })
+        Some(Self { table, index, scope, held_at, tuples })
     }
 
     pub fn table(&self) -> &TableName { &self.table }
     pub fn index(&self) -> &str { &self.index }
     pub fn scope(&self) -> &[u8] { &self.scope }
+    pub fn held_at(&self) -> LogCut { self.held_at }
     pub fn tuples(&self) -> &[ScopedTuple] { &self.tuples }
 }
 

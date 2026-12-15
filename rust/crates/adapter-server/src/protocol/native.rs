@@ -443,7 +443,10 @@ fn lower_branches(
                         Ok(tx::ScopedTuple { values, holders })
                     }).collect::<Result<_, Status>>()?;
                     tx::Condition::ScopedUnique(tx::ScopedUnique::new(typed_wire::table(condition.table.as_ref())?,
-                        condition.index.clone(), condition.scope.to_vec(), tuples).ok_or_else(invalid)?)
+                        condition.index.clone(), condition.scope.to_vec(), rtdb_value::coord::LogCut {
+                            log: rtdb_value::coord::LogId::from_bytes(condition.held_log.as_ref().try_into().map_err(|_| invalid())?),
+                            through: rtdb_value::coord::Version(condition.held_through),
+                        }, tuples).ok_or_else(invalid)?)
                 }
                 Condition::RequireUniqueAll(group) => {
                     let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;

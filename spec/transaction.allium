@@ -295,7 +295,8 @@ rule CommitTransaction {
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- A scoped final-holder condition names one installed internal ordered projection, one exact scope and a nonempty set of typed tuples.
--- The condition carries a held predecessor population per tuple, including indexed absence when the population is empty.
+-- The condition carries the held log and cut and a held population per tuple, including indexed absence when the population is empty.
+-- A later projection definition or another database invalidates the held population even when it was empty.
 -- At the assigned instant the signed prefix establishes completeness and the named point versions establish each exact holder incarnation and custody commitment.
 -- A changed held population gives a preparation refusal without publishing either arm.
 -- After completeness and identity agree, the judge removes each changed projection owner and adds its eligible final row from the primary overlay.

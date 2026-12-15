@@ -668,6 +668,7 @@ mod tests {
         let table = TableName::new("sys", "family_claim_registry").unwrap();
         let scoped = |position| Condition::ScopedUnique(ScopedUnique::new(
             table.clone(), "by_name".into(), b"scope".to_vec(),
+            rtdb_value::coord::LogCut { log: LogId::of(rtdb_value::coord::DatabaseId([1; 16])), through: rtdb_value::coord::Version(2) },
             vec![ScopedTuple {
                 values: vec![Value::Utf8("name".into())],
                 holders: vec![ScopedHolder {

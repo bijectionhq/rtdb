@@ -1460,18 +1460,34 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
 
     let table = scope.table();
     let invalid = || Refusal::InvalidMutation { mutation: 0 };
-    if overlay.defs.contains_key(table) || overlay.label_column(table) != Some(PLACE) {
-        return Err(invalid());
-    }
+    if overlay.defs.contains_key(table) { return Err(invalid()); }
     overlay.view.visibility.require(true, Some(scope.scope())).map_err(|_| Refusal::ConstraintAboveWriter)?;
+    let predecessor = overlay.view.view;
+    let through = predecessor.head().cut;
+    let held = scope.held_at();
+    if held.log != through.log || held.through > through.through
+        || predecessor.global_generation(&crate::submit::GlobalRef::Definition(table.clone()))
+            .is_none_or(|generation| generation > held.through)
+    {
+        return Err(Refusal::ScopedEvidenceMoved);
+    }
+    if overlay.label_column(table) != Some(PLACE) { return Err(invalid()); }
     let def = overlay.defined(table)?;
     let index = def.index(scope.index()).ok_or_else(invalid)?;
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
     let time = overlay.view.time;
-    let predecessor = overlay.view.view;
-    let changed = || overlay.rows.range((table.clone(), Vec::new())..)
-        .take_while(|((name, _), _)| name == table);
+    let changed: BTreeMap<_, _> = overlay.rows.range((table.clone(), Vec::new())..)
+        .take_while(|((name, _), _)| name == table)
+        .map(|((_, key), after)| (key.as_slice(), after)).collect();
+    let mut additions = BTreeMap::<_, usize>::new();
+    for after in changed.values() {
+        if let Some(row) = after.iter().find(|row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()) {
+            let values: Vec<_> = columns.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
+            let prefix = crate::seek::ordered_tuple_key(scope.scope(), &values).ok_or_else(invalid)?;
+            *additions.entry(prefix).or_default() += 1;
+        }
+    }
     let mut unread_counts = BTreeSet::new();
     let mut unread_holders = BTreeSet::new();
     let mut fits = true;
@@ -1482,7 +1498,7 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
             if !(column.ty.admits(value) || *value == Value::Null && column.nullable) { return Err(invalid()); }
         }
         let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
-        let read = UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced: def.valid_time || def.expires };
+        let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: def.valid_time || def.expires };
         match predecessor.unique_holders(&read) {
             Ok(count) if count == tuple.holders.len() as u64 => {}
             Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
@@ -1494,26 +1510,20 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
         }
         let matches = |row: &Row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()
             && columns.iter().zip(&tuple.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value);
-        let mut holders = BTreeSet::new();
+        let mut remaining = 0usize;
         for held in &tuple.holders {
             let key = row_key(scope.scope(), &held.id);
             let read = ScopedHolderRead { table: table.clone(), key: key.clone(), time: Timestamp(time) };
             match predecessor.scoped_holder(&read) {
                 Ok(Some((stamp, row))) if stamp == *held && matches(&row) => {
-                    holders.insert(key);
+                    remaining += usize::from(!changed.contains_key(key.as_slice()));
                 }
                 Ok(_) => return Err(Refusal::ScopedEvidenceMoved),
                 Err(Refusal::ScopedHoldersUnread(reads)) => unread_holders.extend(reads),
                 Err(cause) => return Err(cause),
             }
         }
-        for ((_, key), after) in changed() {
-            holders.remove(key);
-            if after.iter().any(matches) {
-                holders.insert(key.clone());
-            }
-        }
-        fits &= holders.len() <= 1;
+        fits &= remaining + additions.get(&prefix).copied().unwrap_or(0) <= 1;
     }
     if !unread_counts.is_empty() { return Err(Refusal::UniqueUnread(unread_counts)); }
     if !unread_holders.is_empty() { return Err(Refusal::ScopedHoldersUnread(unread_holders)); }

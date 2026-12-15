@@ -1186,6 +1186,8 @@ message ScopedUnique {
   optional string index = 2;
   optional bytes scope = 3;
   repeated Tuple tuples = 4;
+  optional bytes held_log = 5;
+  optional uint64 held_through = 6;
 }
 
 message ReactionEdit {
