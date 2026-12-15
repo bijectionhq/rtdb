@@ -31,6 +31,7 @@ impl Fixture {
         let clock = TestClock::starting_at(now);
         let local = rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
+        placed.cell.set_keeper_interval(now, now + 1);
         let session = placed.node.session("rtdb", placed::principal().await).unwrap();
         Self { placed, session }
     }
@@ -42,6 +43,7 @@ impl Fixture {
     fn set_clock(&self, micros: i64) {
         let now = self.placed.clock.now().as_micros();
         self.placed.clock.advance(Duration::from_micros(u64::try_from(micros - now).unwrap()));
+        self.placed.cell.set_keeper_interval(micros, micros + 1);
     }
     async fn commit(&mut self, sql: &str, rows: Vec<Vec<Value>>) -> Result<()> {
         let args = if rows.is_empty() { None } else { Some(SqlArguments::from_rows(rows, self.placed.node.memory())?) };
