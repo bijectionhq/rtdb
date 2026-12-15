@@ -83,6 +83,17 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
                 ListKind::FixedSizeList(_) => return Err(Anomaly::from_code(crate::errors::LIST_SIZE, "Fixed-size list length must be nonnegative")),
                 ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some(ExtensionType::TimestampTzRange)),
                 ListKind::Map { sorted } => {
+                    // A dense union retains its null leg so value admission can report a null key.
+                    // Arrow's map entries still require the key field itself to be non-nullable.
+                    let child = if let DataType::Struct(fields) = child.data_type()
+                        && let [key, value] = fields.as_ref()
+                        && key.is_nullable() && matches!(key.data_type(), DataType::Union(_, UnionMode::Dense))
+                    {
+                        let key = Arc::new(key.as_ref().clone().with_nullable(false));
+                        Arc::new(child.as_ref().clone().with_data_type(DataType::Struct(vec![key, Arc::clone(value)].into())))
+                    } else {
+                        child
+                    };
                     validate_map_entries(&child)?;
                     (DataType::Map(child, *sorted), None)
                 }
