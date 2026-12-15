@@ -165,22 +165,6 @@ fn list<'a, B: ArrayBuilder>(
     Ok(Arc::new(list))
 }
 
-fn source_field(name: &str, array: &ArrayRef) -> Field {
-    Field::new(name, array.data_type().clone(), !array.is_empty()
-        && (array.null_count() != 0 || array.data_type() == &DataType::Null))
-}
-
-pub(super) fn vector_width(typmod: i32) -> Result<usize> {
-    usize::try_from(typmod).ok().filter(|width| *width > 0)
-        .ok_or_else(|| invalid("Invalid pgvector dimension"))
-}
-
-fn vector_component(text: &str) -> Result<f32> {
-    let value = float32(text.trim())?;
-    if !value.is_finite() { return Err(invalid("pgvector components must be finite")); }
-    Ok(value)
-}
-
 pub fn tstzrange_field(name: &str, has_null: bool) -> Result<Field> {
     let logical = PgType::TsTzRange.logical_type().expect("range type");
     rtdb_columnar::to_field(name, &nullable(logical, has_null))
