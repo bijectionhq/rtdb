@@ -12,6 +12,33 @@ pub(super) struct DecisionInput<'a> {
     pub claims: &'a VerifiedClaims,
 }
 
+/// A closed intake can join one fresh stamp round. No later arrival can inherit it.
+#[derive(Clone, Copy)]
+struct GroupTime {
+    epoch: WriterEpoch,
+    witnessed: rtdb_log::Witnessed,
+    census_moment: Timestamp,
+}
+
+impl GroupTime {
+    async fn acquire(
+        sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
+    ) -> Result<Self> {
+        if let Some(time) = *sample {
+            return if time.epoch == epoch { Ok(time) } else { Err(no_writer()) };
+        }
+        let clock = database.monotonic();
+        let start = clock.now();
+        let witnessed = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
+        tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
+        let census_moment = database.census_moment_at(witnessed.upper()).await?;
+        if database.authority()?.epoch != epoch { return Err(no_writer()); }
+        let time = Self { epoch, witnessed, census_moment };
+        *sample = Some(time);
+        Ok(time)
+    }
+}
+
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
@@ -288,7 +315,7 @@ impl Writes<'_> {
         let mut decisions = Vec::with_capacity(requests.len());
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
-        let mut group_census_moment = None;
+        let mut group_time = None;
         for DecisionInput { request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
@@ -312,17 +339,9 @@ impl Writes<'_> {
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
-                let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
-                let census_moment = match group_census_moment {
-                    Some(time) => time,
-                    None => {
-                        let time = self.database.census_moment_at(witnessed.upper()).await?;
-                        group_census_moment = Some(time);
-                        time
-                    }
-                };
+                let GroupTime { witnessed, census_moment, .. } =
+                    GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch).await?;
                 let now = witnessed.lower();
-                if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
                 let stream = self.database.state().stream;
                 let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
@@ -798,6 +817,23 @@ pub(in crate::pipeline) struct SerialReceipt {
 mod tests {
     use super::*;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    #[tokio::test]
+    async fn a_witness_is_shared_only_inside_one_closed_group_and_epoch() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap().epoch;
+        let mut group = None;
+        cell.at(10_000);
+        let first = GroupTime::acquire(&mut group, &writer, &put(1, 1, "first"), epoch).await.unwrap();
+        cell.at(20_000);
+        let second = GroupTime::acquire(&mut group, &writer, &put(2, 2, "second"), epoch).await.unwrap();
+        assert_eq!(first.witnessed, second.witnessed);
+        assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1)).await.is_err());
+        let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch).await.unwrap();
+        assert!(next.witnessed.lower() > first.witnessed.upper());
+    }
 
     #[tokio::test]
     async fn scoped_preparation_reads_only_its_receipt_namespace_on_both_prefixes() {

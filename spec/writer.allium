@@ -78,6 +78,10 @@
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
 -- A Beacon's time is checkpointed before an owner reader can advertise it.
+-- A closed group joins a single fresh Stamp round after intake and before its first fresh decision.
+-- The sample is scoped to one writer epoch and one decision pass.
+-- A deferred suffix or later arrival joins a new round, and a receipt-only group requires no stamp.
+-- Every member retains its own time window, authority check, predecessor and grant.
 -- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.
 
 entity PublicationStage {
