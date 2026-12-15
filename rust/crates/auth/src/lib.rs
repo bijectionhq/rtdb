@@ -1625,7 +1625,9 @@ mod tests {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let now = WallTime::from_micros(25);
         let expires_at = Timestamp(now.as_micros() + DUE_TICKET_MICROS);
-        let authenticator = Authenticator { authentication: Authentication::Disabled, memory: MemoryBudget::new(1 << 20) };
+        let authenticator = Authenticator::open(
+            AuthConfig::Disabled, MemoryBudget::new(1 << 20), monotonic, None,
+        ).await.unwrap();
         let service = PoolSigner::new(4, &[4; 32]);
         let other_service = PoolSigner::new(5, &[5; 32]);
         let grant = |delegate: &PoolSigner, id: [u8; 16], rights: RightSet, process_key: KeyDigest| {
