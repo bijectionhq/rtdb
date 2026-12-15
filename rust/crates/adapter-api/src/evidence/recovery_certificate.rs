@@ -519,7 +519,7 @@ mod tests {
         };
         let birth = binding.sign(&cut, &signer).unwrap();
         let wire = encode_birth(&birth);
-        let verify = |wire, digest| {
+        let verify = |wire: &wire::DeclaredLossBirth, digest| {
             verify_declared_loss_birth(
                 wire,
                 &certificate,

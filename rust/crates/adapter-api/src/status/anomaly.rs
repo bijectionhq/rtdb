@@ -459,7 +459,11 @@ mod tests {
         }
         assert_eq!(
             anomaly_refusal(&Anomaly::gone("ended")),
-            Some(crate::gone(GoneCause::Unspecified))
+            Some(Reason::Gone(Gone {
+                cause: GoneCause::Unspecified.into(),
+                rescope: None,
+                current_scope: None,
+            }))
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::moved("b", 2)),
@@ -468,7 +472,11 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::gone("moved").with_context("pool", "b".into())),
-            Some(crate::gone(GoneCause::Unspecified)),
+            Some(Reason::Gone(Gone {
+                cause: GoneCause::Unspecified.into(),
+                rescope: None,
+                current_scope: None,
+            })),
             "context names no pool"
         );
         assert_eq!(

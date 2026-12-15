@@ -702,6 +702,9 @@ impl Cell {
                     from = Lsn(records.last().expect("a page with records").0.0 + 1);
                     held.extend(records);
                 }
+                SegReply::Refused(SegRefusal::Trimmed { base }) if from == Lsn(0) && base > from => {
+                    from = base;
+                }
                 SegReply::Refused(refusal) => return Ok(Err(refusal)),
                 other => return Err(Anomaly::from_code(STORED, format!("a read answered {other:?}"))),
             }
