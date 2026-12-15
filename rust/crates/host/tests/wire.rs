@@ -3343,13 +3343,14 @@ async fn an_extended_control_parse_refused_for_memory_keeps_the_registration_it_
 async fn an_extended_prepare_replaces_the_sql_definition_only_when_executed() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("PREPARE target AS SET TIME ZONE 'Europe/Paris'").await), b"CZ");
-    client.parse("wire", "PREPARE target AS SET TIME ZONE 'UTC'", &[]).await;
+    assert_eq!(tags(&client.query("PREPARE target AS SELECT 'old' AS value").await), b"CZ");
+    client.parse("wire", "PREPARE target AS SELECT 'new' AS value", &[]).await;
     client.bind("portal", "wire").await;
     client.send(b'S', &[]).await;
     assert_eq!(tags(&client.through(b'Z').await), b"12Z");
-    assert_eq!(tags(&client.query("EXECUTE target").await), b"SCZ");
-    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"Europe/Paris".to_vec())]]);
+    let original = client.query("EXECUTE target").await;
+    assert_eq!(tags(&original), b"TDCZ");
+    assert_eq!(rows(&original), [vec![Some(b"old".to_vec())]]);
 
     client.bind("portal", "wire").await;
     client.execute("portal", 0).await;
@@ -3360,8 +3361,9 @@ async fn an_extended_prepare_replaces_the_sql_definition_only_when_executed() {
     let frames = client.through(b'Z').await;
     assert_eq!(tags(&frames), b"2C3Z");
     assert_eq!(frames[1].1, b"PREPARE\0");
-    assert_eq!(tags(&client.query("EXECUTE target").await), b"SCZ");
-    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
+    let replacement = client.query("EXECUTE target").await;
+    assert_eq!(tags(&replacement), b"TDCZ");
+    assert_eq!(rows(&replacement), [vec![Some(b"new".to_vec())]]);
     drop(client);
     running.stop().await;
 }
