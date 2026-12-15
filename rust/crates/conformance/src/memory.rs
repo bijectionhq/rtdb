@@ -3,13 +3,14 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 use rtdb_typed_memory::memory::{CursorPin, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes},
+    changes::{ChangeCursor, ChangeLimits, Changes, lanes::LaneCount},
+    erase::binding::SubjectPage,
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
+    filter::{Keyset, Predicate},
     interest::{IndexedSelection, Selection},
     model::TableName,
     place_census::{Request, Start},
     query::{Answer, Query},
-    changes::lanes::LaneCount,
     reservation::Order,
     submit::reaction::{ReactionAddress, ReactionDebtSelection, ReactionFiring},
     submit::{Evidence, GlobalRef, Submit, global_changes},
@@ -143,8 +144,16 @@ impl Runner for Memory {
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
+        self.submit_on(Database::Parent, batch).await
+    }
+
+    async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
         self.now = self.now.max(batch.at);
-        let id = DatabaseId(self.parent.cut().basis.database_id());
+        let db = match database {
+            Database::Parent => &mut self.parent,
+            Database::Fork => self.fork.as_mut().ok_or("fork was not opened")?,
+        };
+        let id = DatabaseId(db.cut().basis.database_id());
         let request = Submit {
             fence_lineage: batch.fence_lineage(),
             database_id: LogId::of(id).bytes(),
@@ -156,14 +165,14 @@ impl Runner for Memory {
         };
         let visibility = DecisionVisibility::unrestricted();
         let evidence = if let Some(lease) = batch.generation_lease(id.0) {
-            match self.parent.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
+            match db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
                 &Order { attempt: None }, None, Some(&lease)) {
                 SubmitOrder::Settled(evidence) => Ok(evidence),
                 SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
                 other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
             }
         } else {
-            self.parent.submit(&request, PRINCIPAL, &visibility, batch.at)
+            db.submit(&request, PRINCIPAL, &visibility, batch.at)
         };
         Ok(
             match evidence {
@@ -190,6 +199,36 @@ impl Runner for Memory {
                 }
             },
         )
+    }
+
+    fn database_id(&self, database: Database) -> Result<DatabaseId> {
+        let db = match database {
+            Database::Parent => &self.parent,
+            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
+        };
+        Ok(DatabaseId(db.cut().basis.database_id()))
+    }
+
+    fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64> {
+        Ok(self.parent.binding_cell(place, subject))
+    }
+
+    async fn family_subject_member_page(
+        &mut self,
+        database: Database,
+        routes: &Predicate,
+        subject: [u8; 32],
+        ceiling: Option<u64>,
+        limit: u32,
+        keyset: Option<Keyset>,
+    ) -> Result<SubjectPage> {
+        let db = match database {
+            Database::Parent => &self.parent,
+            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
+        };
+        db.family_subject_member_page(routes, subject, ceiling, limit, keyset, &ReaderScope::Unrestricted, 1 << 20)
+            .await
+            .map_err(|error| error.reason.into())
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
@@ -388,6 +427,9 @@ impl Runner for Memory {
     async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
         self.now = self.now.max(time);
         self.parent.witness_time(time);
+        if let Some(fork) = &mut self.fork {
+            fork.witness_time(time);
+        }
         Ok(())
     }
 

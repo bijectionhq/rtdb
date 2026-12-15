@@ -19,6 +19,8 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_typed::{
+    erase::binding::SubjectPage,
+    filter::{Keyset, Predicate},
     interest::Selection,
     model::{Defined, TableName},
     place_census::{Next, Start},
@@ -26,7 +28,7 @@ use rtdb_typed::{
     submit::GlobalRef,
 };
 use rtdb_value::{
-    coord::Version,
+    coord::{DatabaseId, Version},
     place::{place_key_range, split_key},
     timestamp::Timestamp,
 };
@@ -300,6 +302,37 @@ impl Runner for Adapter {
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.submit_batch(batch).await
+    }
+
+    async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
+        match database {
+            Database::Parent => self.submit_batch(batch).await,
+            Database::Fork => Err("fork submit requires a disposable database outside the shared fixture".into()),
+        }
+    }
+
+    fn database_id(&self, database: Database) -> Result<DatabaseId> {
+        let target = match database {
+            Database::Parent => &self.target,
+            Database::Fork => self.child.as_ref().ok_or("adapter fork was not attached")?,
+        };
+        Ok(DatabaseId(target.id))
+    }
+
+    fn binding_cell(&self, _place: &[u8], _subject: &[u8; 32]) -> Result<u64> {
+        Err("binding cell lookup requires the embedded engine".into())
+    }
+
+    async fn family_subject_member_page(
+        &mut self,
+        _database: Database,
+        _routes: &Predicate,
+        _subject: [u8; 32],
+        _ceiling: Option<u64>,
+        _limit: u32,
+        _keyset: Option<Keyset>,
+    ) -> Result<SubjectPage> {
+        Err("family subject member page requires the embedded engine".into())
     }
 
     async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
@@ -779,11 +812,21 @@ impl crate::HostedCase {
             Self::RefusalQueryWork => adapter.refusal_query_work().await,
             Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
             Self::AnswerRecipeBudget => adapter.shared_answer_recipe_budget().await,
+            Self::FamilyMemberRelay => adapter.family_member_relay().await,
         }
     }
 }
 
 impl Adapter {
+    async fn family_member_relay(&mut self) -> Result<()> {
+        let feature = rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
+        let request = self.request(wire::Empty {});
+        let features = self.data.capabilities(request).await?.into_inner().features;
+        if !features.iter().any(|advertised| advertised == feature) {
+            return Err(format!("adapter capabilities omit {feature}").into());
+        }
+        Ok(())
+    }
     /// R126 fold and sweep over the revision-bound Atlas fixture.
     async fn owner_counter_contract(&mut self, pool: &str) -> Result<()> {
         use rtdb_adapter_api::evidence::certificate::exact_applied_frame;

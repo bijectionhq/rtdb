@@ -14,15 +14,17 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    generation_floor::GenerationLease,
     changes::ChangeAction,
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit, SubjectPage},
+    filter::{Keyset, Predicate},
+    generation_floor::GenerationLease,
     interest::Selection,
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, GlobalRef, Guard, HistoryWindow, Instant, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
+    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
 };
-use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::GenerationUnit};
+use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 pub use memory::Memory;
 pub use refusal::{RefusalKind, refusal_catalogue};
@@ -45,12 +47,14 @@ pub enum HostedCase {
     RefusalSubmitWork,
     /// The Submit append envelope funds answer recipes from the shared read envelope.
     AnswerRecipeBudget,
+    /// Cross-pool family reads and descendant binding probes relayed through cell ingress.
+    FamilyMemberRelay,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
-        Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
+        Self::RefusalSubmitWork, Self::AnswerRecipeBudget, Self::FamilyMemberRelay,
     ];
 
     pub const fn features(self) -> &'static [&'static str] {
@@ -62,6 +66,7 @@ impl HostedCase {
             Self::RefusalQueryWork => &["typed.refusal-query-work"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
+            Self::FamilyMemberRelay => &["typed.family-member-relay"],
         }
     }
 }
@@ -120,6 +125,13 @@ pub struct Check {
 pub enum Database {
     Parent,
     Fork,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoundIntentSpec {
+    Propose(Mark),
+    Attach { unit: Mark, descendant: Database },
+    Adopt { unit: Mark, descendant: Database },
 }
 
 #[derive(Clone, Debug)]
@@ -222,6 +234,43 @@ pub enum Operation {
     WaitUntil(Timestamp),
     Fork {
         at: Mark,
+    },
+    MintBoundUnit {
+        place: Vec<u8>,
+        subject: [u8; 32],
+        mint_ms: u64,
+        tag: [u8; 10],
+        save: Mark,
+    },
+    SubmitBound {
+        database: Database,
+        batch: Batch,
+        table: TableName,
+        row: PutRow,
+        place: Vec<u8>,
+        subject: [u8; 32],
+        intent: BoundIntentSpec,
+    },
+    EraseBoundUnit {
+        database: Database,
+        batch: Batch,
+        unit: Mark,
+        permit: [u8; 32],
+    },
+    DeleteAttachment {
+        database: Database,
+        batch: Batch,
+        place: Vec<u8>,
+        unit: Mark,
+    },
+    FamilySubjectPage {
+        database: Database,
+        routes: Predicate,
+        subject: [u8; 32],
+        ceiling: Option<Mark>,
+        limit: u32,
+        resume: Option<Mark>,
+        save: Option<Mark>,
     },
     RaiseFloor {
         through: Mark,
@@ -432,6 +481,25 @@ pub enum Expected {
     FloorPinnedAt(Mark),
     /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
     FloorAtMost(Mark),
+    BindingConflict {
+        mutation: usize,
+        current: Mark,
+        binding_ref_index: usize,
+        place: Vec<u8>,
+        subject: [u8; 32],
+        proposed: Mark,
+    },
+    BindingClosed {
+        mutation: usize,
+        binding_ref_index: usize,
+        place: Vec<u8>,
+        subject: [u8; 32],
+        proposed: Mark,
+    },
+    SubjectHits {
+        hits: Vec<(Database, Mark, Vec<u8>)>,
+        more: bool,
+    },
     Done,
 }
 
@@ -447,6 +515,18 @@ pub struct Stage {
 /// A passive port implemented by the engine, adapter and downstream conformance clients.
 pub trait Runner {
     fn submit(&mut self, batch: &Batch) -> impl Future<Output = Result<Decision>>;
+    fn submit_on(&mut self, database: Database, batch: &Batch) -> impl Future<Output = Result<Decision>>;
+    fn database_id(&self, database: Database) -> Result<DatabaseId>;
+    fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64>;
+    fn family_subject_member_page(
+        &mut self,
+        database: Database,
+        routes: &Predicate,
+        subject: [u8; 32],
+        ceiling: Option<u64>,
+        limit: u32,
+        keyset: Option<Keyset>,
+    ) -> impl Future<Output = Result<SubjectPage>>;
     fn read(
         &mut self,
         database: Database,
@@ -524,6 +604,8 @@ struct Observations {
     continuations: BTreeMap<Mark, Vec<u8>>,
     firings: BTreeMap<Mark, ReactionDue>,
     lanes: BTreeMap<Mark, rtdb_typed::changes::lanes::LaneGuard>,
+    bound_units: BTreeMap<Mark, BoundUnit>,
+    subject_pages: BTreeMap<Mark, (u64, Option<Keyset>)>,
 }
 
 impl Observations {
@@ -570,6 +652,50 @@ impl Observations {
             }
             (Decision::Validated, Expected::Validated) => {}
             (Decision::Refused(cause), Expected::Refused(expected)) => assert_eq!(&cause, expected),
+            (
+                Decision::Refused(cause),
+                Expected::BindingConflict {
+                    mutation,
+                    current,
+                    binding_ref_index,
+                    place,
+                    subject,
+                    proposed,
+                },
+            ) => {
+                let expected = Refusal::BindingConflict {
+                    mutation: *mutation,
+                    current: self.bound_units[current],
+                    binding_ref_index: *binding_ref_index,
+                    binding_ref: BindingRef {
+                        place: place.clone(),
+                        subject: *subject,
+                        intent: BindingIntent::Propose(self.bound_units[proposed]),
+                    },
+                };
+                assert_eq!(cause, expected);
+            }
+            (
+                Decision::Refused(cause),
+                Expected::BindingClosed {
+                    mutation,
+                    binding_ref_index,
+                    place,
+                    subject,
+                    proposed,
+                },
+            ) => {
+                let expected = Refusal::BindingClosed {
+                    mutation: *mutation,
+                    binding_ref_index: *binding_ref_index,
+                    binding_ref: BindingRef {
+                        place: place.clone(),
+                        subject: *subject,
+                        intent: BindingIntent::Propose(self.bound_units[proposed]),
+                    },
+                };
+                assert_eq!(cause, expected);
+            }
             (
                 Decision::Refused(Refusal::IndexBuilding { mutation, coverage }),
                 Expected::IndexBuilding { mutation: expected },
@@ -1049,6 +1175,70 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
             }
             Operation::WaitUntil(time) => runner.wait_until(*time).await?,
             Operation::Fork { at } => runner.fork(observed.position(at)).await?,
+            Operation::MintBoundUnit { place, subject, mint_ms, tag, save } => {
+                assert!(matches!(expected, Expected::Done));
+                let cell = runner.binding_cell(place, subject)?;
+                let unit = BoundUnit::new_dated(cell, *mint_ms, *tag).expect("a valid bound unit");
+                assert!(observed.bound_units.insert(*save, unit).is_none());
+            }
+            Operation::SubmitBound { database, batch, table, row, place, subject, intent } => {
+                let intent = match *intent {
+                    BoundIntentSpec::Propose(unit) => BindingIntent::Propose(observed.bound_units[unit]),
+                    BoundIntentSpec::Attach { unit, descendant } => BindingIntent::Attach {
+                        unit: observed.bound_units[unit],
+                        descendant: runner.database_id(descendant)?,
+                    },
+                    BoundIntentSpec::Adopt { unit, descendant } => BindingIntent::Adopt {
+                        unit: observed.bound_units[unit],
+                        descendant: runner.database_id(descendant)?,
+                    },
+                };
+                let mut batch = batch.clone();
+                batch.ops.push(Mutation::PutBound {
+                    table: table.clone(),
+                    row: row.clone(),
+                    bindings: vec![BindingRef { place: place.clone(), subject: *subject, intent }],
+                });
+                observed.decision(runner.submit_on(*database, &batch).await?, expected);
+            }
+            Operation::EraseBoundUnit { database, batch, unit, permit } => {
+                let mut batch = batch.clone();
+                batch.ops.push(Mutation::Erase(EraseUnits {
+                    units: [observed.bound_units[unit].bytes()].into(),
+                    permit: *permit,
+                    hold: None,
+                }));
+                observed.decision(runner.submit_on(*database, &batch).await?, expected);
+            }
+            Operation::DeleteAttachment { database, batch, place, unit } => {
+                let mut batch = batch.clone();
+                batch.ops.push(Mutation::Delete {
+                    table: binding::attachment_table(),
+                    place: place.clone(),
+                    id: observed.bound_units[unit].anchor().digest().0.to_vec(),
+                });
+                observed.decision(runner.submit_on(*database, &batch).await?, expected);
+            }
+            Operation::FamilySubjectPage { database, routes, subject, ceiling, limit, resume, save } => {
+                let Expected::SubjectHits { hits, more } = expected else {
+                    panic!("expected subject hits")
+                };
+                let ceiling = ceiling.map(|mark| {
+                    observed.subject_pages.get(mark).map(|(c, _)| *c).unwrap_or_else(|| observed.position(mark))
+                });
+                let keyset = resume.and_then(|mark| observed.subject_pages[mark].1.clone());
+                let page = runner.family_subject_member_page(*database, routes, *subject, ceiling, *limit, keyset).await?;
+                let expected_hits: Vec<_> = hits.iter().map(|(db, unit_mark, place)| Ok::<_, Box<dyn std::error::Error + Send + Sync>>(SubjectHit {
+                    member_database_id: runner.database_id(*db)?,
+                    unit: observed.bound_units[unit_mark],
+                    place: place.clone(),
+                })).collect::<Result<_>>()?;
+                assert_eq!(page.hits, expected_hits, "{}", vector.name);
+                assert_eq!(page.next.is_some(), *more, "{}", vector.name);
+                if let Some(mark) = save {
+                    assert!(observed.subject_pages.insert(*mark, (page.ceiling, page.next)).is_none());
+                }
+            }
             Operation::RaiseFloor { through } => {
                 let floor = runner.raise_floor(observed.position(through)).await?;
                 match expected {

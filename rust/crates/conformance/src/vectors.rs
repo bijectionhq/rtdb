@@ -4,6 +4,7 @@ use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
 use rtdb_typed::{
+    erase::binding,
     filter::{
         Column, Compare, Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry,
         PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
@@ -22,10 +23,10 @@ use rtdb_typed::{
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
 };
-use rtdb_value::{place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
+use rtdb_value::{labels::Visibility, place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
 
 use crate::{
-    Batch, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
+    Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
 };
 
 const HERE: &[u8] = b"tenant\0here";
@@ -76,6 +77,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.erased_address());
     vectors.push(f.held_unit_erasure());
     vectors.push(f.purge_family_mask());
+    vectors.push(f.unit_bindings());
     vectors.push(f.retention());
     vectors
 }
@@ -2245,6 +2247,200 @@ impl Fixture {
                         query: rows(&def),
                     },
                     expected: expected(),
+                },
+            ],
+        }
+    }
+
+    fn unit_bindings(&self) -> Vector {
+        let def = self.def("unit_bindings");
+        let governed = |def| Mutation::DefineGoverned {
+            def,
+            visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+        };
+        let parent_place = b"family\0parent".to_vec();
+        let child_place = b"family\0child".to_vec();
+        let subject = [7; 32];
+        let mint_ms = u64::try_from(self.epoch.0.max(0) / 1_000).expect("positive epoch millis");
+        let submit_bound = |database, retry, id, place: &Vec<u8>, intent, expected| Check {
+            operation: Operation::SubmitBound {
+                database,
+                batch: self.batch(retry, vec![]),
+                table: def.table.clone(),
+                row: row(place, id, "bound"),
+                place: place.clone(),
+                subject,
+                intent,
+            },
+            expected,
+        };
+        let routes = Predicate {
+            table: binding::table(),
+            places: BTreeSet::new(),
+            families: [b"family".to_vec()].into(),
+            valid: ValidSelect::All,
+            filter: None,
+        };
+        Vector {
+            name: "ordered unit binding proposals, lineage attachments, adoption and family subject hits",
+            features: &[
+                "typed.ordered-unit-binding-proposals",
+                "typed.unit-binding-lineage",
+                "typed.unit-binding-adoption",
+                "typed.family-subject-hits",
+            ],
+            setup: vec![],
+            operation: vec![
+                Check {
+                    operation: Operation::WaitUntil(self.time(0)),
+                    expected: Expected::Done,
+                },
+                applied(
+                    self.batch(1, vec![
+                        define(&def),
+                        governed(binding::definition()),
+                        governed(binding::attachment_definition()),
+                    ]),
+                    "defined",
+                ),
+                Check {
+                    operation: Operation::MintBoundUnit {
+                        place: parent_place.clone(), subject, mint_ms, tag: [1; 10], save: "old",
+                    },
+                    expected: Expected::Done,
+                },
+                Check {
+                    operation: Operation::MintBoundUnit {
+                        place: parent_place.clone(), subject, mint_ms, tag: [2; 10], save: "next",
+                    },
+                    expected: Expected::Done,
+                },
+                Check {
+                    operation: Operation::MintBoundUnit {
+                        place: child_place.clone(), subject, mint_ms, tag: [3; 10], save: "child",
+                    },
+                    expected: Expected::Done,
+                },
+                submit_bound(
+                    Database::Parent, 2, 1, &parent_place, BoundIntentSpec::Propose("old"),
+                    Expected::Applied { mark: "proposed_old", adds: vec![] },
+                ),
+                submit_bound(
+                    Database::Parent, 3, 2, &parent_place, BoundIntentSpec::Propose("old"),
+                    Expected::Applied { mark: "idempotent_old", adds: vec![] },
+                ),
+                submit_bound(
+                    Database::Parent, 4, 3, &parent_place, BoundIntentSpec::Propose("next"),
+                    Expected::BindingConflict {
+                        mutation: 0,
+                        current: "old",
+                        binding_ref_index: 0,
+                        place: parent_place.clone(),
+                        subject,
+                        proposed: "next",
+                    },
+                ),
+                Check {
+                    operation: Operation::EraseBoundUnit {
+                        database: Database::Parent,
+                        batch: self.batch(5, vec![]),
+                        unit: "old",
+                        permit: [1; 32],
+                    },
+                    expected: Expected::Applied { mark: "erased_old", adds: vec![] },
+                },
+                submit_bound(
+                    Database::Parent, 6, 4, &parent_place, BoundIntentSpec::Propose("old"),
+                    Expected::BindingClosed {
+                        mutation: 0,
+                        binding_ref_index: 0,
+                        place: parent_place.clone(),
+                        subject,
+                        proposed: "old",
+                    },
+                ),
+                submit_bound(
+                    Database::Parent, 7, 5, &parent_place, BoundIntentSpec::Propose("next"),
+                    Expected::Applied { mark: "proposed_next", adds: vec![] },
+                ),
+                Check {
+                    operation: Operation::Fork { at: "proposed_next" },
+                    expected: Expected::Done,
+                },
+                Check {
+                    operation: Operation::WaitUntil(self.time(8)),
+                    expected: Expected::Done,
+                },
+                submit_bound(
+                    Database::Fork, 8, 6, &child_place, BoundIntentSpec::Propose("child"),
+                    Expected::Applied { mark: "child_proposed", adds: vec![] },
+                ),
+                submit_bound(
+                    Database::Parent, 9, 7, &child_place,
+                    BoundIntentSpec::Attach { unit: "child", descendant: Database::Fork },
+                    Expected::Applied { mark: "attached", adds: vec![] },
+                ),
+                Check {
+                    operation: Operation::DeleteAttachment {
+                        database: Database::Parent,
+                        batch: self.batch(10, vec![]),
+                        place: child_place.clone(),
+                        unit: "child",
+                    },
+                    expected: Expected::Refused(Refusal::InvalidMutation { mutation: 0 }),
+                },
+                submit_bound(
+                    Database::Parent, 11, 8, &child_place,
+                    BoundIntentSpec::Adopt { unit: "child", descendant: Database::Fork },
+                    Expected::Applied { mark: "adopted", adds: vec![] },
+                ),
+                Check {
+                    operation: Operation::FamilySubjectPage {
+                        database: Database::Parent,
+                        routes: routes.clone(),
+                        subject,
+                        ceiling: None,
+                        limit: 1,
+                        resume: None,
+                        save: Some("page1"),
+                    },
+                    expected: Expected::SubjectHits {
+                        hits: vec![(Database::Parent, "child", child_place.clone())],
+                        more: true,
+                    },
+                },
+                Check {
+                    operation: Operation::FamilySubjectPage {
+                        database: Database::Parent,
+                        routes: routes.clone(),
+                        subject,
+                        ceiling: Some("page1"),
+                        limit: 2,
+                        resume: Some("page1"),
+                        save: None,
+                    },
+                    expected: Expected::SubjectHits {
+                        hits: vec![(Database::Parent, "next", parent_place.clone())],
+                        more: false,
+                    },
+                },
+                Check {
+                    operation: Operation::FamilySubjectPage {
+                        database: Database::Fork,
+                        routes,
+                        subject,
+                        ceiling: None,
+                        limit: 4,
+                        resume: None,
+                        save: None,
+                    },
+                    expected: Expected::SubjectHits {
+                        hits: vec![
+                            (Database::Fork, "child", child_place),
+                            (Database::Fork, "next", parent_place),
+                        ],
+                        more: false,
+                    },
                 },
             ],
         }
