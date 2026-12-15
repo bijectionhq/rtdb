@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:c32f1168c441aa505bc5a024e5b02e3882abada91fac6e67efcae64c1013e704",
+   "schema_id": "proto:fa5dc8f7ab70c0dc953d80a45f56d3cc4d53bf0e49e4c230a5ff064b6de062cf",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -4254,6 +4254,7 @@
    "rtdb.data.v1.Refusal.CutRetired.cut=1",
    "rtdb.data.v1.Refusal.CutUnsealable.cut=1",
    "rtdb.data.v1.Refusal.Duplicate.index=2",
+   "rtdb.data.v1.Refusal.Duplicate.mutation_index=3",
    "rtdb.data.v1.Refusal.Duplicate.table=1",
    "rtdb.data.v1.Refusal.Erased.mutation_index=1",
    "rtdb.data.v1.Refusal.Erased.unit=2",
@@ -5776,6 +5777,7 @@
    "rtdb.tx.AdapterRefusal.CapacityExceeded.scope=3",
    "rtdb.tx.AdapterRefusal.CapacityExceeded.table=1",
    "rtdb.tx.AdapterRefusal.Duplicate.index=2",
+   "rtdb.tx.AdapterRefusal.Duplicate.mutation=3",
    "rtdb.tx.AdapterRefusal.Duplicate.table=1",
    "rtdb.tx.AdapterRefusal.Erased.mutation=1",
    "rtdb.tx.AdapterRefusal.Erased.unit=2",
