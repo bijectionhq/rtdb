@@ -7,7 +7,27 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 `rtdb-writer` sequences, applies, stages, flushes, and publishes database writes under bounded memory and derivation-work capacity.
 `rtdb-tx` owns transaction admission, `decide_kernel`, the resolution port, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-resolve` evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
 
-## Target write and publication pipeline
+## Ordered history and its representations
+
+A request may be answered by an existing receipt, refused without ordering or assigned a new decision.
+Only the decision consumes a position.
+Preparation supplies evidence about a specific snapshot, and the ordering task checks that evidence against intervening decisions before using it.
+The writer and log use different coordinates, so comparisons between transaction versions and log positions go through the active stream.
+
+| Question | Authoritative evidence |
+| --- | --- |
+| What can a new decision observe? | The committed prefix plus the ordered suffix in `SpeculativeHead`. |
+| Which retries must join an unsettled decision? | Membership of the full transaction key, including its receipt namespace, in the deciding set. |
+| Which WAL claims await results? | The ordered queue of outstanding appends in `writer/submission.rs`. |
+| Which claims survived an uncertain append? | The fenced log prefix examined by `writer/recovery.rs`. |
+| Which state can be returned as committed? | The applied prefix after quorum and ordered publication, subject to the read's freshness and erasure checks. |
+| Can prepared maintenance replace the current representation? | The writer's validation of the captured root, cut, catalog, authority and erasure evidence in `flush.rs`. |
+
+These are separate questions even when their answers refer to the same transaction.
+A claim can be durable before its outcome reaches the writer, and a control frame can advance the log without a new row decision.
+The writer derives progress from the queues and folded prefix instead of maintaining parallel counters.
+
+## Write and publication pipeline
 
 One writer decides a database's order.
 The arrows describe dependencies, so independent work can overlap.
@@ -55,6 +75,8 @@ The client waits for a reset before each timed workload and requests its snapsho
 The subscriber swaps a bounded set of numeric summaries under one lock, keeping landing and burst depth samples separate.
 The host merges case counts, sums and maxima before computing round ratios.
 It integrates available slot time at the depth of each burst, so a change in depth does not distort occupancy.
+The count and duration of successful group witness acquisitions appear under `fields.group_witness_us`.
+A pass that stops for missing evidence can acquire time without sending a group, and a group can include more than one decision pass.
 Physical WAL sync accounting belongs to the keeper that flushes the pending changes.
 
 ## Ordered queue and group commit
