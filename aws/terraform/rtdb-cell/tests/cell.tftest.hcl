@@ -1190,3 +1190,132 @@ run "the_recovery_witness_needs_a_third_distinct_region" {
   }
   expect_failures = [aws_dynamodb_table.recovery_witness]
 }
+
+run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_witness_replica" {
+  command = apply
+  variables {
+    recovery_partners = [{ cell = "cell-b", account = "111122223333" }]
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["keys"].policy).Statement : statement
+      if statement.Sid == "RecoveryPartnersReadSourceKeys"
+      ]) == {
+      Sid       = "RecoveryPartnersReadSourceKeys"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["s3:GetObject"]
+      Resource = [
+        "${aws_s3_bucket.replica_keys.arn}/keys/main/lineage/*",
+        "${aws_s3_bucket.replica_keys.arn}/keys/main/????????????????????????????????????????????????????????????????/*",
+      ]
+      Condition = {
+        ArnLike = { "aws:PrincipalArn" = [
+          "arn:aws:iam::111122223333:role/rtdb.cell-b.control",
+          "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node",
+        ] }
+      }
+    }
+    error_message = "A partner's Control and node roles read only the source lineage keys and bucket generations in the recovery-region key bucket."
+  }
+
+  assert {
+    condition = toset([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["keys"].policy).Statement : statement.Sid
+      if startswith(statement.Sid, "DenyRecoveryPartners")
+    ]) == toset(["DenyRecoveryPartnersOutsideSourceKeys", "DenyRecoveryPartnersOtherKeyAccess"])
+    error_message = "Other key objects and every other key-bucket operation are denied to partners regardless of their identity grants."
+  }
+
+  assert {
+    condition = length(flatten([
+      for policy in [aws_s3_bucket_policy.primary["keys"].policy, aws_s3_bucket_policy.primary["data"].policy, aws_s3_bucket_policy.replica["history"].policy] : [
+        for statement in jsondecode(policy).Statement : statement.Sid if strcontains(statement.Sid, "RecoveryPartners")
+      ]
+    ])) == 0
+    error_message = "Partners gain nothing on the serving-region buckets or the recovery history bucket."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement :
+      statement.Action == ["kms:Decrypt"] if statement.Effect == "Allow" && startswith(statement.Sid, "RecoveryPartners")
+      ]) && toset([
+      for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement : statement.Sid
+      if startswith(statement.Sid, "RecoveryPartners") || startswith(statement.Sid, "DenyRecoveryPartners")
+    ]) == toset(["RecoveryPartnersDecryptSourceEnvelopes", "RecoveryPartnersDecryptSourceKeyBucket", "DenyRecoveryPartnersOtherKeyUse"])
+    error_message = "Partners only decrypt through the domain key's recovery-region replica: this domain's envelopes and the key bucket's objects."
+  }
+
+  assert {
+    condition = length([
+      for statement in jsondecode(aws_kms_key.domain.policy).Statement : statement.Sid if strcontains(statement.Sid, "RecoveryPartners")
+    ]) == 0
+    error_message = "The serving-region domain key grants partners nothing."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement : statement
+      if statement.Sid == "WitnessReadsForRecoveryPartners"
+      ]) == {
+      Sid       = "WitnessReadsForRecoveryPartners"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["dynamodb:GetItem"]
+      Resource  = "arn:aws:dynamodb:eu-west-1:123456789012:table/rtdb-test-recovery-witness"
+      Condition = {
+        ArnLike = { "aws:PrincipalArn" = [
+          "arn:aws:iam::111122223333:role/rtdb.cell-b.control",
+          "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node",
+        ] }
+      }
+    }
+    error_message = "Partners read the recovery-region witness replica with GetItem only."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement :
+      !contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control")
+      if statement.Sid == "DenyWitnessWritesOutsideCellRoles"
+      ]) && alltrue([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement :
+      contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control")
+      if statement.Sid == "DenyWitnessReadsOutsideCellRolesAndPartners"
+    ])
+    error_message = "The witness denies partners every write while admitting their reads."
+  }
+
+  assert {
+    condition = length([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness.policy).Statement : statement.Sid
+      if statement.Sid == "WitnessReadsForRecoveryPartners" || try(contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control"), false)
+    ]) == 0
+    error_message = "The serving-region witness table admits no partner."
+  }
+}
+
+run "a_cell_without_recovery_partners_grants_no_cross_cell_recovery_reads" {
+  command = apply
+  assert {
+    condition = length(flatten([
+      for policy in [
+        aws_s3_bucket_policy.replica["keys"].policy, aws_kms_replica_key.domain.policy,
+        aws_dynamodb_resource_policy.recovery_witness_replica.policy, aws_dynamodb_resource_policy.recovery_witness.policy,
+        ] : [
+        for statement in jsondecode(policy).Statement : statement.Sid if strcontains(statement.Sid, "RecoveryPartners")
+      ]
+    ])) == 0
+    error_message = "With no commissioned partner, no other Cell reads this Cell's keys or witness."
+  }
+}
+
+run "recovery_partners_are_distinct_other_cells_with_their_accounts" {
+  command = plan
+  variables {
+    recovery_partners = [{ cell = "cell-a", account = "111122223333" }]
+  }
+  expect_failures = [var.recovery_partners]
+}

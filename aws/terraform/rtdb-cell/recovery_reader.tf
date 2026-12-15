@@ -96,5 +96,8 @@ locals {
       DateLessThan = { "aws:CurrentTime" = reader.expires_at }
     }
   }]
-  replica_key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.member_key_use, local.history_reader_kms) })
+  replica_key_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = concat([local.key_admin], local.member_key_use, local.history_reader_kms, local.recovery_partner_key_use)
+  })
 }

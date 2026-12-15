@@ -4,7 +4,8 @@
 # conditional PutItem is a linearizable compare-and-set; both keep working in the two regions that survive a region
 # loss. MRSC supports no TTL, no local secondary index and no transactions, so the table has none and the witness
 # writes one item per register. The table holds coordinates, digests and fences, never key material, so it uses the
-# AWS owned key every MRSC replica must share. Nodes and Control are the only principals, with GetItem and PutItem only.
+# AWS owned key every MRSC replica must share. Nodes and Control are the only writers, with GetItem and PutItem only;
+# commissioned recovery partners (recovery_partners.tf) read the recovery-region replica with GetItem only.
 
 variable "witness_region" {
   description = <<-EOT
@@ -48,7 +49,9 @@ locals {
     Action   = ["dynamodb:GetItem", "dynamodb:PutItem"]
     Resource = local.witness_tables
   }
-  witness_policy = [for table in local.witness_tables : jsonencode({
+  # Recovery partners read only the replica in the recovery region, where they run.
+  witness_readers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_roles)]
+  witness_policy = [for index, table in local.witness_tables : jsonencode({
     Version = "2012-10-17"
     Statement = concat([
       {
@@ -69,14 +72,24 @@ locals {
         Resource  = table
         Condition = conditions
       } if conditions != null
-      ], [
+      ],
+      [for statement in local.recovery_partner_witness_read : statement if index == 1],
+      [
       {
-        Sid       = "DenyWitnessOutsideCellRoles"
+        Sid       = "DenyWitnessWritesOutsideCellRoles"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["dynamodb:GetItem", "dynamodb:PutItem"]
+        Action    = ["dynamodb:PutItem"]
         Resource  = table
         Condition = { ArnNotLike = { "aws:PrincipalArn" = local.witness_principals } }
+      },
+      {
+        Sid       = "DenyWitnessReadsOutsideCellRolesAndPartners"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["dynamodb:GetItem"]
+        Resource  = table
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.witness_readers[index] } }
       },
       {
         Sid       = "DenyWitnessOtherDataOperations"
