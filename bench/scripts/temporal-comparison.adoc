@@ -138,3 +138,24 @@ The ignored `profile_commits_with_compaction` test starts the same wire fixture 
 It keeps the 64-file limit and the same WAL and quorum settings.
 It runs a compaction pass after each one-second wait and bounds each client process to ten minutes.
 It does not reproduce the scheduler, traffic or storage of a deployed cell.
+
+With independent keeper waits, bounded predecessor reads and the catalog and session fixes, the release fixture completed all four rounds in one database.
+The run used the same local build settings as the paired test, with a diagnostic on the writer's apply error path.
+The warmup and profile together took 216 seconds.
+Each concurrency case checked the visible row count after 192 independent transactions.
+
+[cols="1,1,1,1,1,1,1",options="header"]
+|===
+|Round |1 client, commits/s |4 clients, commits/s |8 clients, commits/s |1 client, p95 ms |4 clients, p95 ms |8 clients, p95 ms
+|1 |47.5 |95.5 |64.0 |24.8 |72.1 |181.7
+|2 |40.8 |80.2 |61.0 |36.1 |101.1 |208.9
+|3 |32.4 |28.8 |35.4 |38.8 |236.8 |297.8
+|4 |6.0 |6.5 |4.7 |232.2 |726.7 |3147.4
+|===
+
+Earlier attempts reached a catalog apply failure after eviction of the batch table between preparation and the fold.
+Holding the needed leaves through apply let the run finish.
+The fourth round still shows a severe slowdown.
+In its zero-delay case, median insert time reached 279.7 ms, followed by 24.4 ms for the first read and 0.7 ms for the second.
+The next investigation should separate time spent publishing roots, looking up history and waiting for compaction during that round.
+These measurements alone cannot apportion the slowdown among them.
