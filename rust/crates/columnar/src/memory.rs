@@ -23,8 +23,12 @@ impl ChargedColumn {
 
     /// Carries an already funded column's buffer reservations into the consumer's working set.
     pub fn from_funded(column: crate::FundedColumn, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let charge = column.retain_backing(memory, 0)?;
-        Ok(Self { array: Arc::clone(column.array()), charge: Some(charge) })
+        let charge = match column.owners() {
+            [] => None,
+            [owner] => Some(Arc::clone(owner.reservation())),
+            _ => Some(column.retain_backing(memory, 0)?),
+        };
+        Ok(Self { array: Arc::clone(column.array()), charge })
     }
 
     /// Charges a newly built Arrow column to `memory` and attaches the reservation to its buffers
