@@ -2706,7 +2706,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
 /// disposes the family's last member here, so the lineage key the partner adopted is destroyed with it.
 #[tokio::test]
 async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
-    use rtdb_keys::{family_head::recovery::LineageKey, keyrings::Key32, names::LineageId};
+    use rtdb_keys::{keyrings::{Key32, LineageKey}, names::LineageId};
     use rtdb_lineage::lineage_secrets;
     const FOUNDER: Uuid = Uuid::from_u128(0xf0);
 

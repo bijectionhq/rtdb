@@ -15,10 +15,10 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
-    LineageKey,
     cell::{DeclaredLossBirth, VerifiedCellCut, WriterFence},
     image::{CertifiedImage, ImageBinding},
 };
+use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use serde::{Deserialize, Serialize};

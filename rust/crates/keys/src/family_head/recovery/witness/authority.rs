@@ -14,7 +14,7 @@ use keyhome::Key32;
 
 use crate::{
     BucketKeyService, DataKey, RegionalGenerations, StorageDomain,
-    keyrings::{LineageSecrets, ReplicaLineageKeys},
+    keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
     names::LineageId,
     errors::KEY_HOME,
     family_head::{
@@ -22,7 +22,7 @@ use crate::{
         recovery::{
             family_state::RegionalFamilyMaterial,
             Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
-            LineageKey, RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
+            RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
             invalid_bucket,
         },
     },

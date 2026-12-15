@@ -6,7 +6,7 @@ use std::sync::Arc;
 use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 
-use super::{LineageId, custody, hex, leases::Leases, page};
+use super::{LineageId, LineageKey, custody, hex, leases::Leases, page};
 
 /// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
 pub struct PublicationKeyHome {
@@ -125,7 +125,7 @@ impl LineageSecrets {
     }
 
     /// [`Self::adopt`] for the key a recovery authority opened for its certified founder.
-    pub async fn adopt_recovered(&self, key: &crate::family_head::recovery::LineageKey) -> Result<()> {
+    pub async fn adopt_recovered(&self, key: &LineageKey) -> Result<()> {
         self.adopt(LineageId(key.founder().into_bytes()), &key.key).await
     }
 

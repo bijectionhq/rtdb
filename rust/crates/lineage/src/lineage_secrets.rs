@@ -166,7 +166,7 @@ impl KeyHomeLineageSecrets {
 
     /// Holds a recovered fork family's lineage key in this domain's key home, wrapped under its own KMS, so that a
     /// regional replacement can inherit the family and this Cell's disposal destroys the key with its last member.
-    pub async fn adopt(&self, key: &rtdb_keys::family_head::recovery::LineageKey) -> Result<()> {
+    pub async fn adopt(&self, key: &rtdb_keys::keyrings::LineageKey) -> Result<()> {
         let founder = key.founder();
         self.0.keys.adopt_recovered(key).await.map_err(|error| key_home_error(founder, error))
     }

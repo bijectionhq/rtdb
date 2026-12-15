@@ -14,6 +14,7 @@ use std::{
 };
 
 use keyhome::BootClock;
+use uuid::Uuid;
 pub use keyhome::{Key32, L_KEY, LeaseClock};
 
 mod custody;
@@ -32,6 +33,30 @@ use keyring::{KeyringName, Keyrings, Settled};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+
+/// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
+/// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
+pub struct LineageKey {
+    founder: Uuid,
+    key: Key32,
+}
+
+impl LineageKey {
+    pub fn new(founder: Uuid, key: Key32) -> Self {
+        Self { founder, key }
+    }
+
+    /// The founder whose fork family the key belongs to: the certified bucket's founder.
+    pub fn founder(&self) -> Uuid {
+        self.founder
+    }
+}
+
+impl std::fmt::Debug for LineageKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("LineageKey").field("founder", &self.founder).finish_non_exhaustive()
+    }
+}
 
 /// `error`, met while sealing or opening `object`, as a storage error.
 pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {

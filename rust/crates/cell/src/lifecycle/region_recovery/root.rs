@@ -98,9 +98,10 @@ mod tests {
     use rtdb_domain::names::CellName;
     use rtdb_history::lineage::ForkPoint;
     use rtdb_keys::family_head::recovery::{
-        Bucket, Generation, LineageKey, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
+        Bucket, Generation, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
         image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
     };
+    use rtdb_keys::keyrings::LineageKey;
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
     use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};

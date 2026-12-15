@@ -7,7 +7,7 @@ use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, Ten
 use rtdb_history::lineage::ForkPoint;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
-    Bucket, CertificateReadRefusal, CertificateReadReport, Generation, LineageKey, Object, RecoveryImage,
+    Bucket, CertificateReadRefusal, CertificateReadReport, Generation, Object, RecoveryImage,
     RecoveryImageBuilder, RegionalKey,
     cell::{BirthBinding, RegionLoss, WriterFence},
     image::{
@@ -15,6 +15,7 @@ use rtdb_keys::family_head::recovery::{
         ImageRecord, ImageSuffix,
     },
 };
+use rtdb_keys::keyrings::LineageKey;
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_value::coord::{Cut, TimedCut};
