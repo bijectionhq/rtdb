@@ -23,8 +23,8 @@ use uuid::Uuid;
 use crate::cell::v1 as wire;
 
 pub use rtdb_keys::family_head::recovery::cell::{
-    BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
-    DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, verify_cell_cut,
+    AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+    DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
     verify_latest_cell_cut,
 };
 
@@ -301,7 +301,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
                 })
             })
             .collect::<Result<_>>()?,
-        fence: wire.writer_fence.as_ref().map(decode_fence).transpose()?,
+        writer: decode_writer(required(&wire.writer)?)?,
     })
 }
 
@@ -321,7 +321,35 @@ pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
                 restorable_floor: live.restorable_floor,
             })
             .collect(),
-        writer_fence: view.fence.as_ref().map(encode_fence),
+        writer: Some(encode_writer(&view.writer)),
+    }
+}
+
+fn decode_writer(wire: &wire::cell_recovery_view::Writer) -> Result<WriterGeneration> {
+    use wire::cell_recovery_view::Writer;
+    Ok(match wire {
+        Writer::WriterFence(fence) => WriterGeneration::Retired(decode_fence(fence)?),
+        Writer::ServingWriter(serving) => WriterGeneration::Serving {
+            generation: nonzero(serving.generation)?,
+            admitted_loss: serving.admitted_loss.as_ref().map(|admitted| Ok::<_, Anomaly>(AdmittedLoss {
+                loss: decode_loss(required(&admitted.loss)?)?,
+                reader_expires_at: Timestamp(admitted.reader_expires_at_micros),
+            })).transpose()?,
+        },
+    })
+}
+
+fn encode_writer(writer: &WriterGeneration) -> wire::cell_recovery_view::Writer {
+    use wire::cell_recovery_view::Writer;
+    match writer {
+        WriterGeneration::Retired(fence) => Writer::WriterFence(encode_fence(fence)),
+        WriterGeneration::Serving { generation, admitted_loss } => Writer::ServingWriter(wire::RecoveryServingWriter {
+            generation: generation.get(),
+            admitted_loss: admitted_loss.as_ref().map(|admitted| wire::RecoveryAdmittedLoss {
+                loss: Some(encode_loss(&admitted.loss)),
+                reader_expires_at_micros: admitted.reader_expires_at.0,
+            }),
+        }),
     }
 }
 
@@ -420,7 +448,7 @@ mod tests {
             now: Timestamp(22),
             latest: Some(manifest_digest),
             live_buckets,
-            fence: None,
+            writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
         };
         (CellCertificate { manifest, before, successors: vec![successor] }, view)
     }
@@ -445,16 +473,45 @@ mod tests {
             generation: NonZeroU64::new(2).unwrap(),
             reader_expires_at: Timestamp(25),
         };
-        view.fence = Some(fence.clone());
+        view.writer = WriterGeneration::Retired(fence.clone());
         let opened = verify_fenced_database_cut(&certificate, "source", manifest, database, &view).unwrap();
         assert_eq!(opened.database().bucket.database, database);
         assert_eq!(opened.fence(), &fence);
         assert!(verify_fenced_database_cut(&certificate, "source", [0; 32], database, &view).is_err());
-        view.fence.as_mut().unwrap().generation = NonZeroU64::new(3).unwrap();
+        view.writer = WriterGeneration::Retired(WriterFence { generation: NonZeroU64::new(3).unwrap(), ..fence.clone() });
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
-        view.fence = Some(fence);
+        view.writer = WriterGeneration::Retired(fence);
         view.now = Timestamp(25);
         assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
+    }
+
+    #[test]
+    fn the_wire_view_carries_the_serving_generation_its_admitted_loss_or_the_settled_fence() {
+        let (certificate, mut view) = observed();
+        let loss = RegionLoss {
+            operation: Uuid::from_u128(5),
+            source_cell: "source".into(),
+            replacement_cell: "partner".into(),
+            partner_region: "west".into(),
+            manifest_digest: certificate.manifest.digest().unwrap(),
+            expected_writer_generation: NonZeroU64::new(7).unwrap(),
+        };
+        let admitted = AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(30) };
+        for writer in [
+            WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: None },
+            WriterGeneration::Serving { generation: NonZeroU64::new(7).unwrap(), admitted_loss: Some(admitted) },
+            WriterGeneration::Retired(WriterFence { loss, generation: NonZeroU64::new(8).unwrap(), reader_expires_at: Timestamp(30) }),
+        ] {
+            view.writer = writer.clone();
+            let reopened = wire::CellRecoveryView::decode(encode_view(&view).encode_to_vec().as_slice()).unwrap();
+            assert_eq!(decode_view(&reopened).unwrap().writer, writer);
+        }
+        let mut silent = encode_view(&view);
+        silent.writer = None;
+        assert!(decode_view(&silent).is_err(), "a view must name its writer generation");
+        let mut unborn = encode_view(&view);
+        unborn.writer = Some(wire::cell_recovery_view::Writer::ServingWriter(wire::RecoveryServingWriter { generation: 0, admitted_loss: None }));
+        assert!(decode_view(&unborn).is_err());
     }
 
     #[test]
@@ -512,7 +569,7 @@ mod tests {
             generation: NonZeroU64::new(2).unwrap(),
             reader_expires_at: Timestamp(35),
         };
-        view.fence = Some(fence.clone());
+        view.writer = WriterGeneration::Retired(fence.clone());
         let signer = PoolSigner::new(1, &[19; 32]);
         let replacement = Uuid::from_u128(3);
         let committed_digest = [7; 32];

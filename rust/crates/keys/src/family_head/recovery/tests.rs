@@ -783,7 +783,10 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
 
 #[test]
 fn a_stale_cell_certificate_is_refused_for_recovery() {
-    use cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, verify_cell_cut, verify_latest_cell_cut};
+    use cell::{
+        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, WriterGeneration, verify_cell_cut,
+        verify_latest_cell_cut,
+    };
 
     let bucket = bucket();
     let manifest = CellManifest {
@@ -807,7 +810,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         now: Timestamp(now),
         latest: Some(latest),
         live_buckets: vec![LiveBucket { bucket: bucket.clone(), window: window(), restorable_floor: floor }],
-        fence: None,
+        writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
     };
 
     assert!(verify_latest_cell_cut(&certificate, "source", &view(25, 7, digest)).is_ok());

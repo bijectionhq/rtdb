@@ -231,7 +231,7 @@ impl WitnessRecoveryAuthority {
     /// still live: a serving source never hands its lineage to a partner.
     pub async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
         let view = self.witness.view(&self.cell).await?;
-        let fence = view.fence.as_ref()
+        let fence = view.fence()
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The source lineage opens only behind a settled writer fence"))?;
         fence.admit_reader(view.now)?;
         self.witness.live_bucket(&self.cell, bucket).await?;
@@ -282,7 +282,7 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
             return Err(fault("Recovery exposure names another Cell, region or replacement"));
         }
         let view = self.witness.view(&self.cell).await?;
-        if view.fence.as_ref() != Some(fence) {
+        if view.fence() != Some(fence) {
             return Err(Anomaly::from_code(KEY_HOME, "Recovery exposure needs the settled writer fence"));
         }
         fence.admit_reader(view.now)?;

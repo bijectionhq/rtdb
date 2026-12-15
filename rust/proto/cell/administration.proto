@@ -169,6 +169,18 @@ message ReadCellRecoveryRequest {
   string source_cell = 1;
 }
 
+// A declared loss Control admitted against the serving generation, with its reader grant's current expiry.
+message RecoveryAdmittedLoss {
+  RegionLoss loss = 1;
+  int64 reader_expires_at_micros = 2;
+}
+
+// The source Cell's writer is still serving: the generation a declared loss must expect, and any admitted loss.
+message RecoveryServingWriter {
+  uint64 generation = 1;
+  RecoveryAdmittedLoss admitted_loss = 2;
+}
+
 message RecoveryLiveBucket {
   RecoveryBucket bucket = 1;
   uint64 width_micros = 2;
@@ -183,7 +195,11 @@ message CellRecoveryView {
   int64 witnessed_now_micros = 3;
   optional bytes latest_manifest_digest = 4;
   repeated RecoveryLiveBucket live_buckets = 5;
-  RegionLossWriterFence writer_fence = 6;
+  // The Cell writer generation at the same observation: serving, or retired by the settled fence.
+  oneof writer {
+    RegionLossWriterFence writer_fence = 6;
+    RecoveryServingWriter serving_writer = 7;
+  }
 }
 
 message ReadCellRecoveryReply {

@@ -19,6 +19,8 @@
 -- The witness issues no transaction, TTL, index or eventually consistent read, and keeps every fact one step observes atomically in one item.
 -- A write that fails other than by its condition has an unknown outcome, which applies only if the next version holds its exact bytes.
 -- Exactly one successor commits at each family revision, and the lost writer fence retires exactly the expected generation to its successor while the reader grant is live.
+-- While the lost writer still serves, an admitted loss's reader grant only moves to a later live expiry, and after the fence settles it never moves.
+-- The Cell recovery view names the serving writer generation, with its admitted loss, or the settled fence, from the same observation as the latest manifest.
 -- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.

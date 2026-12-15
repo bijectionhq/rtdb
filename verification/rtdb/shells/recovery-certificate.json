@@ -84,7 +84,7 @@
       ],
       "require": {
         "surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image": "(?s)let \\(certificate, first\\) = self\\.latest\\(source\\)\\.await\\?[^;]*;.*?let selected = verify_fenced_database_cut\\(&certificate, source, request\\.manifest_digest, request\\.source_database, &first\\)\\?;\\s*self\\.destination\\(&selected\\.fence\\(\\)\\.loss\\)\\?;.*?self\\.open_source\\(\\s*selected\\.cell_cut\\(\\), selected\\.database\\(\\), selected\\.fence\\(\\), first\\.now,\\s*\\)\\.await\\?;.*?let checked = opening\\.family\\.read_fenced_certificate\\(.*?let view = self\\.view\\.read_index\\(&certificate\\.manifest\\)\\.await\\?;\\s*require_same_loss_view\\(&first, &view\\)\\?;\\s*verify_fenced_database_cut\\(&certificate, source, request\\.manifest_digest, request\\.source_database, &view\\)\\?;\\s*reader\\.check_time\\(\\)\\?;\\s*Ok\\(SurvivingCertificate",
-        "a changed Cell head, manifest or fence withholds the surviving evidence": "if first\\.head != current\\.head \\|\\| first\\.latest != current\\.latest \\|\\| first\\.fence != current\\.fence \\{\\s*return Err\\(recovery_unavailable",
+        "a changed Cell head, manifest or fence withholds the surviving evidence": "if first\\.head != current\\.head \\|\\| first\\.latest != current\\.latest \\|\\| first\\.writer != current\\.writer \\{\\s*return Err\\(recovery_unavailable",
         "surviving reads and import share the exact partner region, prefix and expiry admission": "(?s)async fn open_source\\(.*?fence\\.admit_reader\\(witnessed_now\\)\\?;.*?database\\.bucket\\.expires_at\\.min\\(fence\\.reader_expires_at\\).*?ObjectKey::new\\(cut\\.manifest\\(\\)\\.prefix\\.as_str\\(\\)\\).*?domain: &database\\.bucket\\.domain,\\s*region: &self\\.region,\\s*prefix: &prefix,\\s*expires_at,.*?opening\\.family\\.region\\(\\) != self\\.region.*?async fn import\\(&self, request: ImportRequest\\).*?self\\.open_source\\(&cut, database, &intent\\.fence, view\\.now\\)\\.await\\?;.*?admit_restore\\("
       }
     },
@@ -109,7 +109,7 @@
         "rust/crates/keys/src/family_head/recovery/cell.rs"
       ],
       "require": {
-        "a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\.as_ref\\(\\).*?fence\\.verify\\(&cut, view\\).*?fence\\.admit_reader\\(view\\.now\\)\\?;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
+        "a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\(\\).*?fence\\.verify\\(&cut, view\\).*?fence\\.admit_reader\\(view\\.now\\)\\?;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
       }
     },
     {

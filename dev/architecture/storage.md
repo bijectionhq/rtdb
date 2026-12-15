@@ -157,8 +157,11 @@ A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 `ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
+The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence.
+Control reads the expected generation there; no operator supplies it.
 `FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), then compares the admitted loss and the enrolled Cell-wide writer generation.
-A retry with another reader expiry, or after the grant expired, is fenced before the writer retires.
+While the writer still serves, the same admitted loss may renew its reader grant: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`) and fences with it, so a grant that expired before the compare no longer strands the loss.
+Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and once the fence settles a later expiry is fenced, as is any other loss.
 The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.

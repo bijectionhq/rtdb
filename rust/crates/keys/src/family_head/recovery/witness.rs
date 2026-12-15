@@ -309,6 +309,7 @@ enum CellChange<'a> {
     AdvanceFloor { bucket: &'a Bucket, floor: u64 },
     CloseBucket(&'a Bucket),
     AdmitLoss(&'a AdmittedRecord),
+    RenewReader(&'a AdmittedRecord),
     Retire(&'a WriterFence),
 }
 
@@ -355,10 +356,7 @@ impl CellRecord {
             now,
             latest: self.latest.as_ref().map(|latest| latest.digest),
             live_buckets: self.live.iter().map(LiveRecord::live).collect(),
-            fence: match &self.writer {
-                WriterRecord::Retired(fence) => Some(fence.clone()),
-                WriterRecord::Serving { .. } => None,
-            },
+            writer: self.generation(),
         }
     }
 }
@@ -725,22 +723,29 @@ impl WriterJournal for RecoveryWitness {
     }
 
     /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
+    /// While the writer still serves, the same loss may renew its grant to a strictly later expiry; a grant no later
+    /// than the recorded one is already covered. Once the fence settles, no renewal applies.
     async fn admit_loss(&self, admitted: &AdmittedLoss) -> Result<()> {
         let AdmittedLoss { loss, reader_expires_at } = admitted;
         let reader_expires_at = *reader_expires_at;
         let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
         self.change_cell(&loss.source_cell, |record, now| {
-            match &record.writer {
+            let renewal = match &record.writer {
                 WriterRecord::Serving { generation, admitted: None }
-                    if *generation == loss.expected_writer_generation && now < reader_expires_at => {}
+                    if *generation == loss.expected_writer_generation && now < reader_expires_at => false,
+                WriterRecord::Serving { generation, admitted: Some(current) }
+                    if *generation == loss.expected_writer_generation && current.loss == *loss
+                        && current.reader_expires_at < reader_expires_at && now < reader_expires_at => true,
                 _ => return Err(writer_fenced()),
-            }
+            };
             record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
-            record.link(&CellChange::AdmitLoss(&admitted), now)?;
+            let change = if renewal { CellChange::RenewReader(&admitted) } else { CellChange::AdmitLoss(&admitted) };
+            record.link(&change, now)?;
             Ok(())
         }, |record| match &record.writer {
-            WriterRecord::Serving { admitted: Some(current), .. } if *current == admitted => Some(()),
-            WriterRecord::Retired(fence) if fence.loss == *loss => Some(()),
+            WriterRecord::Serving { admitted: Some(current), .. }
+                if current.loss == *loss && current.reader_expires_at >= reader_expires_at => Some(()),
+            WriterRecord::Retired(fence) if fence.loss == *loss && fence.reader_expires_at >= reader_expires_at => Some(()),
             _ => None,
         }).await
     }

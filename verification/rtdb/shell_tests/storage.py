@@ -122,7 +122,7 @@ class StorageShellTests(ShellCase):
             ("the operator certificate RPC validates the exact request and withholds evidence while disabled",
              "Err(error) => Err(error.into()),", ("Err(_) => return Ok(proto::ReadSurvivingRecoveryCertificateReply::default()),",)),
             ("a changed Cell head, manifest or fence withholds the surviving evidence",
-             "|| first.fence != current.fence", ("",)),
+             "|| first.writer != current.writer", ("",)),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, mutants)
 

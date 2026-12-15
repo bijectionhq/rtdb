@@ -427,7 +427,7 @@ impl CellService {
             _ => None,
         }) else { return };
         let Ok(Some((certificate, view))) = port.latest(&cell).await else { return };
-        if view.fence.is_some() { return; }
+        if view.fence().is_some() { return; }
         let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) else { return };
         for reply in replies {
             if matches!(&reply.outcome, Some(Outcome::Scope(scope)) if scope.cell == cell)

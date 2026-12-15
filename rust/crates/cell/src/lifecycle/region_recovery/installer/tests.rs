@@ -3,7 +3,10 @@ use std::{num::NonZeroU64, sync::atomic::{AtomicUsize, Ordering}};
 use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
     Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
-    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, verify_cell_cut},
+    cell::{
+        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterGeneration,
+        verify_cell_cut,
+    },
 };
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
@@ -62,7 +65,7 @@ fn view(certificate: &CellCertificate) -> CellRecoveryView {
             window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
             restorable_floor: 0,
         }],
-        fence: None,
+        writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
     }
 }
 

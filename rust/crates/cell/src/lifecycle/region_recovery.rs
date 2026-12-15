@@ -370,7 +370,7 @@ impl RegionalRecovery for RecoveryLifecycle {
 }
 
 fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) -> Result<()> {
-    if first.head != current.head || first.latest != current.latest || first.fence != current.fence {
+    if first.head != current.head || first.latest != current.latest || first.writer != current.writer {
         return Err(recovery_unavailable("The Cell recovery observation changed during the certificate read"));
     }
     if first.cell != current.cell || first.now > current.now {
@@ -424,7 +424,7 @@ fn recovery_unavailable(message: &'static str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_effects::WallTime;
-    use rtdb_keys::family_head::recovery::IssuerMark;
+    use rtdb_keys::family_head::recovery::{IssuerMark, cell::WriterGeneration};
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     struct Time(AtomicI64);
@@ -448,7 +448,7 @@ mod tests {
             now: Timestamp(10),
             latest: Some([3; 32]),
             live_buckets: Vec::new(),
-            fence: Some(WriterFence {
+            writer: WriterGeneration::Retired(WriterFence {
                 loss: RegionLoss {
                     operation: Uuid::from_u128(4),
                     source_cell: "source".into(),
@@ -465,7 +465,7 @@ mod tests {
         let mut current = view();
         current.now = Timestamp(11);
         assert!(require_same_loss_view(&first, &current).is_ok());
-        current.fence = None;
+        current.writer = WriterGeneration::Serving { generation: std::num::NonZeroU64::MIN, admitted_loss: None };
         assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME);
         let mut current = view();
         current.latest = Some([5; 32]);
