@@ -527,15 +527,18 @@ impl SectionSource for DurableSections<'_> {
         let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
+        let counts = |events: &[ProjectedEvent<TypedPut>]| events.iter().any(|event| {
+            event.put.as_ref().is_some_and(|(row, _)| row.live_at(self.cut.system_time.0))
+        });
         for range in ranges {
-            let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
+            let Some(remaining) = NonZeroUsize::new(wanted - window.candidates) else { break; };
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
             let found = self.range.seek_projected(
-                &table, &[seek], Some(&mut allowance), budget, typed_put(def, visibility, access), put_bytes,
+                &table, &[seek], &counts, Some(&mut allowance), budget, typed_put(def, visibility, access), put_bytes,
             ).await?.entries.into_iter().next().expect("one storage-key range");
-            window.keys_examined += found.len();
             for (id, events) in found {
+                window.candidates += usize::from(counts(&events));
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
                 visit_row_versions(&self.range, self.cut, self.cut.system_time, def.def.valid_time, events, |version, row| {
@@ -593,7 +596,7 @@ async fn seek_rank_rows(
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
-    let found = captured.seek_projected(&table, &seeks, None, budget, typed_put(def, visibility, access), put_bytes).await?.entries;
+    let found = captured.seek_projected(&table, &seeks, &|_| true, None, budget, typed_put(def, visibility, access), put_bytes).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
         let mut rows = Vec::new();

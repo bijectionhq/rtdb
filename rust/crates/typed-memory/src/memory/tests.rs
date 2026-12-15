@@ -1248,6 +1248,22 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
 }
 
 #[test]
+fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, (1..=4).map(|id| put(id, "row", b"fixture/primary")).collect());
+    apply(&mut db, 3, (1..=3).map(|id| Mutation::Delete {
+        table: table(), place: b"one".to_vec(), id: vec![id],
+    }).collect());
+    let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None }, ..text() };
+    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
+    let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected a primary page"); };
+    assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
+    assert!(resume.is_none());
+    assert!(read.recorded_answers[0].is_some());
+}
+
+#[test]
 fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor() {
     use rtdb_typed::filter::{Column, Keyset, OrderKey};
     use rtdb_value::{error::{IncorrectKind, Kind}, place::row_key};

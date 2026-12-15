@@ -192,22 +192,24 @@ impl SectionSource for MemorySections<'_> {
         let wanted = limit.get() + 1;
         let mut window = RowWindow::new(limit);
         for range in ranges {
-            let remaining = wanted - window.keys_examined;
-            if remaining == 0 { break; }
+            if window.candidates == wanted { break; }
             let lower = Included(&range.keys.0);
             let upper = if range.keys.1.is_empty() { Unbounded } else { Excluded(&range.keys.1) };
             let mut keys = table.rows.range::<Vec<u8>, _>((lower, upper));
             let ordered = std::iter::from_fn(|| if range.reverse { keys.next_back() } else { keys.next() });
-            for (key, history) in ordered.take(remaining) {
-                window.keys_examined += 1;
+            for (key, history) in ordered {
+                if window.candidates == wanted { break; }
                 window.set_frontier(key.clone());
                 window.admit_history(history.len(), def.def.valid_time)?;
+                let mut live = false;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database.id)))?;
+                        live = true;
                     }
                 }
+                window.candidates += usize::from(live);
             }
         }
         Ok(window)

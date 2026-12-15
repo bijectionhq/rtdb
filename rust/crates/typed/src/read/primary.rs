@@ -27,7 +27,8 @@ pub struct RowRange {
 
 /// The bounded storage prefix, with the captured cut's visibility and lifetime applied.
 pub struct RowWindow {
-    pub keys_examined: usize,
+    /// Keys that may contribute to this page after storage visibility and lifetime checks.
+    pub candidates: usize,
     rows: Vec<(VersionId, AdapterRow)>,
     frontier: Option<Vec<u8>>,
     remaining_slices: usize,
@@ -38,7 +39,7 @@ impl RowWindow {
     /// Allow a single trie block of valid-time slices beyond the requested page.
     pub fn new(limit: NonZeroUsize) -> Self {
         let allowance = limit.get().saturating_add(1024);
-        Self { keys_examined: 0, rows: Vec::new(), frontier: None, remaining_slices: allowance, remaining_edits: allowance }
+        Self { candidates: 0, rows: Vec::new(), frontier: None, remaining_slices: allowance, remaining_edits: allowance }
     }
 
     pub fn set_frontier(&mut self, key: Vec<u8>) { self.frontier = Some(key); }
@@ -213,7 +214,7 @@ pub(super) async fn answer<S: SectionSource>(
         else if query.predicate.every_place() { AccessPath::WholeTable }
         else { AccessPath::PlaceSeek };
     if let Some(work) = &mut work { work.path(path, None); }
-    let more_keys = window.keys_examined > limit;
+    let more_keys = window.candidates > limit;
     if id_order.is_some() && more_keys {
         return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
     }

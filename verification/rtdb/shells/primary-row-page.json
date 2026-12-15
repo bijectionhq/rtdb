@@ -23,7 +23,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let mut allowance = RowWindowAllowance::new\\(limit\\);\\s*for range in ranges \\{\\s*let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.keys_examined\\) else \\{ break; \\};.*?let seek = OrderedSeek \\{ range: &keys, reverse: range\\.reverse, wanted: Some\\(remaining\\.get\\(\\)\\) \\};.*?self\\.range\\.seek_projected\\(\\s*&table, &\\[seek\\], Some\\(&mut allowance\\), budget,.*?\\)\\.await\\?\\.entries.*?;\\s*window\\.keys_examined \\+= found\\.len\\(\\);"
+        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?for range in ranges \\{\\s*let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.candidates\\) else \\{ break; \\};.*?let seek = OrderedSeek \\{ range: &keys, reverse: range\\.reverse, wanted: Some\\(remaining\\.get\\(\\)\\) \\};.*?self\\.range\\.seek_projected\\(\\s*&table, &\\[seek\\], &counts, Some\\(&mut allowance\\), budget,.*?\\)\\.await\\?\\.entries.*?;\\s*for \\(id, events\\) in found \\{\\s*window\\.candidates \\+= usize::from\\(counts\\(&events\\)\\);"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/typed-memory/src/memory/source.rs"
       ],
       "require": {
-        "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let remaining = wanted - window\\.keys_examined;.*?table\\.rows\\.range::<Vec<u8>, _>\\(\\(lower, upper\\)\\).*?if range\\.reverse \\{ keys\\.next_back\\(\\) \\} else \\{ keys\\.next\\(\\) \\}.*?in ordered\\.take\\(remaining\\) \\{.*?window\\.keys_examined \\+= 1;.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;"
+        "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?table\\.rows\\.range::<Vec<u8>, _>\\(\\(lower, upper\\)\\).*?if range\\.reverse \\{ keys\\.next_back\\(\\) \\} else \\{ keys\\.next\\(\\) \\}.*?in ordered \\{\\s*if window\\.candidates == wanted \\{ break; \\}.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;.*?window\\.candidates \\+= usize::from\\(live\\);"
       }
     },
     {

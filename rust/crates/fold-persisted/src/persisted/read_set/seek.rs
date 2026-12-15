@@ -162,13 +162,14 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
 /// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory.
 pub async fn seek_projected<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
     let reader = seek_reader(head, storage, table, at, admission)?;
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
-    reader.seek_projecting(table, seeks, &|_| true, SeekVersions::Visible, allowance, &open, &mut |event| {
+    reader.seek_projecting(table, seeks, counts, SeekVersions::Visible, allowance, &open, &mut |event| {
         charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes)))
     }).await
 }
