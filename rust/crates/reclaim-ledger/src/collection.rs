@@ -383,7 +383,28 @@ pub struct Retirement {
     pub added: BTreeSet<RetiredObject>,
 }
 
+/// A validated, encoded retirement ready for the writer's create-only put.
+pub struct RetirementWrite {
+    key: ObjectKey,
+    bytes: Bytes,
+    retires: bool,
+}
+
+impl RetirementWrite {
+    pub async fn record(self, store: &UnitStore) -> Result<bool> {
+        store.put(&self.key, self.bytes).await?;
+        Ok(self.retires)
+    }
+}
+
 impl Retirement {
+    pub fn prepare(&self, database: Uuid) -> Result<Option<RetirementWrite>> {
+        if self.is_empty() { return Ok(None); }
+        let root_prefix = self.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
+        let key = CollectionKey::Retirement { database, at: self.at, root_prefix }.encode()?;
+        Ok(Some(RetirementWrite { key, bytes: self.encode()?, retires: !self.retired.is_empty() }))
+    }
+
     pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
         Self { format: COLLECTION_FORMAT, at, root, retired, added }
     }
@@ -925,13 +946,9 @@ impl<'a> CollectionRecords<'a> {
 
     /// Writes `retirement` create-only under `collection/retired/<db>/<at>-<root8>`.
     pub async fn write_retirement(&self, database: Uuid, retirement: &Retirement) -> Result<()> {
-        if retirement.is_empty() {
-            return Ok(());
+        if let Some(write) = retirement.prepare(database)? {
+            write.record(self.store).await?;
         }
-        let root_prefix: [u8; 8] = retirement.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
-        let key = CollectionKey::Retirement { database, at: retirement.at, root_prefix }.encode()?;
-        let bytes = retirement.encode()?;
-        self.store.put(&key, bytes).await?;
         Ok(())
     }
 

@@ -3333,6 +3333,28 @@ async fn a_forced_roll_over_an_unpublished_own_cut_supersedes_it_with_its_bounda
 }
 
 #[tokio::test]
+async fn checkpoint_preparation_superseded_by_a_forced_roll_cannot_publish_in_the_same_epoch() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "under the cut")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    let cut = writer.flush_writer().append_tables(epoch, upload.upload().await.unwrap()).await.unwrap().unwrap();
+    let (checkpoint, dropped) = writer.flush_writer().prepare_cut(epoch, &cut).await.unwrap();
+    let prepared = checkpoint.prepare().await.unwrap();
+    log.lose_member(segment(&handle).await.id);
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    assert_eq!(writer.authority().unwrap().epoch, epoch.epoch);
+    let head = writer.state().head;
+    assert!(writer.flush_writer().commit_cut(epoch, prepared, dropped).await.unwrap().is_none());
+    assert_eq!(writer.state().head, head);
+    assert!(writer.state().cut.is_none());
+    assert_eq!(super::visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
 async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment() {
     let cell = Cell::new();
     let log = Mem::new();

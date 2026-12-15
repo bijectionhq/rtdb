@@ -240,8 +240,8 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let upload = super::flush::CutUpload::new(
         2,
         Some(head.live().freeze(key).unwrap()),
-        Arc::new(head.with_staged_allocations().unwrap()),
-        head.snapshot().stats_seed(),
+        &head,
+        writer.erasure_reader.current(),
         writer.flush_read().publications().unwrap(),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
@@ -2501,6 +2501,49 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     }
 }
 
+
+#[tokio::test]
+async fn checkpoint_preparation_allows_writes_and_publishes_only_the_frozen_prefix() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.checkpoint_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "frozen")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        let frontier = pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await;
+        pipeline.transact(put(2, 2, "later")).await.unwrap();
+        assert_eq!(pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await, frontier);
+        gate.wait().await;
+        while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
+        assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, frontier);
+    }).await.unwrap();
+    let mut follower = cell.reader(DATABASE).await;
+    for key in [1, 2] {
+        follower.writes().tx_status(&[key; 16]).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn checkpoint_preparation_is_cancelled_on_shutdown_and_resumed_by_the_successor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.checkpoint_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "frozen")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        pipeline.shutdown().await.unwrap();
+    }).await.unwrap();
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.flush_writer().flush().await.unwrap();
+    assert!(successor.state().cut.is_none());
+    cell.reader(DATABASE).await.writes().tx_status(&[1; 16]).await.unwrap();
+}
 
 #[tokio::test]
 async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_every_write() {

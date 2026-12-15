@@ -529,6 +529,10 @@ rule ReplayRecordedReceipt {
 
 rule FlushOnBytesOrAge {
     -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
+    -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
+    -- The actor checks its epoch, the pending cut, the catalog and the previous root before taking current floors and recording retirement.
+    -- It registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
+    -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.
     -- Every root a writer publishes (a flush, a park or an in-place restore) records the restorable floor in force on the head it is published under as its writer history floor, at most its own through, so each retained root names the oldest history it still answers for.
     when: FlushTriggered(writer)
     requires: writer.active
@@ -557,7 +561,7 @@ rule ReactionToSegmentFenced {
 }
 
 rule AdmitDerivationWork {
-    -- A flush cut's derived publication waits for its upload in a bounded queue between append groups.
+    -- A flush cut's derived publication waits through upload, checkpoint preparation and erase retries in a bounded queue between append groups.
     when: DerivedPublicationOffered(writer)
     requires: writer.derivation_in_flight < writer.max_derivation_work
     ensures:

@@ -23,7 +23,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::Retirement};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, Retirement, RetirementWrite};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -64,6 +64,8 @@ pub(crate) struct FlushCut {
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
+    #[cfg(test)]
+    pub(super) checkpoint_gate: Option<Arc<tokio::sync::Barrier>>,
 }
 
 /// Why a cut runs: policy can wait for its thresholds, a park or a fork cannot.
@@ -93,6 +95,8 @@ impl FlushCut {
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
             #[cfg(test)]
             upload_gate: None,
+            #[cfg(test)]
+            checkpoint_gate: None,
         }
     }
 
@@ -139,6 +143,56 @@ impl RootImage {
             frontier, through: rtdb_value::coord::Lsn(through.0), root: self.root.digest, codec: CATALOG_CODEC,
             chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
         }
+    }
+}
+
+/// The immutable basis of a root. Later transactions may advance the live index
+/// while the same cut, applied catalog and preceding root remain in force.
+struct RootBasis {
+    frontier: Version,
+    through: Lsn,
+    meta: Arc<DbHead>,
+    catalog: Arc<BoundedCatalog>,
+    previous: Option<ObjectRef>,
+}
+
+pub(super) struct Checkpoint {
+    basis: RootBasis,
+    catalogs: rtdb_fold_persisted::catalog::roots::Catalogs,
+    since: Option<Arc<BoundedCatalog>>,
+    database: uuid::Uuid,
+    scan: ChainScan,
+    publication: Publication,
+    store: Arc<UnitStore>,
+    #[cfg(test)]
+    gate: Option<Arc<tokio::sync::Barrier>>,
+}
+
+pub(super) struct PreparedRoot {
+    basis: RootBasis,
+    image: RootImage,
+    chain: Digest,
+    retirement: Option<RetirementWrite>,
+}
+
+impl Checkpoint {
+    /// Writes immutable pages only. The floor, retirement ledger, register,
+    /// checkpoint certificate and log remain under the writer's authority.
+    pub(super) async fn prepare(self) -> Result<PreparedRoot> {
+        let basis = self.basis;
+        let catalog = self.catalogs.checkpoint(&basis.catalog, &basis.meta)?;
+        let since = self.since.unwrap_or_else(|| Arc::clone(
+            rtdb_fold_persisted::catalog::roots::empty(self.database, &self.catalogs).catalog(),
+        ));
+        let chain = self.scan.read().await?;
+        let image = RootImage::write(&catalog, &since, basis.through, &self.publication).await?;
+        #[cfg(test)]
+        if let Some(gate) = self.gate {
+            gate.wait().await;
+            gate.wait().await;
+        }
+        let retirement = image.retirement(&since, basis.previous, basis.through.0, &self.store).await?.prepare(self.database)?;
+        Ok(PreparedRoot { basis, image, chain, retirement })
     }
 }
 
@@ -193,6 +247,9 @@ pub(crate) struct CutUpload {
     /// The rows the cut froze; none for a boundary cut with no row to freeze.
     frozen: Option<FrozenLive>,
     catalog: Arc<BoundedCatalog>,
+    allocations: Arc<rtdb_catalog::TableCatalog>,
+    meta: Arc<DbHead>,
+    erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
     seed: StatsSeed,
     publications: Publications,
     memory: Arc<MemoryBudget>,
@@ -213,11 +270,15 @@ pub(crate) struct UploadedCut {
 
 impl CutUpload {
     pub(super) fn new(
-        frontier: u64, frozen: Option<FrozenLive>, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
+        frontier: u64, frozen: Option<FrozenLive>, head: &HeadState, erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+        publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<UnitStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
-            frontier, frozen, catalog, seed, publications, memory, store, database,
+            frontier, frozen, catalog: Arc::clone(head.catalog()), seed: head.snapshot().stats_seed(),
+            allocations: Arc::clone(head.snapshot().shared_table_catalog()),
+            meta: Arc::clone(&head.meta), erased,
+            publications, memory, store, database,
             #[cfg(test)]
             gate: None,
         }
@@ -232,12 +293,16 @@ impl CutUpload {
             gate.acquire().await.map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "The test's upload gate closed"))?.forget();
         }
         let stores = CutPublications { publications: self.publications, opened: std::sync::Mutex::default() };
-        let publications = match self.frozen.filter(|frozen| !frozen.is_empty() || !frozen.batches().is_empty()) {
+        let catalog = self.catalog.with_allocations_of(&self.allocations)?;
+        let frozen = self.frozen.map(|rows| {
+            rows.masking_erased(&self.meta.source_erasures(&self.erased), &self.memory)
+        }).transpose()?;
+        let publications = match frozen.filter(|frozen| !frozen.is_empty() || !frozen.batches().is_empty()) {
             None => Vec::new(),
             Some(frozen) => {
                 let tx_through = Version(u64::try_from(frozen.hi().tx_id.0)
                     .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
-                let records = flush_cut(&frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
+                let records = flush_cut(&frozen, tx_through, &catalog, &stores, &self.memory, self.seed).await?;
                 let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
                 CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
                 records
@@ -403,13 +468,12 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
-        let erased = head.meta.source_erasures(&erased);
-        let frozen = cut.hi.map(|hi| head.live().freeze(hi)?.masking_erased(&erased, &self.database.flush_cut.memory)).transpose()?;
+        let frozen = cut.hi.map(|hi| head.live().freeze(hi)).transpose()?;
         let upload = CutUpload::new(
             cut.through(),
             frozen,
-            Arc::new(head.with_staged_allocations()?),
-            head.snapshot().stats_seed(),
+            head,
+            erased,
             self.database.flush_read().publications()?,
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
@@ -560,8 +624,7 @@ impl FlushWriter<'_> {
         Ok(())
     }
 
-    /// Stages the catalog, retirement and checkpoint object before the publication append.
-    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(RootPublish, bool)> {
+    fn checkpoint(&self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Checkpoint> {
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -580,25 +643,68 @@ impl FlushWriter<'_> {
         {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         }
+        let basis = RootBasis {
+            frontier: through, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
+            previous: state.root_publishes.as_ref().map(|(_, newest)| newest.root),
+        };
+        Ok(Checkpoint {
+            basis, catalogs: self.database.catalogs().clone(), since: state.root_catalog.clone(),
+            database: self.database.options.database, scan: self.database.flush_read().chain_scan(through)?,
+            publication: self.database.flush_read().publications()?.publication(), store: Arc::clone(&self.database.store),
+            #[cfg(test)]
+            gate: self.database.flush_cut.checkpoint_gate.clone(),
+        })
+    }
+
+    pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(Checkpoint, bool)> {
+        let dropped = self.drop_inherited_sketches(writer_epoch).await?;
+        Ok((self.checkpoint(writer_epoch, cut)?, dropped))
+    }
+
+    /// Reject a superseded cut before any mutable publication step. An erase
+    /// that overtook the image gets another pass under the refreshed ledger.
+    pub(super) async fn commit_cut(&mut self, writer_epoch: AppendAuthority, prepared: PreparedRoot, dropped: bool) -> Result<Option<RootCut>> {
+        let state = self.database.state();
+        let basis = &prepared.basis;
+        let Some(cut) = state.cut.as_ref().filter(|cut| {
+            cut.through() == basis.frontier.0 && Arc::ptr_eq(&cut.meta, &basis.meta)
+        }) else { return Ok(None) };
+        let retry = RootCut::Flush { through: basis.frontier, meta: Arc::clone(&cut.meta) };
+        if state.stream.own_lsn(basis.frontier)? != basis.through
+            || state.root_publishes.as_ref().map(|(_, newest)| newest.root) != basis.previous
+            || !Arc::ptr_eq(state.transactions.head().catalog(), &basis.catalog)
+        {
+            return Ok(Some(retry));
+        }
+        let (root, retires) = self.stage_prepared(writer_epoch, prepared).await?;
+        if self.append_root(writer_epoch, root, retires).await?.is_none() {
+            return Ok(Some(retry));
+        }
+        if dropped { self.database.flush_read().rerun_erasures().await; }
+        self.complete_cut(writer_epoch).await?;
+        Ok(None)
+    }
+
+    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(RootPublish, bool)> {
+        let prepared = self.checkpoint(writer_epoch, cut)?.prepare().await?;
+        self.stage_prepared(writer_epoch, prepared).await
+    }
+
+    async fn stage_prepared(&mut self, writer_epoch: AppendAuthority, prepared: PreparedRoot) -> Result<(RootPublish, bool)> {
+        let PreparedRoot { basis, image, chain, retirement } = prepared;
+        let meta = basis.meta;
         let t_through = meta.head().system_time;
         let lane = self.database.reaction_history_after().await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
-        let since = match &state.root_catalog {
-            Some(since) => Arc::clone(since),
-            None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
-        };
-        let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
-        let chain = self.database.flush_read().chain_at(through).await?;
-        let publication = self.database.flush_read().publications()?.publication();
-        let through_lsn = state.stream.own_lsn(through)?;
-        let image = RootImage::write(&catalog, &since, through_lsn, &publication).await?;
-        let root_publish = image.publish(through, through_lsn, t_through, chain, reader_lease_floor, writer_history_floor);
+        let root_publish = image.publish(basis.frontier, basis.through, t_through, chain, reader_lease_floor, writer_history_floor);
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
-        let retires = self.database.flush_read().record_retirement(&image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?).await?;
+        let retires = match retirement {
+            Some(write) => write.record(&self.database.store).await?,
+            None => false,
+        };
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         Ok((root_publish, retires))
@@ -966,7 +1072,8 @@ impl FlushWriter<'_> {
                 writer_epoch, meta.head().system_time, meta.readable_window(),
             ).await?;
         }
-        self.database.flush_read().record_retirement(&image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?).await?;
+        let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
+        CollectionRecords::new(&self.database.store).write_retirement(self.database.options.database, &retirement).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
@@ -1106,11 +1213,6 @@ impl FlushRead<'_> {
             Err(error) => tracing::warn!(code = %error.code, database = %self.database.options.database,
                 "The erase jobs of a root that dropped sketches could not be armed; their next timer runs them"),
         }
-    }
-
-    async fn record_retirement(&self, retirement: &Retirement) -> Result<bool> {
-        CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, retirement).await?;
-        Ok(!retirement.retired.is_empty())
     }
 
     /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
