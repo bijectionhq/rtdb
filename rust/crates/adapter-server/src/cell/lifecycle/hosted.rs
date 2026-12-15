@@ -285,7 +285,8 @@ impl LifecycleApi {
             }
             Request::Attach(req) => {
                 use crate::protocol::decode::cell::AttachAudience;
-                use rtdb_cell::control::{CopyExportProof, PlacedAttachAudience};
+                use rtdb_cell::control::PlacedAttachAudience;
+                use rtdb_cell::lifecycle::copy_export::CopyExportProof;
 
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 let audience = match req.audience {

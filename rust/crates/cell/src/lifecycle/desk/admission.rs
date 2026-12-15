@@ -97,7 +97,7 @@ impl LifecycleDesk {
         receipt_key: &ReceiptKey,
         now_millis: i64,
         request: LifecycleRequest,
-        copy: Option<crate::control::CopyAttachPermit>,
+        copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
         budget: DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();

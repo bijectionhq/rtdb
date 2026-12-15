@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/control/copy_export.rs"
+        "rust/crates/cell/src/lifecycle/copy_export.rs"
       ],
       "require": {
         "the publication opens provenance from the sealed source permit": "let provenance = permit\\.record_copy_export\\(\\)\\.map_err",

@@ -202,7 +202,7 @@
         "rtdb_blob::store::BlobStore::read"
       ],
       "relays": {
-        "rtdb_cell::control::copy_export::<impl rtdb_cell::control::ControlPlane>::copy_export": {
+        "rtdb_cell::lifecycle::copy_export::<impl rtdb_cell::lifecycle::desk::LifecycleDesk>::copy_export": {
           "from": "host",
           "review": "Opens the client's CopyPublication consent, signed by the key its relayed chain names, against the exact cell, child, fork reservation, name, fresh audience and ceilings before admitting that chain on the same path; the one-use publication permit binds the same publication, so a replayed consent repeats it."
         }

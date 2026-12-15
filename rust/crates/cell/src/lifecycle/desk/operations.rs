@@ -257,7 +257,7 @@ impl LifecycleDesk {
         reservation_receipt: &ReceiptKey,
         audience: &rtdb_domain::tenant::TenantSelectors,
         declared: &rtdb_domain::tenant::ExplicitCeilings,
-        copy: Option<crate::control::CopyAttachPermit>,
+        copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
         watermark: i64,
     ) -> Result<()> {
         if reservation_receipt.principal != caller.principal() {

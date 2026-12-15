@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::PoolLogs;
 
 pub mod acts;
+pub mod copy_export;
 pub mod desk;
 pub(crate) mod move_fence;
 pub mod node_heads;

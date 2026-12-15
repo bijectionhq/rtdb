@@ -238,7 +238,7 @@ If the chain lapses, the handle and its interests end.
 
 A fresh-audience Attach is the one request whose chain Control admits after a host relays it, so the chain alone cannot say what the client asked for.
 The client signs a `rtdb_trust::copy_publication::CopyPublication` statement with the key its chain names, over the exact cell, child, fork retry key, name, fresh audience and explicit ceilings, and sends it with that key's SubjectPublicKeyInfo in `AttachRequest.fresh_publication_consent`.
-The hosting adapter relays both in `rtdb-cell`'s `CopyExportProof`, and `ControlPlane::copy_export` opens the consent against the requested publication before it admits the chain for the signing key.
+The hosting adapter relays both in `rtdb-cell`'s `CopyExportProof`, and `LifecycleDesk::copy_export` opens the consent against the requested publication before it admits the chain for the signing key.
 
 
 ## Protected row authority

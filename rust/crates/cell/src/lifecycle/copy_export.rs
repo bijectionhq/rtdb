@@ -7,18 +7,34 @@ use rtdb_trust::{
     actor::{self, Purpose},
     capability::{Chain, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
-    trust_roots::TrustRootFreshness,
+    trust_roots::{CapabilityProofClock, TrustRootFreshness},
 };
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::admission::{WriteAdmission};
 use rtdb_domain::{
     names::CellName,
-    tenant::{ExplicitCeilings, TenantMember, TenantSelectors},
+    tenant::{ExplicitCeilings, TenantMember, TenantSelector, TenantSelectors},
 };
 
-use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource, ForkRetryKey}};
+use serde::{Deserialize, Serialize};
 
-use super::{ControlPlane, CopyExportProof};
+use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantRoots, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource, ForkRetryKey}};
+
+use super::desk::LifecycleDesk;
+
+/// A live certified ingress relays the client's verification inputs and its signed consent to this exact publication
+/// ([`rtdb_trust::copy_publication::CopyPublication`]). Control opens the consent with `subject_public_key`, then verifies
+/// the chain under the source's roots for that key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopyExportProof {
+    pub actor: TenantSelector,
+    /// The DER SubjectPublicKeyInfo of the key the chain names.
+    pub subject_public_key: Vec<u8>,
+    pub signed_chain: Vec<u8>,
+    /// The COSE_Sign1 consent that key signed.
+    pub signed_consent: Vec<u8>,
+}
 
 /// A checked fresh-audience publication for one prepared child and reservation, which the client consented to.
 pub(crate) struct CopyAttachPermit {
@@ -67,16 +83,25 @@ impl CopyAttachPermit {
     }
 }
 
-impl ControlPlane {
+impl LifecycleDesk {
     /// Admits a relayed fresh-audience publication. The client's consent, signed by the key its chain names, must be
     /// to exactly this cell, child, fork reservation, name, audience and ceiling extensions, so the relaying host can
     /// neither retarget the chain nor change what the copy publishes; the chain is then verified for that key.
-    pub(super) async fn copy_export(
-        &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors,
-        ceilings: &ExplicitCeilings, proof: CopyExportProof,
+    pub(crate) async fn copy_export(
+        &self,
+        child: Db,
+        name: Option<&DatabaseName>,
+        reservation: &ReceiptKey,
+        audience: &TenantSelectors,
+        ceilings: &ExplicitCeilings,
+        proof: CopyExportProof,
+        wall: &Arc<dyn WallClock>,
+        monotonic: &Arc<dyn Monotonic>,
+        grant_roots: &GrantRoots,
+        proof_clock: &Arc<CapabilityProofClock>,
     ) -> Result<CopyAttachPermit> {
-        let records = self.desk.records();
-        let cell = self.desk.cell();
+        let records = self.records();
+        let cell = self.cell();
         let realm = CellName::try_from(cell.as_str().to_owned()).map_err(|_| not_admitted())?;
         let fork_retry_key = ForkRetryKey::of_reservation(reservation).ok_or_else(not_admitted)?;
         let subject_key = CopyPublication {
@@ -93,15 +118,15 @@ impl ControlPlane {
         if !binding.access.admits(Some(member)) { return Err(not_admitted()); }
         let pool = records.read_route(cell, source.parent).await.map_err(|_| not_admitted())?
             .map(|route| route.value.pool).ok_or_else(not_admitted)?;
-        let monotonic = Arc::clone(self.dialer.monotonic());
+        let monotonic = Arc::clone(monotonic);
         let observed_at = monotonic.now();
-        let roots = self.grant_roots.for_pool(pool.clone());
+        let roots = grant_roots.for_pool(pool.clone());
         let observed = roots.current().await.map_err(|_| not_admitted())?;
-        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
+        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(proof_clock)));
         current.install(observed, observed_at);
         let root_snapshot = current.observed().map_err(|_| not_admitted())?;
         let chain = Chain::decode_cbor(&proof.signed_chain).map_err(|_| not_admitted())?;
-        let now = self.wall.now();
+        let now = wall.now();
         let capability = current.admit(&chain, subject_key, now).map_err(|_| not_admitted())?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
         if reservation.principal != actor::lifecycle_principal(assigned, &proof.actor)
@@ -122,7 +147,7 @@ impl ControlPlane {
         let revocations = [actor::digest(Purpose::TerminalRevocation, &proof.actor), actor::authority_revocation(&realm, provenance.origin())];
 
         records.claim_with_terminal_revocations(cell, |snapshot| {
-            if self.wall.now() >= expiry || monotonic.now() >= fresh_until
+            if wall.now() >= expiry || monotonic.now() >= fresh_until
                 || revocations.iter().any(|digest| snapshot.get(digest).is_some())
             {
                 return Err(not_admitted());
@@ -132,7 +157,7 @@ impl ControlPlane {
                 child, child_birth_key: prepared.feed_key, name: name.cloned(), reservation: reservation.clone(), audience: audience.clone(),
                 ceilings: ceilings.clone(),
                 source: ExportedSource { source, birth_key: binding.birth.feed_key, pool, provenance },
-                wall: Arc::clone(&self.wall), monotonic, expires_at: expiry, fresh_until, revocations,
+                wall: Arc::clone(wall), monotonic, expires_at: expiry, fresh_until, revocations,
                 roots, root_snapshot,
             })
         }).await.map_err(|_| not_admitted())

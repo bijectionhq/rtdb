@@ -5,11 +5,9 @@
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
-mod copy_export;
 pub(crate) mod framed;
 mod fence_recovery;
 mod partner_node;
-pub(crate) use copy_export::CopyAttachPermit;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -32,6 +30,7 @@ use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use rtdb_cell_records::extension::unsupported;
 use rtdb_cell_membership::dispatch::DispatchBudget;
+use crate::lifecycle::copy_export::CopyExportProof;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
@@ -164,20 +163,6 @@ pub struct PlacedAttach {
 pub enum PlacedAttachAudience {
     Inherited(TenantSelectors),
     Fresh { audience: TenantSelectors, proof: CopyExportProof },
-}
-
-/// A live certified ingress relays the client's verification inputs and its signed consent to this exact publication
-/// ([`rtdb_trust::copy_publication::CopyPublication`]). Control opens the consent with `subject_public_key`, then verifies
-/// the chain under the source's roots for that key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CopyExportProof {
-    pub actor: TenantSelector,
-    /// The DER SubjectPublicKeyInfo of the key the chain names.
-    pub subject_public_key: Vec<u8>,
-    pub signed_chain: Vec<u8>,
-    /// The COSE_Sign1 consent that key signed.
-    pub signed_consent: Vec<u8>,
 }
 
 /// One framed Admin request admitted by [`rtdb_trust::operator::authorize`] for the operator its channel proved.
@@ -600,8 +585,9 @@ impl ControlPlane {
         let (audience, copy_permit) = match request.audience {
             PlacedAttachAudience::Inherited(audience) => (audience, None),
             PlacedAttachAudience::Fresh { audience, proof } => {
-                let permit = self.copy_export(
+                let permit = self.desk.copy_export(
                     request.child, request.name.as_ref(), &request.reservation, &audience, &request.ceilings, proof,
+                    &self.wall, self.dialer.monotonic(), &self.grant_roots, &self.proof_clock,
                 ).await?;
                 (audience, Some(permit))
             }
