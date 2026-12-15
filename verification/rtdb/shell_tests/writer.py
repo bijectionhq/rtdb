@@ -468,16 +468,16 @@ class WriterShellTests(ShellCase):
              "start.0.saturating_sub(witnessed_lo.0)", "start.0"),
             ("window-pending is a non-terminal Busy reply carrying retry_after",
              'Anomaly::from_code(crate::errors::WINDOW_PENDING,', 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,'),
-            (decide, "crate::decide::check_not_before(not_before, now)", "crate::decide::check_not_before(not_before, time.unwrap_or(now))"),
+            (decide, "crate::time_window::check_not_before(not_before, now)", "crate::time_window::check_not_before(not_before, time.unwrap_or(now))"),
             (decide, stored,
-             "    if let Some(retry_after) = crate::decide::check_not_before(request.window.not_before, now) {\n"
+             "    if let Some(retry_after) = crate::time_window::check_not_before(request.window.not_before, now) {\n"
              "        return Ok(Decision::NotYet { retry_after });\n    }\n" + stored),
             ("a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging",
              "Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),",
              "Dispatched::NotYet { retry_after } => { self.deciding.insert(identity.clone(), frame.position.0); return Ok(SpeculationDecision::NotYet { retry_after }) }"),
             ("only a candidate from the Append arm checks and takes its grant",
-             "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
-             "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::decide::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
+             "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
+             "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::time_window::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
             ("every write is witnessed by the keepers",
              "writer.keeper_time.witness().await.map(Some)",
              "Ok(None)"),
@@ -1098,7 +1098,7 @@ class WriterShellTests(ShellCase):
         shell = "write-kinds"
         for law, original, replacement in (
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
-             "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
+             "crate::time_window::check_not_before(not_before, now)\n    {", "crate::time_window::check_not_before(not_before, Timestamp::MAX)\n    {"),
             ("SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time",
              "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
             ("a deadline is judged at the decision's time, expired at or past it",

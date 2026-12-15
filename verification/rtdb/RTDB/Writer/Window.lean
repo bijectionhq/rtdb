@@ -13,7 +13,8 @@ read before the window: a matching durable receipt answers regardless of the win
 same key conflicts only against a durable receipt (a key still being decided is answered `pending`).
 
 Production correspondence (`shells/window-pending.json`):
-- `rust/crates/tx/src/decide.rs`: `check_not_before` (`checkNotBefore`), `window_pending`, `Dispatched::NotYet`.
+- `rust/crates/tx/src/time_window.rs`: `check_not_before` (`checkNotBefore`), `window_pending`.
+- `rust/crates/tx/src/decide.rs`: `Dispatched::NotYet`.
 - `rust/crates/tx/src/transact/decide.rs`: `decide_request` (`decideRequest`): the ledger lookup, then the window
   check on `now` (the witnessed `lo`), skipped for an empty window that `decide_ops` refuses, then the decision at the
   grant's time.

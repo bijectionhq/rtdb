@@ -13,10 +13,32 @@
 //! `Early` is `OutsideWindow(Early)`. A cross-shard coordinator reads the verdict off its grant and ends the
 //! transaction as a `Refuse` without reading any peer.
 
+use std::time::Duration;
+
 use rtdb_typed::submit::HistoryWindow;
+use rtdb_value::error::Anomaly;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::transact::GuardedWrite;
+
+/// Checks a request's lower window bound `not_before` against the keeper-witnessed lower bound `witnessed_lo`.
+///
+/// Returns `Some(retry_after)` (`not_before - witnessed_lo`) when `witnessed_lo < not_before`, admitting only when
+/// `witnessed_lo >= not_before`. Because `time::assign` returns at least `witnessed.upper() >= witnessed.lower()`,
+/// a committed write is never before `not_before`.
+pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
+    let start = not_before?;
+    (witnessed_lo < start).then(|| {
+        let delay = u64::try_from(start.0.saturating_sub(witnessed_lo.0)).unwrap_or(0);
+        Duration::from_micros(delay)
+    })
+}
+
+/// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
+pub fn window_pending(retry_after: Duration) -> Anomaly {
+    Anomaly::from_code(crate::errors::WINDOW_PENDING, "The transaction window has not opened")
+        .with_retry_after(retry_after)
+}
 
 /// How an instant sits against a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

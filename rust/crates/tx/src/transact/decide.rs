@@ -79,7 +79,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         crate::ledger::check_not_after(now, not_after, max_window).map_err(Anomaly::from)?;
     }
     if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
-        && let Some(retry_after) = crate::decide::check_not_before(not_before, now)
+        && let Some(retry_after) = crate::time_window::check_not_before(not_before, now)
     {
         return Ok(Decision::NotYet { retry_after });
     }
@@ -183,8 +183,8 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if (crate::time_window::TimeWindow { not_before: None, before }).fit(time) == crate::time_window::WindowFit::Late {
         return Err(Anomaly::from_code(crate::errors::WINDOW_EXPIRED, "The transaction window has expired"));
     }
-    if let Some(retry_after) = crate::decide::check_not_before(not_before, sample) {
-        return Err(crate::decide::window_pending(retry_after));
+    if let Some(retry_after) = crate::time_window::check_not_before(not_before, sample) {
+        return Err(crate::time_window::window_pending(retry_after));
     }
 
     let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility);

@@ -2144,7 +2144,7 @@ fn stage_ordered(
 ) -> Result<Planned> {
     let candidate = match decision {
         SpeculationDecision::Answer(receipt) => return Ok(Planned::Answer(receipt)),
-        SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
+        SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),
         SpeculationDecision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         SpeculationDecision::Publication(_) => return Err(order_error("A transaction request produced a publication decision")),
         SpeculationDecision::Append(candidate) => candidate,

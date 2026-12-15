@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
-    error::{Anomaly, Result},
+    error::Result,
     labels::DecisionVisibility,
     timestamp::Timestamp,
 };
@@ -131,25 +131,6 @@ impl<'a> DecisionContext<'a> {
             compaction_horizon,
         }
     }
-}
-
-/// Checks a request's lower window bound `not_before` against the keeper-witnessed lower bound `witnessed_lo`.
-///
-/// Returns `Some(retry_after)` (`not_before - witnessed_lo`) when `witnessed_lo < not_before`, admitting only when
-/// `witnessed_lo >= not_before`. Because `time::assign` returns at least `witnessed.upper() >= witnessed.lower()`,
-/// a committed write is never before `not_before`.
-pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
-    let start = not_before?;
-    (witnessed_lo < start).then(|| {
-        let delay = u64::try_from(start.0.saturating_sub(witnessed_lo.0)).unwrap_or(0);
-        Duration::from_micros(delay)
-    })
-}
-
-/// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
-pub fn window_pending(retry_after: Duration) -> Anomaly {
-    Anomaly::from_code(crate::errors::WINDOW_PENDING, "The transaction window has not opened")
-        .with_retry_after(retry_after)
 }
 
 /// The passive outcome of dispatching any closed [`Request`] through [`dispatch_request`].

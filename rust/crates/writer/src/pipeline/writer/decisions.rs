@@ -207,7 +207,7 @@ impl Writes<'_> {
                 None,
             ).await? {
                 SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
-                SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::decide::window_pending(retry_after)),
+                SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
                 SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
                     Err(order_error("Validation produced a log decision"))
                 }
