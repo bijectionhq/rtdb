@@ -1994,7 +1994,11 @@ class WriterShellTests(ShellCase):
                          "&entry.record, &entry.sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
-            filter_record, ("",),
+            filter_record, ("", filter_record.replace("&entry.sections", "&empty")),
+        )
+        self.check_rejected_replacements(
+            "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
+            "commits_beyond_erasure(record, sections, facts)?", ("false",),
         )
         self.check_rejected_replacements(
             "suspension", "the new writer uses its sampled admission",
