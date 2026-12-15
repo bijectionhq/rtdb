@@ -9,6 +9,7 @@ use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
 use rtdb_trust::operator::{FramedOperator as OperatorActor, OperatorEffect, OperatorOperation, OperatorTarget, Permit};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
+use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use rtdb_cell_records::fences::census::{
