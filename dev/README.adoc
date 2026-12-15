@@ -75,3 +75,23 @@ Use the Cell's name as the local authentication realm.
 
 Configure the serving node to authenticate `kernel` and grant its required rights on the `kernel` database name.
 The operator request records membership with that database's birth.
+
+== Comparing temporal SQL and commit scaling
+
+Install Python 3.11 or later with `psycopg[binary]>=3.2,<4`.
+Use disposable databases and provide connection URIs in environment variables.
+The commands below create fresh tables and retain them for inspection.
+
+[source,shell]
+----
+python3 bench/scripts/temporal_compare.py XTDB_SOURCE RTDB_BEFORE RTDB_TARGET
+python3 bench/scripts/temporal_compare.py RTDB_BEFORE RTDB_TARGET --clients 1 4 8 --writes 1000
+----
+
+The first command compares a bounded correction, both history axes, a partial delete, rollback, PATCH and a temporal join.
+It compares system-time order and equality across servers with different clocks.
+It exits unsuccessfully on an execution error, a violated expectation or any difference.
+The second command times independent autocommit inserts in one table per concurrency level and checks their visible count.
+Compare repeated runs on equivalent hardware, build profiles, replica counts and durable media.
+A loopback test measures client concurrency and cannot establish horizontal capacity across hosts.
+
