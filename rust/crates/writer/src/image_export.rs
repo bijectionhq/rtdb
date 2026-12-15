@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_fold_persisted::{
-    catalog::{BoundedCatalog, reachable_pages},
+    catalog::{BoundedCatalog, database_id, reachable_pages, root_name},
     durable_roots::{ColdRoot, newest_object_through},
 };
 use rtdb_keys::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUnit};
@@ -22,8 +22,9 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
-    coord::{Cut, TimedCut, WriterEpoch},
+    coord::{Cut, Lsn as RootLsn, TimedCut, WriterEpoch},
     error::{Anomaly, Result},
+    object::ObjectRef,
     schema::Schema,
     timestamp::Timestamp,
 };
@@ -87,6 +88,7 @@ impl DatabaseOpener {
         // The scan always reaches the record at the cut, even when the root covers it, to read its writer epoch.
         let mut records = Vec::new();
         let mut published = BTreeSet::new();
+        let mut roots = BTreeSet::from([(publish.through, publish.root)]);
         let mut cut_epoch = None;
         let mut time = publish.t_through;
         let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(at.position)..=at.position);
@@ -99,7 +101,7 @@ impl DatabaseOpener {
             if lsn.0 <= publish.through.0 {
                 continue;
             }
-            published.extend(publications(db_log, lsn, &bytes)?);
+            collect_publications(db_log, lsn, &bytes, &mut published, &mut roots)?;
             // An untimed frame (a beacon) keeps the time the cut already reached.
             time = header.system_time()?.unwrap_or(time);
             records.push(ImageRecord {
@@ -114,7 +116,7 @@ impl DatabaseOpener {
             cut: TimedCut { basis: Cut::new(database.into_bytes(), publish.frontier.0), system_time: publish.t_through },
             catalog_root: publish.root,
             root_publish: rtdb_fold_persisted::sections::RootPublish(publish.clone()).encode()?,
-            units: self.closure(database, catalog, published).await?,
+            units: self.closure(database, catalog, published, roots).await?,
         };
         let history = ExportedHistory { base, suffix: split(database, records) };
         if history.through() != (at.position.0, at.recorded_time) {
@@ -159,21 +161,22 @@ impl DatabaseOpener {
         Ok(ExportCut { position: committed, recorded_time, writer_epoch })
     }
 
-    /// The plaintext of every catalog page and file a root reaches, and of every file in `published`, each once, ordered
-    /// by name.
+    /// Ships every page from the base and suffix roots, plus the files the base and suffix publications name.
     async fn closure(
-        &self, database: Uuid, root: rtdb_value::object::ObjectRef, published: BTreeSet<ObjectKey>,
+        &self, database: Uuid, base: ObjectRef, mut keys: BTreeSet<ObjectKey>, roots: BTreeSet<(RootLsn, [u8; 32])>,
     ) -> Result<Vec<ImageUnit>> {
         let names = self.object_names(database).await?;
         let store = std::sync::Arc::clone(self.store());
         let cache = std::sync::Arc::clone(self.page_cache());
-        let mut keys = published;
-        let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec());
-        futures::pin_mut!(pages);
-        while let Some(key) = pages.next().await {
-            keys.insert(key?);
+        for (through, digest) in roots {
+            let root = ObjectRef { name: root_name(database_id(database), through), digest };
+            let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec());
+            futures::pin_mut!(pages);
+            while let Some(key) = pages.next().await {
+                keys.insert(key?);
+            }
         }
-        let files = BoundedCatalog::reachable_files(root, std::sync::Arc::clone(&store), names, cache, self.head_codec());
+        let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.head_codec());
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
             for name in descriptor?.object_names() {
@@ -190,14 +193,17 @@ impl DatabaseOpener {
     }
 }
 
-/// The object keys of every file a catalog publication in the record at `lsn` names: the files a flush or a compaction
-/// above the base root adds, which that root's closure does not reach.
-fn publications(log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<BTreeSet<ObjectKey>> {
-    use rtdb_fold_persisted::sections::CatalogPublish;
+/// The files and catalog roots that replay may open from the record at `lsn`.
+fn collect_publications(
+    log: &SegmentLog, lsn: Lsn, bytes: &[u8], keys: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<(RootLsn, [u8; 32])>,
+) -> Result<()> {
+    use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish};
     use rtdb_tx::log_entry::RecordLog as _;
 
     let entry = log.decode(lsn, bytes)?;
-    let mut keys = BTreeSet::new();
+    if let Some(RootPublish(root)) = entry.sections.decode_section()? {
+        roots.insert((root.through, root.root));
+    }
     for section in entry.sections.sections() {
         if section.family() != <CatalogPublish as Schema>::NAME {
             continue;
@@ -206,7 +212,7 @@ fn publications(log: &SegmentLog, lsn: Lsn, bytes: &[u8]) -> Result<BTreeSet<Obj
             keys.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
         }
     }
-    Ok(keys)
+    Ok(())
 }
 
 fn split(database: Uuid, records: Vec<ImageRecord>) -> Vec<ImageSuffix> {

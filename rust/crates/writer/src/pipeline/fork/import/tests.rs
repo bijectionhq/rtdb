@@ -107,9 +107,18 @@ async fn source() -> (Cell, CertifiedImage, Vec<rtdb_tx::transact::Receipt>) {
     receipts.push(writer.apply_transaction(&put(2, 2, "suffix")).await.unwrap());
     receipts.push(writer.apply_transaction(&put(3, 1, "rewritten")).await.unwrap());
     let image = certified(&cell, committed_cut(&cell).await).await;
-    // The replacement joins the source's fork family, as the regional import's inheritance makes it do.
-    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), REPLACEMENT, DATABASE).await.unwrap();
     (cell, image, receipts)
+}
+
+/// A separate recovery domain, with the fixture family's key adopted before its replacement is born.
+async fn partner() -> Cell {
+    use rtdb_keys::keyrings::{Key32, LineageKey};
+
+    let cell = Cell::new();
+    let lineage = LineageKey::new(DATABASE, Key32::new([6; 32]));
+    cell.storage.units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
+    rtdb_lineage::lineage_secrets::inherit_birth(cell.store.as_ref(), REPLACEMENT, DATABASE).await.unwrap();
+    cell
 }
 
 /// Every row of `table` `database` reads at `cut` with its newest version a put, with every version's system time.
@@ -127,12 +136,13 @@ async fn rows_at(database: &WriterCore, table: TableRef, cut: TimedCut) -> Vec<(
 
 #[tokio::test]
 async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
-    let (cell, image, _) = source().await;
+    let (source_cell, image, _) = source().await;
+    let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
 
-    let source = cell.reader(DATABASE).await;
+    let source = source_cell.reader(DATABASE).await;
     let replacement = cell.writer(REPLACEMENT, 1).await;
     let at_source = rows_at(&source, docs(), source.head().cut()).await;
     assert!(!at_source.is_empty());
@@ -156,7 +166,8 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
 
 #[tokio::test]
 async fn the_suffix_fold_preserves_versions_and_times() {
-    let (cell, image, receipts) = source().await;
+    let (source_cell, image, receipts) = source().await;
+    let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
@@ -175,7 +186,7 @@ async fn the_suffix_fold_preserves_versions_and_times() {
     assert!(next.basis.version() > last.basis.version());
     assert!(next.system_time >= last.system_time);
     // Every version below the cut keeps the version and time the source committed it at.
-    let source = cell.reader(DATABASE).await;
+    let source = source_cell.reader(DATABASE).await;
     for receipt in &receipts {
         let at = TimedCut { basis: rtdb_value::coord::Cut::new(*REPLACEMENT.as_bytes(), receipt.basis.version().0), system_time: receipt.system_time };
         let source_at = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
@@ -185,7 +196,8 @@ async fn the_suffix_fold_preserves_versions_and_times() {
 
 #[tokio::test]
 async fn an_exact_retry_of_a_birth_root_is_idempotent() {
-    let (cell, image, _) = source().await;
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -198,7 +210,8 @@ async fn an_exact_retry_of_a_birth_root_is_idempotent() {
 
 #[tokio::test]
 async fn a_base_digest_mismatch_is_refused() {
-    let (cell, image, _) = source().await;
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
     let binding = ImageBinding { base_digest: [0xee; 32], ..image.binding([9; 32]) };
     let refused = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap_err();
     assert_eq!(refused.code, Kind::Incorrect(IncorrectKind::Invalid).code());
@@ -209,7 +222,8 @@ async fn a_base_digest_mismatch_is_refused() {
 
 #[tokio::test]
 async fn erasure_of_the_replacement_reaches_every_imported_object() {
-    let (cell, image, _) = source().await;
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -235,7 +249,8 @@ async fn erasure_of_the_replacement_reaches_every_imported_object() {
 
 #[tokio::test]
 async fn collection_never_collects_imported_objects_while_they_are_reachable() {
-    let (cell, image, _) = source().await;
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -276,7 +291,7 @@ async fn a_suffix_publishing_a_flush_whose_root_the_export_does_not_find_ships_i
     assert_eq!(image.base().position, base.through.0, "the base is the newest root the export finds");
     assert!(!image.suffix().is_empty());
 
-    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), REPLACEMENT, DATABASE).await.unwrap();
+    let cell = partner().await;
     let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let replacement = cell.reader(REPLACEMENT).await;
@@ -297,10 +312,9 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
 
     // The partner Cell's own storage domain, leaf and key home. Both fixtures derive the same lineage secret, which
     // stands in for the source family key the partner adopts under its own key home.
-    let partner = Cell::new();
+    let partner = partner().await;
     let store = partner.store.as_ref();
     assert!(!rtdb_lineage::lineage_secrets::has_birth(store, DATABASE).await.unwrap(), "the source was never born here");
-    rtdb_lineage::lineage_secrets::inherit_birth(store, REPLACEMENT, DATABASE).await.unwrap();
     let binding = image.binding([9; 32]);
     let cold = partner.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
     partner.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -325,7 +339,8 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
 
 #[tokio::test]
 async fn a_replacement_born_owing_its_images_family_erases_resolves_them_before_it_serves() {
-    let (cell, mut image, _) = source().await;
+    let (_source_cell, mut image, _) = source().await;
+    let cell = partner().await;
     let issuer = Uuid::from_u128(0x5eed);
     let unit = [0x0c; 32];
     let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
@@ -355,7 +370,8 @@ async fn a_replacement_born_owing_its_images_family_erases_resolves_them_before_
 
 #[tokio::test]
 async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
-    let (cell, mut image, _) = source().await;
+    let (_source_cell, mut image, _) = source().await;
+    let cell = partner().await;
     let unit = [0x0d; 32];
     let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
     image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();

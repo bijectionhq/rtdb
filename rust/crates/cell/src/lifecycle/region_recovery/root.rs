@@ -200,11 +200,13 @@ mod tests {
         assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
         writer.retained_root(None).await.unwrap();
         let image = certified(&cell).await;
-        rtdb_lineage::lineage_secrets::write_birth(cell.store().as_ref(), REPLACEMENT, SOURCE).await.unwrap();
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
+        cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
+        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE).await.unwrap();
         let roots = ImportedRoots::new(Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
         }), cell.logs().observer_pool());
-        let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
             source: SOURCE, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,

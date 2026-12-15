@@ -19,12 +19,12 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{
-    catalog::{PageCache, database_id, roots::{self, Catalogs}},
+    catalog::{PageCache, database_id, roots::{self, Catalogs, FollowedSuccessors}},
     durable_roots::{ColdImage, ColdRoot, ImportedRoot},
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
-use rtdb_tx::{log_entry::RecordLog, replay::{Committed, RootPublished}};
+use rtdb_tx::{log_entry::RecordLog, replay::Committed};
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
     coord::{Lsn as RootLsn, Version},
@@ -37,6 +37,15 @@ use super::{Projection, Selection, WriterCore};
 
 /// The bytes a staged image's buffer pool reads its pages and files through.
 const IMAGE_READ_BUFFER_BYTES: usize = 16 << 20;
+
+/// Recovery reads the authenticated unit contents the image shipped, without reaching another domain's keyrings.
+struct ImageSuccessors;
+
+impl FollowedSuccessors for ImageSuccessors {
+    fn of(&self, _: &rtdb_fold_persisted::history::DbHead) -> Arc<dyn rtdb_catalog::Successors> {
+        Arc::new(rtdb_catalog::NoSuccessors)
+    }
+}
 
 impl WriterCore {
     /// Projects `image`, checked against `binding`, into this database's own files and catalog at position zero, and
@@ -69,15 +78,13 @@ impl WriterCore {
         let staged = rtdb_unit_store::memory::stage_recovery_image(image, self.options.units.lineage()).await?;
         let catalogs = Catalogs {
             store: staged,
+            successors: Arc::new(ImageSuccessors),
             cache: PageCache::new(Arc::clone(&self.catalogs.memory)),
             ..self.catalogs.clone()
         };
 
         // The source's state at its base root, and its committed suffix above it, on the source's own stream.
-        let object = roots::root(source, &publish);
-        let head = roots::open(object, &publish, &catalogs).await?;
-        let opened = RootPublished { at: Lsn(publish.through.0), root_publish: publish, root: object };
-        let mut state = Committed::over_published(head, &catalogs, self.options.adapter_receipt_retention, opened).await?;
+        let mut state = Committed::from_root_object(source, &catalogs, self.options.adapter_receipt_retention, publish).await?;
         let source_log = SegmentLog::new(source);
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {

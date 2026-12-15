@@ -495,12 +495,8 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let object = rtdb_fold_persisted::catalog::roots::root(database, &root.root_publish);
-                let head = rtdb_fold_persisted::catalog::roots::open(object, &root.root_publish, catalogs).await?;
-                let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
-                let mut state = Self::over_published(head, catalogs, receipt_retention, root_published).await?;
+                let state = Self::from_root_object(database, catalogs, receipt_retention, root.root_publish.clone()).await?;
                 state.require_depth(cold)?;
-                state.opened_before_publish = true;
                 Ok(state)
             }
             ColdRoot::Imported(imported) => {
@@ -545,10 +541,21 @@ impl Committed {
         }
     }
 
-    /// A state over `head`, opened from the published root `root`, with the root's publication folded as the writer
-    /// folded it on applying it: replay continues at the position after the root's, on the stream the root fixes.
-    /// A certified recovery image's base opens this way, and its suffix applies above it ([`Self::apply_at`]).
-    pub async fn over_published(
+    /// Opens a stored root object and resumes at its covered cut. Its flush publications may lie in the retained
+    /// suffix even though their catalog effects are already present in the object.
+    pub async fn from_root_object(
+        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, publish: RootPublish,
+    ) -> Result<Self> {
+        let object = rtdb_fold_persisted::catalog::roots::root(database, &publish);
+        let head = rtdb_fold_persisted::catalog::roots::open(object, &publish, catalogs).await?;
+        let root = RootPublished { at: Lsn(publish.through.0), root_publish: publish, root: object };
+        let mut state = Self::over_published(head, catalogs, receipt_retention, root).await?;
+        state.opened_before_publish = true;
+        Ok(state)
+    }
+
+    /// The published root's retention advances as it did on the writer. Replay starts above the root's position.
+    async fn over_published(
         head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, root: RootPublished,
     ) -> Result<Self> {
         let first = next(root.at)?;

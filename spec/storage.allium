@@ -322,6 +322,7 @@ entity PublicationReceipt {
 -- A family directory inventory visits only that family's provider space.
 -- A full archive directory inventory also reads its singleton manifest register by exact key.
 -- A paged inventory follows its provider continuation until exhausted, including across empty pages.
+-- A recovery export includes the catalog pages named by the base and suffix root publications.
 -- A digest-qualified plaintext view read verifies the composed bytes.
 -- A page view has no sealed representation and refuses a sealed digest read.
 -- A register deletion that loses its tag precondition reports a failure.
