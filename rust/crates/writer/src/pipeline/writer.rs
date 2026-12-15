@@ -1292,6 +1292,7 @@ async fn start_cut(database: &mut WriterCore) -> Option<AbortOnDropHandle<Result
         Ok(cut) => cut.map(|cut| AbortOnDropHandle::new(tokio::spawn(cut.upload()))),
         Err(error) => {
             tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
+            Box::pin(database.writes().recover_after_failure()).await;
             None
         }
     }
@@ -1334,6 +1335,9 @@ async fn finish_cut(
     {
         tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
+    // An append the cut or its publications interrupted leaves the writer recovering; recover it here, as every other
+    // derived append does, rather than leave it refusing writes until some later append fails.
+    Box::pin(database.writes().recover_after_failure()).await;
     status.publish(database);
 }
 

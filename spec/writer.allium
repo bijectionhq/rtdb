@@ -420,6 +420,8 @@ rule GroupCommitQueuedWrites {
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
     -- If every failed batch failed definitely (nothing of it was sent), they are sent again as prepared, once per burst, from the first one's position, where the log rewound its claims.
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.
+    -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
+    -- A recovery that does not finish is retried before the next write batch is decided, so a recovering writer never refuses writes as having no writer while it still holds its seat.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.

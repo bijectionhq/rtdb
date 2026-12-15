@@ -334,6 +334,8 @@ fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut Ve
 pub(super) async fn stage_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
 ) {
+    // A recovery that did not finish after an earlier failure is retried by the next write, before it is decided.
+    database.writes().recover_after_failure().await;
     let clock = database.monotonic();
     let deciding = clock.now();
     let drained_batch_size = queued.len();
@@ -525,6 +527,33 @@ mod tests {
         assert!(matches!(fresh_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         assert_eq!(staged.len(), 1);
         assert_eq!(writer.head().cut().basis, expected.basis);
+    }
+
+    #[tokio::test]
+    async fn a_write_retries_the_recovery_an_earlier_interrupted_publication_left_unfinished() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let interrupted = writer.seat.phase.writer().unwrap().pipeline.generation();
+        writer.seat.phase.set_mode(crate::pipeline::seat::WriterMode::Recovering);
+        assert!(writer.authority().is_err());
+        let (queued, reply) = work(put(1, 1, "decided before recovery"), epoch, interrupted);
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![queued]).await;
+
+        assert!(!writer.seat.phase.recovering());
+        assert!(writer.authority().is_ok());
+        let refusal = reply.await.unwrap().unwrap_err();
+        assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)), "{refusal:?}");
+        assert!(refusal.prior_use_unknown());
+        let current = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (retried, mut retried_reply) = work(put(1, 1, "decided before recovery"), epoch, current);
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![retried]).await;
+        assert_eq!(staged.len(), 1);
+        assert!(matches!(retried_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     }
 
     #[tokio::test]
