@@ -203,7 +203,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     spec,
                 };
                 return match prepare {
-                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::meta::SideIndexStage::new(
+                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
                         declaration, lease.owner, lease.expires_at_micros,
                     )),
                     None => self.writes.buffer.declare_index(declaration),
@@ -285,7 +285,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     spec,
                 };
                 return match prepare {
-                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::meta::SideIndexStage::new(
+                    Some(lease) => self.writes.buffer.prepare_index(rtdb_fold_persisted::side_index_stage::SideIndexStage::new(
                         declaration, lease.owner, lease.expires_at_micros,
                     )),
                     None => self.writes.buffer.declare_index(declaration),

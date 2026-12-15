@@ -33,7 +33,7 @@ impl TableWrite {
 #[derive(Clone, Debug)]
 pub enum SqlIndexEdit {
     Install(rtdb_format::derived::IndexDeclaration),
-    Prepare(crate::meta::SideIndexStage),
+    Prepare(crate::side_index_stage::SideIndexStage),
     Drop,
 }
 

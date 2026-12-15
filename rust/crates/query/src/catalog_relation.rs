@@ -1289,7 +1289,7 @@ mod tests {
         let definition = BranchTable {
             side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
             staged_side_indexes: BTreeMap::from([(
-                staged.name.clone(), rtdb_fold_persisted::meta::SideIndexStage::new(staged, b"builder".to_vec(), 30),
+                staged.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage::new(staged, b"builder".to_vec(), 30),
             )]),
             ..BranchTable::default()
         };

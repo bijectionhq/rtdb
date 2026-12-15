@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_catalog::ForkCap;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
+use crate::side_index_stage::SideIndexStage;
 use crate::history::{
     Absence, Addresses, DbHead, Definitions, Erasure, FeedRestore, Head, HostRegisters, IndexHead, Lineage, Restore,
     RestoreCoverage, Retention, TableSchema, keeps_group_counts,
@@ -106,18 +107,6 @@ impl GroupedCount {
         let key = binary_cell(cells.get(&self.column)).ok_or_else(invalid)?;
         let width = self.prefix_bytes.map_or(key.len(), |width| width as usize);
         key.get(..width).map(Some).ok_or_else(invalid)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SideIndexStage {
-    pub declaration: rtdb_format::derived::IndexDeclaration,
-    pub lease: rtdb_index::lifecycle::StageLease,
-}
-
-impl SideIndexStage {
-    pub fn new(declaration: rtdb_format::derived::IndexDeclaration, owner: Vec<u8>, expires_at_micros: i64) -> Self {
-        Self { declaration, lease: rtdb_index::lifecycle::StageLease { owner, expires_at_micros } }
     }
 }
 

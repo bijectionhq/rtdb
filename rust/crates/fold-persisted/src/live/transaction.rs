@@ -147,7 +147,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 
     /// Prepares a projection without exposing it through the transaction's query catalog.
-    pub fn prepare_index(&mut self, stage: crate::meta::SideIndexStage) -> Result<()> {
+    pub fn prepare_index(&mut self, stage: crate::side_index_stage::SideIndexStage) -> Result<()> {
         let declaration = &stage.declaration;
         rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
         self.index_changes.insert((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage));

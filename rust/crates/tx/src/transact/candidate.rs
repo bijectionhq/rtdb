@@ -860,7 +860,7 @@ impl<'a> Candidate<'a> {
                         return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "Another owner holds this index stage"));
                     }
                     rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
-                    definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::meta::SideIndexStage {
+                    definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage {
                         declaration: next, lease: lease.clone(),
                     });
                 } else {

@@ -21,6 +21,7 @@ pub mod read;
 #[cfg(test)]
 mod row_address;
 pub mod sections;
+pub mod side_index_stage;
 pub mod sketch;
 pub mod typed_definition;
 

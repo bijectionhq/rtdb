@@ -605,7 +605,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         };
         let entries = decode_indexes(vec![required(stage.declaration, "a side index stage's declaration")?])?;
         for (key, declaration) in entries {
-            unique(&mut staged_side_indexes, key, crate::meta::SideIndexStage { declaration, lease: lease.clone() }, "side index stage")?;
+            unique(&mut staged_side_indexes, key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }, "side index stage")?;
         }
     }
     if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
@@ -985,7 +985,7 @@ mod tests {
                 generation: 2,
                 spec: vec![1, 1, 0, 0, 0, 8],
             })].into(),
-            staged_side_indexes: [("body_search".to_owned(), crate::meta::SideIndexStage::new(rtdb_format::derived::IndexDeclaration {
+            staged_side_indexes: [("body_search".to_owned(), crate::side_index_stage::SideIndexStage::new(rtdb_format::derived::IndexDeclaration {
                 table: TableRef::new("public", "docs"),
                 name: "body_search".into(),
                 kind: crate::index::sql::SEARCH_KIND,

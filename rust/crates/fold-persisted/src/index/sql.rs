@@ -571,7 +571,7 @@ mod tests {
         };
         let definition = BranchTable {
             staged_side_indexes: BTreeMap::from([(
-                declaration.name.clone(), crate::meta::SideIndexStage::new(declaration.clone(), b"builder".to_vec(), 20),
+                declaration.name.clone(), crate::side_index_stage::SideIndexStage::new(declaration.clone(), b"builder".to_vec(), 20),
             )]),
             ..BranchTable::default()
         };
