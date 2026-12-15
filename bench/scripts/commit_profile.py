@@ -5,7 +5,7 @@ import math
 import statistics
 import time
 
-from temporal_compare import connect, scale, table
+from temporal_compare import WriteTable, connect, scale
 
 
 def summarize(samples_ns):
@@ -14,11 +14,12 @@ def summarize(samples_ns):
                 p95_ms=ordered[math.ceil(0.95 * len(ordered)) - 1] / 1e6)
 
 
-def measure(conn, rows, commits, pause_ms):
-    name = table()
-    conn.execute(f"INSERT INTO {name} (_id,v) VALUES (-1,0)")
+def measure(conn, rows, commits, pause_ms, target):
+    name = target.name
+    base = target.begin(conn)
     writes, first, second = [], [], []
-    for offset in range(0, rows * commits, rows):
+    start = time.perf_counter_ns()
+    for offset in range(base, base + rows * commits, rows):
         values = ",".join(f"({key},1)" for key in range(offset, offset + rows))
         query = f"INSERT INTO {name} (_id,v) VALUES {values}"
         before = time.perf_counter_ns()
@@ -33,14 +34,14 @@ def measure(conn, rows, commits, pause_ms):
                 latencies.append(time.perf_counter_ns() - before)
                 if result != (1,):
                     raise ValueError(f"unexpected read result {result}")
-    count, = conn.execute(f"SELECT COUNT(*) FROM {name} WHERE v = 1").fetchone()
-    if count != rows * commits:
-        raise ValueError(f"{count} visible rows, expected {rows * commits}")
-    report = dict(rows_per_commit=rows, commits=commits, insert=summarize(writes))
-    if pause_ms is None:
-        report.update(rows_per_sec=count * 1e9 / sum(writes))
-    else:
-        report.update(pause_ms=pause_ms, first_read=summarize(first), second_read=summarize(second))
+    elapsed = time.perf_counter_ns() - start
+    target.check(conn, rows * commits)
+    rate = commits * 1e9 / sum(writes)
+    report = dict(rows_per_commit=rows, commits=commits, insert=summarize(writes),
+                  commits_per_sec=rate, rows_per_sec=rows * rate)
+    if pause_ms is not None:
+        report.update(pause_ms=pause_ms, first_read=summarize(first), second_read=summarize(second),
+                      cycles_per_sec=commits * 1e9 / elapsed)
     return report
 
 
@@ -56,16 +57,24 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--writes", type=int, default=96, help="total independent commits per client-count case")
     parser.add_argument("--samples", type=int, default=32, help="commits per batch-size and read-delay case")
+    parser.add_argument("--clients", nargs="+", type=int, default=[1, 4, 8])
+    parser.add_argument("--fixed-table", action="store_true", help="reuse one table per server across all cases and rounds")
     args = parser.parse_args()
-    if args.rounds < 1 or args.samples < 1 or args.writes < 8:
-        parser.error("require positive rounds and samples, and at least eight writes")
+    if args.rounds < 1 or args.samples < 1 or not 1 <= min(args.clients) <= max(args.clients) <= args.writes:
+        parser.error("require positive rounds and samples, and 1 <= clients <= writes")
+    tables = {name: WriteTable() for name in args.env} if args.fixed_table else {}
     for number, name in runs(args.env, args.rounds):
-        concurrency = [scale(name, n, args.writes) for n in (1, 4, 8)]
+        def target():
+            return tables.get(name) or WriteTable()
+
+        concurrency = [scale(name, n, args.writes, target()) for n in args.clients]
         with connect(name) as conn:
-            batches = [measure(conn, rows, args.samples, None) for rows in (1, 8, 32)]
-            delays = [measure(conn, 1, args.samples, ms) for ms in (0, 10, 30)]
-        print(json.dumps(dict(round=number, server=name, concurrency=concurrency,
-                              batches=batches, delays=delays)), flush=True)
+            batches = [measure(conn, rows, args.samples, None, target()) for rows in (1, 8, 32)]
+            delays = [measure(conn, 1, args.samples, ms, target()) for ms in (0, 10, 30)]
+        report = dict(round=number, server=name, concurrency=concurrency, batches=batches, delays=delays)
+        if args.fixed_table:
+            report.update(table=tables[name].name, visible_rows=tables[name].next_key)
+        print(json.dumps(report), flush=True)
 
 
 if __name__ == "__main__":

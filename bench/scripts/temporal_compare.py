@@ -79,11 +79,31 @@ def valid(result):
             and result["join"] == [(3, 1)])
 
 
-def scale(env, clients, writes):
-    name = table()
+class WriteTable:
+    """One disposable table and the next unused key after the last checked case."""
+
+    def __init__(self):
+        self.name = table()
+        self.next_key = 0
+
+    def begin(self, conn):
+        if self.next_key == 0:
+            conn.execute(f"INSERT INTO {self.name} (_id,v) VALUES (-1,0)")
+        return self.next_key
+
+    def check(self, conn, added):
+        expected = self.next_key + added
+        count, = conn.execute(f"SELECT COUNT(*) FROM {self.name} WHERE v = 1").fetchone()
+        if count != expected:
+            raise ValueError(f"{count} visible rows, expected {expected}")
+        self.next_key = expected
+
+
+def scale(env, clients, writes, target):
+    name = target.name
     with ExitStack() as stack:
         connections = [stack.enter_context(connect(env)) for _ in range(clients)]
-        connections[0].execute(f"INSERT INTO {name} (_id,v) VALUES (-1,0)")
+        base = target.begin(connections[0])
         barrier = threading.Barrier(clients, timeout=30)
 
         def worker(index):
@@ -91,7 +111,7 @@ def scale(env, clients, writes):
             samples = []
             barrier.wait()
             start = time.perf_counter_ns()
-            for key in range(index, writes, clients):
+            for key in range(base + index, base + writes, clients):
                 before = time.perf_counter_ns()
                 conn.execute(f"INSERT INTO {name} (_id,v) VALUES ({key},1)")
                 samples.append((time.perf_counter_ns() - before) / 1e6)
@@ -101,9 +121,7 @@ def scale(env, clients, writes):
             batches = list(pool.map(worker, range(clients)))
         elapsed = max(b[1] for b in batches) - min(b[0] for b in batches)
         latencies = sorted(ms for _, _, batch in batches for ms in batch)
-        count, = connections[0].execute(f"SELECT COUNT(*) FROM {name} WHERE v = 1").fetchone()
-        if count != writes:
-            raise ValueError(f"{count} visible writes, expected {writes}")
+        target.check(connections[0], writes)
         return dict(clients=clients, writes=writes, commits_per_sec=writes * 1e9 / elapsed,
                     **{f"p{p}_ms": latencies[math.ceil(writes * p / 100) - 1] for p in (50, 95, 99)})
 
@@ -121,7 +139,7 @@ def main():
     for env in args.env:
         try:
             if args.clients:
-                result = [scale(env, n, args.writes) for n in args.clients]
+                result = [scale(env, n, args.writes, WriteTable()) for n in args.clients]
             else:
                 with connect(env) as conn:
                     result = exercise(conn)

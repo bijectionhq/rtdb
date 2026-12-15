@@ -159,3 +159,28 @@ The fourth round still shows a severe slowdown.
 In its zero-delay case, median insert time reached 279.7 ms, followed by 24.4 ms for the first read and 0.7 ms for the second.
 The next investigation should separate time spent publishing roots, looking up history and waiting for compaction during that round.
 These measurements alone cannot apportion the slowdown among them.
+
+=== Fixed-table loopback profile
+
+From the repository root, put Python 3.11 or later with `psycopg[binary]>=3.2,<4` on PATH as `python3`.
+Run either ignored test individually.
+
+[source,shell]
+----
+cd rust
+cargo test --locked --release -p rtdb-host --test wire profile_fixed_table -- --exact --ignored --nocapture
+cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_64 -- --exact --ignored --nocapture
+----
+
+The first profile uses the default pgwire limit of 42 connections and measures 1, 2, 4, 8, 16 and 32 clients.
+The second raises only the connection limit to 64 and adds a 64-client case.
+Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, hosted cell limits, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+The in-process keeper witness and key lease clocks remain fixture-controlled.
+
+Each run seeds one table once and appends disjoint integer keys over four rounds in one database.
+Each concurrency case spreads 192 single-row autocommits across the clients and reports commits/s over the worker interval and p50, p95 and p99 latency in milliseconds.
+One client then makes 24 commits per batch size (1, 8 and 32 rows) and 24 single-row commits per read delay (0, 10 and 30 ms).
+These cases report insert p50 and p95 in milliseconds and rates based on time inside the insert calls.
+The delay cases also time two successive `SELECT 1` probes after each pause and report complete cycles/s including the insert, pause and both reads.
+Every case checks the cumulative visible row count outside the timed interval, excluding the setup row.
+The last JSON line should report 8,832 visible rows for the default run or 9,600 for the extended run.

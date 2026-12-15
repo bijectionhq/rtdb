@@ -1,7 +1,11 @@
+import io
+import json
+import re
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import MagicMock, Mock, call, patch
 
-from commit_profile import measure, runs, summarize
+from commit_profile import main, measure, runs, summarize
+from temporal_compare import WriteTable, scale
 
 
 class CommitProfileTests(unittest.TestCase):
@@ -14,7 +18,7 @@ class CommitProfileTests(unittest.TestCase):
     def test_zero_delay_still_times_both_reads(self):
         conn = Mock()
         conn.execute.return_value.fetchone.side_effect = [(1,), (1,), (2,)]
-        result = measure(conn, 2, 1, 0)
+        result = measure(conn, 2, 1, 0, WriteTable())
         self.assertEqual(conn.execute.call_args_list[2:4], [call("SELECT 1"), call("SELECT 1")])
         self.assertIn("first_read", result)
         self.assertIn("second_read", result)
@@ -23,4 +27,57 @@ class CommitProfileTests(unittest.TestCase):
         conn = Mock()
         conn.execute.return_value.fetchone.return_value = (1,)
         with self.assertRaisesRegex(ValueError, "expected 6"):
-            measure(conn, 3, 2, None)
+            measure(conn, 3, 2, None, WriteTable())
+
+    def test_batch_rate_counts_only_new_rows(self):
+        conn = Mock()
+        conn.execute.return_value.fetchone.side_effect = [(3,), (9,)]
+        target = WriteTable()
+        measure(conn, 3, 1, None, target)
+        with patch("commit_profile.time.perf_counter_ns", side_effect=[0, 0, 100, 100, 200, 200]):
+            result = measure(conn, 3, 2, None, target)
+        self.assertEqual(result["rows_per_sec"], 30_000_000)
+        self.assertEqual(result["commits_per_sec"], 10_000_000)
+
+    def test_scale_rejects_lost_earlier_rows(self):
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        conn.execute.return_value.fetchone.side_effect = [(2,), (3,)]
+        target = WriteTable()
+        measure(conn, 2, 1, None, target)
+        with patch("temporal_compare.connect", return_value=conn):
+            with self.assertRaisesRegex(ValueError, "expected 5"):
+                scale("test", 2, 3, target)
+
+    def test_fixed_table_covers_uneven_workers_batches_and_delays_across_rounds(self):
+        keys = []
+        checks = []
+
+        def execute(sql):
+            if sql == "SELECT 1":
+                return Mock(fetchone=lambda: (1,))
+            if sql == "SELECT COUNT(*) FROM docs WHERE v = 1":
+                checks.append(len(keys) - 1)
+                return Mock(fetchone=lambda: (checks[-1],))
+            self.assertTrue(sql.startswith("INSERT INTO docs (_id,v) VALUES "))
+            keys.extend(map(int, re.findall(r"\((-?\d+),", sql)))
+
+        def connect(_):
+            conn = MagicMock()
+            conn.__enter__.return_value.execute.side_effect = execute
+            return conn
+
+        args = ["commit_profile.py", "test", "--fixed-table", "--rounds", "2",
+                "--writes", "3", "--samples", "1", "--clients", "1", "2"]
+        with (patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as out,
+              patch("temporal_compare.table", return_value="docs") as table,
+              patch("temporal_compare.connect", connect), patch("commit_profile.connect", connect),
+              patch("commit_profile.time.sleep") as sleep):
+            main()
+        table.assert_called_once()
+        self.assertEqual(sorted(keys), list(range(-1, 100)))
+        self.assertEqual(checks, [3, 6, 7, 15, 47, 48, 49, 50, 53, 56, 57, 65, 97, 98, 99, 100])
+        self.assertEqual(sleep.call_args_list, [call(0.01), call(0.03)] * 2)
+        reports = list(map(json.loads, out.getvalue().splitlines()))
+        self.assertEqual([r["visible_rows"] for r in reports], [50, 100])
+        self.assertGreater(reports[0]["delays"][0]["cycles_per_sec"], 0)
