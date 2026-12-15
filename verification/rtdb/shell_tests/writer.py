@@ -263,7 +263,9 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         for law, original, replacement in (
             ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
-             "if current.value.ordering != record.ordering {", "if false {"),
+             "self.name_bindings().create(&key, &record).await", "self.name_bindings().cas(&key, None, &record).await"),
+            ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
+             "WriteDiscipline::CreateThenDelete, \"name-binding\"", "WriteDiscipline::CasThenDelete, \"name-binding\""),
             ("the hosted opener receives the control records as its reservation policy reader",
              "reservation_limits: Some(Arc::new(registers.control_records())),", "reservation_limits: None,"),
             ("opening a hosted writer binds the control reader instead of a fixed reservation policy",

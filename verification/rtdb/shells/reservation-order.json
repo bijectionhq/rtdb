@@ -269,7 +269,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)": "Self::BaseTurns\\(reply\\)\\s+=>\\s+finish\\(db,\\s+status,\\s+reply,\\s+Ok\\(db\\.local_turns\\(\\)\\)\\),"
+        "the base binding supplies the writer's own reservation book (SHARD-v2 R40 and \u00a79)": "Self::BaseTurns\\(reply\\)\\s+=>\\s+finish\\(db,\\s+status,\\s+reply,\\s+Ok\\(db\\.local_turns\\(\\)\\)\\),"
       }
     },
     {
@@ -309,7 +309,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),"
+        "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 \u00a73)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),"
       }
     },
     {
@@ -317,9 +317,9 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
-        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
-        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
+        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 \u00a73)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
+        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 \u00a73)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
+        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 \u00a73)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
       }
     },
     {
@@ -327,9 +327,9 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_typed::reservation::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
-        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
-        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?if reservation_fence\\.is_some_and\\(\\|fence\\| reservations\\.keys\\(\\)\\.next\\(\\)\\.is_some_and\\(\\|&first\\| first <= fence\\.through\\)\\) \\{[\\s\\S]+?reservation_fence,\\s*\\}\\)"
+        "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 \u00a73)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_typed::reservation::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
+        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 \u00a73)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
+        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 \u00a73)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?if reservation_fence\\.is_some_and\\(\\|fence\\| reservations\\.keys\\(\\)\\.next\\(\\)\\.is_some_and\\(\\|&first\\| first <= fence\\.through\\)\\) \\{[\\s\\S]+?reservation_fence,\\s*\\}\\)"
       }
     },
     {
@@ -337,7 +337,7 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)": "pub fn reservation_book\\(&self, issued_floor: u64\\) -> rtdb_typed::reservation::Book \\{\\s*let mut book = rtdb_typed::reservation::Book::default\\(\\);\\s*book\\.resume_above\\(issued_floor\\.max\\(self\\.through_sequence\\)\\);\\s*if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*book"
+        "the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 \u00a73 and V9\u2032)": "pub fn reservation_book\\(&self, issued_floor: u64\\) -> rtdb_typed::reservation::Book \\{\\s*let mut book = rtdb_typed::reservation::Book::default\\(\\);\\s*book\\.resume_above\\(issued_floor\\.max\\(self\\.through_sequence\\)\\);\\s*if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*book"
       }
     },
     {
@@ -385,7 +385,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "if &current\\.tag != expected \\{\\s*return Ok\\(CasOutcome::Conflict\\);\\s*\\}[\\s\\S]+?if current\\.value\\.ordering != record\\.ordering \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,[^\\n]+\\)\\);\\s*\\}\\s*\\}\\s*self\\.name_bindings\\(\\)\\.cas\\(&key, observed, &record\\)\\.await"
+        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)Self::NameBinding => Self::create_only\\(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, \"name-binding\", \\d+\\),[\\s\\S]*?pub async fn create_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
       }
     },
     {

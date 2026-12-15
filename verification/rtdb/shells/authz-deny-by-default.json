@@ -163,7 +163,7 @@
       ],
       "require": {
         "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::restricted\\(binding\\.audience, binding\\.ceilings\\)\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
-        "a birth grant cannot be rewritten": "if\\s+current\\.value\\.birth_access\\s+!=\\s+record\\.birth_access\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,\\s+\"The\\s+birth\\s+tenant\\s+access\\s+is\\s+immutable\"\\)\\);\\s+\\}"
+        "a birth grant cannot be rewritten": "(?s)Self::NameBinding => Self::create_only\\(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, \"name-binding\", \\d+\\),[\\s\\S]*?pub async fn create_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
       }
     },
     {
