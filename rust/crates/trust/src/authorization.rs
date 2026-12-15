@@ -90,12 +90,7 @@ impl Authorized<DatabaseTarget> {
         if !self.target.needed.contains(Right::Read) || self.target.chain_digest != capability.chain_digest() {
             return Err(invalid_grant());
         }
-        let allowance = self.target.fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
-            .min(capability.expires_at().duration_since(wall).ok_or_else(invalid_grant)?);
-        if allowance.is_zero() {
-            return Err(invalid_grant());
-        }
-        Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
+        bounded_release(self.target.fresh_until, capability.expires_at(), sampled, wall)
     }
 
     /// Consumes a write or erasure permit into the decision's row scope and the provenance the writer records with
@@ -162,13 +157,19 @@ impl Authorized<MemberPageTarget> {
     /// Consumes the member page permit into the release of that page, bounded by the earlier of its root observation's
     /// freshness and its chain's expiry, from one clock sample.
     pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
-        let allowance = self.target.fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
-            .min(self.target.expires_at.duration_since(wall).ok_or_else(invalid_grant)?);
-        if allowance.is_zero() {
-            return Err(invalid_grant());
-        }
-        Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
+        bounded_release(self.target.fresh_until, self.target.expires_at, sampled, wall)
     }
+}
+
+/// The release of one answer page from one clock sample, bounded by the earlier of its permit's root freshness and its
+/// chain's expiry; a permit with neither left releases nothing.
+fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+    let allowance = fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
+        .min(expires_at.duration_since(wall).ok_or_else(invalid_grant)?);
+    if allowance.is_zero() {
+        return Err(invalid_grant());
+    }
+    Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
 }
 
 pub(crate) fn authorize_member_page(

@@ -15,7 +15,7 @@
       ],
       "require": {
         "read release consumes the permit and requires the Read effect on the advanced chain": "pub fn into_answer_release\\(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\|\\| self\\.target\\.chain_digest != capability\\.chain_digest\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
-        "read release is bounded by both proof deadlines": "let allowance = self\\.target\\.fresh_until\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(capability\\.expires_at\\(\\)\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)"
+        "read release is bounded by both proof deadlines": "bounded_release\\(self\\.target\\.fresh_until, capability\\.expires_at\\(\\), sampled, wall\\)[\\s\\S]*?bounded_release\\(self\\.target\\.fresh_until, self\\.target\\.expires_at, sampled, wall\\)[\\s\\S]*?fn bounded_release\\(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let allowance = fresh_until\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(expires_at\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)"
       }
     },
     {
