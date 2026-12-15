@@ -4,6 +4,9 @@ The `rtdb` binary: launches node, worker, ingress and control processes and runs
 
 With `deployment.local`, `rtdb run` can start Control and Node in one OS process.
 The deployment's certificate identifies the data-pool node, and `process.local.controlIdentity` names the control-pool certificate and key under the same cell's trust anchors.
+A local deployment with one keeper zone uses one replica and a quorum of one.
+Run that keeper on IPv6 loopback and enable `local_single_keeper` in its configuration.
+A multi-zone local deployment and every hosted deployment require at least three distinct keeper zones and use a quorum of two.
 
 [source,yaml]
 ----

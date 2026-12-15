@@ -239,7 +239,7 @@ mod tests {
         let opening = FrameOpening { header: FrameHeader::decode(&bytes).unwrap(), record_leaf: [7; 32] };
         let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
-        let mut frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap().take(at).unwrap();
+        let mut frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
         assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
         frame.frame.opening.record_leaf[0] ^= 1;
         assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_log::seal_pack::malformed().code);

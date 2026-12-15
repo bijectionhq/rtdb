@@ -126,11 +126,11 @@ async fn node_providers(
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
     let segment_keys = key_home.segment_keys().await?;
-    let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;
+    let (zones, replication) = deployment.keeper_topology()?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
-    if let Certification::Renewed(renewal) = &certification {
+    if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let domain = domain_media(bound, &key_home, &identity.scope()).await?;
@@ -188,9 +188,9 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
     let segment_keys = key_home.segment_keys().await?;
-    let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;
-    if let Certification::Renewed(renewal) = &certification {
+    let (zones, replication) = deployment.keeper_topology()?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
+    if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let scope = identity.scope();

@@ -2288,7 +2288,9 @@ async fn storage_disposal_state(cell: &Cell, node: &Node, db: Db) -> String {
     let disposal = CollectionRecords::new(&objects);
     let end = head(node, db).await;
     let root = node.storage().newest_root(db.0).await.unwrap().map(|root| root.through);
-    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(node.storage().store().as_ref(), node.storage().domain_name(), db.0);
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+        node.storage().store().as_ref(), node.storage().domain_name(), db.0, logkeeper_contract::Replication::Standard,
+    );
     let certified = archive.certified_ranges().await.unwrap();
     let roots = disposal.has_registered_root(db.0).await.unwrap();
     let final_retirement = disposal.has_final_retirement(db.0).await.unwrap();
@@ -2525,7 +2527,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert!(node.storage().record_keys().open_fork_filter(&log).await.unwrap().is_none());
     let buffers = node.storage().buffers();
     let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
-        buffers.object_store().as_ref(), node.storage().domain_name(), child.0,
+        buffers.object_store().as_ref(), node.storage().domain_name(), child.0, logkeeper_contract::Replication::Standard,
     );
     let (frame, witness) = archive.birth().await.unwrap().unwrap();
     assert_eq!(frame, birth.frame);

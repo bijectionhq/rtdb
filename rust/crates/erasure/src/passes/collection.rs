@@ -679,7 +679,9 @@ impl Reclamation<'_> {
         {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
-                let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
+                let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+                    self.storage.store().as_ref(), self.storage.domain_name(), db, log.verifier.replication(),
+                );
                 // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
                 let Some(boundary) = archive.signed_floor(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
@@ -794,10 +796,11 @@ impl Reclamation<'_> {
         } else if lost {
             return Ok(Collected::default());
         }
-        self.collect_retired(db, head).await
+        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
+        self.collect_retired(db, head, replication).await
     }
 
-    async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>) -> Result<Collected> {
+    async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let keep_upload_tags = self.fork_uploads_in_flight(db).await?;
@@ -810,13 +813,14 @@ impl Reclamation<'_> {
             collected.pending += final_collected.pending;
         }
         if !keep_upload_tags {
-            collected.deleted += self.collect_orphans(&mut family, db, head).await?;
+            collected.deleted += self.collect_orphans(&mut family, db, head, replication).await?;
         }
         if let Some(head) = head {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
                 self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
+                replication,
             ).await?;
         }
         Ok(collected)
@@ -1104,7 +1108,7 @@ impl Reclamation<'_> {
     /// swap may still name it.
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(
-        &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>,
+        &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
     ) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -1117,7 +1121,7 @@ impl Reclamation<'_> {
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db);
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, replication);
         let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
@@ -1290,7 +1294,8 @@ impl Reclamation<'_> {
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
         }
-        collected.deleted += self.collect_orphans(&mut family, db_id, None).await?;
+        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
+        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication).await?;
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {
@@ -1322,7 +1327,7 @@ impl Reclamation<'_> {
         let mut ancestor = parent;
         while let Some(live) = ancestor {
             if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
-                collected.deleted += self.collect_retired(live, None).await?.deleted;
+                collected.deleted += self.collect_retired(live, None, replication).await?.deleted;
             }
             ancestor = rtdb_lineage::lineage::lineage(store, live).await?.parent();
         }

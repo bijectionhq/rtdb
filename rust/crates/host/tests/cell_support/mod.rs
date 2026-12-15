@@ -576,7 +576,9 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), pool, LIMITS.quiet_ms(), config,
+        let tier = LogTier::new(
+            rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(self.keepers.members())),
+            self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());

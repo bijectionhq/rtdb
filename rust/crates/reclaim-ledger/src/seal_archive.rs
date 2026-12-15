@@ -4,6 +4,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
+use logkeeper_contract::Replication;
 use rtdb_unit_store::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
@@ -21,6 +22,7 @@ pub struct Archive<'a> {
     store: &'a UnitStore,
     domain: &'a str,
     database: Uuid,
+    replication: Replication,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,8 +120,8 @@ impl Manifest {
 }
 
 impl<'a> Archive<'a> {
-    pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid) -> Self {
-        Self { store, domain, database }
+    pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid, replication: Replication) -> Self {
+        Self { store, domain, database, replication }
     }
 
     fn prefix(&self) -> String {
@@ -324,7 +326,7 @@ impl<'a> Archive<'a> {
         let genesis_len = (header.genesis().end - header.genesis().start) as usize;
         let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
         let bytes = reader.read(header.seals_at(index, at, max)?).await?;
-        let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max)?;
+        let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max, self.replication)?;
         let bounds = |seal: &WriterSeal| seal.seal.as_ref().map(|batch| (Lsn(batch.previous_last.0 + 1), batch.last))
             .ok_or_else(seal_pack::malformed);
         let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };
@@ -343,7 +345,7 @@ impl<'a> Archive<'a> {
                     .ok_or_else(seal_pack::malformed)?;
                 slot.decode(bytes)
             }).collect::<Result<_>>()?;
-            SealedFrames::open(seal, frames)
+            SealedFrames::open(seal, frames, self.replication)
         }).collect()
     }
 
@@ -366,18 +368,18 @@ mod tests {
     #[test]
     fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil());
+        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
         let pack = archive.key(SegmentRange { first: Lsn(3), last: Lsn(5), segment: 1 }).unwrap();
         assert!(!archive.expired_upload(&pack, Lsn(5)));
         assert!(archive.expired_upload(&pack, Lsn(6)));
         assert!(!archive.expired_upload(&archive.manifest_key().unwrap(), Lsn(6)));
-        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1)).expired_upload(&pack, Lsn(6)));
+        assert!(!Archive::new(&store, "domain", Uuid::from_u128(1), Replication::Standard).expired_upload(&pack, Lsn(6)));
     }
 
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
         let store = rtdb_unit_store::memory::units();
-        let archive = Archive::new(&store, "domain", Uuid::nil());
+        let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
         let first = Entry { range: SegmentRange { first: Lsn(4), last: Lsn(7), segment: 1 }, birth: true };
         let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false };
         let third = Entry { range: SegmentRange { first: Lsn(12), last: Lsn(13), segment: 3 }, birth: false };

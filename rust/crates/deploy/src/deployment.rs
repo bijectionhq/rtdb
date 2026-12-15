@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use logkeeper_contract::Replication;
+use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -206,7 +208,6 @@ impl Deployment {
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
-                cloud.keepers.validate(3)
             }
             Self::Local(local) => {
                 for (field, path) in [
@@ -220,9 +221,9 @@ impl Deployment {
                         return Err(invalid(format!("{field} must be an absolute path")));
                     }
                 }
-                local.keepers.validate(1)
             }
         }
+        self.keeper_topology().map(|_| ())
     }
 
     /// The storage domain's name.
@@ -247,18 +248,22 @@ impl Deployment {
             Self::Local(local) => &local.keepers,
         }
     }
-}
 
-impl Keepers {
-    fn validate(&self, minimum_zones: usize) -> Result<()> {
-        if self.quiet_ms == 0 {
+    pub(crate) fn keeper_topology(&self) -> Result<(Zones, Replication)> {
+        let keepers = self.keepers();
+        if keepers.quiet_ms == 0 {
             return Err(invalid("keepers.quietMs must be positive"));
         }
-        let zones = crate::providers::keeper_zones(self.zones.iter().cloned())?;
+        let replication = match self {
+            Self::Local(_) if keepers.zones.len() == 1 => Replication::LocalSingleKeeper,
+            Self::Local(_) | Self::Cloud(_) => Replication::Standard,
+        };
+        let zones = crate::providers::keeper_zones(keepers.zones.iter().cloned())?;
+        let minimum_zones = replication.members();
         if zones.names().len() < minimum_zones {
             return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }
-        Ok(())
+        Ok((zones, replication))
     }
 }
 

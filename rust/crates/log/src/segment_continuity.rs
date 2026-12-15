@@ -67,7 +67,8 @@ impl SegmentContinuation for SegmentGenesis {
         if end.last.0.checked_add(1) != Some(self.base.0) {
             return Err(Gap);
         }
-        if !prior.well_formed() || !self.header().well_formed() {
+        let replication = verifier.map_or(logkeeper_contract::Replication::Standard, IdentityVerifier::replication);
+        if !prior.well_formed_with_replication(replication) || !self.header().well_formed_with_replication(replication) {
             return Err(MalformedGenesis);
         }
 

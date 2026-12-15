@@ -473,7 +473,7 @@ impl DatabaseLog {
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), &observed.head.value, Some(*through), &annex,
+                        self.segments.as_ref(), &observed.head.value, Some(*through), &annex, self.verifier.replication(),
                     ).await?;
                     annex.row_deadline_append = None;
                 }
@@ -659,7 +659,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&observed.head).await?;
         if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
             let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments.as_ref(), &observed.head.value, Some(*expected_end), &annex,
+                self.segments.as_ref(), &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
             ).await?;
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };

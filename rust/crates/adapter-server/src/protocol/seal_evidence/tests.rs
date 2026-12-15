@@ -69,7 +69,7 @@ pub fn sealed_frame(
     let root = logkeeper_contract::plain_root(Lsn(previous_last + 1), commits.into_iter()).unwrap();
     let chain = chain_base(genesis.id());
     let batch = BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), chain, chain, root, Lsn(last));
-    let sealed = SealedFrames::open(WriterSeal { genesis: genesis.clone(), seal: Some(batch) }, openings).unwrap()
+    let sealed = SealedFrames::open(WriterSeal { genesis: genesis.clone(), seal: Some(batch) }, openings, logkeeper_contract::Replication::Standard).unwrap()
         .take(Lsn(at)).unwrap();
     (seal_evidence(genesis, Some(&batch), proto::SealKind::Exact), frame_evidence(&sealed.frame).unwrap())
 }
@@ -246,7 +246,7 @@ pub fn created_birth_evidence(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    created_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+    created_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap()).unwrap()
 }
 
 pub fn birth_evidence(
@@ -277,7 +277,7 @@ pub fn birth_evidence(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap()).unwrap()
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn seal_succession_birth(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    let birth = SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap();
+    let birth = SealedBirth::from_batch(SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap();
     proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame).unwrap()),
@@ -476,7 +476,7 @@ fn seal_restore_entry(
         Lsn(pos),
     );
     let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
-    let frames = SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
+    let frames = SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
     let [frame] = <[FrameProof; 1]>::try_from(frames.frames).unwrap();
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     sealed_restore(&database_id, &SealedRestore { sealed: witness, frame, opening }).unwrap()
@@ -498,7 +498,7 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     let root = logkeeper_contract::plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
     let batch = BatchSeal::sign_batch(signer, seg.id(), at, Lsn(floor_pos - 1), chain_base(seg.id()), [9; 32], root, at);
     let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
-    let frame = SealedFrames::open(witness, vec![opening]).unwrap().take(at).unwrap();
+    let frame = SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
     proto::RestorableFloor {
         cut: Some(proto::Cut { database_id, position: floor_pos, time_micros: Some(floor_pos as i64) }),
         evidence: Some(proto::restorable_floor::Evidence::Exact(seal_evidence(seg, Some(&batch), proto::SealKind::Exact))),

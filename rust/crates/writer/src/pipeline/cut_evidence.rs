@@ -130,7 +130,7 @@ impl WriteView<'_> {
 
     pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {
         let options = &self.database.options;
-        archived_frame(self.database.store.as_ref(), &options.domain, options.database, at).await
+        archived_frame(self.database.store.as_ref(), &options.domain, options.database, at, self.database.db_log.replication()).await
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
@@ -188,7 +188,7 @@ impl WriteView<'_> {
             return Ok(());
         }
         let options = &self.database.options;
-        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
         if archive.birth().await?.is_some() {
             return Ok(());
         }
@@ -209,7 +209,7 @@ impl WriteView<'_> {
         if opening.commitment()? != record.plain_commit || !opening.header.is_genesis() {
             return Err(invalid_evidence());
         }
-        let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening])?;
+        let bytes = seal_pack::encode(&segment.genesis, &seals, &[opening], log.verifier.replication())?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let birth_range = SegmentRange { first: at, last: at, segment: segment.id.0 };
         let pack = archive.keep(publication.store.as_ref(), birth_range, bytes).await?;
@@ -226,7 +226,7 @@ impl WriteView<'_> {
             Some(registers) => registers.fork_birth(&log.db).await.map_err(log_error)?.is_some(),
             None => {
                 let options = &self.database.options;
-                Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await?.is_some()
+                Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication()).birth().await?.is_some()
             }
         };
         if !durable {
@@ -405,7 +405,7 @@ impl ArchiveSource {
         {
             return Ok(Some(frame));
         }
-        archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await
+        archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.replication()).await
     }
 
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
@@ -438,10 +438,6 @@ pub fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, bool) {
 }
 
 impl ArchiveFeed {
-    fn archive(&self) -> Archive<'_> {
-        Archive::new(self.source.store.as_ref(), &self.source.domain, self.database)
-    }
-
     /// Keeps the packs of `segment` through `through` that the archive does not hold: every one where the segment is `closed`
     /// (a roll fenced it), else only full ones. `birth` says the segment's first record is the database's birth frame.
     async fn keep_packs(
@@ -449,7 +445,7 @@ impl ArchiveFeed {
     ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
         if below_archive_floor(head, through)? { return Ok(()); }
-        let archive = self.archive();
+        let archive = Archive::new(self.source.store.as_ref(), &self.source.domain, self.database, log.verifier.replication());
         let Some(mut first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
         while first <= through {
             let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
@@ -473,7 +469,7 @@ impl ArchiveFeed {
             }
             let born = first == segment.genesis.base && birth;
             if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
-            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
+            let bytes = seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.replication())?;
             let publication = super::flush::Publications::sealed(self.source.units.clone(), self.tag.clone()).publication();
             let range = SegmentRange { first, last, segment: segment.id.0 };
             let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
@@ -519,7 +515,7 @@ impl super::WriterCore {
             let end = next_segment.genesis.predecessor_end();
             let through = opened.min(end);
             if segment.genesis.base > through || below_archive_floor(&head, end)? { continue; }
-            let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
+            let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database, seat.log.verifier.replication());
             let Some(first) = archive.first_unarchived(archive_range(segment, through)).await? else { continue; };
             let mut next = first;
             while next <= through {

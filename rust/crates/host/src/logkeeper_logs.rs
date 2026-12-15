@@ -133,9 +133,14 @@ impl LogkeeperLogs {
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
-        let KeeperBoundary { port, placement } = keepers;
-        let recovery = recovery_history.map(|history| SegmentShipper::new(Arc::clone(&port), history));
-        if port.key() != identity.key().digest() {
+        let recovery = match (recovery_history, &keepers) {
+            (None, _) => None,
+            (Some(history), KeeperBoundary::Standard { port, .. }) => Some(SegmentShipper::new(Arc::clone(port), history)),
+            (Some(_), KeeperBoundary::LocalSingleKeeper { .. }) => {
+                return Err(Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication"));
+            }
+        };
+        if keepers.key() != identity.key().digest() {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let cell = CellId::new(identity.scope().cell)
@@ -145,6 +150,7 @@ impl LogkeeperLogs {
         let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
         let own = PoolId::new(domain, name);
+        let verifier = keepers.verifier(verifier);
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -195,9 +201,8 @@ impl LogkeeperLogs {
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = config.pipeline_depth;
         let tier = LogTier::new(
-            port,
+            keepers,
             heads.clone(),
-            placement,
             cell.clone(),
             own.clone(),
             limits.quiet_ms(),

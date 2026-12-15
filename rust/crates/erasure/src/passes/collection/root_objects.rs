@@ -33,7 +33,7 @@ pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<Timestamp>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
-    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: logkeeper_contract::Replication,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -94,7 +94,7 @@ pub(super) async fn retire_root_objects(
         && pin_floor.is_none_or(|held| held >= raised.time)
         && present_recovery_basis(head, newest)?
         && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
-        && rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db)
+        && rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, replication)
             .signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()
     {
         let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {

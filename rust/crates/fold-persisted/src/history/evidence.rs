@@ -1,6 +1,6 @@
 //! Passive reads of original frame and birth evidence on the Home log.
 
-use logkeeper_contract::{Lsn, SegmentRef};
+use logkeeper_contract::{Lsn, Replication, SegmentRef};
 use rtdb_log::{
     DatabaseLog,
     scoped_head::HeadObservation,
@@ -29,8 +29,8 @@ pub async fn live_frame(log: &DatabaseLog, head: &HeadObservation, at: Lsn) -> R
     }
 }
 
-pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at: Lsn) -> Result<Option<SealedFrame>> {
-    Archive::new(store, domain, database).cut(at).await
+pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at: Lsn, replication: Replication) -> Result<Option<SealedFrame>> {
+    Archive::new(store, domain, database, replication).cut(at).await
 }
 
 /// Open the original singleton proof, with the caller's existing lineage admission.

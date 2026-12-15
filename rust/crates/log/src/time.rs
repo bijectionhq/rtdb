@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{QUORUM, SegmentRef, Stamps, TimeWitness};
+use logkeeper_contract::{SegmentRef, Stamps, TimeWitness};
 use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -177,7 +177,7 @@ impl crate::DatabaseLog {
         let distinct = stamps.keepers();
         let nonce = stamps.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
             .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
-        if distinct < QUORUM || distinct != stamps.stamps.len()
+        if distinct < self.verifier.replication().quorum() || distinct != stamps.stamps.len()
             || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.as_ref())
         {
             return Err(unwitnessed("the stamp round does not name a quorum of this segment"));
@@ -232,9 +232,8 @@ mod tests {
             let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
             let pool = logkeeper_testkit::test_pool("pool");
             let tier = crate::keeper::LogTier::new(
-                keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
+                crate::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), crate::keeper::Placement::Static(keepers.members())),
                 Arc::new(logkeeper::MemoryRegisters::new()),
-                crate::keeper::Placement::Static(keepers.members()),
                 cell.clone(),
                 pool.clone(),
                 1_000,

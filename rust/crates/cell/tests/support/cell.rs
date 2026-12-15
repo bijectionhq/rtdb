@@ -714,7 +714,9 @@ impl ScopedLogs {
             let pool_id = pool_id(&pool).unwrap();
             let scope = Scope { cell: cell.clone(), pool: pool_id.clone() };
             let port = self.keepers.port(me, LogNode(u128::from(me[0])), cell.clone(), pool_id.clone());
-            let tier = LogTier::new(port, heads.clone(), Placement::Static(self.keepers.members()),
+            let tier = LogTier::new(
+                rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
+                heads.clone(),
                 cell, pool_id, QUIET.as_millis() as u64, logkeeper::LogConfig::new(QUIET), self.keepers.identities(),
                 self.keys.clone(), storage.roots.clone()).unwrap();
             let log = tier.log().unwrap();

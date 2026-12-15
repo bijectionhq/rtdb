@@ -64,12 +64,12 @@ impl SealHistory {
     pub fn store(&self) -> &UnitStore { &self.store }
 
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
-        Ok(archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await?
+        Ok(archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.replication()).await?
             .filter(|frame| frame.witness.genesis.db.same_database(&log.db)))
     }
 
     pub fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
-        Archive::new(self.store.as_ref(), &self.domain, log.database())
+        Archive::new(self.store.as_ref(), &self.domain, log.database(), log.verifier.replication())
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
@@ -84,7 +84,7 @@ impl SealHistory {
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
         let database = rtdb_log::log_address::database(&log.db);
-        let archive = Archive::new(self.store.as_ref(), &self.domain, database);
+        let archive = Archive::new(self.store.as_ref(), &self.domain, database, log.verifier.replication());
         let at = match &start {
             HistoryStart::After(after) => batch(after)?.last,
             HistoryStart::Genesis { position, .. } => *position,

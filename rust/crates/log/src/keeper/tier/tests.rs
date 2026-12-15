@@ -35,9 +35,8 @@ fn tier(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &Cel
 fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &CellId, placement: Placement) -> LogTier {
     let port = keepers.port([1; 32], NodeId(1), caller_cell.clone(), pool.clone());
     LogTier::new(
-        port,
+        super::KeeperBoundary::standard(port, placement),
         Arc::new(MemoryRegisters::new()),
-        placement,
         cell.clone(),
         pool.clone(),
         1000,
@@ -54,7 +53,8 @@ fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let open = |quiet_ms: u64| LogTier::new(
-        keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
+        super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+        Arc::new(MemoryRegisters::new()),
         cell.clone(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert!(open(1000).is_ok());
@@ -74,9 +74,8 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
     let cell = CellId::new("cell").unwrap();
     let too_deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(1025), ..Scale::default() };
     let refused = LogTier::new(
-        keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
+        super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         Arc::new(MemoryRegisters::new()),
-        Placement::Static(keepers.members()),
         cell,
         pool,
         Q.as_millis() as u64,
@@ -93,7 +92,8 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let open = |call_timeout: Duration| LogTier::new(
-        keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
+        super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+        Arc::new(MemoryRegisters::new()),
         cell.clone(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
@@ -155,8 +155,8 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let registers = Arc::new(MemoryRegisters::new());
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: &PoolId| LogTier::new(
-        keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
-        Placement::Static(keepers.members()), cell.clone(), pool.clone(),
+        super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+        registers.clone(), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
     ).unwrap().with_root_time(|_| Ok(None));
     let tier = open(1, &pool);
@@ -209,8 +209,8 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     let registers = Arc::new(MemoryRegisters::new());
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: &PoolId| LogTier::new(
-        keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
-        Placement::Static(keepers.members()), cell.clone(), pool.clone(),
+        super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+        registers.clone(), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
     ).unwrap();
     let database = uuid::Uuid::from_u128(41);
@@ -927,7 +927,8 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let shared = Arc::clone(&hints) as Arc<dyn Objects>;
     let directory = directory(shared, &fixture_zones(&keepers));
     let tier = LogTier::new(
-        port.clone(), registers.clone(), Placement::Hints(directory), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        super::KeeperBoundary::standard(port.clone(), Placement::Hints(directory)),
+        registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
         keys.clone(), Arc::new(NoRoots),
     )
     .unwrap();
@@ -1023,8 +1024,8 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: PoolId| {
         LogTier::new(
-            keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()),
-            registers.clone(), Placement::Static(keepers.members()), cell.clone(), pool,
+            super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+            registers.clone(), cell.clone(), pool,
             1_000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
         ).unwrap()
     };

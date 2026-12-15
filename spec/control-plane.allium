@@ -991,7 +991,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The AWS cell module passes private IPv6-enabled keeper subnets and the trusted IPv6 prefix list to Logkeeper.
 -- Each hosted keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its signed hint.
 -- A hosted deployment names at least three distinct keeper availability zones.
--- A local deployment names at least one keeper zone and binds its process listeners on IPv6 loopback.
+-- A local deployment names either one keeper zone for single-keeper replication or at least three distinct keeper zones for standard replication.
+-- A local deployment binds its process listeners on IPv6 loopback.
 -- On process shutdown a hosted node has 80 seconds to release its writers, and a local node has 5 seconds.
 -- A local deployment can run Control and a node under separate identities of the same cell in one OS process.
 -- The combined process publishes one ready receipt after Control and the node are both serving.

@@ -1,7 +1,7 @@
 //! Keyless openings under a writer's position-bound plaintext batch root.
 
 pub use logkeeper_contract::Lsn;
-use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
+use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
@@ -13,9 +13,14 @@ use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, Resto
 pub struct FrameProof {
     pub opening: FrameOpening,
     pub path: PlainCommitmentPath,
+    replication: Replication,
 }
 
 impl FrameProof {
+    pub fn new(opening: FrameOpening, path: PlainCommitmentPath, replication: Replication) -> Self {
+        Self { opening, path, replication }
+    }
+
     /// Canonical opening after the path index and its bounded sequence of sibling hashes.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let count = u8::try_from(self.path.siblings.len()).map_err(|_| malformed())?;
@@ -38,12 +43,14 @@ impl FrameProof {
         Ok(Self {
             opening: FrameOpening::decode(opening)?,
             path: PlainCommitmentPath { index: u64::from_be_bytes(*index), siblings },
+            replication: Replication::Standard,
         })
     }
 
     pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<VerifiedOpening> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
-        VerifiedOpening::verify(at, self.opening.clone(), &witness.genesis, seal, &self.path).map_err(|_| malformed())
+        VerifiedOpening::verify(at, self.opening.clone(), &witness.genesis, seal, &self.path, self.replication)
+            .map_err(|_| malformed())
     }
 }
 
@@ -54,7 +61,7 @@ pub struct SealedFrames {
 }
 
 impl SealedFrames {
-    pub fn open(witness: WriterSeal, openings: Vec<FrameOpening>) -> Result<Self> {
+    pub fn open(witness: WriterSeal, openings: Vec<FrameOpening>, replication: Replication) -> Result<Self> {
         let seal = *witness.seal.as_ref().ok_or_else(malformed)?;
         let commits = openings.iter().map(FrameOpening::commitment).collect::<Result<Vec<_>>>()?;
         if !seal.verifies_batch(&witness.genesis.header()) || !seal.matches_plain_commits(commits.iter().copied()) {
@@ -65,7 +72,7 @@ impl SealedFrames {
         let frames = openings.into_iter().enumerate().map(|(index, opening)| {
             let at = Lsn(first + index as u64);
             let path = batch.path(at).ok_or_else(malformed)?;
-            Ok(FrameProof { opening, path })
+            Ok(FrameProof { opening, path, replication })
         }).collect::<Result<_>>()?;
         Ok(Self { witness, frames })
     }
@@ -232,7 +239,7 @@ impl SealedBirth {
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
         let header = &self.frame.opening.header;
         if !header.is_genesis() || seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
-            || self.frame.path.index != 0 || !genesis.well_formed()
+            || self.frame.path.index != 0 || !genesis.well_formed_with_replication(self.frame.replication)
             || header.birth().is_some_and(|birth| {
                 birth.database() != DatabaseId::from(crate::log_address::database(&genesis.db))
                     || match birth {
@@ -263,6 +270,10 @@ impl SealedBirth {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with_replication(bytes, Replication::Standard)
+    }
+
+    pub(crate) fn decode_with_replication(bytes: &[u8], replication: Replication) -> Result<Self> {
         if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
             let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
             rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
@@ -274,6 +285,7 @@ impl SealedBirth {
         let frame = FrameProof {
             opening: FrameOpening::decode(opening)?,
             path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
+            replication,
         };
         let birth = Self { witness, frame };
         birth.verify()?;
@@ -315,7 +327,7 @@ impl SealedRestore {
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
         if !genesis.db.same_database(db)
-            || !genesis.well_formed()
+            || !genesis.well_formed_with_replication(self.frame.replication)
             || !seal.holds(marker)
         {
             return Err(malformed());
@@ -349,6 +361,10 @@ impl SealedRestore {
     }
 
     pub fn decode(bytes: &[u8], facts: &dyn FrameFacts) -> Result<Self> {
+        Self::decode_with_replication(bytes, facts, Replication::Standard)
+    }
+
+    pub fn decode_with_replication(bytes: &[u8], facts: &dyn FrameFacts, replication: Replication) -> Result<Self> {
         let (&version, mut cursor) = bytes.split_first().ok_or_else(malformed)?;
         if version != 1 { return Err(malformed()); }
         fn take_vec<'a>(input: &mut &'a [u8]) -> Result<&'a [u8]> {
@@ -375,6 +391,7 @@ impl SealedRestore {
         let frame = FrameProof {
             opening: FrameOpening::decode(frame_bytes)?,
             path: PlainCommitmentPath { index: u64::from_be_bytes(*index), siblings },
+            replication,
         };
         let opening = RestoredRecordOpening::decode(opening_bytes)?;
         let restore = Self { sealed, frame, opening };
@@ -487,7 +504,7 @@ pub(crate) mod tests {
             Lsn(2),
         );
         let witness = WriterSeal { genesis, seal: Some(seal) };
-        let batch = SealedFrames::open(witness.clone(), vec![prior_opening, restore_frame_opening]).unwrap();
+        let batch = SealedFrames::open(witness.clone(), vec![prior_opening, restore_frame_opening], logkeeper_contract::Replication::Standard).unwrap();
         assert_eq!(batch.frames.len(), 2);
         let frame = batch.frames[1].clone();
         assert!(!frame.path.siblings.is_empty());
@@ -530,7 +547,7 @@ pub(crate) mod tests {
         let commits = openings.iter().map(|opening| opening.commitment().unwrap()).collect::<Vec<_>>();
         let root = plain_root(Lsn(1), commits.into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [9; 32], root, Lsn(3));
-        let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, openings.clone()).unwrap();
+        let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, openings.clone(), logkeeper_contract::Replication::Standard).unwrap();
 
         for (at, opening) in (1..=3).zip(&openings) {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
@@ -572,6 +589,31 @@ pub(crate) mod tests {
         assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
     }
 
+    #[test]
+    fn a_single_keeper_frame_requires_the_local_replication_policy() {
+        use logkeeper_contract::Replication;
+
+        let signer = Signer::generate().unwrap();
+        let at = Lsn(1);
+        let mut genesis = test_genesis(&signer, at);
+        genesis.members.truncate(1);
+        let segment = genesis.id();
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                segment, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(), digest: [3; 32], commitment: None,
+            }),
+            record_leaf: [7; 32],
+        };
+        let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, segment, at, Lsn(0), chain_base(segment), [9; 32], root, at);
+        let witness = WriterSeal { genesis, seal: Some(seal) };
+        let frame = |replication| SealedFrames::open(witness.clone(), vec![opening.clone()], replication).unwrap().take(at).unwrap();
+
+        assert!(frame(Replication::LocalSingleKeeper).verify().is_ok());
+        assert!(frame(Replication::Standard).verify().is_err());
+    }
+
     #[tokio::test]
     async fn home_search_refuses_opaque_frames_after_authenticating_them() {
         let signer = Signer::generate().unwrap();
@@ -594,7 +636,7 @@ pub(crate) mod tests {
         let root = plain_root(at, [commitment].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
         let database = super::DatabaseId(genesis.db.db.0.to_be_bytes());
-        let frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap().take(at).unwrap();
+        let frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
         let search = |frame: SealedFrame| super::find_home_frame(
             database, super::Version(1), at, at, &rtdb_history::frame_facts::AlignedFacts,
             move |_| std::future::ready(Ok(Some(frame.clone()))),

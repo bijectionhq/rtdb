@@ -731,8 +731,8 @@ mod tests {
             let pool = logkeeper_testkit::test_pool(pool.as_str());
             let scope = Scope { cell: cell_id.clone(), pool: pool.clone() };
             let tier = LogTier::new(
-                keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), raw.clone(),
-                Placement::Static(keepers.members()), cell_id.clone(), pool, 1_000,
+                rtdb_log::keeper::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), Placement::Static(keepers.members())),
+                raw.clone(), cell_id.clone(), pool, 1_000,
                 LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)

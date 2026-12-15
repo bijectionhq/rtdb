@@ -77,14 +77,30 @@ fn a_cloud_document_names_its_media_and_its_node() {
 }
 
 #[test]
-fn hosted_cells_require_three_distinct_keeper_zones_and_local_cells_accept_one() {
+fn one_local_keeper_zone_selects_single_keeper_replication_and_hosted_cells_require_three_distinct_zones() {
+    use logkeeper_contract::Replication;
+
+    let local_document = local(LOCAL_NODE);
+    let local_config = Config::decode(&local_document).unwrap();
+    let (_, replication) = local_config.deployment.keeper_topology().unwrap();
+    assert_eq!(replication, Replication::LocalSingleKeeper);
+    assert_eq!(replication.quorum(), 1);
+
+    let local_multi_zone = local_document.replace("[euw1-az1]", "[euw1-az1, euw1-az2, euw1-az3]");
+    let multi_config = Config::decode(&local_multi_zone).unwrap();
+    assert_eq!(multi_config.deployment.keeper_topology().unwrap().1, Replication::Standard);
+    let local_two_zones = local_document.replace("[euw1-az1]", "[euw1-az1, euw1-az2]");
+    assert_eq!(Config::decode(&local_two_zones).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
+
     for zones in ["use1-az1", "use1-az1, use1-az2", "use1-az1, use1-az2, use1-az1"] {
         let document = CLOUD.replace("use1-az1, use1-az2, use1-az3", zones);
         assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT, "{zones}");
     }
-    assert!(Config::decode(CLOUD).is_ok());
-    let local = Config::decode(&local(LOCAL_NODE)).unwrap();
-    assert_eq!(local.deployment.keepers().zones.len(), 1);
+    let hosted_config = Config::decode(CLOUD).unwrap();
+    let (zones, replication) = hosted_config.deployment.keeper_topology().unwrap();
+    assert_eq!(zones.names().len(), 3);
+    assert_eq!(replication, Replication::Standard);
+    assert_eq!(replication.quorum(), 2);
 }
 
 #[test]

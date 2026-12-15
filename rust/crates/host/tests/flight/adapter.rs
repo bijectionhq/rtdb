@@ -1438,7 +1438,7 @@ mod pool_desk {
         };
         let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
-        let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap()).unwrap();
+        let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap();
         birth.encode().unwrap()
     }
 }

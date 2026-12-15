@@ -237,7 +237,8 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let tier = rtdb_log::keeper::LogTier::new(
-        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell, own,
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory))),
+        Arc::new(logkeeper::MemoryRegisters::new()), cell, own,
         LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
     ).unwrap();
@@ -265,7 +266,8 @@ async fn a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_re
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
     let (cell, own) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let tier = rtdb_log::keeper::LogTier::new(
-        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell, own,
+        rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory))),
+        Arc::new(logkeeper::MemoryRegisters::new()), cell, own,
         LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
     ).unwrap();
@@ -314,7 +316,7 @@ async fn logs_for_pool_with_port(
         index_hint(hints.as_ref(), "cell", &hint, now, &mut NamedBuckets::default()).await.unwrap();
     }
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
-    let keepers_boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
+    let keepers_boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), keys, test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects()).unwrap();
@@ -429,7 +431,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, logkeeper_testkit::test_pool("pool"));
     let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
-    let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
+    let boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects()).err().unwrap();

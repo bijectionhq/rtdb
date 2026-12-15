@@ -31,6 +31,8 @@
 -- A folded lower bound is the smallest signed time of its group and the retained bound is the maximum of those lower bounds.
 -- Ordinary entry format 3 records each group's end and time interval without its signed positions.
 -- An idle Beacon derives those same intervals from its opening, and its entry has no separate witness groups.
+-- A local deployment configured with a single keeper zone opens the loopback Logkeeper client with one replica and a quorum of one.
+-- Every hosted or multi-zone deployment uses three replicas in distinct keeper zones with a quorum of two.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
 -- The fence-recovery census lists and reads those same head objects.
 -- Keeper advertisements use Logkeeper keeper-hint/v9 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.

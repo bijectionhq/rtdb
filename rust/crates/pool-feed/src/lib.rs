@@ -1078,7 +1078,7 @@ impl PoolFeedVerifier {
         &log.db == address && observed.head.pool == address.pool && log.check_head(&observed.head.value).is_ok()
             && match &observed.head.value {
                 Head::Hot { segment, writer, genesis } => {
-                    genesis.well_formed() && genesis.db == *address && genesis.id() == *segment && genesis.writer == *writer
+                    genesis.db == *address && genesis.id() == *segment && genesis.writer == *writer
                         && self.verify_genesis(genesis)
                 }
                 _ => true,
@@ -1086,10 +1086,10 @@ impl PoolFeedVerifier {
     }
 
     pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> bool {
-        if !genesis.well_formed() || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
+        let verifier = self.log.verifier.as_ref();
+        if !genesis.well_formed_with_replication(verifier.replication()) || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
             return false;
         }
-        let verifier = self.log.verifier.as_ref();
         if !genesis.verify_writer_binding(verifier) {
             return false;
         }
@@ -1236,7 +1236,7 @@ impl PoolFeedVerifier {
             through = Lsn(records[0].0.0 - 1);
             for (at, record) in records.iter().rev() {
                 let batch = log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
-                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
+                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch, log.verifier.replication())?;
                 if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                     return Ok(WatchTime::Batch(time.0));
                 }

@@ -505,7 +505,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let db = fixture.create("orders", 1).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let archive = Archive::new(store.as_ref(), "domain", db.0);
+    let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
 
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
@@ -526,7 +526,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         let record = evidence_record(first.id, &at.to_be_bytes());
         rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
     }).collect::<Vec<_>>();
-    let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
+    let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings, logkeeper_contract::Replication::Standard).unwrap();
     assert!(!packed.windows(32).any(|window| window == [6; 32]));
     assert!(!packed.windows(b"fixture ciphertext".len()).any(|window| window == b"fixture ciphertext"));
     let packed = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(2), segment: first.id.0 }, packed).await.unwrap();
@@ -1609,8 +1609,8 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
     let record = evidence_record(writer.segment().id, &bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
-    let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
-    let archive = Archive::new(store.as_ref(), "domain", db.0);
+    let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], logkeeper_contract::Replication::Standard).unwrap();
+    let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
     let pack = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(1), segment: segment.id.0 }, pack).await.unwrap();
     archive.publish(pack).await.unwrap();
     let observed = log.observe_head().await.unwrap();

@@ -157,12 +157,12 @@ impl DatabaseLog {
             Head::Cold(_) | Head::End { .. } => Some(head.recorded()),
             Head::Hot { .. } => None,
         };
-        decided_row_deadline_roots(self.segments.as_ref(), head, through, annex).await
+        decided_row_deadline_roots(self.segments.as_ref(), head, through, annex, self.verifier.replication()).await
     }
 }
 
 pub(crate) async fn decided_row_deadline_roots(
-    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: &HeadAnnex,
+    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     if through.is_some_and(|end| end < append.at) {
@@ -173,7 +173,7 @@ pub(crate) async fn decided_row_deadline_roots(
     let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
     let index = usize::try_from(path.index).map_err(|_| Refusal::Corrupted)?;
     let commit = batch.commits.get(index).ok_or(Refusal::Corrupted)?;
-    if !batch.seal.verifies_plain_commitment(&segment.genesis.header(), append.at, commit, &path) {
+    if !batch.seal.verifies_plain_commitment_with_replication(&segment.genesis.header(), append.at, commit, &path, replication) {
         return Err(Refusal::Corrupted);
     }
     let commitment = if batch.commits.len() == 1 { *commit } else { batch.seal.plain_root };

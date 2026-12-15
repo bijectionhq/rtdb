@@ -753,9 +753,13 @@ impl FrameOpening {
     }
 
     /// Checks the writer's seal and this opening at the supplied position in the named segment.
-    pub fn matches_seal(&self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &PlainCommitmentPath) -> Result<bool> {
+    pub fn matches_seal(
+        &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &PlainCommitmentPath,
+        replication: logkeeper_contract::Replication,
+    ) -> Result<bool> {
         let commitment = self.commitment()?;
-        Ok(self.header.segment() == genesis.id() && genesis.well_formed() && seal.verifies_plain_commitment(&genesis.header(), at, &commitment, path))
+        Ok(self.header.segment() == genesis.id() && genesis.well_formed_with_replication(replication)
+            && seal.verifies_plain_commitment_with_replication(&genesis.header(), at, &commitment, path, replication))
     }
 }
 
@@ -1080,7 +1084,7 @@ mod tests {
         let chain = chain_base(genesis.id());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(at.0 - 1), chain, chain, root, at);
         let path = PlainBatch { seal, commits: vec![commit] }.path(at).unwrap();
-        crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path).unwrap()
+        crate::frame_facts::VerifiedOpening::verify(at, opening, &genesis, &seal, &path, logkeeper_contract::Replication::Standard).unwrap()
     }
 
     #[test]

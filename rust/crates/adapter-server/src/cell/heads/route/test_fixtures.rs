@@ -217,7 +217,7 @@ pub fn sealed_restore_from_singleton(
     opening: rtdb_history::frame_header::RestoredRecordOpening,
 ) -> rtdb_log::sealed_frame::SealedRestore {
     let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
-    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
+    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
     let [frame] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(batch.frames).unwrap();
     rtdb_log::sealed_frame::SealedRestore { sealed: witness, frame, opening }
 }
@@ -340,7 +340,9 @@ impl Fixture {
         let cell = cell_id();
         let pool = logkeeper_testkit::test_pool(pool.as_str());
         let port = self.memory.port([2; 32], NodeId(2), cell.clone(), pool.clone());
-        let tier = LogTier::new(port, self.head_registers.clone(), Placement::Static(self.memory.members()),
+        let tier = LogTier::new(
+            rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.memory.members())),
+            self.head_registers.clone(),
             cell.clone(), pool.clone(), Q.as_millis() as u64, LogConfig::new(Q), self.memory.identities(),
             Arc::new(MemorySegmentKeys::new()), self.roots.clone()).unwrap();
         let log = PoolLog::new(tier.log().unwrap(), self.memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })

@@ -204,10 +204,11 @@ pub fn verify_frame(
     let record_leaf = frame.record_leaf.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
     let siblings = frame.siblings.iter().map(|hash| hash.as_ref().try_into().map_err(|_| SealRefused::Malformed))
         .collect::<Result<Vec<_>, _>>()?;
-    let proof = FrameProof {
-        opening: FrameOpening { header, record_leaf },
-        path: logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
-    };
+    let proof = FrameProof::new(
+        FrameOpening { header, record_leaf },
+        logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
+        logkeeper_contract::Replication::Standard,
+    );
     proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)
 }
 

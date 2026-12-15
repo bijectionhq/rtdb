@@ -470,6 +470,10 @@ impl SegmentLog {
 
     pub fn seat(&self) -> Option<&SeatedLog> { self.seat.as_ref() }
 
+    pub fn replication(&self) -> logkeeper_contract::Replication {
+        self.seat.as_ref().map_or(logkeeper_contract::Replication::Standard, |seat| seat.log.verifier.replication())
+    }
+
     /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.
     fn seated_on(&self) -> SegmentLogResult<&SeatedLog> {
         self.seat.as_ref().ok_or(SegmentLogError::Unavailable)
@@ -870,7 +874,7 @@ impl SegmentLog {
     async fn verified_record<'a>(
         &self, at: Lsn, record: &'a KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<(commitment::StoredFrame<'a>, &dyn commitment::RecordProtection)> {
-        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {
+        let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {
             Ok((ciphertext, verified)) => commitment::StoredFrame { opening: verified.into_opening(), ciphertext },
             Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
         };
@@ -991,19 +995,20 @@ impl SegmentLog {
         }
         let holds = !deferred.is_empty();
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
+        let quorum = seat.log.verifier.replication().quorum();
         let outcome = async move {
             let mut landed = Landed::default();
             for pending in sent {
                 let expected = pending.last();
                 let at = pending.at();
-                landed.group(&witnessed, at, expected, pending.await)?;
+                landed.group(&witnessed, quorum, at, expected, pending.await)?;
             }
             if let Some(error) = refused {
                 return Err(AppendFailure::Unknown(write_error(error)));
             }
             for (at, group) in deferred {
                 let expected = Lsn(at.0 + group.len() as u64 - 1);
-                landed.group(&witnessed, at, expected, writer.append(at, group, kind).await)?;
+                landed.group(&witnessed, quorum, at, expected, writer.append(at, group, kind).await)?;
             }
             landed.into_head()
         };
@@ -1090,7 +1095,7 @@ impl Landed {
     /// Takes one group's outcome: a failure after an earlier group committed leaves the batch partly committed, which
     /// is unknown, never definite.
     fn group(
-        &mut self, time: &crate::WitnessedTime, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
+        &mut self, time: &crate::WitnessedTime, quorum: usize, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
     ) -> std::result::Result<(), AppendFailure> {
         let appended = match outcome {
             Ok(appended) => appended,
@@ -1100,7 +1105,7 @@ impl Landed {
         time.committed(at, appended.end);
         let through = appended.end;
         if appended.stamps.stamps.iter().any(|stamp| stamp.accepted < through || stamp.accepted == through && stamp.chain != appended.chain)
-            || appended.stamps.keepers() < logkeeper_contract::QUORUM
+            || appended.stamps.keepers() < quorum
         {
             return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
         }

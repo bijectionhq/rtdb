@@ -102,16 +102,17 @@ mod tests {
             };
             let (keepers, ports) =
                 in_process(cell.clone(), 6, 3, 1_000, &effects).unwrap();
-            let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
+            let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+                panic!("expected an in-process keeper port");
+            };
             let faulty_port = Arc::new(Faulty::new(
-                ArcKeeperPort(boundary.port),
+                ArcKeeperPort(port),
                 consultation,
                 ProcessIdentity::new("n1"),
             ));
             let tier = LogTier::new(
-                faulty_port,
+                crate::keeper::KeeperBoundary::standard(faulty_port, placement),
                 Arc::new(MemoryRegisters::new()),
-                boundary.placement,
                 cell.clone(),
                 pool.clone(),
                 1_000,

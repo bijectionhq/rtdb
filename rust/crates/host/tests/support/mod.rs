@@ -50,7 +50,9 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, domain,
             region_recovery, network,
         }) => {
-            let KeeperBoundary { port, placement } = log;
+            let KeeperBoundary::Standard { port, placement } = log else {
+                panic!("expected an in-process keeper port");
+            };
             let DomainMedia { storage, due_keys, session_state } = domain;
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Node(NodeProviders {
@@ -60,7 +62,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
-                log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
+                log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
                 domain: DomainMedia { storage, due_keys, session_state },
@@ -85,7 +87,9 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, storage,
             due_keys, session_state, network,
         }) => {
-            let KeeperBoundary { port, placement } = log;
+            let KeeperBoundary::Standard { port, placement } = log else {
+                panic!("expected an in-process keeper port");
+            };
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Follower(FollowerProviders {
                 effects,
@@ -94,7 +98,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
-                log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
+                log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
                 storage,

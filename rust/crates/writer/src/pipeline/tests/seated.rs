@@ -39,7 +39,7 @@ fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
 /// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
 async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
     let units = cell.units();
-    rtdb_fold_persisted::history::evidence::archived_frame(units.as_ref(), "test", DATABASE, at).await
+    rtdb_fold_persisted::history::evidence::archived_frame(units.as_ref(), "test", DATABASE, at, logkeeper_contract::Replication::Standard).await
 }
 
 /// Asserts that `archived` and `earlier` seal the same batch in the same segment: both verify under the segment's
@@ -493,7 +493,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let last = first + PACK_RECORDS - 1;
     let prefix = SegmentRange { first: Lsn(first), last: Lsn(last), segment: segment.id.0 };
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
 
     let writer_epoch = writer.authority().unwrap();
     for _ in 0..=PACK_RECORDS {
@@ -1161,7 +1161,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 
     let store = cell.store.as_ref();
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", CHILD);
+    let archive = Archive::new(units.as_ref(), "test", CHILD, logkeeper_contract::Replication::Standard);
     let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let floor = RestorableFloor { position: through, time_micros: None };
     let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
@@ -1219,7 +1219,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
     let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
     let archived = SealedBirth { witness, frame };
     archived.verify().unwrap();
@@ -1420,7 +1420,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert!(!log.holds_key(s1.id), "the genesis segment prefix was disposed");
     assert!(dropped(successor_log.segments.read(&s1, s1.genesis.base, 1).await));
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", successor);
+    let archive = Archive::new(units.as_ref(), "test", successor, logkeeper_contract::Replication::Standard);
     assert!(archive.birth().await.unwrap().is_some(), "the loss birth was archived before prefix disposal");
 
     let observed = successor_log.observe_head().await.unwrap();
@@ -1507,7 +1507,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
-    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
     let witness = archive.cut(degraded.genesis.base).await.unwrap().unwrap().witness;
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");

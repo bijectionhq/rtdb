@@ -136,9 +136,12 @@ impl KeeperCell {
         &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::HeadRegister>,
     ) -> logkeeper::Log {
         let key = Self::key(node);
-        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());
+        let crate::keeper::KeeperBoundary::Standard { port, .. } =
+            self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone()) else {
+                unreachable!("in-process keepers use the standard boundary");
+            };
         let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
-            inner: boundary.port,
+            inner: port,
             silenced: Arc::clone(&self.shared.silenced),
         });
         let config = logkeeper::LogConfig::new(self.shared.quiet);

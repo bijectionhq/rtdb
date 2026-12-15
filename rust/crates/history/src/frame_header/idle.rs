@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{
-    IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, QUORUM, SegmentHeader, SegmentId,
+    IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
     SignedPosition, Stamps, ZERO_NONCE,
 };
 use sha2::{Digest, Sha256};
@@ -17,8 +17,9 @@ pub struct IdleRound {
 
 impl IdleRound {
     fn check_members(&self, segment: &SegmentHeader, verifier: &dyn IdentityVerifier) -> bool {
-        segment.well_formed()
-            && self.stamps.keepers() >= QUORUM && self.stamps.keepers() == self.stamps.stamps.len()
+        let replication = verifier.replication();
+        segment.well_formed_with_replication(replication)
+            && self.stamps.keepers() >= replication.quorum() && self.stamps.keepers() == self.stamps.stamps.len()
             && self.stamps.check(segment, self.stamps.nonce.as_ref(), verifier)
     }
 
@@ -89,7 +90,7 @@ pub(super) fn encode(out: &mut Vec<u8>, segment: SegmentId, tail: Option<&Tail>,
         if fresh {
             out.extend(nonce);
         }
-        if !(QUORUM..=MEMBERS).contains(&round.stamps.stamps.len()) {
+        if !(1..=MEMBERS).contains(&round.stamps.stamps.len()) {
             return Err(malformed());
         }
         out.push(round.stamps.stamps.len() as u8);
@@ -148,7 +149,7 @@ pub(super) fn decode(mut bytes: &[u8], segment: SegmentId) -> Result<(Vec<IdleRo
             None
         };
         let [stamp_count] = take(&mut bytes)?;
-        if !(QUORUM..=MEMBERS).contains(&usize::from(stamp_count)) {
+        if !(1..=MEMBERS).contains(&usize::from(stamp_count)) {
             return Err(malformed());
         }
         let stamps = (0..stamp_count)

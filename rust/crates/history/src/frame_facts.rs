@@ -1,6 +1,6 @@
 //! Base vocabulary for facts projected from one authenticated frame.
 
-use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, Replication, SegmentGenesis};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::certificate::Invalid;
@@ -18,8 +18,9 @@ pub struct VerifiedOpening {
 impl VerifiedOpening {
     pub fn verify(
         at: Lsn, opening: FrameOpening, genesis: &SegmentGenesis, seal: &BatchSeal, path: &PlainCommitmentPath,
+        replication: Replication,
     ) -> std::result::Result<Self, Invalid> {
-        crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at)?;
+        crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;
         let singleton_birth_of = (opening.header.is_genesis() && genesis.base == at && seal.last == at
             && seal.previous_last == genesis.predecessor_end() && path.index == 0)
             .then(|| genesis.db.db.0.to_be_bytes());

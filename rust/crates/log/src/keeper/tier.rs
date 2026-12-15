@@ -13,7 +13,7 @@ use std::{
 use logkeeper::{
     KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, RootFetch, Scope, SegmentKeys, Zone};
+use logkeeper_contract::{CellId, IdentityVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
 
 use super::KeeperDirectory;
 use crate::scoped_head::{RootTime, ScopedHeadRegisters, read_error};
@@ -70,6 +70,8 @@ pub enum TierRefusal {
     CallTimeout { call_timeout: Duration },
     /// Logkeeper's own [`LogConfig::validate`] refused the configuration.
     Config(String),
+    /// The local client's certificate is outside the tier's data pool.
+    LocalScope,
 }
 
 impl std::fmt::Display for TierRefusal {
@@ -80,6 +82,7 @@ impl std::fmt::Display for TierRefusal {
                 f, "the keeper call timeout {call_timeout:?} is over {MAX_CALL_TIMEOUT:?}: a held read and its call would outlast the keeper transport's {KEEPER_TRANSPORT_CALL:?}",
             ),
             Self::Config(reason) => f.write_str(reason),
+            Self::LocalScope => f.write_str("the local keeper identity must certify the log tier's cell and data pool"),
         }
     }
 }
@@ -114,25 +117,40 @@ pub enum Placement {
     Hints(Arc<KeeperDirectory>),
 }
 
-/// Process-level keeper boundary carried in `rtdb-host::Providers`: the process's [`KeeperPort`]
-/// and its [`Placement`] source; `rtdb-host::assemble` builds [`LogTier`] from it (Pass O §2, N28(b)).
-pub struct KeeperBoundary {
-    pub port: Arc<dyn KeeperPort>,
-    pub placement: Placement,
+/// Process-level keeper boundary carried in `rtdb-host::Providers`; the host builds [`LogTier`] from it.
+pub enum KeeperBoundary {
+    Standard { port: Arc<dyn KeeperPort>, placement: Placement },
+    LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory> },
 }
 
 impl KeeperBoundary {
-    pub fn new(port: Arc<dyn KeeperPort>, placement: Placement) -> Self {
-        Self { port, placement }
+    pub fn standard(port: Arc<dyn KeeperPort>, placement: Placement) -> Self {
+        Self::Standard { port, placement }
+    }
+
+    pub fn key(&self) -> KeyDigest {
+        match self {
+            Self::Standard { port, .. } => port.key(),
+            Self::LocalSingleKeeper { identity, .. } => identity.caller().key,
+        }
+    }
+
+    /// The verifier for RTDB's checks over this boundary's client evidence.
+    pub fn verifier(&self, standard: Arc<dyn IdentityVerifier>) -> Arc<dyn IdentityVerifier> {
+        match self {
+            Self::Standard { .. } => standard,
+            Self::LocalSingleKeeper { identity, .. } => {
+                Arc::new(LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier())))
+            }
+        }
     }
 }
 
 /// Passive: one authenticated client and its scoped head-register adapter.
 pub struct LogTier {
-    port: Arc<dyn KeeperPort>,
+    keepers: KeeperBoundary,
     registers: Arc<ScopedHeadRegisters>,
     root_time: Option<RootTime>,
-    placement: Placement,
     cell: CellId,
     pool: PoolId,
     config: LogConfig,
@@ -145,15 +163,14 @@ pub struct LogTier {
 }
 
 impl LogTier {
-    /// Segments through `port` under `placement`, heads in `registers`, written under `config`, fence certificates checked
+    /// Segments through `keepers`, heads in `registers`, written under `config`, fence certificates checked
     /// under `verifier` ([`ca_verifier`] in production), segment keys in `segment_keys`, and checkpoint roots fetched
     /// through `roots`. `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
     /// `config.call_timeout` at most [`MAX_CALL_TIMEOUT`]; otherwise the tier is refused with its [`TierRefusal`].
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        port: Arc<dyn KeeperPort>,
+        keepers: KeeperBoundary,
         registers: Arc<dyn Objects>,
-        placement: Placement,
         cell: CellId,
         pool: PoolId,
         quiet_ms: u64,
@@ -169,16 +186,28 @@ impl LogTier {
             return Err(TierRefusal::CallTimeout { call_timeout: config.call_timeout });
         }
         config.validate().map_err(TierRefusal::Config)?;
+        if let KeeperBoundary::LocalSingleKeeper { identity, .. } = &keepers {
+            if identity.caller().cell != cell || identity.caller().pool() != Some(&pool) {
+                return Err(TierRefusal::LocalScope);
+            }
+        }
+        let mut registers = ScopedHeadRegisters::new(registers);
+        registers.replication = match &keepers {
+            KeeperBoundary::Standard { .. } => Replication::Standard,
+            KeeperBoundary::LocalSingleKeeper { .. } => Replication::LocalSingleKeeper,
+        };
         Ok(Self {
-            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, pool, config, verifier, segment_keys, roots,
+            keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
             root_time: None, client: Mutex::default(),
         })
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
     pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
-        let Placement::Hints(directory) = &self.placement else {
-            return Err(Refusal::InvalidBasis);
+        let directory = match &self.keepers {
+            KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
+            | KeeperBoundary::LocalSingleKeeper { directory, .. } => directory,
+            KeeperBoundary::Standard { placement: Placement::Static(_), .. } => return Err(Refusal::InvalidBasis),
         };
         let log = self.log().map_err(|_| Refusal::Corrupted)?;
         directory.refresh(&log).await.map_err(read_error)
@@ -213,14 +242,22 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
-        let keepers = KeeperSet::new(match &self.placement {
-            Placement::Static(members) => members.clone(),
-            Placement::Hints(_) => Vec::new(),
-        });
-        let client = Log::new(
-            Arc::clone(&self.port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
-            self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
-        ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        let client = match &self.keepers {
+            KeeperBoundary::Standard { port, placement } => {
+                let keepers = KeeperSet::new(match placement {
+                    Placement::Static(members) => members.clone(),
+                    Placement::Hints(_) => Vec::new(),
+                });
+                Log::new(
+                    Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+                    self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
+                )
+            }
+            KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
+                identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
+                KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots),
+            ),
+        }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
         self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);
         *stored = Some(Arc::clone(&client));

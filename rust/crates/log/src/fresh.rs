@@ -209,11 +209,14 @@ mod tests {
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
         let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, &det.effects()).unwrap();
-        let boundary = ports.boundary(KEY, NodeId(1), scope.pool.clone());
+        let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary(KEY, NodeId(1), scope.pool.clone()) else {
+            panic!("expected an in-process keeper port");
+        };
         let port: Arc<dyn KeeperPort> =
-            Arc::new(Faulty::new(ArcKeeperPort(boundary.port), det.consultation(), ProcessIdentity::new(NODE)));
+            Arc::new(Faulty::new(ArcKeeperPort(port), det.consultation(), ProcessIdentity::new(NODE)));
         let tier = LogTier::new(
-            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, scope.pool, QUIET_MS,
+            crate::keeper::KeeperBoundary::standard(port, placement),
+            Arc::new(MemoryRegisters::new()), scope.cell, scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
         ).unwrap();

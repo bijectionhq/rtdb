@@ -1,7 +1,7 @@
 //! The public opening and the separate erasable ciphertext in a placed log record.
 
 use bytes::Bytes;
-use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
+use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
 use rtdb_history::{
     fork_filter::ForkFilter,
     frame_header::{
@@ -153,13 +153,15 @@ pub fn frame_digest(bytes: &[u8]) -> Result<[u8; 32]> {
     Ok(StoredFrame::opening(bytes)?.header.digest())
 }
 
-pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<VerifiedOpening> {
-    let (_, opening) = verify_stored_frame(segment, at, record, batch)?;
+pub fn verify_opening(
+    segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch, replication: Replication,
+) -> Result<VerifiedOpening> {
+    let (_, opening) = verify_stored_frame(segment, at, record, batch, replication)?;
     Ok(opening)
 }
 
 pub(super) fn verify_stored_frame<'a>(
-    segment: &SegmentRef, at: Lsn, record: &'a Record, batch: &PlainBatch,
+    segment: &SegmentRef, at: Lsn, record: &'a Record, batch: &PlainBatch, replication: Replication,
 ) -> Result<(&'a [u8], VerifiedOpening)> {
     let StoredFrame { opening, ciphertext } = StoredFrame::decode(&record.bytes)?;
     let path = batch.path(at).ok_or_else(invalid)?;
@@ -174,7 +176,7 @@ pub(super) fn verify_stored_frame<'a>(
     {
         return Err(invalid());
     }
-    let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path).map_err(|_| invalid())?;
+    let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal, &path, replication).map_err(|_| invalid())?;
     Ok((ciphertext, verified))
 }
 
@@ -330,7 +332,7 @@ impl crate::DatabaseLog {
             if next == batch.seal.last && openings.len() as u64 == expected { break; }
         }
         let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(batch.seal) };
-        Ok(SealedFrames::open(witness, openings)?)
+        Ok(SealedFrames::open(witness, openings, self.verifier.replication())?)
     }
 }
 

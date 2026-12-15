@@ -36,7 +36,7 @@ impl StoredGenerations {
             Some(ColdRoot::Empty { .. }) => Some(0),
             None => None,
         };
-        let (retired_through, packs) = Archive::new(store, domain, database).certified_ranges().await?;
+        let (retired_through, packs) = Archive::new(store, domain, database, logkeeper_contract::Replication::Standard).certified_ranges().await?;
         let generations = packs.into_iter().map(|(first, last)| (first.0, last.0)).collect::<Vec<_>>();
         Ok(Self::from_evidence(rooted, retired_through.0, &generations))
     }

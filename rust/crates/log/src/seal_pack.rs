@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use bytes::Bytes;
-use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, SegmentGenesis, chain_base};
+use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication, SegmentGenesis, chain_base};
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
@@ -143,13 +143,13 @@ impl Header {
     }
 }
 
-pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOpening]) -> Result<Bytes> {
+pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOpening], replication: Replication) -> Result<Bytes> {
     let first_batch = seals.first().ok_or_else(malformed)?;
     let first = Lsn(first_batch.previous_last.0.checked_add(1).ok_or_else(malformed)?);
     let last = seals.last().ok_or_else(malformed)?.last;
     let count = u32::try_from(seals.len()).map_err(|_| malformed())?;
     let frames = last.0.checked_sub(first.0).and_then(|span| span.checked_add(1)).ok_or_else(malformed)?;
-    if first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed() {
+    if first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed_with_replication(replication) {
         return Err(malformed());
     }
 
@@ -205,9 +205,10 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
 /// Verifies a window starting at the seal that contains `position`.
 pub fn evidence(
     header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: Lsn, max: usize,
+    replication: Replication,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
-    if !genesis.well_formed() || genesis.id().0 != segment || genesis.base > header.first
+    if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
         || (header.birth && genesis.base != header.first)
         || crate::log_address::database(&genesis.db) != database
     {
@@ -370,7 +371,7 @@ pub(crate) mod tests {
             plain_root(Lsn(2), [second_commit].into_iter()).unwrap(), Lsn(2),
         );
 
-        let packed = encode(&genesis, &[first_seal, second_seal], &[birth_opening.clone(), untimed_opening.clone()]).unwrap();
+        let packed = encode(&genesis, &[first_seal, second_seal], &[birth_opening.clone(), untimed_opening.clone()], Replication::Standard).unwrap();
         let decoded_header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
         assert!(decoded_header.birth);
         let offsets_range = decoded_header.opening_offsets(Lsn(1), Lsn(2)).unwrap();
@@ -383,7 +384,7 @@ pub(crate) mod tests {
         assert!(slots[0].decode(second_bytes).is_err());
         assert!(slots[1].decode(first_bytes).is_err());
 
-        let continuing_pack = encode(&genesis, &[second_seal], &[untimed_opening.clone()]).unwrap();
+        let continuing_pack = encode(&genesis, &[second_seal], &[untimed_opening.clone()], Replication::Standard).unwrap();
         let continuing_header = Header::decode(&continuing_pack[..HEADER_BYTES as usize]).unwrap();
         assert!(!continuing_header.birth);
         let offsets_range = continuing_header.opening_offsets(Lsn(2), Lsn(2)).unwrap();
@@ -430,7 +431,7 @@ pub(crate) mod tests {
         let commits = openings.iter().map(|opening| opening.commitment().unwrap());
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(1), [6; 32], [7; 32],
             plain_root(Lsn(2), commits).unwrap(), Lsn(3));
-        let packed = encode(&genesis, &[seal], &openings).unwrap();
+        let packed = encode(&genesis, &[seal], &openings, Replication::Standard).unwrap();
         let header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
         let offsets = header.opening_offsets(Lsn(2), Lsn(3)).unwrap();
         let slots = header.opening_ranges(Lsn(2), Lsn(3), &packed[offsets.start as usize..offsets.end as usize]).unwrap();
@@ -438,7 +439,7 @@ pub(crate) mod tests {
             let range = slot.range();
             slot.decode(&packed[range.start as usize..range.end as usize]).unwrap()
         }).collect::<Vec<_>>();
-        let exact = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, reopened).unwrap().take(Lsn(2)).unwrap();
+        let exact = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, reopened, logkeeper_contract::Replication::Standard).unwrap().take(Lsn(2)).unwrap();
         exact.verify().unwrap();
         assert_eq!(exact.frame.opening, openings[0]);
         assert_eq!(exact.frame.opening.header.system_time().unwrap_err().code,

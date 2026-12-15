@@ -5,7 +5,7 @@ use std::io;
 use std::sync::Arc;
 
 use logkeeper::{Objects, KeeperPort, TransportPort};
-use logkeeper_contract::{CellId, IdentityVerifier};
+use logkeeper_contract::{CellId, IdentityVerifier, Replication};
 use logkeeper_net::{CaIdentityVerifier, Transport};
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
@@ -37,8 +37,8 @@ impl KeeperTransport {
 /// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate. The keepers derive the caller's
 /// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
-    identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones,
-) -> Result<(KeeperBoundary, KeeperTransport)> {
+    identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones, replication: Replication,
+) -> Result<(KeeperBoundary, Option<KeeperTransport>)> {
     if identity.certified().domain().map(rtdb_domain::names::DomainName::as_str) != Some(domain.as_str()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
@@ -48,9 +48,14 @@ pub(super) fn open(
     let directory = Arc::new(KeeperDirectory::new(
         hints, cell, zones.names().to_vec(), scale.node_buckets, [],
     ).map_err(tier_error)?);
-    let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
-    let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
-    Ok((KeeperBoundary::new(port, Placement::Hints(directory)), KeeperTransport(transport)))
+    Ok(match replication {
+        Replication::Standard => {
+            let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
+            let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
+            (KeeperBoundary::Standard { port, placement: Placement::Hints(directory) }, Some(KeeperTransport(transport)))
+        }
+        Replication::LocalSingleKeeper => (KeeperBoundary::LocalSingleKeeper { identity: transport_identity, directory }, None),
+    })
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors, the anchors the node's own identity and its
@@ -106,11 +111,12 @@ mod tests {
         let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();
-        let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone()).err().unwrap();
+        let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
-        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones).unwrap();
-        assert!(matches!(boundary.placement, Placement::Hints(_)));
+        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard).unwrap();
+        assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
+        let transport = transport.unwrap();
         transport.renew(&identity).unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let kind = logkeeper_contract::SignKind::WriterBinding;

@@ -209,7 +209,7 @@ impl KeeperPorts {
                 role: Role::Pool(pool),
             },
         });
-        KeeperBoundary::new(port, Placement::Static(self.shared.members.clone()))
+        KeeperBoundary::standard(port, Placement::Static(self.shared.members.clone()))
     }
 }
 
@@ -390,7 +390,9 @@ mod held_read_tests {
         let cell = CellId::new("cell").unwrap();
         let (_, ports) = in_process(cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"));
-        let Placement::Static(members) = boundary.placement else { panic!("expected a static in-process roster"); };
+        let KeeperBoundary::Standard { placement: Placement::Static(members), .. } = boundary else {
+            panic!("expected a static in-process roster");
+        };
         let zones: Vec<_> = members.iter().map(|member| member.zone.as_str()).collect();
         assert_eq!(zones, ["euw1-az1", "euw1-az2", "euw1-az3", "euw1-az1", "euw1-az2", "euw1-az3"]);
     }
@@ -410,12 +412,14 @@ mod held_read_tests {
     async fn a_member_call_refuses_a_legacy_zone_name() {
         let cell = CellId::new("cell").unwrap();
         let (keepers, ports) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"));
+        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool")) else {
+            panic!("expected an in-process keeper port");
+        };
         let member = keepers.members().remove(0);
         let request = SegRequest::Witness { cell, nonce: [1; 32] };
-        assert!(boundary.port.call_member(&member, request.clone()).await.is_ok());
+        assert!(port.call_member(&member, request.clone()).await.is_ok());
         let legacy = Member { zone: Zone::new("eu-west-1a").unwrap(), ..member };
-        assert!(matches!(boundary.port.call_member(&legacy, request).await, Err(PortError::Unreachable)));
+        assert!(matches!(port.call_member(&legacy, request).await, Err(PortError::Unreachable)));
     }
 
     fn held_position(cell: &CellId, pool: &PoolId) -> SegRequest {

@@ -1,7 +1,7 @@
 //! Shared checks of a writer's segment, signed batches, and frame openings.
 
 use logkeeper_contract::{
-    BatchSeal, Digest32, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId, chain_base,
+    BatchSeal, Digest32, Lsn, PlainCommitmentPath, Replication, SegmentGenesis, SegmentId, chain_base,
 };
 
 use crate::{
@@ -20,8 +20,9 @@ pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
 /// Authenticates the frame opening at its physical position without interpreting the header.
 pub(crate) fn authenticate_frame(
     genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, path: &PlainCommitmentPath, at: Lsn,
+    replication: Replication,
 ) -> Result<(), Invalid> {
-    if !opening.matches_seal(genesis, seal, at, path).map_err(|_| Invalid::Malformed)? {
+    if !opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)? {
         return Err(Invalid::Seal);
     }
     Ok(())
@@ -248,7 +249,7 @@ impl WriterSegment {
             index,
             siblings: siblings.to_vec(),
         };
-        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at))?;
+        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;
         let version = opening
             .header
             .coordinates()

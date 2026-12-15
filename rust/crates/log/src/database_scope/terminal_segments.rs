@@ -52,7 +52,8 @@ impl DatabaseLog {
         let mut through = end;
         let mut local = Vec::new();
         while let Some(current) = segment {
-            if !current.consistent() || !current.genesis.well_formed() || !current.db().same_database(&self.db)
+            if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.replication())
+                || !current.db().same_database(&self.db)
                 || through < current.genesis.predecessor_end()
             {
                 return Err(Refusal::Corrupted);

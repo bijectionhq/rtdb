@@ -9,7 +9,7 @@ use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
-    Heads, HeadSlot, HeadVersion, Lsn, Next, Predecessor, ReadResult, Refusal, RetireUnborn,
+    Heads, HeadSlot, HeadVersion, Lsn, Next, Predecessor, ReadResult, Refusal, Replication, RetireUnborn,
     RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed, SealEnvelope, SegmentReads, SegmentRef,
     UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult,
 };
@@ -188,6 +188,7 @@ pub struct HeadObservation {
     pub cut: RecordedCut,
     register: Option<ObservedRegister>,
     facts: &'static dyn FrameFacts,
+    replication: Replication,
 }
 
 impl std::fmt::Debug for HeadObservation {
@@ -259,7 +260,7 @@ impl HeadObservation {
 
 
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
-        Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts }
+        Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
     }
 
     pub(crate) fn feed_key(&self) -> ReadResult<Option<logkeeper_contract::FeedKey>> {
@@ -269,7 +270,7 @@ impl HeadObservation {
     }
 
     pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
-        decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))
+        decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()), self.replication)
     }
 
     pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
@@ -277,12 +278,12 @@ impl HeadObservation {
     }
 
     pub fn last_restore(&self, db: &DbRef) -> rtdb_value::error::Result<Option<LastRestoreEvidence>> {
-        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts())?
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts(), self.replication)?
             .map(|evidence| evidence.last))
     }
 
     pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
-        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts())?
+        Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()), self.facts(), self.replication)?
             .and_then(|evidence| evidence.undone(version.0)))
     }
 
@@ -323,7 +324,7 @@ impl HeadObservation {
             }
             _ => return Err(invalid()),
         }
-        let birth = decode_birth(source, &register.birth).map_err(crate::log_error)?;
+        let birth = decode_birth(source, &register.birth, self.replication).map_err(crate::log_error)?;
         let forked = birth.as_ref().map(|birth| birth.forked(self.facts())).transpose()?.flatten();
         let signed_version = forked.and_then(rtdb_history::lineage::ForkedBirth::point)
             .map(|point| point.cut.basis.version());
@@ -332,7 +333,7 @@ impl HeadObservation {
         {
             return Err(invalid());
         }
-        let restores = decode_restores(source, &register.restores, self.facts())?;
+        let restores = decode_restores(source, &register.restores, self.facts(), self.replication)?;
         if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > through) {
             return Err(invalid());
         }
@@ -386,6 +387,7 @@ pub struct ScopedHeadRegisters {
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     fork_births: Arc<Mutex<ForkBirths>>,
     pub(crate) facts: &'static dyn FrameFacts,
+    pub(crate) replication: Replication,
 }
 
 /// The scoped Heads boundary retains the envelope's explicit annex choice.
@@ -475,7 +477,8 @@ struct BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), facts: &AlignedFacts }
+        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), facts: &AlignedFacts,
+            replication: Replication::Standard }
     }
 
     pub fn with_frame_facts(mut self, facts: &'static dyn FrameFacts) -> Self {
@@ -703,7 +706,7 @@ impl ScopedHeadRegisters {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
-        decode_birth(db, birth.birth)
+        decode_birth(db, birth.birth, self.replication)
     }
 
     pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -790,7 +793,7 @@ impl ScopedHeadRegisters {
             key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.birth),
             restores: bytes.slice_ref(birth.restores), epoch_predecessor: birth.epoch_predecessor, tag,
         });
-        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts })
+        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts, replication: self.replication })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -921,7 +924,7 @@ impl ScopedHeadRegisters {
             return Err(crate::log_error(Refusal::Corrupted));
         }
         let prior = split_birth(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?.0;
-        let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
+        let next_restores = encode_restores(prior.restores, db, last_restore, self.facts, self.replication)?;
         self.write_head(
             &key, &bytes, tag,
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
@@ -970,13 +973,13 @@ impl ScopedHeadRegisters {
             let (prior, _) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
-            if let Some(existing) = decode_restores(db, prior.restores, self.facts)? {
+            if let Some(existing) = decode_restores(db, prior.restores, self.facts, self.replication)? {
                 if existing.last == *last_restore { return Ok(()); }
                 if existing.last.marker_position() >= last_restore.marker_position() {
                     return Ok(());
                 }
             }
-            let next_restores = encode_restores(prior.restores, db, last_restore, self.facts)?;
+            let next_restores = encode_restores(prior.restores, db, last_restore, self.facts, self.replication)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
                 .map_err(read_error).map_err(crate::log_error)?;
             match self.write_head(&key, &bytes, tag, next).await {
@@ -1105,20 +1108,20 @@ fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
     Some((BirthEvidence { birth, restores, epoch_predecessor }, bytes))
 }
 
-fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
+fn decode_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResult<Option<SealedBirth>> {
     if bytes.is_empty() { return Ok(None); }
-    let birth = SealedBirth::decode(bytes).map_err(|_| Refusal::Corrupted)?;
+    let birth = SealedBirth::decode_with_replication(bytes, replication).map_err(|_| Refusal::Corrupted)?;
     if !birth.witness.genesis.db.same_database(db) { return Err(Refusal::Corrupted); }
     Ok(Some(birth))
 }
 
-fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts) -> rtdb_value::error::Result<Option<RestoreHeadEvidence>> {
+fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication: Replication) -> rtdb_value::error::Result<Option<RestoreHeadEvidence>> {
     let corrupted = || crate::log_error(Refusal::Corrupted);
     if bytes.is_empty() { return Ok(None); }
     let (sealed_bytes, rest) = take_evidence(bytes).ok_or_else(corrupted)?;
     let (count, mut rest) = rest.split_first_chunk::<4>().ok_or_else(corrupted)?;
     let count = u32::from_be_bytes(*count) as usize;
-    let last = SealedRestore::decode(sealed_bytes, facts).map_err(restore_read_error)?;
+    let last = SealedRestore::decode_with_replication(sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if !last.sealed.genesis.db.same_database(db) { return Err(corrupted()); };
     let marker_version = last.marker_version().0;
     let mut prior = Vec::with_capacity(count.min(64));
@@ -1143,9 +1146,11 @@ fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::A
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
-fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts) -> rtdb_value::error::Result<Vec<u8>> {
+fn encode_restores(
+    prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, facts: &dyn FrameFacts, replication: Replication,
+) -> rtdb_value::error::Result<Vec<u8>> {
     next.verify(db, facts).map_err(restore_read_error)?;
-    let existing = decode_restores(db, prior_bytes, facts)?;
+    let existing = decode_restores(db, prior_bytes, facts, replication)?;
     if let Some(existing) = &existing {
         if existing.last == *next { return Ok(prior_bytes.to_vec()); }
         if existing.last.marker_position() >= next.marker_position()
@@ -1179,7 +1184,7 @@ fn encode_restores(prior_bytes: &[u8], db: &DbRef, next: &LastRestoreEvidence, f
         put_option(&mut out, time.is_some());
         if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
     }
-    decode_restores(db, &out, facts)?;
+    decode_restores(db, &out, facts, replication)?;
     Ok(out)
 }
 
@@ -1243,8 +1248,9 @@ impl ScopedHeadRegisters {
         let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
         let view = register_input.map(|input| log.with_register_input(current.db.clone(), input.clone()))
             .transpose().map_err(unreadable)?;
-        annex.row_deadlines = decided_row_deadline_roots(view.as_ref().unwrap_or(log.as_ref()), &current.head, Some(through), &annex)
-            .await.map_err(unreadable)?;
+        annex.row_deadlines = decided_row_deadline_roots(
+            view.as_ref().unwrap_or(log.as_ref()), &current.head, Some(through), &annex, self.replication,
+        ).await.map_err(unreadable)?;
         annex.row_deadline_append = None;
         next.annex = self.encode_annex(&next.db, &mut annex).await?;
         Ok(true)
@@ -1270,7 +1276,7 @@ impl ScopedHeadRegisters {
                     else { return Err(malformed()); };
                 if *id != segment.id || *end != at { return Err(malformed()); }
                 let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(crate::log_error)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts).await
+                recovered_cut(&prefix, &segment, at, *cut, self.facts, self.replication).await
             }
             (Head::End { cause: EndCause::Split { .. },
                 root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
@@ -1282,7 +1288,7 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(crate::log_error)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts).await
+                recovered_cut(&prefix, &segment, at, *cut, self.facts, self.replication).await
             }
             (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
                 let time_micros = root_time(root)?;
@@ -1337,6 +1343,7 @@ where
 
 async fn recovered_cut(
     prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut, facts: &dyn FrameFacts,
+    replication: Replication,
 ) -> rtdb_value::error::Result<RecordedCut> {
     const PAGE: u64 = 32;
     let malformed = || rtdb_value::error::Anomaly::from_code(
@@ -1357,7 +1364,7 @@ async fn recovered_cut(
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
             let batch = resume_certification(move || prefix.plain_batch(lsn)).await.map_err(crate::log_error)?;
-            let verified = verify_opening(segment, lsn, &record, &batch)?;
+            let verified = verify_opening(segment, lsn, &record, &batch, replication)?;
             if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
             match facts.fence_time(&verified)? {
                 FenceTime::Skip => {}
@@ -1373,7 +1380,7 @@ async fn recovered_cut(
                         let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
                         let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
                         let batch = resume_certification(move || prefix.plain_batch(original)).await.map_err(crate::log_error)?;
-                        let verified = verify_opening(segment, original, record, &batch)?;
+                        let verified = verify_opening(segment, original, record, &batch, replication)?;
                         let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
                         time
                     } else {
@@ -1722,8 +1729,8 @@ mod tests {
             let pool = logkeeper_testkit::test_pool(name);
             let scope = Scope { cell: cell.clone(), pool: pool.clone() };
             let tier = LogTier::new(
-                keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
-                Placement::Static(keepers.members()), cell.clone(), pool, 1_000,
+                crate::keeper::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
+                registers.clone(), cell.clone(), pool, 1_000,
                 logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, scope)

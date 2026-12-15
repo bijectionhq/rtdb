@@ -81,12 +81,13 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         };
         let (keepers, ports) =
             in_process(cell.clone(), 3, 3, 1_000, &effects).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
-        let recorder = Arc::new(RecordingKeeperPort::new(boundary.port));
+        let rtdb_log::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), pool.clone()) else {
+            panic!("expected an in-process keeper port");
+        };
+        let recorder = Arc::new(RecordingKeeperPort::new(port));
         let tier = LogTier::new(
-            Arc::clone(&recorder) as Arc<dyn KeeperPort>,
+            rtdb_log::keeper::KeeperBoundary::standard(Arc::clone(&recorder) as Arc<dyn KeeperPort>, placement),
             Arc::new(MemoryRegisters::new()),
-            boundary.placement,
             cell.clone(),
             pool.clone(),
             1_000,
