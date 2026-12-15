@@ -18,7 +18,11 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
 /// The put leg each event batch stores a resolved row's cells in.
-struct Source { batch: Arc<IndexBatch>, put: StructArray }
+struct Source {
+    batch: Arc<IndexBatch>,
+    put: StructArray,
+    custody: Arc<MemoryReservation>,
+}
 
 /// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
 pub fn gather(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field], memory: &Arc<MemoryBudget>,
@@ -31,7 +35,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
     let mut sources: Vec<Source> = Vec::new();
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
-    let mut batches: Vec<(UnionArray, Vec<(i8, usize)>)> = Vec::new();
+    let mut batches: Vec<(UnionArray, Arc<MemoryReservation>, Vec<(i8, usize)>)> = Vec::new();
     let mut index = vec![usize::MAX; sources_in.len()];
     let mut cells = Vec::with_capacity(rows.len());
     for row in rows {
@@ -39,19 +43,24 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         let row_batch = sources_in.get(handle).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch"))?;
         let batch = match index[handle] {
             usize::MAX => {
-                batches.push((row_batch.view().operations()?.clone(), Vec::new()));
+                let funded = row_batch.funded();
+                let operation = funded.schema().index_of("op")
+                    .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error))?;
+                let owners = funded.column(operation)?.owners();
+                let custody = memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?;
+                batches.push((row_batch.view().operations()?.clone(), custody, Vec::new()));
                 index[handle] = batches.len() - 1;
                 batches.len() - 1
             }
             batch => batch,
         };
-        let (op, legs) = &mut batches[batch];
+        let (op, custody, legs) = &mut batches[batch];
         let leg = op.type_id(position);
         let source = match legs.iter().find(|(known, _)| *known == leg) {
             Some((_, source)) => *source,
             None => {
                 let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?.clone();
-                sources.push(Source { batch: Arc::clone(row_batch), put });
+                sources.push(Source { batch: Arc::clone(row_batch), put, custody: Arc::clone(custody) });
                 legs.push((leg, sources.len() - 1));
                 sources.len() - 1
             }
@@ -110,7 +119,7 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
         let DataType::Struct(fields) = source.put.data_type() else { return None };
         let index = fields.iter().position(|field| field.name() == name)?;
         Some((Arc::clone(source.put.column(index)), Arc::clone(&fields[index]), source.batch.put_field_type(index).cloned(),
-            Some(Arc::clone(source.batch.arrow_reservation()))))
+            Some(Arc::clone(&source.custody))))
     }).collect();
     // A contiguous slice retains the source allocation. Keep its original
     // reservation attached even when the query runs under a smaller budget.
