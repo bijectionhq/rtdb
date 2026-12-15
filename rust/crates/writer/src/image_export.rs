@@ -1,0 +1,166 @@
+//! The exact plaintext history of one database at a committed cut, for its certified recovery image.
+//!
+//! The export reads only durable state: the newest root object at or below the cut, the catalog closure that root
+//! names, and the committed log records above it, read back from the keepers through a reader seat of its own.
+//! It never touches the serving writer's in-memory head, so it neither stalls nor races the writer.
+//! A cut the keepers have not committed, or whose records above the root are no longer retained, is refused.
+
+use std::collections::BTreeMap;
+
+use futures::StreamExt;
+use logkeeper_contract::{Head, Lsn, Versioned};
+use rtdb_fold_persisted::{
+    catalog::{BoundedCatalog, reachable_pages},
+    durable_roots::{ColdRoot, newest_object_through},
+};
+use rtdb_keys::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUnit};
+use rtdb_log::{DatabaseLog, segment_log::ScanError};
+use rtdb_unit_store::page_view::UnitSource;
+use rtdb_value::{
+    coord::{Cut, TimedCut},
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::DatabaseOpener;
+
+/// The most committed batches one suffix object holds.
+pub const SUFFIX_RECORDS: usize = 1024;
+
+/// The committed cut an export reaches: the keeper position and the system time recorded there.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExportCut {
+    pub position: Lsn,
+    pub recorded_time: Timestamp,
+}
+
+/// The catalog closure of the newest root at or below the cut.
+pub struct ExportedBase {
+    pub position: u64,
+    pub cut: TimedCut,
+    pub catalog_root: [u8; 32],
+    pub root_publish: Vec<u8>,
+    pub units: Vec<ImageUnit>,
+}
+
+/// The base closure and the committed batches above it, through exactly the cut.
+pub struct ExportedHistory {
+    pub base: ExportedBase,
+    pub suffix: Vec<ImageSuffix>,
+}
+
+impl ExportedHistory {
+    /// The keeper position and system time the export reaches.
+    pub fn through(&self) -> (u64, Timestamp) {
+        self.suffix.iter().flat_map(|extent| extent.records.last()).last()
+            .map_or((self.base.position, self.base.cut.system_time), |record| (record.position, record.system_time))
+    }
+}
+
+impl DatabaseOpener {
+    /// Exports `log`'s database at exactly `at` from durable state, opening a reader seat at the checked `head`.
+    pub async fn export_image(&self, log: DatabaseLog, head: Versioned<Head>, at: ExportCut) -> Result<ExportedHistory> {
+        let database = log.database();
+        let image = newest_object_through(self.store(), database, Some(at.position)).await?
+            .ok_or_else(|| unrooted("The database has no root at or below the recovery cut"))?;
+        let ColdRoot::Root(root) = image.decode()? else {
+            return Err(unrooted("The recovery cut lies below the database's first root of its own"));
+        };
+        let publish = &root.root_publish;
+        let reader = self.reader_state_at_head(log, head, self.store().as_ref(), None).await?;
+        let db_log = reader.segment_log();
+        let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+        if committed < at.position {
+            return Err(uncommitted());
+        }
+
+        let catalog = rtdb_fold_persisted::catalog::roots::root(database, publish);
+        let base = ExportedBase {
+            position: publish.through.0,
+            cut: TimedCut { basis: Cut::new(database.into_bytes(), publish.frontier.0), system_time: publish.t_through },
+            catalog_root: publish.root,
+            root_publish: rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::RootPublish(publish.clone()))?
+                .bytes().to_vec(),
+            units: self.closure(database, catalog).await?,
+        };
+
+        let mut records = Vec::new();
+        if at.position.0 > publish.through.0 {
+            let mut time = base.cut.system_time;
+            let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1)..=at.position);
+            while let Some(record) = scan.next().await {
+                let (lsn, bytes) = record.map_err(unreachable_cut)?;
+                let (header, coordinates, _) = db_log.decode_record_frame(&bytes)?;
+                // An untimed frame (a beacon) keeps the time the cut already reached.
+                time = header.system_time()?.unwrap_or(time);
+                records.push(ImageRecord {
+                    position: lsn.0, version: coordinates.version(lsn)?.0, system_time: time,
+                    batch: Zeroizing::new(bytes.to_vec()),
+                });
+            }
+        }
+        let history = ExportedHistory { base, suffix: split(database, records) };
+        if history.through() != (at.position.0, at.recorded_time) {
+            return Err(unreachable_cut(ScanError::Gap));
+        }
+        Ok(history)
+    }
+
+    /// The plaintext of every catalog page and file a root reaches, each once, ordered by name.
+    async fn closure(&self, database: Uuid, root: rtdb_value::object::ObjectRef) -> Result<Vec<ImageUnit>> {
+        let names = self.object_names(database).await?;
+        let store = std::sync::Arc::clone(self.store());
+        let cache = std::sync::Arc::clone(self.page_cache());
+        let mut keys = std::collections::BTreeSet::new();
+        let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec());
+        futures::pin_mut!(pages);
+        while let Some(key) = pages.next().await {
+            keys.insert(key?);
+        }
+        let files = BoundedCatalog::reachable_files(root, std::sync::Arc::clone(&store), names, cache, self.head_codec());
+        futures::pin_mut!(files);
+        while let Some(descriptor) = files.next().await {
+            for name in descriptor?.object_names() {
+                keys.insert(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+            }
+        }
+        let mut units = BTreeMap::new();
+        for key in keys {
+            let bytes = store.read_source(UnitSource::Unit(&key), None).await?;
+            units.insert(key.as_str().to_owned(), Zeroizing::new(bytes.to_vec()));
+        }
+        Ok(units.into_iter().map(|(name, bytes)| ImageUnit { name, bytes }).collect())
+    }
+}
+
+fn split(database: Uuid, records: Vec<ImageRecord>) -> Vec<ImageSuffix> {
+    let mut suffix = Vec::new();
+    let mut records = records.into_iter().peekable();
+    while records.peek().is_some() {
+        suffix.push(ImageSuffix { database, records: records.by_ref().take(SUFFIX_RECORDS).collect() });
+    }
+    suffix
+}
+
+fn unrooted(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::RECOVERY_UNROOTED, message)
+}
+
+fn uncommitted() -> Anomaly {
+    Anomaly::from_code(crate::errors::RECOVERY_UNCOMMITTED, "The recovery cut is above the database's committed log position")
+}
+
+/// The records between the root and the cut are not all retained, or the cut's recorded time is not the one read.
+fn unreachable_cut(error: ScanError) -> Anomaly {
+    let message = match error {
+        ScanError::Trimmed { .. } => "The recovery cut's records above its root are no longer retained",
+        ScanError::Gap | ScanError::Regressed => "The committed log does not reach exactly the recovery cut",
+        ScanError::Read(error) => return rtdb_log::segment_log::segment_log_error(error),
+    };
+    Anomaly::from_code(crate::errors::RECOVERY_CUT_UNREACHABLE, message)
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,6 +6,7 @@ pub mod errors;
 pub mod exact_mirror;
 pub mod incidents;
 pub mod flush_cut;
+pub mod image_export;
 pub mod opener;
 pub mod publication;
 pub mod runtime;

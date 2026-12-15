@@ -238,6 +238,13 @@ The first decision records the database erase mark, folded closure copies above 
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
 The publication path still needs authenticated replay for effects wider than one transaction frame and reusable evidence for the other guard forms.
 
+## Recovery image export
+
+`DatabaseOpener::export_image` (`image_export.rs`) is the data plane of the source Cell's recovery `ImageSource`.
+It selects the newest root object at or below the barrier cut, reads every catalog page and file that root reaches in plaintext, and reads the committed records above it through a reader seat of its own, so it neither stalls nor races the serving writer.
+Each record keeps its keeper position, logical version, committed system time (an untimed frame keeps the time already reached) and retained frame bytes, split into suffix objects of at most `SUFFIX_RECORDS` batches.
+It refuses a cut above the committed position (`rtdb.writer/recovery-uncommitted`), a cut below the database's first root of its own (`rtdb.writer/recovery-unrooted`), and a cut whose records are no longer retained or whose recorded time differs (`rtdb.writer/recovery-cut-unreachable`).
+
 ## Runtime selection
 
 The hosted installation runs one ordered log per database.
