@@ -257,6 +257,8 @@ A family head advances by creating the next revision's item after reading its co
 A database's newest certificate publication keeps its bucket class and never moves its fixed expiry or covered position back, so an expired newest publication rules out every older one.
 
 The lost writer's fence retires exactly the serving generation the admitted loss expects, records generation `expected + 1` with the admitted reader expiry, and requires that grant to be live at the compare; only one compare can apply from that serving state.
+The partner Cell's Control commits the loss admission and the fence in the lost Cell's record through the recovery-region replica.
+It is the only principal outside the lost Cell that may put there: its identity policy (`rtdb-cell` `recovery_node.tf`) and the replica's resource policy (`recovery_partners.tf`) both condition `dynamodb:PutItem` on `dynamodb:LeadingKeys` being exactly that record's key, `cell/` and the Cell name's bytes in hex, so every other witness item stays unwritable to it, and the record's versioned compare-and-set admits only a put over the version it read.
 An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.
 
 Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`, and never below the newest time committed into the item it read.

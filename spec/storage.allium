@@ -218,6 +218,7 @@ entity PublicationReceipt {
 -- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the cell's node roles, with create-only conditional writes and no deletion.
 -- In a partner cell the designated node reads the source cell's recovery-region key objects, domain-key replica, witness replica and declared-loss reader, and nothing else of the source.
 -- A partner cell's Control reads the source witness replica and alone writes the loss fence, import claims, birth records, inherited founder entries and admissions; it reaches the source's storage only through its designated node.
+-- Of the source cell's witness the partner Control may put only the source cell's record in its recovery-region replica, the one item where the loss is admitted and the lost writer fenced.
 -- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.

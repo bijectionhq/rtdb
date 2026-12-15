@@ -6,7 +6,10 @@
 # - the domain key's recovery-region replica, Decrypt only: the key envelopes carrying this Cell's domain in their
 #   encryption context, and that key bucket's SSE-KMS objects through S3 in the recovery region;
 # - the recovery witness's recovery-region replica, GetItem only, where the writer tenure evidence, fences and
-#   publications live.
+#   publications live; and for the partner's Control alone, PutItem of exactly this Cell's record, where its loss
+#   admission and the lost writer's fence commit. `dynamodb:LeadingKeys` names that one partition key, so every other
+#   item stays unwritable to the partner, and the record's versioned compare-and-set admits only a put over the version
+#   the partner read.
 # Each grant names the partner Cell's own Control and node roles in its own account, never a wildcard account or
 # Cell, so only a commissioned relationship opens anything; with no partner nothing is granted. The partner's own
 # roles still need identity grants on these resources in the partner account.
@@ -15,7 +18,9 @@ variable "recovery_partners" {
   description = <<-EOT
     The commissioned partner Cells of this Cell: each partner Cell's name and account. Its Control role
     `rtdb.<cell>.control` and pool node roles `rtdb.<cell>.<pool>.node` in that account gain read-only recovery access
-    to this Cell's recovery-region key bucket, domain-key replica and witness replica. Empty grants nothing.
+    to this Cell's recovery-region key bucket, domain-key replica and witness replica, and its Control alone the
+    conditional put of this Cell's witness record, which admits a declared loss and fences the lost writer. Empty
+    grants nothing.
   EOT
   type = list(object({
     cell    = string
@@ -33,6 +38,9 @@ variable "recovery_partners" {
 }
 
 locals {
+  recovery_partner_controls = [
+    for partner in var.recovery_partners : "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.control"
+  ]
   recovery_partner_roles = flatten([
     for partner in var.recovery_partners : [
       "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.control",
@@ -106,6 +114,32 @@ locals {
       NotAction = ["kms:Decrypt"]
       Resource  = "*"
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
+    },
+  ]
+
+  # The recovery witness's recovery-region replica: a partner Control's conditional puts of this Cell's record alone.
+  recovery_partner_fence_write = length(var.recovery_partners) == 0 ? [] : [
+    {
+      Sid       = "WitnessLossFenceForRecoveryPartnerControls"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.witness_tables[1]
+      Condition = {
+        ArnLike                     = { "aws:PrincipalArn" = local.recovery_partner_controls }
+        "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = [local.witness_cell_key] }
+      }
+    },
+    {
+      Sid       = "DenyRecoveryPartnerControlsOtherWitnessItems"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.witness_tables[1]
+      Condition = {
+        ArnLike                       = { "aws:PrincipalArn" = local.recovery_partner_controls }
+        "ForAnyValue:StringNotEquals" = { "dynamodb:LeadingKeys" = [local.witness_cell_key] }
+      }
     },
   ]
 

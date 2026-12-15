@@ -8,9 +8,9 @@
 # In a Cell commissioned as the partner of a source Cell (`recovery_source`), the same node opens the declared-loss
 # source and bears replacements, and Control fences and admits them. Their identity grants here are the partner half
 # of the source Cell's resource policies (the source's recovery_partners.tf): GetObject on the source's recovery-region
-# key objects, Decrypt under the source domain key's replica here, GetItem on the source witness replica here, and,
-# for the designated node alone, the assume-role of the source's dedicated declared-loss reader. With no source
-# Cell nothing is granted.
+# key objects, Decrypt under the source domain key's replica here, GetItem on the source witness replica here, for
+# Control alone PutItem of exactly the source Cell's witness record, and, for the designated node alone, the
+# assume-role of the source's dedicated declared-loss reader. With no source Cell nothing is granted.
 
 variable "recovery_node" {
   description = <<-EOT
@@ -98,6 +98,8 @@ locals {
   ]
 
   source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${var.recovery_source.account}:table/${var.recovery_source.witness_table}"
+  # The source Cell's witness record key (witness.tf `witness_cell_key`), where this Control admits the loss and fences.
+  source_witness_cell_key = var.recovery_source == null ? null : "cell/${join("", [for c in split("", var.recovery_source.cell) : local.witness_name_hex[c]])}"
   source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${var.recovery_source.replica_key_bucket}"
   source_key_objects = var.recovery_source == null ? [] : [
     "${local.source_key_bucket}/keys/${var.recovery_source.domain}/lineage/*",
@@ -249,10 +251,20 @@ resource "aws_s3_bucket_policy" "recovery_serving" {
   depends_on = [aws_s3_bucket_public_access_block.recovery_serving, aws_s3_bucket_server_side_encryption_configuration.recovery_serving]
 }
 
-# A partner Cell's Control reads and fences the source through the source witness replica here.
+# A partner Cell's Control reads and fences the source through the source witness replica here: it reads any item and
+# puts only the source Cell's record, where admit_loss and the writer fence commit (the source's recovery_partners.tf
+# grants the same one key).
 resource "aws_iam_role_policy" "control_recovery_source" {
-  count  = var.recovery_source == null ? 0 : 1
-  name   = "rtdb-recovery-source"
-  role   = aws_iam_role.control.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = local.recovery_source_witness_read })
+  count = var.recovery_source == null ? 0 : 1
+  name  = "rtdb-recovery-source"
+  role  = aws_iam_role.control.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.recovery_source_witness_read, [
+    {
+      Sid       = "FenceSourceWitnessRecord"
+      Effect    = "Allow"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.source_witness_replica
+      Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = [local.source_witness_cell_key] } }
+    },
+  ]) })
 }

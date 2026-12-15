@@ -1278,20 +1278,57 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
   assert {
     condition = alltrue([
       for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement :
-      !contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control")
+      contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control") &&
+      !contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node")
       if statement.Sid == "DenyWitnessWritesOutsideCellRoles"
       ]) && alltrue([
       for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement :
       contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control")
       if statement.Sid == "DenyWitnessReadsOutsideCellRolesAndPartners"
     ])
-    error_message = "The witness denies partners every write while admitting their reads."
+    error_message = "The witness replica denies partner node roles every write and admits partner reads; only a partner Control may put."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement : statement
+      if statement.Sid == "WitnessLossFenceForRecoveryPartnerControls"
+      ]) == {
+      Sid       = "WitnessLossFenceForRecoveryPartnerControls"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = "arn:aws:dynamodb:eu-west-1:123456789012:table/rtdb-test-recovery-witness"
+      Condition = {
+        ArnLike                     = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/rtdb.cell-b.control"] }
+        "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["cell/63656c6c2d61"] }
+      }
+    }
+    error_message = "A partner Control puts only this Cell's witness record, `cell/` and the hex of `cell-a`, where the loss is admitted and the writer fenced."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement : statement
+      if statement.Sid == "DenyRecoveryPartnerControlsOtherWitnessItems"
+      ]) == {
+      Sid       = "DenyRecoveryPartnerControlsOtherWitnessItems"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = "arn:aws:dynamodb:eu-west-1:123456789012:table/rtdb-test-recovery-witness"
+      Condition = {
+        ArnLike                       = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/rtdb.cell-b.control"] }
+        "ForAnyValue:StringNotEquals" = { "dynamodb:LeadingKeys" = ["cell/63656c6c2d61"] }
+      }
+    }
+    error_message = "Every other witness item stays unwritable to a partner Control, whatever its identity grants."
   }
 
   assert {
     condition = length([
       for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness.policy).Statement : statement.Sid
-      if statement.Sid == "WitnessReadsForRecoveryPartners" || try(contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control"), false)
+      if strcontains(statement.Sid, "RecoveryPartner") || try(contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control"), false)
     ]) == 0
     error_message = "The serving-region witness table admits no partner."
   }
@@ -1430,11 +1467,16 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = (
-      [for statement in jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement : statement.Sid] == ["ReadSourceWitnessReplica"] &&
-      jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement[0].Resource ==
-      "arn:aws:dynamodb:eu-north-1:111122223333:table/rtdb-cell-b-witness"
+      [for statement in jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement : statement.Sid] == ["ReadSourceWitnessReplica", "FenceSourceWitnessRecord"] &&
+      alltrue([
+        for statement in jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement :
+        statement.Resource == "arn:aws:dynamodb:eu-north-1:111122223333:table/rtdb-cell-b-witness"
+      ]) &&
+      jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement[1].Action == ["dynamodb:PutItem"] &&
+      jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement[1].Condition ==
+      { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["cell/63656c6c2d62"] } }
     )
-    error_message = "A partner Control reads only the source witness replica in its own region."
+    error_message = "A partner Control reads the source witness replica in its own region and puts only the source Cell's record, `cell/` and the hex of `cell-b`."
   }
 }
 
