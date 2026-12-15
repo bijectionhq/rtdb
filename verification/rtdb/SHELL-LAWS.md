@@ -6238,3 +6238,30 @@ The rebuild freezes a complete member census before publication, and `Cell.Dispo
 ## Firing gate, slices 1b and 2: lane retirement domain and its recorded carrier (authz root item 4)
 
 No shell law is rebound or retired. The lane retirement domain (`rtdb-typed` lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a reaction cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.
+
+## Gate debt 4: the replication policy reaches the log evidence checks
+
+`66a861e2e6` (single-keeper local replication) threads `logkeeper_contract::Replication` through every RTDB check of segment, seal and opening evidence, and renames `KeeperBoundary::new` to `KeeperBoundary::standard`.
+All 33 failing laws in the full gate came from that commit; the code still holds each property, now under the replication policy of the log's own verifier.
+Every policy is read from `verifier.replication()`, from a `ScopedHeadRegisters` set by `LogTier::new` from its `KeeperBoundary`, or is pinned to `Replication::Standard`; none is read from evidence bytes.
+No law was loosened, nothing went GONE BY DESIGN, and none was a code regression.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `append-witness` · the placed append updates the witness at the acknowledged end and checks that end | REBOUND, STRENGTHENED. | Binds `let quorum = seat.log.verifier.replication().quorum();`, both `landed.group(&witnessed, quorum, …)` calls and the `appended.stamps.keepers() < quorum` refusal in `Landed::group`. Mutants set the quorum to 1 or to the local policy's quorum, or drop the keeper-count refusal. |
+| `fork-filter-opening`, `inherited-restore` · the scoped `decode_birth` | REBOUND. | Binds `decode_birth(db, bytes, replication: Replication)` and `SealedBirth::decode_with_replication(bytes, replication)`. Mutants restore the Standard-only decoder or pin the local policy. |
+| `fork-filter-opening`, `inherited-restore` · the singleton birth frame | REBOUND. | Binds `!genesis.well_formed_with_replication(self.frame.replication)`. Mutants restore `well_formed()` or pin the local policy. |
+| `inherited-restore` · the carried fork birth decodes and verifies the original signed opening | REBOUND. | The decoded `FrameProof` carries the caller's `replication`. The mutant pins the local policy. |
+| `inherited-restore` · a parked restore exposes its authenticated marker; disposal never drops a forked genesis without a durable birth copy | REBOUND. | Binds `SealedRestore::decode_with_replication(…, log.facts(), log.verifier.replication())` and `Archive::new(…, log.verifier.replication())`. |
+| `frame-commitment` · certificate openings name their segment; the public opening verifies under the signed root; readback checks the signed opening | REBOUND. | Binds `well_formed_with_replication(replication)` with `verifies_plain_commitment_with_replication(…, replication)`, `VerifiedOpening::verify(…, replication)` and `verify_stored_frame(…, self.replication())`. Mutants pin the local policy at each site. |
+| `frame-extension` · opaque-frame refusal (two laws) and typed restore-evidence refusals | REBOUND. | Binds `verify_stored_frame(…, self.replication())` and `decode_restores(…, facts, replication)`. The mutant pins the local policy. |
+| `frame-facts` · a verified opening is built after seal authentication; the takeover CAS classifies both frames | REBOUND. | Binds `authenticate_frame(…, at, replication)` and both `verify_opening(…, replication)` calls. Mutants drop the authentication or pin the local policy. |
+| `seal-evidence` · Exact frame opening, writer-batch header coordinates, Exact certificate | REBOUND. | Binds `matches_seal(…, replication)`. The Exact writer-batch opening and certificate stay pinned to `Replication::Standard`. Mutants pin the local policy. |
+| `seal-evidence`, `reverse-birth` · the pack lands before the key is released; the birth batch is archived | REBOUND. | Binds `seal_pack::encode(…, log.verifier.replication())`. The mutant pins the local policy. |
+| `row-deadline-head` · settling a row append; the frozen row deadline root | REBOUND. | Binds `verifies_plain_commitment_with_replication(…, replication)` and `decided_row_deadline_roots(…, self.verifier.replication())`. The mutant pins the local policy. |
+| `restorable-floor` · terminal predecessors, root retirement, prior-root replacement | REBOUND. | Binds `well_formed_with_replication(self.verifier.replication())` and the `replication` passed to `collect_orphans`, `retire_root_objects` and `Archive::new`. The mutant pins the local policy. |
+| `lost-roots` · a fresh lost head waits on the release marker | REBOUND. | Binds the policy taken from the log, or Standard when there is none, passed to `collect_retired`. |
+| `reclaim-wiring` · coverage projects stored roots and sealed packs | REBOUND. | Binds `Archive::new(…, logkeeper_contract::Replication::Standard)`, since `certified_ranges` reads only the manifest. |
+| `pool-feed` · the watch asks for batch time on every authenticated frame | REBOUND. | Binds `verify_opening(…, log.verifier.replication())`. The mutant pins the local policy. |
+| `terminal-successor` · restore exposure, carried floor evidence, inherited version | REBOUND. | Binds `self.replication` on `decode_birth`, `decode_restores` and `encode_restores`. |
+| `keeper-zone-placement` · in-process placement uses the same keeper members | REBOUND. | Binds `KeeperBoundary::standard(port, Placement::Static(…))`. |

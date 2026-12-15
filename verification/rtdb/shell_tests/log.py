@@ -364,14 +364,42 @@ class LogShellTests(ShellCase):
             self.assertEqual(len(failures), 1)
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
+    def test_log_evidence_checks_take_the_replication_policy_of_their_verifier(self):
+        local = "logkeeper_contract::Replication::LocalSingleKeeper"
+        for shell, law, original, mutants in (
+            ("inherited-restore", "the scoped birth decoder accepts the verified singleton for the same database across pools",
+             "let birth = SealedBirth::decode_with_replication(bytes, replication)",
+             ("let birth = SealedBirth::decode(bytes)", f"let birth = SealedBirth::decode_with_replication(bytes, {local})")),
+            ("inherited-restore", "the carried fork birth decodes and verifies the original signed opening",
+             "            replication,\n        };\n        let birth = Self { witness, frame };",
+             (f"            replication: {local},\n        }};\n        let birth = Self {{ witness, frame }};",)),
+            ("fork-filter-opening", "the retained birth verifies the singleton signed frame before matching ciphertext",
+             "|| self.frame.path.index != 0 || !genesis.well_formed_with_replication(self.frame.replication)",
+             ("|| self.frame.path.index != 0 || !genesis.well_formed()",
+              f"|| self.frame.path.index != 0 || !genesis.well_formed_with_replication({local})")),
+            ("row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
+             "append.at, commit, &path, replication)", (f"append.at, commit, &path, {local})",)),
+            ("restorable-floor", "the terminal entry checks its ending and the identity of each local predecessor",
+             "!current.genesis.well_formed_with_replication(self.verifier.replication())",
+             (f"!current.genesis.well_formed_with_replication({local})",)),
+            ("pool-feed", "the watch asks for batch time on every authenticated frame",
+             "verify_opening(&segment, *at, record, &batch, log.verifier.replication())?;",
+             (f"verify_opening(&segment, *at, record, &batch, {local})?;",)),
+            ("reverse-birth", "the birth batch is archived with its original seal and opening",
+             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.replication())?;",
+             (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_opaque_frame_admission_and_replay_keep_the_checked_prefix(self):
         shell = "frame-extension"
         for law, original, mutants in (
             ("an opaque frame is refused only after its signed envelope and commitment verify",
-             "let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",
+             "let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
              ("if commitment::StoredFrame::decode(&record.bytes).unwrap().opening.header.requires_extension() {\n"
               "            return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
-              "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",)),
+              "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
+              "let frame = match commitment::verify_stored_frame(segment, at, record, batch, logkeeper_contract::Replication::LocalSingleKeeper) {")),
             ("only the installed interpreter can quarantine malformed opaque contents",
              "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",

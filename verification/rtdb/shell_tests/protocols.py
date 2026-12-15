@@ -797,9 +797,18 @@ class ProtocolsShellTests(ShellCase):
     def test_exact_frame_coordinates_require_seal_inclusion(self):
         for law, original, replacement in (
             ("an Exact frame opening authenticates the seal and inclusion at the supplied position",
-             "opening.matches_seal(genesis, seal, at, path).map_err(|_| Invalid::Malformed)?", "true"),
+             "opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)?", "true"),
+            ("an Exact frame opening authenticates the seal and inclusion at the supplied position",
+             "opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)?",
+             "opening.matches_seal(genesis, seal, at, path, Replication::LocalSingleKeeper).map_err(|_| Invalid::Malformed)?"),
             ("writer-batch header coordinates are opened only after Exact inclusion",
-             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at))?;", ""),
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;", ""),
+            ("writer-batch header coordinates are opened only after Exact inclusion",
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;",
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::LocalSingleKeeper)?;"),
+            ("an Exact certificate derives its physical position and authenticates before projecting a version",
+             "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::Standard)?;",
+             "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::LocalSingleKeeper)?;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
              "let at = self.authenticate()?;", "let at = self.seal.last;"),
         ):

@@ -285,6 +285,15 @@ class WriterShellTests(ShellCase):
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
             "if appended.end != expected {", ("if false {",),
         )
+        self.check_rejected_replacements(
+            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
+            "let quorum = seat.log.verifier.replication().quorum();",
+            ("let quorum = 1;", "let quorum = logkeeper_contract::Replication::LocalSingleKeeper.quorum();"),
+        )
+        self.check_rejected_replacements(
+            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
+            "            || appended.stamps.keepers() < quorum\n", ("",),
+        )
         upper = ("let upper = witnessed.map_or(Timestamp::MAX, "
                  "|witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));")
         self.check_rejected_replacements(
