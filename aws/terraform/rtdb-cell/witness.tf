@@ -5,9 +5,9 @@
 # loss. MRSC supports no TTL, no local secondary index and no transactions, so the table has none and the witness
 # writes one item per register. The table holds coordinates, digests and fences, never key material, so it uses the
 # AWS owned key every MRSC replica must share. Nodes and Control are the only writers, with GetItem and PutItem only;
-# commissioned recovery partners (recovery_partners.tf) read the recovery-region replica with GetItem only, and a
-# partner's Control alone also puts that replica's one Cell record, where it admits the declared loss and fences the
-# lost writer.
+# commissioned recovery partners (recovery_partners.tf) read the recovery-region replica with GetItem only; a partner's
+# Control alone also puts that replica's one Cell record, where it admits the declared loss and fences the lost writer,
+# and a partner's designated node alone puts that replica's restore exposures of this Cell.
 
 variable "witness_region" {
   description = <<-EOT
@@ -41,7 +41,11 @@ locals {
   # A Cell record's partition key (rtdb-keys `WitnessKey::cell`): `cell/` and the Cell name's bytes in lower-case hex.
   # Cell names are `[a-z0-9-]`, so this table encodes every one.
   witness_name_hex = { "a" = "61", "b" = "62", "c" = "63", "d" = "64", "e" = "65", "f" = "66", "g" = "67", "h" = "68", "i" = "69", "j" = "6a", "k" = "6b", "l" = "6c", "m" = "6d", "n" = "6e", "o" = "6f", "p" = "70", "q" = "71", "r" = "72", "s" = "73", "t" = "74", "u" = "75", "v" = "76", "w" = "77", "x" = "78", "y" = "79", "z" = "7a", "0" = "30", "1" = "31", "2" = "32", "3" = "33", "4" = "34", "5" = "35", "6" = "36", "7" = "37", "8" = "38", "9" = "39", "-" = "2d" }
-  witness_cell_key = "cell/${join("", [for c in split("", var.cell) : local.witness_name_hex[c]])}"
+  witness_cell_hex = join("", [for c in split("", var.cell) : local.witness_name_hex[c]])
+  witness_cell_key = "cell/${local.witness_cell_hex}"
+  # This Cell's restore exposures (rtdb-keys `WitnessKey::exposure`): `exposure/`, the Cell name's hex, then the loss
+  # operation and source database in hex. The trailing `/` keeps one Cell's prefix from matching a longer Cell name.
+  witness_exposure_keys = "exposure/${local.witness_cell_hex}/*"
   witness_tables = [
     aws_dynamodb_table.recovery_witness.arn,
     "arn:${local.partition}:dynamodb:${var.recovery_region}:${local.account}:table/${local.witness_table}",
@@ -56,9 +60,9 @@ locals {
     Resource = local.witness_tables
   }
   # Recovery partners read only the replica in the recovery region, where they run; there their Controls alone also put
-  # this Cell's record (recovery_partners.tf).
+  # this Cell's record and their designated nodes alone this Cell's restore exposures (recovery_partners.tf).
   witness_readers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_roles)]
-  witness_writers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls)]
+  witness_writers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls, local.recovery_partner_designated_nodes)]
   witness_policy = [for index, table in local.witness_tables : jsonencode({
     Version = "2012-10-17"
     Statement = concat([
@@ -83,6 +87,7 @@ locals {
       ],
       [for statement in local.recovery_partner_witness_read : statement if index == 1],
       [for statement in local.recovery_partner_fence_write : statement if index == 1],
+      [for statement in local.recovery_partner_exposure_write : statement if index == 1],
       [
       {
         Sid       = "DenyWitnessWritesOutsideCellRoles"

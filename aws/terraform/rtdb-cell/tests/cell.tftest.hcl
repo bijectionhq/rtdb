@@ -1375,6 +1375,7 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
     condition = alltrue([
       for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement :
       contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control") &&
+      contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node") &&
       !contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.*.node")
       if statement.Sid == "DenyWitnessWritesOutsideCellRoles"
       ]) && alltrue([
@@ -1382,7 +1383,7 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
       contains(statement.Condition.ArnNotLike["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/rtdb.cell-b.control")
       if statement.Sid == "DenyWitnessReadsOutsideCellRolesAndPartners"
     ])
-    error_message = "The witness replica denies partner node roles every write and admits partner reads; only a partner Control may put."
+    error_message = "The witness replica denies every partner node role but the designated one every write and admits partner reads."
   }
 
   assert {
@@ -1419,6 +1420,42 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
       }
     }
     error_message = "Every other witness item stays unwritable to a partner Control, whatever its identity grants."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement : statement
+      if statement.Sid == "WitnessExposuresForRecoveryPartnerNodes"
+      ]) == {
+      Sid       = "WitnessExposuresForRecoveryPartnerNodes"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = "arn:aws:dynamodb:eu-west-1:123456789012:table/rtdb-test-recovery-witness"
+      Condition = {
+        ArnLike                   = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node"] }
+        "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["exposure/63656c6c2d61/*"] }
+      }
+    }
+    error_message = "A partner's designated node puts only this Cell's restore exposures, `exposure/` and the hex of `cell-a`."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_dynamodb_resource_policy.recovery_witness_replica.policy).Statement : statement
+      if statement.Sid == "DenyRecoveryPartnerNodesOtherWitnessItems"
+      ]) == {
+      Sid       = "DenyRecoveryPartnerNodesOtherWitnessItems"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = "arn:aws:dynamodb:eu-west-1:123456789012:table/rtdb-test-recovery-witness"
+      Condition = {
+        ArnLike                     = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/rtdb.cell-b.recovery.node"] }
+        "ForAnyValue:StringNotLike" = { "dynamodb:LeadingKeys" = ["exposure/63656c6c2d61/*"] }
+      }
+    }
+    error_message = "Every witness item outside this Cell's exposures, its record included, stays unwritable to a partner's designated node."
   }
 
   assert {
@@ -1550,16 +1587,29 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   assert {
     condition = (
       toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
-        "ReadSourceWitnessReplica", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes", "DecryptSourceKeyBucket",
-        "AssumeSourceDeclaredLossReader",
+        "ReadSourceWitnessReplica", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
+        "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([
         for statement in jsondecode(output.pool_contract.grants.recovery_node) :
         statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") &&
-        !contains(flatten([statement.Action]), "dynamodb:PutItem")
+        (!contains(flatten([statement.Action]), "dynamodb:PutItem") || statement.Sid == "RegisterSourceRestoreExposures")
       ])
     )
-    error_message = "The designated node only reads the source and assumes its declared-loss reader."
+    error_message = "The designated node reads the source, registers its restore exposures and assumes its declared-loss reader."
+  }
+  assert {
+    condition = one([
+      for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement
+      if statement.Sid == "RegisterSourceRestoreExposures"
+      ]) == {
+      Sid       = "RegisterSourceRestoreExposures"
+      Effect    = "Allow"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = "arn:aws:dynamodb:eu-north-1:111122223333:table/rtdb-cell-b-witness"
+      Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["exposure/63656c6c2d62/*"] } }
+    }
+    error_message = "The designated node puts only the source Cell's restore exposures, `exposure/` and the hex of `cell-b`, on the source witness replica in its own region."
   }
   assert {
     condition = (

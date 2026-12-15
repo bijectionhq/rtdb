@@ -9,7 +9,8 @@
 #   publications live; and for the partner's Control alone, PutItem of exactly this Cell's record, where its loss
 #   admission and the lost writer's fence commit. `dynamodb:LeadingKeys` names that one partition key, so every other
 #   item stays unwritable to the partner, and the record's versioned compare-and-set admits only a put over the version
-#   the partner read.
+#   the partner read; and for the partner's designated node alone, PutItem of this Cell's restore exposures
+#   (`exposure/<hex of this Cell>/...`), where it registers the replacement each restored database is exposed to.
 # Each grant names the partner Cell's own Control and node roles in its own account, never a wildcard account or
 # Cell, so only a commissioned relationship opens anything; with no partner nothing is granted. The partner's own
 # roles still need identity grants on these resources in the partner account.
@@ -20,9 +21,9 @@ variable "recovery_partners" {
     designated node role `rtdb.<cell>.<pool>.node` alone may assume this Cell's declared-loss reader
     (recovery_reader.tf). Its Control role
     `rtdb.<cell>.control` and pool node roles `rtdb.<cell>.<pool>.node` in that account gain read-only recovery access
-    to this Cell's recovery-region key bucket, domain-key replica and witness replica, and its Control alone the
-    conditional put of this Cell's witness record, which admits a declared loss and fences the lost writer. Empty
-    grants nothing.
+    to this Cell's recovery-region key bucket, domain-key replica and witness replica, its Control alone the
+    conditional put of this Cell's witness record, which admits a declared loss and fences the lost writer, and its
+    designated node alone the conditional puts of this Cell's restore exposures. Empty grants nothing.
   EOT
   type = list(object({
     cell    = string
@@ -44,6 +45,9 @@ variable "recovery_partners" {
 locals {
   recovery_partner_controls = [
     for partner in var.recovery_partners : "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.control"
+  ]
+  recovery_partner_designated_nodes = [
+    for partner in var.recovery_partners : "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.${partner.pool}.node"
   ]
   recovery_partner_roles = flatten([
     for partner in var.recovery_partners : [
@@ -143,6 +147,33 @@ locals {
       Condition = {
         ArnLike                       = { "aws:PrincipalArn" = local.recovery_partner_controls }
         "ForAnyValue:StringNotEquals" = { "dynamodb:LeadingKeys" = [local.witness_cell_key] }
+      }
+    },
+  ]
+
+  # The recovery witness's recovery-region replica: a partner designated node's conditional puts of this Cell's restore
+  # exposures alone. Every key it names must lie under this Cell's exposure prefix.
+  recovery_partner_exposure_write = length(var.recovery_partners) == 0 ? [] : [
+    {
+      Sid       = "WitnessExposuresForRecoveryPartnerNodes"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.witness_tables[1]
+      Condition = {
+        ArnLike                   = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
+        "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = [local.witness_exposure_keys] }
+      }
+    },
+    {
+      Sid       = "DenyRecoveryPartnerNodesOtherWitnessItems"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.witness_tables[1]
+      Condition = {
+        ArnLike                     = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
+        "ForAnyValue:StringNotLike" = { "dynamodb:LeadingKeys" = [local.witness_exposure_keys] }
       }
     },
   ]

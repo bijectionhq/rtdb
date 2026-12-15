@@ -40,7 +40,7 @@ resource "aws_iam_role" "declared_loss_reader" {
       Principal = { AWS = "arn:${local.partition}:iam::${partner.account}:root" }
       Action    = ["sts:AssumeRole"]
       Condition = {
-        ArnEquals    = { "aws:PrincipalArn" = "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.${partner.pool}.node" }
+        ArnEquals    = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes[index] }
         StringEquals = { "aws:PrincipalAccount" = partner.account, "aws:PrincipalTag/rtdb_pool" = partner.pool }
         StringLike   = { "sts:RoleSessionName" = "rtdb-loss-*" }
       }

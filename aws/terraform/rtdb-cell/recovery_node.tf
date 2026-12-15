@@ -9,8 +9,8 @@
 # source and bears replacements, and Control fences and admits them. Their identity grants here are the partner half
 # of the source Cell's resource policies (the source's recovery_partners.tf): GetObject on the source's recovery-region
 # key objects, Decrypt under the source domain key's replica here, GetItem on the source witness replica here, for
-# Control alone PutItem of exactly the source Cell's witness record, and, for the designated node alone, the
-# assume-role of the source's dedicated declared-loss reader. With no source Cell nothing is granted.
+# Control alone PutItem of exactly the source Cell's witness record, and, for the designated node alone, PutItem of the
+# source Cell's restore exposures there and the assume-role of the source's dedicated declared-loss reader. With no source Cell nothing is granted.
 
 variable "recovery_node" {
   description = <<-EOT
@@ -100,7 +100,10 @@ locals {
 
   source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${var.recovery_source.account}:table/${var.recovery_source.witness_table}"
   # The source Cell's witness record key (witness.tf `witness_cell_key`), where this Control admits the loss and fences.
-  source_witness_cell_key = var.recovery_source == null ? null : "cell/${join("", [for c in split("", var.recovery_source.cell) : local.witness_name_hex[c]])}"
+  source_witness_cell_hex = var.recovery_source == null ? null : join("", [for c in split("", var.recovery_source.cell) : local.witness_name_hex[c]])
+  source_witness_cell_key = var.recovery_source == null ? null : "cell/${local.source_witness_cell_hex}"
+  # The source Cell's restore exposures (witness.tf `witness_exposure_keys`), which the designated node registers.
+  source_witness_exposure_keys = var.recovery_source == null ? null : "exposure/${local.source_witness_cell_hex}/*"
   source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${var.recovery_source.replica_key_bucket}"
   source_key_objects = var.recovery_source == null ? [] : [
     "${local.source_key_bucket}/keys/${var.recovery_source.domain}/lineage/*",
@@ -116,8 +119,16 @@ locals {
       Resource = local.source_witness_replica
     },
   ]
-  # The designated node alone: the source's recovery-region key objects, their Decrypt, and the declared-loss reader.
+  # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
+  # declared-loss reader.
   recovery_source_node_grants = var.recovery_source == null ? [] : concat(local.recovery_source_witness_read, [
+    {
+      Sid       = "RegisterSourceRestoreExposures"
+      Effect    = "Allow"
+      Action    = ["dynamodb:PutItem"]
+      Resource  = local.source_witness_replica
+      Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = [local.source_witness_exposure_keys] } }
+    },
     {
       Sid      = "ReadSourceRecoveryKeys"
       Effect   = "Allow"
