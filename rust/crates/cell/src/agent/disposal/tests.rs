@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erase_ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::durable_roots::ColdImage;
-use rtdb_cell_records::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
+use rtdb_cell_records::records::{ForkDisposition, ForkPublication, LossRecord, LossStage, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus, SurvivingCut};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
@@ -145,6 +145,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     let named_key = registers.control_records().named_key(&cell, db).unwrap().into_string();
     registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    registers.control_records().record_loss_cut(&cell, db, LossRecord {
+        successor: Db(child), surviving: SurvivingCut { position: 0, time_micros: None }, stage: LossStage::Decided,
+    }).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
@@ -231,6 +234,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             }
             rtdb_cell_records::records::ControlFamily::LifecycleRetry => {}
             rtdb_cell_records::records::ControlFamily::NameBinding
+            | rtdb_cell_records::records::ControlFamily::DeclaredLoss
             | rtdb_cell_records::records::ControlFamily::DropEvidence
             | rtdb_cell_records::records::ControlFamily::ForkDisposition
             | rtdb_cell_records::records::ControlFamily::ParkedSeal
