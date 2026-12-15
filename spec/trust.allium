@@ -715,6 +715,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A replacement placement at the same name and a missing attachment have the same refusal and wait class for a session bound to the earlier placement.
 -- Starting a replacement reopen wakes prior waiters to reconsider their placement, and only the active reopen can finish its wait.
 -- A host-only consumer cannot be entered from a client path, and a delayed continuation must obtain authority for its own effects.
+-- No client, relayed client or public path may construct a host lifecycle read authority or consume one.
+-- Only the matching host consumer taking the whole request by value admits its storage reads.
 -- Feature-specific qualification fails on an unclassified listener, effect, egress, or unresolved dispatch path.
 
 -- Framed administration carries one certificate-proved control member of the exact cell from channel admission to dispatch, audit, generated receipt and release.

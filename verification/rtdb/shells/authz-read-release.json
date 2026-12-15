@@ -155,6 +155,65 @@
         "every frame of a call's body is checked against its stream's egress before and after it is produced": "if let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}\\s*let frame = ready!\\(Pin::new\\(&mut this\\.body\\)\\.poll_frame\\(cx\\)\\);\\s*if frame\\.is_some\\(\\) && let Err\\(error\\) = this\\.gate\\.check\\(cx\\) \\{\\s*return this\\.lapse\\(error\\);\\s*\\}",
         "the router serves every call under an answer egress of its own and fences its body": "let egress = Arc::new\\(StreamEgress::default\\(\\)\\);\\s*request\\.extensions_mut\\(\\)\\.insert\\(Arc::clone\\(&egress\\)\\);\\s*let call = service\\.call\\(request\\.map\\(Body::new\\)\\);\\s*Box::pin\\(async move \\{ call\\.await\\.map\\(\\|response\\| crate::egress::fenced\\(response, egress\\)\\) \\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer/node.rs"
+      ],
+      "require": {
+        "the host read owns a private request with a private constructor and moves it out once": "\\}\\s*(?:/// [^\\n]*\\n)*pub\\(crate\\) struct HostLifecycleRead<T> \\{\\s*request: T,\\s*\\}\\s*impl<T> HostLifecycleRead<T> \\{\\s*fn admitted\\(request: T\\) -> Self \\{\\s*Self \\{ request \\}\\s*\\}\\s*pub\\(crate\\) fn into_request\\(self\\) -> T \\{ self\\.request \\}\\s*\\}",
+        "a peer terminal read is minted only for an admitted seal from Control or a live pool member": "impl Handler for NodeHandler \\{[\\s\\S]*?async fn handle\\(&self, request: Request, mut channel: CellChannel\\) \\{\\s*let peer = channel\\.peer\\(\\)\\.clone\\(\\);[\\s\\S]*?Request::Act\\(act\\) => !peer\\.scope\\.is_control\\(\\) && act\\.follows_pool_writer\\(\\),[\\s\\S]*?let live_member = if needs_member \\{\\s*match self\\.node\\.admits_pool_node\\(&peer\\)\\.await \\{\\s*Ok\\(live\\) => live,[\\s\\S]*?\\} else \\{\\s*false\\s*\\};[\\s\\S]*?Request::Act\\(act\\) if peer\\.scope\\.is_control\\(\\) \\|\\| live_member => \\{\\s*let acts = self\\.node\\.acts\\(\\);\\s*let result = match acts\\.dispatch_act\\(act\\)\\.await \\{\\s*Ok\\(ActDispatch::SealTerminal\\(seal\\)\\) => acts\\.seal_peer_terminal\\(HostLifecycleRead::admitted\\(seal\\)\\)\\.await,",
+        "only Control dispatches the exact fence recovery under a host read": "Request::FenceRecovery\\(request\\) if peer\\.scope\\.is_control\\(\\) => \\{\\s*let read = HostLifecycleRead::admitted\\(request\\);\\s*match self\\.node\\.seats\\(\\)\\.recover_fences\\(read, self\\.wall\\.as_ref\\(\\)\\)\\.await \\{[\\s\\S]*?Request::FenceRecovery\\(_\\) => Answer::refused\\(&peer::unauthenticated\\(\\)\\),"
+      },
+      "forbid": {
+        "another host read mint or implementation in the peer handler": "\\bHostLifecycleRead\\b(?:[\\s\\S]*?\\bHostLifecycleRead\\b){4}",
+        "peer dispatch through the local desk or raw terminal seal": "\\.(?:act|seal_terminal)\\s*\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "the shared dispatcher returns the terminal request intact before sealing": "async fn dispatch_act\\(&self, act: LifecycleAct\\) -> Result<ActDispatch> \\{\\s*let outcome = match act \\{[\\s\\S]*?LifecycleAct::SealTerminal \\{ db, evidence, \\.\\. \\} => return Ok\\(ActDispatch::SealTerminal\\(TerminalSeal \\{ db, evidence \\}\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the peer seal consumes the terminal read and seals exactly its database and evidence": "pub\\(crate\\) async fn seal_peer_terminal\\(&self, read: HostLifecycleRead<TerminalSeal>\\) -> Result<LifecycleOutcome> \\{\\s*let TerminalSeal \\{ db, evidence \\} = read\\.into_request\\(\\);\\s*self\\.seal_terminal\\(db, evidence\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
+      ],
+      "require": {
+        "recovery consumes its own host read before selecting either fold": "pub\\(crate\\) async fn recover_fences\\(&self, read: HostLifecycleRead<FenceRecoveryRequest>, wall: &dyn WallClock\\) -> Result<FenceRecoveryAnswer> \\{\\s*use FenceRecoveryRequest::\\*;\\s*match read\\.into_request\\(\\) \\{[\\s\\S]*?Ledger \\{ database, namespace, through, after \\} => \\{\\s*let \\(read, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), Some\\(namespace\\)\\)\\.await\\?;[\\s\\S]*?Directory \\{ database, namespace, after \\} => \\{\\s*let \\(_, register\\) = self\\.read_fence_fold\\(Db\\(database\\.uuid\\(\\)\\), None\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell/src/peer/node.rs",
+        "rust/crates/cell/src/lifecycle/acts.rs",
+        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
+      ],
+      "forbid": {
+        "host read authority outside the node handler and its two consumers": "\\bHostLifecycleRead\\b"
+      }
+    },
+    {
+      "paths": [
+        "verification/authz/mir_graph.rs"
+      ],
+      "require": {
+        "only a function's own async body carries its captured ADT inputs": "AggregateKind::Coroutine\\(body, args\\) => \\{\\s*node\\.edges\\.add\\(keys, \\*body\\);\\s*if matches!\\(tcx\\.coroutine_kind\\(\\*body\\),\\s*Some\\(CoroutineKind::Desugared\\(CoroutineDesugaring::Async, CoroutineSource::Fn\\)\\)\\)\\s*&& tcx\\.parent\\(\\*body\\) == definition\\s*\\{\\s*let owned = args\\.as_coroutine\\(\\)\\.upvar_tys\\(\\)\\.iter\\(\\)\\s*\\.filter\\(\\|ty\\| matches!\\(ty\\.kind\\(\\), ty::Adt\\(\\.\\.\\)\\)\\)\\s*\\.map\\(\\|ty\\| keys\\.of_type\\(ty\\)\\)\\.collect\\(\\);\\s*node\\.async_body = Some\\(\\(keys\\.of\\(\\*body\\), owned\\)\\);"
+      }
     }
   ]
 }

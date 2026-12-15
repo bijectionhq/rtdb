@@ -9,6 +9,7 @@ The [receipt-scope model](../../verification/rtdb/RTDB/Trust/ReceiptScope.lean) 
 The model holds the first Native horizon with the birth and requires ordered time strictly beyond that horizon from the original owner before clearing a retired receipt binding.
 The [authorization call graph](../../verification/authz/README.md) checks compiled constructor sites alongside authority consumption and protected effects.
 Client entrypoints can reach only reviewed client Permit constructors, and host maintenance minting is reachable only from host entrypoints.
+The cell's [peer lifecycle read authority](read.md#answer-release-authority) admits reads inside the consumer of the exact request and grants no client release.
 Session and held-delivery waits pass the previously admitted placement into the catalog's reopen monitor.
 The monitor follows a reopen of that placement through a same-writer roll.
 Bound session waits also check current credential and Read authority before entering the monitor.

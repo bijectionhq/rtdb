@@ -994,6 +994,21 @@ async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference
 }
 
 #[tokio::test]
+async fn terminal_dispatch_returns_the_exact_work_before_reading_the_head() {
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    *trace.standing_refusal.lock() = Some(rtdb_log::moving(Uuid::from_u128(62)));
+    let db = Db(Uuid::from_u128(50));
+    let evidence = terminal_evidence(db);
+    let act = LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() };
+    let ActDispatch::SealTerminal(seal) = acts.dispatch_act(act.clone()).await.unwrap() else {
+        panic!("terminal work ran during dispatch");
+    };
+    assert_eq!((seal.db, seal.evidence), (db, evidence));
+    assert_eq!(acts.act(act).await.unwrap_err().code, rtdb_log::errors::MOVING);
+    assert!(trace.events.lock().is_empty());
+}
+
+#[tokio::test]
 async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined() {
     let db = Db(Uuid::from_u128(50));
     let quarantine = quarantine_evidence(db);

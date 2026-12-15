@@ -5,15 +5,16 @@ use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
 use rtdb_cell_records::fences::registers_unavailable;
 use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
+use crate::peer::node::HostLifecycleRead;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 
 use super::*;
 
 impl Seats {
-    pub(crate) async fn recover_fences(&self, request: FenceRecoveryRequest, wall: &dyn WallClock) -> Result<FenceRecoveryAnswer> {
+    pub(crate) async fn recover_fences(&self, read: HostLifecycleRead<FenceRecoveryRequest>, wall: &dyn WallClock) -> Result<FenceRecoveryAnswer> {
         use FenceRecoveryRequest::*;
-        match request {
+        match read.into_request() {
             Drain { database, epoch, namespace, rebuild } => {
                 let db = Db(database.uuid());
                 let seat = self.writer_for(db)?;

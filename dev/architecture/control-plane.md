@@ -34,6 +34,10 @@ The pool-side `SealAbsent` receiver resolves the same exact read for its observe
 A writer adapter relay and a claimed scope job also carry that candidate through TLS and require its lease and any publication to remain fresh before sending.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.
+On the receiving node only Control can dispatch a fence recovery, while Control or a live same-pool member can dispatch a terminal seal.
+`LifecycleActs::dispatch_act` returns the terminal work intact before any seal read, keeping the local desk and authenticated peer dispatch separate.
+The peer handler binds that work or Control's fence request in a move-only `HostLifecycleRead<T>`.
+The [read authority record](read.md#answer-release-authority) lists its two consumers and the effects they admit.
 A Fence or Orphan due can schedule seating only from a verified keeper fence of the segment in its checked Hot revision.
 An unresolved operation or a missing current segment leaves the invitation eligible for retry.
 If the revision changes before seating, the exact seal refuses and the invitation can reevaluate its own segment.

@@ -13,6 +13,7 @@ use rtdb_net::NetStream;
 use rtdb_store::register::{Db, NodeId, Pool};
 
 use rtdb_cell_membership::membership::{MemberStatus, Membership};
+use crate::lifecycle::acts::ActDispatch;
 use crate::peer::{self, Answer, Handler, Request, Verdict};
 
 pub trait AdapterIngress: Send + Sync {
@@ -39,6 +40,20 @@ impl AdapterSession {
         }
         self.ingress.peer(stream, proof, remote)
     }
+}
+
+/// Read authority for exactly one admitted peer operation. The request travels inside the
+/// authority so a terminal seal cannot spend a fence recovery's admission or change its target.
+pub(crate) struct HostLifecycleRead<T> {
+    request: T,
+}
+
+impl<T> HostLifecycleRead<T> {
+    fn admitted(request: T) -> Self {
+        Self { request }
+    }
+
+    pub(crate) fn into_request(self) -> T { self.request }
 }
 
 pub struct NodeHandler {
@@ -129,7 +144,13 @@ impl Handler for NodeHandler {
             }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || live_member => {
-                match self.node.acts().act(act).await {
+                let acts = self.node.acts();
+                let result = match acts.dispatch_act(act).await {
+                    Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal)).await,
+                    Ok(ActDispatch::Completed(outcome)) => Ok(outcome),
+                    Err(error) => Err(error),
+                };
+                match result {
                     Ok(outcome) => Answer::Acted(outcome),
                     Err(error) => Answer::refused(&error),
                 }
@@ -141,7 +162,8 @@ impl Handler for NodeHandler {
                 }
             }
             Request::FenceRecovery(request) if peer.scope.is_control() => {
-                match self.node.seats().recover_fences(request, self.wall.as_ref()).await {
+                let read = HostLifecycleRead::admitted(request);
+                match self.node.seats().recover_fences(read, self.wall.as_ref()).await {
                     Ok(answer) => Answer::FenceRecovery(answer),
                     Err(error) => Answer::refused(&error),
                 }

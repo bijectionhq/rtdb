@@ -33,10 +33,18 @@ The MIR report records the nominal type of every ADT aggregate built by a functi
 A reachable aggregate for a sealed authority type must come from its reviewed constructor and origin.
 An alternate constructor fails qualification even in a profile that reports other OPEN paths.
 A deferred edge crosses a queue or another ownership handoff and restarts the admission check at its destination.
+Polling or dropping a local future can also give the caller a direct edge to an async function's body.
+The exporter records `async_body` for every definition, either null or the compiler-generated function body's symbol and the ADTs it captures by value.
+The checker requires an async consumer to own its reviewed argument in both the signature and the body.
+Only a caller directly invoking that consumer under the matching origin shares that admission on its direct edge to the same body.
+Separate pollers, deferred edges and ordinary async blocks receive no such admission.
 A relay entry names a reviewed verifier that a host entrypoint calls to act for a client on that client's own signed request, such as Control publishing a copy that a host relayed.
 Entered from its source origin, the verifier and its call subtree take the `relayed` origin, whose premise is `permit` and which starts with no admitted effects.
 A constructor reviewed for `relayed` can then build the client's authority only inside that subtree, and a host-origin construction anywhere else still fails as unreviewed.
-An authority type is a reviewed nominal type that carries effects from where it is minted to where it is spent, such as the one release of an answer page.
+An internal authority starts at a reviewed host constructor.
+Construction admits no effect in the caller.
+Only a host path through a consumer taking the exact type by value admits the reviewed effects in that consumer's subtree.
+A carried authority instead transfers already admitted effects from where it is minted to where it is spent, such as the one release of an answer page.
 An effect boundary that spends one is mediated on its own when its compiled signature takes that type by value, whatever its callers admitted.
 The type is constructed only by its reviewed constructors, and only where every effect it carries is already admitted, which is inside the reviewed consumer of the permit or configured read that mints it.
 An external leaf entry is a review assertion that the boundary cannot call back into protected RTDB operations.
@@ -67,15 +75,18 @@ Each profile holds exactly these required fields and any of the optional ones:
 | `features` | The artifact crate's enabled features, equal to its `crate_features` entry. |
 | `crate_features` | Every compiled workspace crate name mapped to its distinct enabled features, including `default` when Cargo enables it. |
 | `entrypoints` | A non-empty map from definition key to origin: `public`, `client` or `host`. |
-| `boundaries` | A map from definition key to exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`; exactly `{"effect", "spends"}`, naming a protected effect and an `authority_types` entry that carries it; or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
-| `constructors` | One entry for each nominal type a consumer consumes and each authority type, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` or `relayed` for `permit` and for an authority type, `host` for `internal`. |
-| `authority_types` | Optional map from a non-generic nominal type to exactly `{"allows", "review"}`: the non-empty protected effects it carries and the review of how it is minted and spent. |
+| `boundaries` | A map from definition key to exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`, or `{"effect", "spends"}` for a protected effect spending a carried authority, or `{"authority", "consumes", "allows"}` for a `permit` or `internal` consumer, its exact type and a non-empty list of distinct protected effects. |
+| `constructors` | One entry per consumed or carried nominal type mapping each constructor to a non-empty list of origins, either `client` or `relayed` for permits and carried authorities, or only `host` for internal authorities. |
+| `authority_types` | Optional map keyed by nominal type before generic arguments, each entry holding a non-empty `review` and exactly one non-empty list of distinct protected effects, `allows` for a carried authority or `internal` for a host authority. |
 | `external_leaves` | Optional distinct definition keys without MIR that cannot call back into RTDB, disjoint from `entrypoints`. |
 | `external_crates` | Optional map from a non-workspace crate name to its review: calls into that crate reach workspace code only through the modelled flows, closures, destructors and trait objects. |
 | `closed_dispatch` | Optional distinct trait method keys whose every implementation is compiled in the profile. |
 | `relays` | Optional map from a non-entrypoint verifier's definition key to exactly `{"from", "review"}`: the origin `host` it is entered from, and the review of how it verifies the client's request on that path. |
 | `dispatches` | Optional map from definition key to the non-empty list of its deferred edges. |
 | `open` | Optional map from definition key to the non-empty list of its reviewed OPEN problem kinds. |
+
+Each internal type requires at least one internal consumer, and every internal consumer requires an internal type covering its effects.
+An internal type cannot serve as a permit or be spent directly at a terminal effect.
 
 `test_call_graph.py` exercises the checker with generated graphs and checks that its qualification command requires the compiler export.
 It also holds the checked-in policy to this schema, to the workspace's crates and declared features, to the release matrix, and to the CI job that checks each of its profiles.
@@ -91,13 +102,21 @@ Its entrypoints are the listener installations and request callbacks of that bin
 
 Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, an answer release, a write admission and a copy-export actor, of `Authorized<MemberPageTarget>` into a family member page's answer release, of `ConfiguredRead` into a configured account's answer release, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
 Its constructor inventory admits only `authorize`, `authorize_member_page` and `bind_copy_actor` for `Authorized` and `Principal::configured_read` for `ConfiguredRead`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
-Its one authority type is `AnswerRelease`, minted by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers and spent by the three release effects, `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for a bounded HTTP/2 answer on its own call's stream and `ReleasedFrames::release` for each batch of a long-lived HTTP/2 stream.
+Its carried authority type is `AnswerRelease`, minted by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers and spent by the three release effects, `DeliveryGrant::deliver` for pgwire, `StreamEgress::admit` for a bounded HTTP/2 answer on its own call's stream and `ReleasedFrames::release` for each batch of a long-lived HTTP/2 stream.
 Its other terminal effects are the S3 and filesystem blob reads.
 Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
+The internal type `rtdb_cell::peer::node::HostLifecycleRead<T>` owns one request.
+Only `NodeHandler::handle` calls its private `admitted` constructor, after admitting the peer for the operation.
+`LifecycleActs::seal_peer_terminal` consumes the terminal seal from Control or a live same-pool member before `seal_terminal` can read conflicting register evidence through `get_tagged`.
+`Seats::recover_fences` consumes Control's fence request before the ledger or directory can open a sealed reader and reach `read` through `UnitStore::head_fresh`.
+Each consumer admits only `read`.
+The local pool desk shares the seal implementation and never enters the peer mint or either host consumer.
+Regenerate the release export to confirm the constructor and owned arguments in optimized MIR and check all four store paths.
+
 The policy does not yet qualify the release.
-Some HTTP/2 answers (`SealedRead`, `SealedChanges`, `Place` and a change feed's floor advances) still take no release, and relays restrict the connection egress with an upstream deadline that no local authority backs; the [read architecture record](../../dev/architecture/read.md) ("Answer release authority") stages both.
-The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
+Footprint answers and some heads-route answers still take no release, and relays restrict a stream's egress with an upstream deadline that no local authority backs.
+The [read architecture record](../../dev/architecture/read.md) ("Answer release authority") stages both.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
 Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and so is every destructor defined outside the workspace.
 

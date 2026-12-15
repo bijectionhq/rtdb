@@ -21,6 +21,7 @@ def policy():
         "features": ["hosted"],
         "crate_features": {"rtdb": ["hosted"]},
         "entrypoints": {"receive": "client", "compact": "host", "health": "public"},
+        "authority_types": {"MaintenanceRead": {"internal": ["read"], "review": "one host maintenance job"}},
         "constructors": {
             "Authorized": {"authorize": ["client"]},
             "AnswerRelease": {"finalize": ["client"]},
@@ -65,7 +66,7 @@ def exported(nodes):
     for node in nodes.values():
         for field, empty in (("exported", False), ("c_abi", False), ("implements", None), ("self_types", []),
                              ("owned_args", [node["consumes"]] if "consumes" in node else []), ("constructs", []),
-                             ("calls", []), ("crates", {}), ("flows", []), ("unresolved", [])):
+                             ("async_body", None), ("calls", []), ("crates", {}), ("flows", []), ("unresolved", [])):
             node.setdefault(field, deepcopy(empty))
     return nodes
 
@@ -201,7 +202,7 @@ class CallGraphTests(unittest.TestCase):
         profile["external_leaves"] = ["write_c_output"]
         profile["boundaries"]["write_c_output"] = {"effect": "release"}
         nodes = exported(graph()["functions"])
-        nodes["cursor_schema"] = {"exported": False, "implements": None, "self_types": [], "owned_args": [],
+        nodes["cursor_schema"] = {"exported": False, "implements": None, "self_types": [], "owned_args": [], "async_body": None,
                                   "constructs": [], "calls": ["write_c_output"], "crates": {"write_c_output": "libc"},
                                   "flows": [], "unresolved": []}
         with TemporaryDirectory() as work:
@@ -274,6 +275,13 @@ class TypeFlowTests(unittest.TestCase):
         nodes = exported(graph()["functions"])
         del nodes["receive"]["flows"]
         with TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, "receive is missing compiler type-flow evidence"):
+            write_export(Path(work), nodes)
+            compiled_graph(Path(work), "hosted", policy())
+
+    def test_export_without_async_body_evidence_cannot_qualify(self):
+        nodes = exported(graph()["functions"])
+        del nodes["read_with_job"]["async_body"]
+        with TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, "missing compiler async body evidence"):
             write_export(Path(work), nodes)
             compiled_graph(Path(work), "hosted", policy())
 
@@ -401,7 +409,7 @@ class RelayTests(unittest.TestCase):
 def spend_policy():
     reviewed = policy()
     profile = reviewed["profiles"]["hosted"]
-    profile["authority_types"] = {"PageRelease": {"allows": ["release"], "review": "minted only by its permit's consumer"}}
+    profile["authority_types"]["PageRelease"] = {"allows": ["release"], "review": "minted only by its permit's consumer"}
     profile["constructors"]["PageRelease"] = {"bounded": ["client"]}
     profile["boundaries"]["into_page_release"] = {
         "authority": "permit", "consumes": "Authorized<PageTarget>", "allows": ["release"],
@@ -479,7 +487,136 @@ class AuthorityTypeTests(unittest.TestCase):
             self.assertNotIn("spends", compiled["functions"]["admit"])
 
 
+class HostLifecycleTests(unittest.TestCase):
+    host = "<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::handle"
+    token = "rtdb_cell::peer::node::HostLifecycleRead"
+    mint = token + "::<T>::admitted"
+    seal = "rtdb_cell::lifecycle::acts::LifecycleActs::seal_peer_terminal"
+    recover = "rtdb_cell::lifecycle::seats::fence_recovery::<impl rtdb_cell::lifecycle::seats::Seats>::recover_fences"
+
+    def setUp(self):
+        release = json.loads(POLICY.read_text())["profiles"]["release"]
+        consumers = {
+            self.seal: f"{self.token}<rtdb_cell::lifecycle::acts::TerminalSeal>",
+            self.recover: f"{self.token}<rtdb_cell::fence_recovery_wire::FenceRecoveryRequest>",
+        }
+        boundaries = {key: rule for key, rule in release["boundaries"].items()
+                      if rule.get("consumes", "").split("<")[0] == self.token}
+        self.assertEqual(boundaries, {key: {"authority": "internal", "consumes": ty, "allows": ["read"]}
+                                      for key, ty in consumers.items()})
+        self.assertEqual(release["constructors"][self.token], {self.mint: ["host"]})
+        self.assertEqual(release["authority_types"][self.token]["internal"], ["read"])
+        self.assertEqual(release["entrypoints"][self.host], "host")
+        self.nodes = {
+            self.host: {"calls": [self.mint, self.seal, self.recover, "seal_body", "recovery_body"]},
+            self.mint: {"constructs": [self.token]},
+            self.seal: {"owned_args": [consumers[self.seal]], "calls": ["seal_body"],
+                        "async_body": {"symbol": "seal_body", "owned": [consumers[self.seal]]}},
+            self.recover: {"owned_args": [consumers[self.recover]], "calls": ["recovery_body"],
+                           "async_body": {"symbol": "recovery_body", "owned": [consumers[self.recover]]}},
+            "seal_body": {"calls": ["seal_terminal"]},
+            "recovery_body": {"calls": ["sealed_reader_at_head"]},
+            "seal_terminal": {"unresolved": ["bb1:dispatch:rtdb_blob::store::BlobStore::get_tagged"]},
+            "sealed_reader_at_head": {"calls": ["head_fresh"]},
+            "head_fresh": {"unresolved": ["bb2:dispatch:rtdb_blob::store::BlobStore::read"]},
+            "serve": {}, "probe": {}, "relay": {},
+        }
+        self.stores = set()
+        for store in ("rtdb_s3::blob_store::S3BlobStore", "rtdb_store_fs::blob_store::FsBlobStore"):
+            for method in ("read", "get_tagged"):
+                key = f"<{store} as rtdb_blob::store::BlobStore>::{method}"
+                self.stores.add(key)
+                boundaries[key] = release["boundaries"][key]
+                self.nodes[key] = {"implements": f"rtdb_blob::store::BlobStore::{method}"}
+        self.reviewed = {"profiles": {"hosted": {
+            "artifact": "rtdb", "features": ["hosted"], "crate_features": {"rtdb": ["hosted"], "rtdb_blob": []},
+            "entrypoints": {self.host: "host", "serve": "client", "probe": "public"},
+            "relays": {"relay": {"from": "host", "review": "client request verified here"}},
+            "authority_types": {self.token: release["authority_types"][self.token]},
+            "constructors": {self.token: release["constructors"][self.token]},
+            "boundaries": boundaries, "closed_dispatch": release["closed_dispatch"],
+        }}}
+
+    def inspect_graph(self):
+        with TemporaryDirectory() as work:
+            directory = Path(work)
+            write_export(directory, exported(deepcopy(self.nodes)))
+            (directory / "blob.json").write_text(json.dumps({"crate": "rtdb_blob", "features": [], "functions": {}}))
+            return check(compiled_graph(directory, "hosted", self.reviewed), self.reviewed)
+
+    def test_only_the_two_consumers_cover_the_four_dispatched_reads(self):
+        self.assertEqual(self.inspect_graph(), ({}, {}))
+        self.nodes[self.host]["calls"].extend(["seal_terminal", "sealed_reader_at_head"])
+        failures, _ = self.inspect_graph()
+        self.assertEqual(set(failures), {(store, "unmediated-read") for store in self.stores})
+
+    def test_neither_a_borrow_nor_another_operation_is_the_consumed_request(self):
+        for consumer, other in ((self.seal, self.recover), (self.recover, self.seal)):
+            original = self.nodes[consumer]["owned_args"]
+            for args in ([], self.nodes[other]["owned_args"]):
+                self.nodes[consumer]["owned_args"] = args
+                with self.subTest(consumer=consumer, args=args), self.assertRaisesRegex(ValueError, "does not consume"):
+                    self.inspect_graph()
+            self.nodes[consumer]["owned_args"] = original
+
+    def test_non_host_paths_cannot_construct_or_consume_the_host_request(self):
+        self.nodes[self.host]["calls"].append("relay")
+        for entry, origin in (("serve", "client"), ("probe", "public"), ("relay", "relayed")):
+            self.nodes[entry]["calls"] = [self.mint, self.seal, self.recover]
+            failures, _ = self.inspect_graph()
+            self.assertIn((self.mint, f"unreviewed-constructor:{self.token}"), failures)
+            for consumer in (self.seal, self.recover):
+                self.assertIn((consumer, f"{origin}-entered-internal"), failures)
+            self.nodes[entry]["calls"] = []
+
+    def test_an_alternate_host_constructor_is_rejected(self):
+        self.nodes[self.host]["constructs"] = [self.token]
+        failures, _ = self.inspect_graph()
+        self.assertIn((self.host, f"unreviewed-constructor:{self.token}"), failures)
+
+    def test_a_body_must_capture_its_own_consumers_exact_authority(self):
+        for body in ({"symbol": "seal_body", "owned": []}, self.nodes[self.recover]["async_body"]):
+            self.nodes[self.seal]["async_body"] = body
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "lacks its reviewed authority"):
+                self.inspect_graph()
+
+    def test_a_separate_poller_and_deferred_body_have_no_callers_admission(self):
+        self.nodes[self.host]["calls"].append("other_task")
+        self.nodes["other_task"] = {"calls": ["seal_body"]}
+        self.reviewed["profiles"]["hosted"]["dispatches"] = {self.host: ["recovery_body"]}
+        failures, _ = self.inspect_graph()
+        self.assertEqual(set(failures), {(store, "unmediated-read") for store in self.stores})
+
+
 class PolicySchemaTests(unittest.TestCase):
+    def test_internal_authority_cannot_be_spent_as_a_portable_effect(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["boundaries"]["read_store"]["spends"] = "MaintenanceRead"
+        with self.assertRaisesRegex(ValueError, "must spend a reviewed authority type"):
+            validate_policy(reviewed)
+
+    def test_internal_authority_requires_a_review_and_matching_host_consumers(self):
+        reviewed = policy()
+        profile = reviewed["profiles"]["hosted"]
+        consumer = profile["boundaries"].pop("read_with_job")
+        with self.assertRaisesRegex(ValueError, "internal authority without a consumer"):
+            validate_policy(reviewed)
+        for change in ({"allows": ["read", "release"]}, {"authority": "permit"}, {"consumes": "Authorized<ReadTarget>"}):
+            profile["boundaries"]["read_with_job"] = consumer | change
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "internal authority"):
+                validate_policy(reviewed)
+        profile["boundaries"]["read_with_job"] = consumer
+        del profile["authority_types"]
+        with self.assertRaisesRegex(ValueError, "internal authority"):
+            validate_policy(reviewed)
+
+    def test_internal_constructors_cannot_be_reviewed_for_client_or_relay_origins(self):
+        for origin in ("client", "relayed", "public"):
+            reviewed = policy()
+            reviewed["profiles"]["hosted"]["constructors"]["MaintenanceRead"]["mint_job"].append(origin)
+            with self.subTest(origin=origin), self.assertRaisesRegex(ValueError, "invalid origin"):
+                validate_policy(reviewed)
+
     def test_mutant_profile_carries_an_unknown_field(self):
         reviewed = policy()
         reviewed["profiles"]["hosted"]["listeners"] = {}
@@ -537,7 +674,7 @@ class PolicySchemaTests(unittest.TestCase):
         for name, carried in (("PageRelease", {"allows": ["release"]}), ("PageRelease", {"allows": [], "review": "x"}),
                               ("Page<Release>", {"allows": ["release"], "review": "x"})):
             reviewed = spend_policy()
-            reviewed["profiles"]["hosted"]["authority_types"] = {name: carried}
+            reviewed["profiles"]["hosted"]["authority_types"][name] = carried
             with self.subTest(name=name, carried=carried), self.assertRaises(ValueError):
                 validate_policy(reviewed)
 

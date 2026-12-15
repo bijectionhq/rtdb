@@ -743,6 +743,45 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_host_lifecycle_read_mutants(self):
+        private = "the host read owns a private request with a private constructor and moves it out once"
+        terminal = "a peer terminal read is minted only for an admitted seal from Control or a live pool member"
+        recovery = "only Control dispatches the exact fence recovery under a host read"
+        seal = "the peer seal consumes the terminal read and seals exactly its database and evidence"
+        fold = "recovery consumes its own host read before selecting either fold"
+        capture = "only a function's own async body carries its captured ADT inputs"
+        for law, original, mutant in (
+            (capture, "CoroutineSource::Fn", "CoroutineSource::Block"),
+            (capture, "&& tcx.parent(*body) == definition", ""),
+            (capture, "let owned = args.as_coroutine().upvar_tys().iter()", "let owned = body.args_iter()"),
+            (private, "pub(crate) struct HostLifecycleRead", "#[derive(Clone)]\npub(crate) struct HostLifecycleRead"),
+            (private, "    request: T,", "    pub(crate) request: T,"),
+            (private, "fn admitted(request: T)", "pub(crate) fn admitted(request: T)"),
+            (private, "fn into_request(self)", "fn into_request(&self)"),
+            (terminal, "Request::Act(act) if peer.scope.is_control() || live_member", "Request::Act(act)"),
+            (terminal, "Ok(live) => live,", "Ok(_) => true,"),
+            (terminal, "acts.seal_peer_terminal(HostLifecycleRead::admitted(seal))", "acts.seal_terminal(seal.db, seal.evidence)"),
+            (recovery, "Request::FenceRecovery(request) if peer.scope.is_control()", "Request::FenceRecovery(request)"),
+            (recovery, "recover_fences(read, self.wall.as_ref())", "recover_fences(request, self.wall.as_ref())"),
+            ("the shared dispatcher returns the terminal request intact before sealing",
+             "return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence }))", "self.seal_terminal(db, evidence).await"),
+            (seal, "read: HostLifecycleRead<TerminalSeal>", "read: &HostLifecycleRead<TerminalSeal>"),
+            (seal, "self.seal_terminal(db, evidence)", "self.seal_terminal(other, evidence)"),
+            (fold, "read: HostLifecycleRead<FenceRecoveryRequest>", "read: &HostLifecycleRead<FenceRecoveryRequest>"),
+            (fold, "match read.into_request()", "match other"),
+            (fold, "self.read_fence_fold(Db(database.uuid()), None)", "self.read_fence_fold(other, None)"),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+        for law, original, mutant in (
+            ("another host read mint or implementation in the peer handler",
+             "let peer = channel.peer().clone();", "let _ = HostLifecycleRead::admitted(request.clone());"),
+            ("peer dispatch through the local desk or raw terminal seal",
+             "acts.dispatch_act(act)", "acts.act(act)"),
+            ("host read authority outside the node handler and its two consumers",
+             "match acts.act(act.clone()).await", "match HostLifecycleRead::admitted(act.clone())"),
+        ):
+            self.check_forbidden_replacements("authz-read-release", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

@@ -28,7 +28,7 @@ use std::{
 
 use rustc_abi::ExternAbi;
 use rustc_driver::{Callbacks, Compilation};
-use rustc_hir::{def::DefKind, def_id::{DefId, LOCAL_CRATE}};
+use rustc_hir::{CoroutineDesugaring, CoroutineKind, CoroutineSource, def::DefKind, def_id::{DefId, LOCAL_CRATE}};
 use rustc_interface::interface::Compiler;
 use rustc_middle::{
     mir::{AggregateKind, Body, Operand, Rvalue, StatementKind, TerminatorKind},
@@ -69,7 +69,10 @@ impl Callbacks for Export {
         for (index, (symbol, node)) in functions.into_iter().enumerate() {
             if index != 0 { out.push_str(",\n"); }
             let implements = node.implements.as_ref().map_or_else(|| "null".to_owned(), |value| quoted(value));
-            write!(out, "{}:{{\"exported\":{},\"c_abi\":{},\"implements\":{implements},\"self_types\":{},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"crates\":{},\"flows\":{},\"unresolved\":{}}}",
+            let async_body = node.async_body.as_ref().map_or_else(|| "null".to_owned(), |(body, captures)| {
+                format!("{{\"symbol\":{},\"owned\":{}}}", quoted(body), array(captures))
+            });
+            write!(out, "{}:{{\"exported\":{},\"c_abi\":{},\"implements\":{implements},\"self_types\":{},\"owned_args\":{},\"async_body\":{async_body},\"constructs\":{},\"calls\":{},\"crates\":{},\"flows\":{},\"unresolved\":{}}}",
                 quoted(&symbol), node.exported, node.c_abi, array(&node.self_types), array(&node.owned_args), array(&node.constructs),
                 array(&node.edges.calls), object(&node.edges.crates), array(&node.flows), array(&node.unresolved)).unwrap();
         }
@@ -149,6 +152,8 @@ struct Node {
     /// The ADTs named by the self type of the trait implementation this method belongs to.
     self_types: BTreeSet<String>,
     owned_args: BTreeSet<String>,
+    /// Only the compiler-generated body of an async fn and the ADTs it captures by value.
+    async_body: Option<(String, BTreeSet<String>)>,
     constructs: BTreeSet<String>,
     edges: Edges,
     /// The ADTs named by the generic arguments of this function's calls.
@@ -244,8 +249,19 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
                     AggregateKind::Adt(definition, ..) => {
                         node.constructs.insert(keys.of(*definition));
                     }
+                    AggregateKind::Coroutine(body, args) => {
+                        node.edges.add(keys, *body);
+                        if matches!(tcx.coroutine_kind(*body),
+                            Some(CoroutineKind::Desugared(CoroutineDesugaring::Async, CoroutineSource::Fn)))
+                            && tcx.parent(*body) == definition
+                        {
+                            let owned = args.as_coroutine().upvar_tys().iter()
+                                .filter(|ty| matches!(ty.kind(), ty::Adt(..)))
+                                .map(|ty| keys.of_type(ty)).collect();
+                            node.async_body = Some((keys.of(*body), owned));
+                        }
+                    }
                     AggregateKind::Closure(definition, _)
-                    | AggregateKind::Coroutine(definition, _)
                     | AggregateKind::CoroutineClosure(definition, _) => {
                         node.edges.add(keys, *definition);
                     }

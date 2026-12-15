@@ -94,29 +94,41 @@ def validate_policy(policy):
             fail(f"{profile} has an invalid entrypoint origin")
         required_types = defaultdict(set)
         authority_types = mapping(expected.get("authority_types", {}), f"{profile} authority types")
-        for authority_type, carried in authority_types.items():
-            if type(carried) is not dict or carried.keys() != {"allows", "review"} or type(carried["review"]) is not str \
-                    or not carried["review"] or "<" in authority_type:
-                fail(f"{profile} authority type {authority_type} must name the effects it carries and its review")
-            effects(names(carried["allows"], f"{authority_type} carried effects", empty=False), authority_type)
-            required_types[authority_type].add("permit")
+        internal = {}
+        for authority_type, rule in authority_types.items():
+            if type(rule) is not dict or rule.keys() not in ({"allows", "review"}, {"internal", "review"}) \
+                    or type(rule["review"]) is not str or not rule["review"] or "<" in authority_type:
+                fail(f"{profile} authority type {authority_type} must name its effects and review")
+            if "internal" in rule:
+                internal[authority_type] = effects(names(rule["internal"], f"{authority_type} internal effects", empty=False), authority_type)
+            else:
+                effects(names(rule["allows"], f"{authority_type} carried effects", empty=False), authority_type)
+                required_types[authority_type].add("permit")
         for symbol, boundary in mapping(expected["boundaries"], f"{profile} boundaries").items():
             if type(boundary) is dict and boundary.keys() == {"effect"}:
                 if boundary["effect"] not in EFFECTS:
                     fail(f"{symbol} has an invalid effect kind")
             elif type(boundary) is dict and boundary.keys() == {"effect", "spends"}:
-                if boundary["spends"] not in authority_types or boundary["effect"] not in authority_types[boundary["spends"]]["allows"]:
+                if boundary["effect"] not in authority_types.get(boundary["spends"], {}).get("allows", ()):
                     fail(f"{symbol} must spend a reviewed authority type that carries its effect")
             elif type(boundary) is dict and boundary.keys() == {"authority", "consumes", "allows"}:
                 if boundary["authority"] not in PREMISES.values():
                     fail(f"{symbol} has an unknown authority")
                 if type(boundary["consumes"]) is not str or not boundary["consumes"]:
                     fail(f"{symbol} must name the authority type it consumes")
-                effects(names(boundary["allows"], f"{symbol} allowed effects", empty=False), symbol)
-                required_types[boundary["consumes"].split("<", 1)[0]].add(boundary["authority"])
+                allowed = effects(names(boundary["allows"], f"{symbol} allowed effects", empty=False), symbol)
+                nominal = boundary["consumes"].split("<", 1)[0]
+                if boundary["authority"] == "internal":
+                    if nominal not in internal or not allowed <= internal[nominal]:
+                        fail(f"{symbol} must consume an internal authority reviewed for its effects")
+                elif nominal in internal:
+                    fail(f"{symbol} cannot consume an internal authority as a permit")
+                required_types[nominal].add(boundary["authority"])
             else:
                 fail(f"{symbol} must be exactly a terminal effect, an effect spending an authority type, or an authority consumer")
 
+        if internal.keys() - required_types.keys():
+            fail(f"{profile} has an internal authority without a consumer")
         constructors = mapping(expected["constructors"], f"{profile} constructors")
         if constructors.keys() != required_types.keys():
             fail(f"{profile} must review constructors for every consumed authority type")
@@ -213,11 +225,22 @@ def check(graph, policy):
     origin with no admitted effects: its subtree may construct and consume the
     client authority it verified, and nothing the host admitted carries in.
 
-    A reviewed authority type carries its effects from where it is minted to
-    where it is spent: an effect that takes one by value is mediated on its own,
-    and one may be constructed only where every effect it carries is admitted.
+    An internal authority starts at its reviewed host constructor and admits
+    effects only inside its host consumer. A carried authority travels from
+    an already admitted mint to an effect that spends it by value.
     """
     nodes, roots, boundaries, constructors, relays, authority_types, known_open = validate(graph, policy)
+    # Polling or dropping a local future also reaches its body directly. Only the async fn's
+    # own body can share its admission, and only when it owns the same reviewed input.
+    async_consumers = {}
+    for symbol, boundary in boundaries.items():
+        body = nodes[symbol].get("async_body")
+        if body is None or "authority" not in boundary:
+            continue
+        if (type(body) is not dict or body.keys() != {"symbol", "owned"} or body["symbol"] not in nodes[symbol]["calls"]
+                or boundary["consumes"] not in names(body["owned"], f"{symbol} async captures")):
+            fail(f"{symbol} lacks its reviewed authority in the async body")
+        async_consumers[symbol] = body["symbol"]
     reached = {State(symbol, origin, frozenset()): None for symbol, origin in sorted(roots.items())}
     pending = deque(reached)
     problems = {}
@@ -240,7 +263,8 @@ def check(graph, policy):
         for authority_type in node["constructs"]:
             if authority_type in constructors and state.origin not in constructors[authority_type].get(symbol, ()):
                 problem(f"unreviewed-constructor:{authority_type}", problems)
-            if authority_type in authority_types and not set(authority_types[authority_type]["allows"]) <= admitted:
+            carried = authority_types.get(authority_type, {}).get("allows", ())
+            if not set(carried) <= admitted:
                 problem(f"unadmitted-mint:{authority_type}", problems)
         effect = node.get("effect")
         if effect in PROTECTED_EFFECTS and effect not in admitted and "spends" not in boundary:
@@ -258,10 +282,16 @@ def check(graph, policy):
             else:
                 admitted = admitted | effects(boundary["allows"], symbol)
 
-        for targets, authority in ((node["calls"], admitted), (node.get("dispatches", []), frozenset())):
+        # A separate poller, a relay or a deferred edge gets no admission from this call.
+        local_bodies = {async_consumers[callee]: boundaries[callee]["allows"] for callee in node["calls"]
+                        if callee in async_consumers and boundaries[callee]["authority"] == PREMISES.get(state.origin)
+                        and callee not in relays}
+        for targets, authority, bodies in ((node["calls"], admitted, local_bodies), (node.get("dispatches", []), frozenset(), {})):
             for target in sorted(targets):
                 if relays.get(target, {}).get("from") == state.origin:
                     next_state = State(target, RELAYED, frozenset())
+                elif target in bodies:
+                    next_state = State(target, state.origin, authority | effects(bodies[target], target))
                 else:
                     next_state = State(target, state.origin, authority)
                 if next_state not in reached:
@@ -318,6 +348,8 @@ def compiled_graph(directory, profile, policy):
             fail(f"{symbol} is missing compiler type-flow evidence")
         if type(node.get("crates")) is not dict:
             fail(f"{symbol} is missing compiler crate evidence")
+        if "async_body" not in node:
+            fail(f"{symbol} is missing compiler async body evidence")
         if node["exported"] or node["c_abi"]:
             roots.add(symbol)
         implemented = node["implements"]

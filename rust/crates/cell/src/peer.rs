@@ -815,14 +815,22 @@ mod tests {
 
     #[test]
     fn fence_recovery_peer_requests_are_control_to_pool_only() {
+        use crate::fence_recovery_wire::FenceRecoveryRequest;
+
         let pool = certified("pool-a");
         let control = certified(CONTROL_POOL);
-        let request = Request::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest::SealAbsent {
-            database: DatabaseId::from_log_number(7), epoch: 1,
-        });
-        assert!(admits(&pool.scope, &control, &request));
-        assert!(!admits(&pool.scope, &pool, &request));
-        assert!(!admits(&control.scope, &control, &request));
+        let database = DatabaseId::from_log_number(7);
+        let namespace = rtdb_typed::fence::FenceNamespace([5; 32]);
+        for recovery in [
+            FenceRecoveryRequest::SealAbsent { database, epoch: 1 },
+            FenceRecoveryRequest::Directory { database, namespace, after: None },
+            FenceRecoveryRequest::Ledger { database, namespace, through: logkeeper_contract::Lsn(10), after: None },
+        ] {
+            let request = Request::FenceRecovery(recovery);
+            assert!(admits(&pool.scope, &control, &request));
+            assert!(!admits(&pool.scope, &pool, &request));
+            assert!(!admits(&control.scope, &control, &request));
+        }
     }
 
     #[test]

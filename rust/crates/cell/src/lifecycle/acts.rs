@@ -30,6 +30,7 @@ use rtdb_cell_records::records::{
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
+use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
@@ -406,6 +407,11 @@ impl LifecycleActs {
     pub fn records(&self) -> &ControlRecords { &self.records }
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn pool(&self) -> &Pool { &self.pool }
+
+    pub(crate) async fn seal_peer_terminal(&self, read: HostLifecycleRead<TerminalSeal>) -> Result<LifecycleOutcome> {
+        let TerminalSeal { db, evidence } = read.into_request();
+        self.seal_terminal(db, evidence).await
+    }
 
     async fn record_equivocation_quarantine(
         &self,

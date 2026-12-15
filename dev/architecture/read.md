@@ -643,8 +643,19 @@ This section records how release is gated, the endgame in which every release sp
 - A configured account's read decision stays in `rtdb-auth`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
   Trust still owns every bounded mint, and the checker confines the one unbounded mint to its reviewed consumer.
 
+The cell owns a separate authority for storage reads during peer lifecycle work.
+Only `NodeHandler::handle` mints `HostLifecycleRead<T>` through its private `admitted` constructor after peer admission.
+The value owns one request and moves into one of two consumers.
+
+- `LifecycleActs::seal_peer_terminal` consumes a `TerminalSeal` from Control or a live member of this pool before inspecting terminal evidence.
+- `Seats::recover_fences` consumes a `FenceRecoveryRequest` from Control before opening the committed fold for a ledger or directory scan.
+
+Neither consumer mints an answer release.
+
 ### Remaining release gates
 
+- The local pool desk reaches the shared seal implementation on its own admission, outside both peer consumers.
+  Its client paths still require independent authorization evidence in the release graph.
 - Footprint answers take no release: the unary `RetainedFloor`, `RestorableFloors`, `RetainedFootprint` and `LogicalCensus`, and a change feed's `RestorableFloorsAdvanced` and `RetainedFloorAdvanced`, which are delivered under each admitting interest's footprint check and sealed by the pool signer.
   They answer positions and counts, not rows, under the footprint right, which has no Trust permit to mint from; one footprint permit is to release them all.
 - The heads route's other unary answers (row deadlines, owner counters, pool-head watches) take no release yet.
@@ -656,12 +667,14 @@ This section records how release is gated, the endgame in which every release sp
 
 ### Endgame
 
+- A host lifecycle read admits only storage reads for its operation, with no authority over client delivery, staging or ordering.
 - Every answer-bearing HTTP/2 response is built only from released frames, per stream, because HTTP/2 multiplexes control and answer frames on one byte stream; an answer frame with no release is unrepresentable rather than checked.
 - `AnswerRelease::relayed` mints from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window, and the unauthenticated `restrict` goes away.
 - `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
 
 ### Per-stream release
 
+Peer lifecycle authority ends with the operation and cannot enter a call's stream as a release.
 HTTP/2 multiplexes every call on a connection over one byte stream, so the answer egress is per stream, not per connection.
 The gRPC router (`rtdb_grpc::router`) and the cell ingress give each call its own `StreamEgress` and fence the call's response body with it (`rtdb_grpc::egress::fenced`).
 The handler admits each bounded answer's grant and release there, and a relay restricts it with the upstream cutoff.
@@ -687,6 +700,12 @@ The release-path checker (`verification/authz`) knows `AnswerRelease` as an auth
 The type is constructed only by its reviewed constructors, and only where `release` is already admitted, which is inside the reviewed consumers above.
 `DeliveryIo` socket writes and the frames an `EgressBody` hands on are not modelled as release effects, because no handler reaches them: the connection task writes after a queued handoff, and the body only gates what its call admitted.
 
+The checker reviews `HostLifecycleRead` as an `internal` authority with a host-only constructor.
+The exact owned argument, including its request type, admits `read` only within the matching host consumer's call subtree.
+An async consumer must capture that argument by value in its own compiler-generated body, including when its caller reaches the body directly by polling or dropping the future.
+Closed dispatch follows terminal evidence through `get_tagged` and sealed fence recovery through `read` to both S3 and filesystem storage.
+The release export must confirm both paths and the absence of client, relayed and public paths to the constructor and consumers.
+
 ### Cutover
 
 | Stage | Change | Status |
@@ -695,6 +714,7 @@ The type is constructed only by its reviewed constructors, and only where `relea
 | 2a | Per-stream release (`ReleasedFrames`, `FeedFrame`); local and owner-scoped `Data.Changes` pages released by their interests' joint release | landed |
 | 2b | `SealedRead` and `SealedChanges` released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
 | 2c | A `StreamEgress` per call, polled by its fenced response body; the connection egress and its socket fence removed | landed |
+| 2d | Host-only read authority for peer terminal seals and fence recovery | implemented, release export pending |
 | 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | planned |
 | 4 | A footprint permit releasing footprint answers and feed floor advances; the heads route's remaining unary answers released | planned |
 
