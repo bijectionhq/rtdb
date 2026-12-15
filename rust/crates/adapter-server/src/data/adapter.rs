@@ -1552,7 +1552,11 @@ mod tests {
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
         /// checks over it.
         fn writer_reading(writer: &Arc<HostedDatabase>) -> Reading {
-            replica(Arc::clone(writer), &ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..read() })
+            replica(Arc::clone(writer), &ReadRequest {
+                database: "orders".into(),
+                selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
+                ..read()
+            })
         }
 
         #[tokio::test]
@@ -2377,9 +2381,15 @@ mod tests {
                 rtdb_value::labels::DecisionVisibility::unrestricted(), &CancellationToken::new(),
             ).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
-            let opened = call(None).await.paused_after_capture(Arc::clone(pause));
+            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+            let principal = configured_for_orders("reader", rights, writer.memory()).await;
+            let call = |epoch| Call::unbound(
+                rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+                Arc::clone(&principal), CancellationToken::new(), epoch,
+            );
+            let opened = call(None).paused_after_capture(Arc::clone(pause));
             let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
-            let interest = call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap();
+            let interest = call(Some(epoch)).bind(writer_reading(writer), Right::Read).unwrap();
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
             let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
@@ -2773,8 +2783,13 @@ mod tests {
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
             pause.release.notify_one();
-            let polled = pending.await.unwrap();
-            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _, _))), "{:?}", polled.err());
+            match pending.await.unwrap().expect("a feed reply") {
+                FeedPage::Read(RowChangeResponse::Page(page), _, _) => {
+                    assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
+                }
+                FeedPage::AuthorityLapsed(lapsed) => panic!("the interest authority lapsed: {lapsed:?}"),
+                _ => panic!("expected one typed change page"),
+            }
         }
     }
 }
