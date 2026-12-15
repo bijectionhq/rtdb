@@ -2200,6 +2200,9 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     assert_eq!(rows(&reader.query("SELECT _id FROM docs").await).len(), 1, "a read grant reads");
     let refused = reader.query("INSERT INTO docs (_id) VALUES (2)").await;
     assert!(refused.iter().any(|(tag, body)| *tag == b'E' && String::from_utf8_lossy(body).contains("read-only-grant")), "and does not write: {refused:?}");
+    let refused = reader.query("COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')").await;
+    assert_eq!(tags(&refused), b"EZ", "a read grant's COPY is refused before the server asks for input");
+    assert!(String::from_utf8_lossy(&refused[0].1).contains("read-only-grant"), "{refused:?}");
     let mut ordinary = start_as(&running.server, "ordinary").await.unwrap();
     assert_eq!(rows(&ordinary.query("SELECT _id FROM docs").await).len(), 1);
     let outsider = start_as(&running.server, "outsider").await.err().expect("explicit denial takes precedence over a default write grant");

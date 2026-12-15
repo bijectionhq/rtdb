@@ -302,6 +302,7 @@ entity PublicationReceipt {
 -- The event reader refuses pages with a standalone ordinal column.
 -- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.
 -- A malformed Arrow IPC file is refused before publication.
+-- COPY FROM STDIN refuses a principal without write on the session's database before the server asks for input.
 -- COPY FROM preflights message framing across the completed backing and reserves the full decoder entitlement before the first submit.
 -- For an Arrow file, a footer and message extent disagreement found during opening refuses after that reservation.
 -- COPY streams accept clean EOF and ignore bytes after EOS.

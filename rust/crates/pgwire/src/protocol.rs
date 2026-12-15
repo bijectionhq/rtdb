@@ -873,6 +873,7 @@ impl ProtocolSession {
                         writer.string(b'C', &tag).await
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {
+                        self.session.authorize_write()?;
                         if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "COPY is not allowed on the READ ONLY server").into()); }
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;

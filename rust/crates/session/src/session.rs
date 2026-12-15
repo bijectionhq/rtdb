@@ -41,6 +41,9 @@ impl Session {
     /// The database id of the attachment admitted for this session.
     pub fn database_id(&self) -> Result<[u8; 16]> { self.service.database_id() }
 
+    /// Refuses, before any input is read, a write this session's principal cannot make on its database.
+    pub fn authorize_write(&self) -> Result<()> { self.service.authorize_write() }
+
     /// Ends the session (see [`SessionState::close`]).
     pub fn close(self) { self.state.close(); }
 

@@ -324,6 +324,12 @@ impl SessionPlacement {
         self.database().map(|database| database.database_id())
     }
 
+    /// Refuses a write the principal's grant or capability cannot make on the session's database, as its submit would.
+    pub(crate) fn authorize_write(&self) -> Result<()> {
+        authorize_database_request(&self.identity, &self.database, Right::Write, self.node.now())?;
+        self.node.authorize_attachment(&*self.database()?, Right::Write, &self.identity).map(|_| ())
+    }
+
     pub(crate) async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
         application_name: &str, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
