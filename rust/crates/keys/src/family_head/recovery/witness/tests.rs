@@ -166,7 +166,8 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
     assert!(serving.record_publication(&family(), &cut(1, 10)).await.is_err());
     clock.set(1_100);
     assert!(serving.newest_eligible(&family(), Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap().is_none());
-    assert!(serving.live_bucket(CELL, &bucket(1)).await.unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    assert!(matches!(serving.live_bucket(CELL, &bucket(1)).await,
+        Err(error) if error.is(&Kind::NotFound(NotFoundKind::KeyExpired))));
 
     table.lose(RECOVERY);
     table.lose(THIRD);

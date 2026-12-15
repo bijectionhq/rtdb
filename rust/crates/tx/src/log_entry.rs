@@ -688,7 +688,7 @@ pub fn committed_transactions(
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
         return Ok(vec![tx]);
     }
-    record_projection(record, facts)?.transactions().map(|transaction| {
+    record_projection(record, facts)?.transactions().iter().map(|transaction| {
         let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
         Ok(tx)
     }).collect()

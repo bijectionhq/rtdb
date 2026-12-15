@@ -327,6 +327,10 @@ fn sources_retired(
     time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
     firing: &super::super::FiringRefusal,
 ) -> Decision {
+    let fingerprint = match crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()) {
+        Ok(fingerprint) => fingerprint,
+        Err(refusal) => return Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))),
+    };
     let time = time.unwrap_or(GrantedTime {
         predecessor: head(view).time,
         request: crate::system_time::TimeReq::Observed(now.0),
@@ -343,7 +347,7 @@ fn sources_retired(
     Decision::Append {
         position, typed_puts: BTreeMap::new(),
         tx: ResolvedTransact {
-            fingerprint: crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()),
+            fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
             census_moment: census_moment.unwrap_or_else(|| system_time.max(view.meta().census_fold().moment_time())),
             dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
