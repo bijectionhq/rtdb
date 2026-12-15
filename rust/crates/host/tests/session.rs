@@ -428,7 +428,7 @@ fn squeeze(memory: &Arc<rtdb_budget::memory::MemoryBudget>, headroom: usize) -> 
     memory.reserve(memory.limit_bytes() - memory.used_bytes() - headroom).unwrap()
 }
 
-fn refused() -> TxOp { TxOp::sql("ASSERT FALSE".into(), None) }
+fn failing_assertion() -> TxOp { TxOp::sql("ASSERT FALSE".into(), None) }
 
 async fn ids(session: &mut Session, table: &str) -> Vec<Value> {
     let mut cursor: QueryCursor = session.query_sql(&format!("SELECT _id FROM {table} ORDER BY _id"), vec![]).await.unwrap();
@@ -457,14 +457,16 @@ async fn the_inspection_basis_of_a_declared_read_only_transaction_is_fresh_until
 }
 
 #[tokio::test]
-async fn transaction_metrics_distinguish_asynchronous_submission_execution_and_abort() {
+async fn transaction_metrics_distinguish_asynchronous_submission_and_failed_execution() {
     let metrics = Arc::new(Metrics::default());
     let placed = Placed::start(NodeServices { execution_observer: Some(metrics.clone()), ..local() }).await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let state = session.state_mut();
     state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit]);
-    assert!(!state.execute_tx(vec![refused()], AutonomousTxOptions::default()).await.unwrap().committed());
+    let failure = state.execute_tx(vec![failing_assertion()], AutonomousTxOptions::default()).await.unwrap_err();
+    assert_eq!(failure.code.name, "rtdb.resolve/assert-failed");
+    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Submitted(_))));
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute]);
     assert_eq!(metrics.transaction_errors(), 1);
     state.begin().unwrap();
@@ -525,12 +527,12 @@ async fn an_autonomous_transaction_writes_its_target_database_and_keeps_the_sess
 }
 
 #[tokio::test]
-async fn autonomous_execution_returns_an_abort_and_is_refused_inside_an_open_transaction() {
+async fn autonomous_execution_refuses_a_false_assertion_and_an_open_transaction() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
-    let result = state.execute_tx(vec![refused()], AutonomousTxOptions::default()).await.unwrap();
-    assert!(!result.committed());
-    assert!(result.error().is_some());
+    let failure = state.execute_tx(vec![failing_assertion()], AutonomousTxOptions::default()).await.unwrap_err();
+    assert_eq!(failure.code.name, "rtdb.resolve/assert-failed");
+    assert!(state.last_submitted().is_none());
     state.begin().unwrap();
     assert_eq!(state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code.name, "rtdb.session/tx-already-in-progress");
     state.rollback_tx().unwrap();
