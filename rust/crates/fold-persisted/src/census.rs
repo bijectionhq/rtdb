@@ -339,7 +339,9 @@ pub fn measure(
     cells.remove("_id");
     let value_bytes = {
         cells.remove(SystemColumn::WrittenBasis.name());
-        cells.retain(|_, value| !matches!(value, Value::Undefined));
+        // A stored document pads an omitted field as null, so the canonical document drops null as it drops an
+        // omitted field, as the index measure does: the size is the same at authoring, reopen and every rewrite.
+        cells.retain(|_, value| !matches!(value, Value::Undefined | Value::Null));
         document_bytes(&cells)?
     };
     Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))

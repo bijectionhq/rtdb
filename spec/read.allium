@@ -29,6 +29,7 @@
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- The census page carries the maximum cover observed across the retained Home register and the admitted mask.
+-- The native census sizes a document without its null and omitted fields, as its index entries are sized, so a stored document's padded nulls size as the authored document.
 -- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.
 -- A renewal preserves the enrollment, and release, lapse or replacement invalidates its continuations and range witnesses.
 -- A held traversal opens at the head or at a retained cut at or above H, and each continuation captures the confirmed head at or above the prior page cut.
