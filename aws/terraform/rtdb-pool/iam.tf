@@ -182,3 +182,20 @@ resource "aws_iam_role_policy" "node_disposal" {
   role   = aws_iam_role.unit["node"].id
   policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_disposal) })
 }
+
+# The designated recovery node's serving-region recovery bucket and, in a partner Cell, its reads of the source
+# (rtdb-cell recovery_node.tf). Only the designated pool's node role carries it, and only in the Cell's home account,
+# where the serving bucket's policy names it.
+resource "aws_iam_role_policy" "recovery_node" {
+  count  = local.designated ? 1 : 0
+  name   = "rtdb-recovery-node"
+  role   = aws_iam_role.unit["node"].id
+  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.recovery_node) })
+
+  lifecycle {
+    precondition {
+      condition     = !local.member && var.cell.recovery_deployment != null
+      error_message = "Run the designated recovery pool in the Cell's home account, with the Cell's recovery deployment."
+    }
+  }
+}

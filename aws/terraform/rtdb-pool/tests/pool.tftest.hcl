@@ -208,6 +208,53 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
   }
 }
 
+run "a_pool_runs_no_recovery_shipping_unless_designated" {
+  command = apply
+  variables {
+    cell = merge(var.cell, { recovery_pool = "other", recovery_deployment = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n    recoveryShipping: {class: standard}\n" })
+  }
+  assert {
+    condition = (
+      length(aws_iam_role_policy.recovery_node) == 0 &&
+      !strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "recoveryShipping") &&
+      aws_ecs_service.unit["node"].deployment_minimum_healthy_percent == 100
+    )
+    error_message = "Only the designated recovery pool's node ships, holds the recovery grants or rolls one-for-one."
+  }
+}
+
+run "the_designated_recovery_pool_runs_exactly_one_shipping_node" {
+  command = apply
+  variables {
+    cell = merge(var.cell, {
+      recovery_pool       = "app"
+      recovery_deployment = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n    recoveryShipping: {class: standard}\n"
+      grants = merge(var.cell.grants, {
+        recovery_node = "[{\"Sid\":\"ServingRecoveryObjects\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\",\"s3:PutObject\"],\"Resource\":\"arn:aws:s3:::rtdb-test-recovery/*\"}]"
+      })
+    })
+    node = { min = 3, max = 9 }
+  }
+  assert {
+    condition = (
+      aws_appautoscaling_target.unit["node"].min_capacity == 1 &&
+      aws_appautoscaling_target.unit["node"].max_capacity == 1 &&
+      aws_ecs_service.unit["node"].deployment_minimum_healthy_percent == 0 &&
+      aws_ecs_service.unit["node"].deployment_maximum_percent == 100 &&
+      aws_ecs_service.unit["worker"].deployment_minimum_healthy_percent == 100
+    )
+    error_message = "The designated recovery pool runs one node, which stops before its successor starts."
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "recoveryShipping") &&
+      !strcontains(aws_ecs_task_definition.unit["worker"].container_definitions, "recoveryShipping") &&
+      jsondecode(one(aws_iam_role_policy.recovery_node).policy).Statement[0].Sid == "ServingRecoveryObjects"
+    )
+    error_message = "Only the designated node's document names recoveryShipping, and only its role holds the recovery grants."
+  }
+}
+
 run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   command = apply
   assert {

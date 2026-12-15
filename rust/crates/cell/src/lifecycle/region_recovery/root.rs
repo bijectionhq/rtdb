@@ -90,3 +90,122 @@ impl ReplacementRoot for ImportedRoots {
 fn another_birth() -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "The replacement database was born for another regional import")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use rtdb_domain::names::CellName;
+    use rtdb_history::lineage::ForkPoint;
+    use rtdb_keys::family_head::recovery::{
+        Bucket, Generation, LineageKey, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
+        image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
+    };
+    use rtdb_value::timestamp::Timestamp;
+    use rtdb_writer::{DatabaseOpener, WriterHandle};
+    use rtdb_value::coord::DatabaseId;
+    use sha2::{Digest as _, Sha256};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::test_support::hosted_cell::HostedCell;
+
+    const SOURCE: Uuid = Uuid::from_u128(41);
+    const REPLACEMENT: Uuid = Uuid::from_u128(42);
+    const OTHER: Uuid = Uuid::from_u128(43);
+
+    /// The writer storage domain of the hosted test Cell.
+    struct Databases {
+        opener: DatabaseOpener,
+        collection: Arc<crate::erasure_bridge::DomainCollection>,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    }
+
+    #[async_trait]
+    impl WriterDatabases for Databases {
+        async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
+        async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
+        async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db.uuid()).await }
+        fn opener(&self) -> &DatabaseOpener { &self.opener }
+        fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
+        fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
+    }
+
+    /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.
+    async fn certified(cell: &HostedCell) -> CertifiedImage {
+        let storage = cell.storage();
+        let head = cell.logs().observer(SOURCE).head().await.unwrap();
+        let at = storage.committed_cut(cell.logs().observer(SOURCE), head.clone()).await.unwrap();
+        let exported = storage.export_image(cell.logs().observer(SOURCE), head, at).await.unwrap();
+        let base = ImageBase {
+            database: SOURCE,
+            position: exported.base.position,
+            cut: exported.base.cut,
+            issuer_marks: Vec::new(),
+            retired_effects: Vec::new(),
+            catalog_root: exported.base.catalog_root,
+            root_publish: exported.base.root_publish.clone(),
+            units: exported.base.units.clone(),
+            birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open },
+            founder: FounderBound::Declared(0),
+        }.encode().unwrap();
+        let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
+            locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
+        };
+        let base_entry = entry("recovery/base".into(), exported.base.position, exported.base.position, base.as_slice());
+        let mut objects = vec![base];
+        let mut entries = Vec::new();
+        for extent in &exported.suffix {
+            let bytes = extent.encode().unwrap();
+            entries.push(entry(format!("recovery/suffix-{}", extent.first().unwrap()), extent.first().unwrap(), extent.last().unwrap(), bytes.as_slice()));
+            objects.push(bytes);
+        }
+        let bucket = Bucket {
+            domain: "test".into(),
+            database: SOURCE,
+            founder: SOURCE,
+            class: "small".into(),
+            epoch: NonZeroU64::MIN,
+            start: Timestamp(0),
+            expires_at: Timestamp(i64::MAX),
+            regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey {
+                region: region.into(),
+                generation: Generation { database: SOURCE, number },
+            }),
+            escrow: Generation { database: SOURCE, number: 3 },
+        };
+        CertifiedImageBuilder.build(&bucket, &base_entry, &entries, objects).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_exact_retry_returns_the_first_birth_and_a_head_on_another_root_is_fenced() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(SOURCE).await;
+        drop(cell.writer(SOURCE, 1).await);
+        let image = certified(&cell).await;
+        let roots = ImportedRoots::new(Arc::new(Databases {
+            opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
+        }), cell.logs().observer_pool());
+        let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
+        let binding = image.binding([9; 32]);
+        let birth = |replacement| ReplacementBirth {
+            source: SOURCE, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
+            image: &image, lineage: &lineage,
+        };
+
+        let first = roots.bear(&birth(REPLACEMENT)).await.unwrap();
+        assert_eq!(roots.bear(&birth(REPLACEMENT)).await.unwrap(), first, "an exact retry names the published birth root");
+        let head = cell.logs().observer(REPLACEMENT).head().await.unwrap();
+        assert!(matches!(head.value, Head::Cold(_)), "the replacement is born parked on its imported root");
+
+        // A database whose head already stands on another root is never adopted as this import's birth.
+        cell.create(OTHER).await;
+        let refused = roots.bear(&birth(OTHER)).await.unwrap_err();
+        assert_eq!(refused.code(), Kind::Conflict(ConflictKind::Fenced).code());
+
+        // A birth off its binding's cut is refused before the storage plane.
+        let mut later = birth(REPLACEMENT);
+        later.point.cut.system_time = Timestamp(later.point.cut.system_time.0 + 1);
+        assert!(roots.bear(&later).await.is_err());
+    }
+}

@@ -68,8 +68,13 @@ locals {
   # task size are the class's alone: RTDB sizes followers from its pool's read demand, and no root input sets them (R13b).
   class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
   limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
+  # The Cell's designated recovery node is the one node of its pool (rtdb-cell recovery_node.tf): the pool runs it
+  # alone, and a rollout stops it before its successor starts, so two nodes never ship at once.
+  designated = var.cell.recovery_pool == var.pool
   sizing = {
-    node      = { for name, value in local.class.node : name => coalesce(var.node[name], value) }
+    node = { for name, value in local.class.node : name => (
+      local.designated && contains(["min", "max"], name) ? 1 : coalesce(var.node[name], value)
+    ) }
     worker    = { for name, value in local.class.worker : name => coalesce(var.worker[name], value) }
     followers = local.class.followers
   }
@@ -242,7 +247,7 @@ resource "aws_ecs_task_definition" "unit" {
       {
         AWS_REGION      = var.cell.region
         RTDB_TRUST      = var.cell.trust
-        RTDB_DEPLOYMENT = var.cell.deployment
+        RTDB_DEPLOYMENT = local.designated && each.key == "node" ? var.cell.recovery_deployment : var.cell.deployment
         RTDB_PROCESS    = local.process[each.key]
         RTDB_ZONES      = local.member ? jsonencode(local.zone_names) : null
       },
@@ -314,8 +319,9 @@ resource "aws_ecs_service" "unit" {
   launch_type      = "FARGATE"
   platform_version = "1.4.0"
   # New tasks start before old ones stop: a draining node releases to a successor that is already a member.
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
+  # The designated recovery node is the exception: it stops before its one successor starts.
+  deployment_minimum_healthy_percent = local.designated && each.key == "node" ? 0 : 100
+  deployment_maximum_percent         = local.designated && each.key == "node" ? 100 : 200
   network_configuration {
     subnets          = local.member ? values(local.member_subnets) : var.cell.subnet_ids
     security_groups  = local.member ? compact([lookup(local.member_groups, each.key, null)]) : [var.cell.security_groups[each.key]]
@@ -343,6 +349,7 @@ resource "aws_ecs_service" "unit" {
     aws_iam_role_policy.registers,
     aws_iam_role_policy.node_pool,
     aws_iam_role_policy.node_disposal,
+    aws_iam_role_policy.recovery_node,
     aws_iam_role_policy.follower_pool,
   ]
   tags = var.tags

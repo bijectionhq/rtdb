@@ -1,0 +1,333 @@
+//! The partner Cell's designated recovery node: the storage half of a regional import.
+//!
+//! Control opens no storage domain, so it never opens a declared loss's source history nor bears a replacement. One
+//! designated node of the partner Cell (the one node deploy configures with `recoveryShipping`) holds the source
+//! opening (the scoped partner-region reader, the surviving family read and the recovery authority) and this Cell's
+//! storage plane (its unit store, its fork families' key home and the [`ReplacementRoot`]).
+//! Control dials it over the authenticated peer channel (`peer::Request::PartnerRecovery`, admitted only from this
+//! Cell's Control) with two requests: check a fenced database certificate, and bear a replacement from a checked image.
+//! Control keeps every decision it owns: the loss fence, the import and birth records, the inherited founder entry,
+//! the signed birth receipt and the replacement's admission.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_blob::ObjectKey;
+use rtdb_database::attached::TenantAccess;
+use rtdb_domain::names::CellName;
+use rtdb_effects::WallClock;
+use rtdb_history::lineage::ForkPoint;
+use rtdb_keys::family_head::recovery::{
+    CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
+    cell::{CellRecoveryRead, DatabaseCut, VerifiedCellCut, WriterFence, verify_cell_cut, verify_fenced_database_cut},
+    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
+};
+use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::{
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{
+    RegionalOpening, RegionalSource, RegionalSourceCut, ScopedReader, SurvivingCertificateRequest,
+    history::ReplacementRoot, installer::ReplacementBirth, out_of_scope, recovery_unavailable, require_same_loss_view,
+};
+
+/// Control's port to its Cell's designated recovery node.
+#[async_trait]
+pub trait PartnerNode: Send + Sync {
+    /// Open the fenced source database's certificate in the partner region and check it against the surviving family.
+    async fn read_certificate(
+        &self, request: &PartnerCertificateRequest,
+    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal>;
+
+    /// Restore the fenced source database's checked image and bear `replacement` from it in this Cell's storage plane.
+    /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
+    async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartnerCertificateRequest {
+    pub source_cell: String,
+    pub source_database: Uuid,
+    pub manifest_digest: [u8; 32],
+}
+
+impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
+    fn from(request: &SurvivingCertificateRequest) -> Self {
+        Self {
+            source_cell: request.source_cell.as_str().to_owned(),
+            source_database: request.source_database,
+            manifest_digest: request.manifest_digest,
+        }
+    }
+}
+
+/// One replacement's birth from one fenced source database. The source Cell's certificate is the one the fence names.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartnerBirthRequest {
+    pub fence: WriterFence,
+    pub source: Uuid,
+    pub replacement: Uuid,
+}
+
+/// The facts a born replacement fixed, which Control records, re-establishes the founder from and admits under.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartnerBirth {
+    pub source: Uuid,
+    pub replacement: Uuid,
+    /// The source's logical version and system time at the certified cut.
+    pub version: u64,
+    pub time: Timestamp,
+    pub committed_birth_digest: [u8; 32],
+    /// The digest of the image binding the birth used, and the database certificate digest it binds.
+    pub binding: [u8; 32],
+    pub database_certificate_digest: [u8; 32],
+    /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
+    pub access: Option<TenantAccess>,
+    /// The inherited fork family's founder and the stale-work bound the checked image certified for it.
+    pub founder: Uuid,
+    pub founder_bound: PartnerFounder,
+}
+
+/// [`FounderBound`] on the peer channel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub enum PartnerFounder {
+    Unregistered,
+    Undeclared,
+    Declared(u64),
+}
+
+impl From<FounderBound> for PartnerFounder {
+    fn from(bound: FounderBound) -> Self {
+        match bound {
+            FounderBound::Unregistered => Self::Unregistered,
+            FounderBound::Undeclared => Self::Undeclared,
+            FounderBound::Declared(micros) => Self::Declared(micros),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub enum PartnerRequest {
+    ReadCertificate(PartnerCertificateRequest),
+    Bear(PartnerBirthRequest),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub enum PartnerAnswer {
+    Certificate(CertificateReadReport),
+    /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.
+    CertificateRefused { integrity: bool, refusal: Anomaly },
+    Born(PartnerBirth),
+}
+
+/// The storage plane of this Cell: wraps the inherited family key under this Cell's key home, roots the family at the
+/// replacement and bears the replacement's catalog through the [`ReplacementRoot`]. Every step is idempotent.
+pub struct ReplacementPlane {
+    cell: CellName,
+    units: Arc<UnitStore>,
+    families: KeyHomeLineageSecrets,
+    root: Arc<dyn ReplacementRoot>,
+}
+
+impl ReplacementPlane {
+    pub fn new(cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>) -> Self {
+        Self { cell, units, families, root }
+    }
+
+    /// Check the birth against its image, then inherit the family and bear the replacement. Nothing is written before
+    /// the checks pass.
+    pub async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<PartnerBirth> {
+        let ReplacementBirth { source, replacement, point, binding, image, lineage } = &birth;
+        if image.database() != *source || replacement.is_nil() || replacement == source
+            || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
+            || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
+            || lineage.founder() != binding.lineage
+        {
+            return Err(fault("A replacement birth disagrees with its checked image"));
+        }
+        if image.birth().class == ImageClass::Ledger {
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
+            ));
+        }
+        let access = match image.birth().rebased(&self.cell)?.access {
+            ImageAccess::Closed => None,
+            ImageAccess::Hidden => Some(TenantAccess::Hidden),
+            ImageAccess::Open => Some(TenantAccess::Open),
+            ImageAccess::Restricted { identities, ceilings } => Some(TenantAccess::restricted(identities, ceilings)),
+        };
+        let bound = binding.digest()?;
+        self.families.adopt(lineage).await?;
+        inherit_birth(&self.units, *replacement, lineage.founder()).await?;
+        let committed_birth_digest = self.root.bear(&birth).await?;
+        self.require_inherited_lineage(*replacement, binding.lineage).await?;
+        Ok(PartnerBirth {
+            source: *source,
+            replacement: *replacement,
+            version: point.cut.basis.version().0,
+            time: point.cut.system_time,
+            committed_birth_digest,
+            binding: bound,
+            database_certificate_digest: binding.certificate_digest,
+            access,
+            founder: lineage.founder(),
+            founder_bound: image.base().founder.into(),
+        })
+    }
+
+    /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
+    /// replacement roots the family here, so disposing it destroys the key.
+    async fn require_inherited_lineage(&self, replacement: Uuid, founder: Uuid) -> Result<()> {
+        if lineage_of(&self.units, replacement).await? != founder
+            || family_root(&self.units, replacement).await? != Some(founder)
+            || !self.families.holds(founder).await?
+        {
+            return Err(fault("A regional replacement must inherit the certified source lineage under this Cell's key home"));
+        }
+        Ok(())
+    }
+}
+
+/// What deploy opens on the partner Cell's designated recovery node.
+pub struct PartnerRecoveryPorts {
+    pub active: Arc<RecoveryActivation>,
+    /// This Cell, the replacement Cell every admitted loss names.
+    pub cell: CellName,
+    /// This Cell's region, the partner region every admitted loss names.
+    pub region: String,
+    pub clock: Arc<dyn WallClock>,
+    pub view: Arc<dyn CellRecoveryRead>,
+    pub source: Arc<dyn RegionalSource>,
+    pub plane: ReplacementPlane,
+}
+
+/// Passive Object: the designated recovery node's end of [`PartnerNode`].
+pub struct PartnerRecovery {
+    active: Arc<RecoveryActivation>,
+    cell: CellName,
+    region: String,
+    clock: Arc<dyn WallClock>,
+    view: Arc<dyn CellRecoveryRead>,
+    source: Arc<dyn RegionalSource>,
+    plane: ReplacementPlane,
+}
+
+impl PartnerRecovery {
+    pub fn new(ports: PartnerRecoveryPorts) -> Self {
+        let PartnerRecoveryPorts { active, cell, region, clock, view, source, plane } = ports;
+        Self { active, cell, region, clock, view, source, plane }
+    }
+
+    /// Answer one request from this Cell's Control.
+    pub async fn answer(&self, request: PartnerRequest) -> Result<PartnerAnswer> {
+        match request {
+            PartnerRequest::ReadCertificate(request) => Ok(match self.read_certificate(&request).await {
+                Ok(report) => PartnerAnswer::Certificate(report),
+                Err(CertificateReadRefusal::Unavailable(refusal)) => PartnerAnswer::CertificateRefused { integrity: false, refusal },
+                Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
+            }),
+            PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
+        }
+    }
+
+    fn destination(&self, fence: &WriterFence) -> Result<()> {
+        if fence.loss.replacement_cell != self.cell.as_str() || fence.loss.partner_region != self.region {
+            return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
+        }
+        Ok(())
+    }
+
+    async fn open_source(
+        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence, witnessed_now: Timestamp,
+    ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
+        fence.admit_reader(witnessed_now)?;
+        let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
+        let prefix = ObjectKey::new(cut.manifest().prefix.as_str())
+            .map_err(|_| out_of_scope("Invalid Cell recovery reader prefix"))?;
+        let opening = self.source.open(RegionalSourceCut {
+            source_cell: &cut.manifest().cell,
+            fence,
+            founder: database.bucket.founder,
+            domain: &database.bucket.domain,
+            region: &self.region,
+            prefix: &prefix,
+            expires_at,
+        }).await?;
+        if opening.family.region() != self.region {
+            return Err(out_of_scope("Family material is outside the admitted recovery region"));
+        }
+        Ok((opening, prefix, expires_at))
+    }
+}
+
+#[async_trait]
+impl PartnerNode for PartnerRecovery {
+    async fn read_certificate(
+        &self, request: &PartnerCertificateRequest,
+    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal> {
+        let source = request.source_cell.as_str();
+        let (certificate, first) = self.view.latest(source).await?
+            .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
+        let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
+        self.destination(selected.fence())?;
+        let (opening, prefix, expires_at) = self.open_source(
+            selected.cell_cut(), selected.database(), selected.fence(), first.now,
+        ).await?;
+        let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
+        let checked = opening.family.read_fenced_certificate(
+            &self.active, &selected, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
+        ).await?;
+        let view = self.view.read_index(&certificate.manifest).await?;
+        require_same_loss_view(&first, &view)?;
+        verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
+        reader.check_time()?;
+        Ok(checked.report())
+    }
+
+    async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
+        let PartnerBirthRequest { fence, source, replacement } = request;
+        self.destination(fence)?;
+        let source_cell = fence.loss.source_cell.as_str();
+        let (certificate, view) = self.view.latest(source_cell).await?
+            .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
+        let cut = verify_cell_cut(&certificate, source_cell, &view)?;
+        fence.verify(&cut, &view)?;
+        let database = cut.database(*source)?;
+        if replacement.is_nil() || cut.database(*replacement).is_ok() {
+            return Err(out_of_scope("Regional import requires a distinct replacement database"));
+        }
+        let (opening, prefix, expires_at) = self.open_source(&cut, database, fence, view.now).await?;
+        let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
+        let restore = RestoreRequest { verified: &cut, source: *source, fence, member: *replacement };
+        let image: CertifiedImage = admit_restore(
+            &self.active, &opening.family, restore, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
+        ).await?;
+        let lineage = opening.authority.inherited_lineage(&database.bucket).await?;
+        let binding = image.check_certified(database)?;
+        let (_, logical) = RecoveryImage::cut(&image);
+        let born = self.plane.bear(ReplacementBirth {
+            source: *source,
+            replacement: *replacement,
+            point: ForkPoint { cut: logical, filter: None },
+            binding,
+            image: &image,
+            lineage: &lineage,
+        }).await?;
+        if born.database_certificate_digest != database.certificate_digest {
+            return Err(fault("The born replacement binds another database certificate"));
+        }
+        Ok(born)
+    }
+}
+
+fn fault(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, message)
+}

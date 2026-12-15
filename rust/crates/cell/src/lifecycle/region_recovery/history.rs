@@ -1,4 +1,8 @@
-//! The replacement Cell's production [`ReplacementHistory`].
+//! The replacement Cell's production [`ReplacementHistory`], in its Control.
+//!
+//! The replacement's storage is born on the Cell's designated recovery node ([`super::partner::ReplacementPlane`]),
+//! which holds the unit store, the fork families' key home and the [`ReplacementRoot`]; Control opens no storage
+//! domain. This Control records the birth, re-establishes the family founder and admits the replacement.
 //!
 //! A replacement is born once per source as the `SucceedsLoss { lost: source, start: At(point) }` successor at the
 //! certified cut. Like an in-Cell loss successor or fork, it inherits its source's fork family: the family's lineage key
@@ -6,7 +10,7 @@
 //! Cell's erasure and disposal destroy it. No source bucket key generation or credential reaches the replacement.
 //! The family founder's stale-work authority lived in the lost Cell's Control registers; this Cell's Control
 //! re-establishes it under its own founder trust at the bound the checked image certified, never at a caller's.
-//! Its birth facts come only from the checked image, renamed into this Cell's realm ([`ImageBirth::rebased`]).
+//! Its birth facts come only from the checked image, renamed into this Cell's realm ([`rtdb_keys::family_head::recovery::image::ImageBirth::rebased`]).
 //! The born replacement has no Control birth record, so no route, attachment or capability reaches it, until
 //! [`ReplacementHistory::admit`] records one from the facts its birth fixed.
 
@@ -16,16 +20,9 @@ use async_trait::async_trait;
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool};
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::recovery::{
-    LineageKey,
-    cell::DeclaredLossBirth,
-    image::{CertifiedImage, FounderBound, ImageAccess, ImageClass},
-};
-use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
+use rtdb_keys::family_head::recovery::cell::DeclaredLossBirth;
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
-use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
     timestamp::Timestamp,
@@ -33,7 +30,11 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::installer::{ReplacementBirth, ReplacementHistory};
+use super::{
+    ImportIntent,
+    installer::{ReplacementBirth, ReplacementHistory},
+    partner::{PartnerBirth, PartnerBirthRequest, PartnerFounder, PartnerNode},
+};
 
 /// The replacement's storage plane: projects checked history into a catalog the replacement owns.
 #[async_trait]
@@ -67,16 +68,14 @@ impl BornReplacement {
     }
 }
 
-/// Passive Object over this Cell's `region-import` registers, its Control birth records, its fork families' key home
-/// and its storage plane.
+/// Passive Object over this Cell's `region-import` registers, its Control birth records and founder entries, and its
+/// designated recovery node.
 pub struct ImportedHistory {
     cell: Cell,
     births: Register<BornReplacement>,
     records: ControlRecords,
-    units: Arc<UnitStore>,
-    families: KeyHomeLineageSecrets,
     founders: FounderCommission,
-    root: Arc<dyn ReplacementRoot>,
+    partner: Arc<dyn PartnerNode>,
 }
 
 /// This Cell's Control signing identity and the pool whose receipt watermark governs raises of an inherited founder.
@@ -87,13 +86,10 @@ pub struct FounderCommission {
 
 impl ImportedHistory {
     pub fn new(
-        store: RegisterStore, cell: Cell, records: ControlRecords, units: Arc<UnitStore>, families: KeyHomeLineageSecrets,
-        founders: FounderCommission, root: Arc<dyn ReplacementRoot>,
+        store: RegisterStore, cell: Cell, records: ControlRecords, founders: FounderCommission,
+        partner: Arc<dyn PartnerNode>,
     ) -> Self {
-        Self {
-            births: Register::new(store, ControlFamily::RegionImport.declaration()),
-            cell, records, units, families, founders, root,
-        }
+        Self { births: Register::new(store, ControlFamily::RegionImport.declaration()), cell, records, founders, partner }
     }
 
     fn birth_key(&self, replacement: Uuid) -> Result<RegisterKey> {
@@ -101,77 +97,45 @@ impl ImportedHistory {
         self.births.key(self.cell.as_str(), &["birth", replacement.as_str()])
     }
 
-    /// Wrap the recovered family key under this Cell's key home, then record the replacement as the family's root here.
-    /// Both steps are idempotent, so a retry after a crash completes the same inheritance.
-    async fn inherit(&self, replacement: Uuid, lineage: &LineageKey, image: &CertifiedImage) -> Result<()> {
-        self.families.adopt(lineage).await?;
-        inherit_birth(&self.units, replacement, lineage.founder()).await?;
-        let certified = match image.base().founder {
-            FounderBound::Unregistered => return Ok(()),
-            FounderBound::Undeclared => StaleWorkBound::Undeclared,
-            FounderBound::Declared(micros) => StaleWorkBound::Declared(micros),
+    /// Re-establish the inherited family founder's stale-work authority under this Cell's founder trust at the bound
+    /// the checked image certified, never at a caller's. Idempotent.
+    async fn inherit_founder(&self, founder: Uuid, certified: PartnerFounder) -> Result<()> {
+        let certified = match certified {
+            PartnerFounder::Unregistered => return Ok(()),
+            PartnerFounder::Undeclared => StaleWorkBound::Undeclared,
+            PartnerFounder::Declared(micros) => StaleWorkBound::Declared(micros),
         };
         let FounderCommission { control, pool } = &self.founders;
-        self.records.inherit_founder_authority(&self.cell, Db(lineage.founder()), pool, certified, control).await?;
-        Ok(())
-    }
-
-    /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
-    /// replacement roots the family here, so disposing it destroys the key.
-    async fn require_inherited_lineage(&self, replacement: Uuid, founder: Uuid) -> Result<()> {
-        if lineage_of(&self.units, replacement).await? != founder
-            || family_root(&self.units, replacement).await? != Some(founder)
-            || !self.families.holds(founder).await?
-        {
-            return Err(fault("A regional replacement must inherit the certified source lineage under this Cell's key home"));
-        }
+        self.records.inherit_founder_authority(&self.cell, Db(founder), pool, certified, control).await?;
         Ok(())
     }
 }
 
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
-    async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<[u8; 32]> {
-        let ReplacementBirth { source, replacement, point, binding, image, lineage } = &birth;
-        if image.database() != *source || replacement.is_nil() || replacement == source
-            || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
-            || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
-            || lineage.founder() != binding.lineage
+    async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
+        let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
+        let born: PartnerBirth = self.partner.bear(&request).await?;
+        if born.source != intent.source || born.replacement != intent.replacement
+            || born.database_certificate_digest != intent.database_certificate_digest
+            || born.version != intent.covered_version
         {
-            return Err(fault("A replacement birth disagrees with its checked image"));
+            return Err(fault("The recovery node bore a replacement for another import"));
         }
-        let bound = binding.digest()?;
-        if image.birth().class == ImageClass::Ledger {
-            return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
-            ));
-        }
-        let realm = CellName::try_from(self.cell.as_str().to_owned())?;
-        let access = match image.birth().rebased(&realm)?.access {
-            ImageAccess::Closed => None,
-            ImageAccess::Hidden => Some(TenantAccess::Hidden),
-            ImageAccess::Open => Some(TenantAccess::Open),
-            ImageAccess::Restricted { identities, ceilings } => Some(TenantAccess::restricted(identities, ceilings)),
+        let record = BornReplacement {
+            source: born.source, version: born.version, time: born.time,
+            committed_birth_digest: born.committed_birth_digest, binding: born.binding, access: born.access,
         };
-        let expected = |committed_birth_digest| BornReplacement {
-            source: *source, version: point.cut.basis.version().0, time: point.cut.system_time, committed_birth_digest,
-            binding: bound, access: access.clone(),
-        };
-        let key = self.birth_key(*replacement)?;
-        if let Some(born) = self.births.read(&key).await? {
-            return settled(&born.value, &expected(born.value.committed_birth_digest));
+        let key = self.birth_key(intent.replacement)?;
+        if let Some(held) = self.births.read(&key).await? {
+            return settled(&held.value, &record);
         }
-        self.inherit(*replacement, lineage, image).await?;
-        let committed_birth_digest = self.root.bear(&birth).await?;
-        self.require_inherited_lineage(*replacement, binding.lineage).await?;
-        let record = expected(committed_birth_digest);
+        self.inherit_founder(born.founder, born.founder_bound).await?;
         if let CasOutcome::Conflict = self.births.create(&key, &record).await? {
-            let born = self.births.read(&key).await?.ok_or_else(unsettled)?;
-            if born.value != record {
-                return Err(another_birth());
-            }
+            let held = self.births.read(&key).await?.ok_or_else(unsettled)?;
+            return settled(&held.value, &record);
         }
-        Ok(committed_birth_digest)
+        Ok(record.committed_birth_digest)
     }
 
     async fn admit(&self, replacement: Uuid, proof: &DeclaredLossBirth) -> Result<()> {

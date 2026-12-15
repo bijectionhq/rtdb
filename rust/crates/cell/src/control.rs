@@ -8,6 +8,7 @@ mod balancer;
 mod copy_export;
 pub(crate) mod framed;
 mod fence_recovery;
+mod partner_node;
 pub(crate) use copy_export::CopyAttachPermit;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;

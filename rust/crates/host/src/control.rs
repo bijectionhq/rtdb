@@ -43,6 +43,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     let cell = Cell::new(identity.scope().cell.to_string());
     let records = ControlRecords::new(store.clone());
+    let recovery_store = region_recovery.as_ref().map(|_| store.clone());
     records.require_versioned_terminal_evidence(&cell).await?;
     let listener = network.bind(listen.into()).await?;
     let bound = listener.local_addr();
@@ -125,6 +126,15 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Ok(())
         });
     }
+    // A partner Cell's operator recovery: Control's own view, loss fence and birth records, and the designated
+    // recovery node it dials to open the source and bear replacements.
+    let region_recovery = match (region_recovery, recovery_store) {
+        (Some(ports), Some(store)) => ports.commission(
+            Arc::clone(&plane), rtdb_store::register::RegisterStore::new(store.clone()), ControlRecords::new(store),
+            identity.clone(),
+        )?,
+        _ => rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
+    };
     driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
         Arc::new(RootAdmin(plane.clone())), Some((Arc::clone(&plane), home_account)), region_recovery, incoming, cancellation.clone(),
     ));

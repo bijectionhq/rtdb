@@ -133,6 +133,8 @@ pub enum Request {
     CreatePlaced { order: rtdb_cell_records::standing::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest),
+    /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
+    PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerRequest),
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
@@ -169,6 +171,7 @@ pub enum Answer {
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_records::records::JournalReply),
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryAnswer),
+    PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
     Maintenance { owed: bool },
     ScopeJob(crate::node_dues::HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
@@ -208,7 +211,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Act(act) => !own.is_control() && act.db().is_some()
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
-        Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),
+        Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }

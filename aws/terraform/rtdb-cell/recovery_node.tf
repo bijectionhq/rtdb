@@ -1,0 +1,255 @@
+# The Cell's designated recovery node (dev/architecture/storage.md, "Recovery witness"): exactly one node, the one
+# node of `recovery_node.pool`, ships this Cell's recovery images and owns its recovery buckets. Only its document
+# names `recoveryShipping`, and only its role writes the serving region's recovery bucket. The recovery region's copies
+# go to the recovery history bucket every node role already reaches (grants.tf).
+#
+# In a Cell commissioned as the partner of a source Cell (`recovery_source`), the same node opens the declared-loss
+# source and bears replacements, and Control fences and admits them. Their identity grants here are the partner half
+# of the source Cell's resource policies (the source's recovery_partners.tf): GetObject on the source's recovery-region
+# key objects, Decrypt under the source domain key's replica here, GetItem on the source witness replica here, and,
+# for the designated node alone, the assume-role of the source's dedicated declared-loss reader. With no source
+# Cell nothing is granted.
+
+variable "recovery_node" {
+  description = <<-EOT
+    The Cell's designated recovery node: the pool whose one node ships recovery images and owns the recovery buckets,
+    its certified bucket class and width, the class window, the shipping and bucket-pass periods, and the literal
+    history root every barrier prefix lies under. The pool runs exactly one node. Null ships nothing.
+  EOT
+  type = object({
+    pool                   = string
+    class                  = string
+    width_seconds          = number
+    window_seconds         = number
+    shipper_period_seconds = number
+    bucket_period_seconds  = number
+    history_root           = string
+  })
+  default = null
+
+  validation {
+    condition = var.recovery_node == null ? true : (
+      can(regex("^[a-z0-9-]{1,63}$", var.recovery_node.pool)) && !contains(["control", "ingress", "keepers"], var.recovery_node.pool) &&
+      length(var.recovery_node.class) > 0 && can(regex("^[A-Za-z0-9_~-]+(/[A-Za-z0-9_~-]+)*$", var.recovery_node.history_root)) &&
+      var.recovery_node.width_seconds > 0 && var.recovery_node.window_seconds >= var.recovery_node.width_seconds &&
+      var.recovery_node.shipper_period_seconds > 0 && var.recovery_node.bucket_period_seconds > 0
+    )
+    error_message = "Name a pool, a class, a literal history root without a trailing slash, positive periods and a window at least its width."
+  }
+}
+
+variable "recovery_source" {
+  description = <<-EOT
+    The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region):
+    its Cell name, account and storage domain, its recovery witness table and history bucket, its recovery-region key
+    bucket and domain-key replica, its dedicated declared-loss reader role, and its CA anchors, PEM. Requires
+    `recovery_node`. Null commissions nothing.
+  EOT
+  type = object({
+    cell                = string
+    account             = string
+    domain              = string
+    witness_table       = string
+    history_bucket      = string
+    replica_key_bucket  = string
+    replica_kms_key_arn = string
+    reader_role_arn     = string
+    trust_pem           = string
+  })
+  default = null
+
+  validation {
+    condition = var.recovery_source == null ? true : (
+      can(regex("^[a-z0-9-]{1,63}$", var.recovery_source.cell)) && var.recovery_source.cell != var.cell &&
+      can(regex("^[0-9]{12}$", var.recovery_source.account)) &&
+      can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:${var.recovery_source.account}:key/", var.recovery_source.replica_kms_key_arn)) &&
+      can(regex("^arn:[a-z0-9-]+:iam::${var.recovery_source.account}:role/rtdb-loss/[A-Za-z0-9_+=,.@-]+$", var.recovery_source.reader_role_arn)) &&
+      length(var.recovery_source.domain) > 0 && length(var.recovery_source.witness_table) > 0 &&
+      length(var.recovery_source.history_bucket) > 0 && length(var.recovery_source.replica_key_bucket) > 0 &&
+      length(var.recovery_source.trust_pem) > 0
+    )
+    error_message = "Name another Cell, its 12-digit account, domain, witness, buckets, domain-key replica in that account, rtdb-loss reader role and trust anchors."
+  }
+}
+
+locals {
+  recovery_pool      = try(var.recovery_node.pool, null)
+  recovery_node_role = local.recovery_pool == null ? null : "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.${local.recovery_pool}.node"
+
+  # The designated node's document: the Cell's deployment and its shipping.
+  recovery_deployment = var.recovery_node == null ? null : <<-YAML
+    ${trimsuffix(local.deployment, "\n")}
+        recoveryShipping:
+          class: ${var.recovery_node.class}
+          widthSeconds: ${var.recovery_node.width_seconds}
+          windowSeconds: ${var.recovery_node.window_seconds}
+          shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}
+          bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}
+          servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}
+          historyRoot: ${var.recovery_node.history_root}
+  YAML
+
+  serving_recovery_arn = var.recovery_node == null ? null : aws_s3_bucket.recovery_serving[0].arn
+
+  # The designated node's serving-region recovery bucket: conditional writes of new names and reads, nothing else.
+  recovery_node_grants = var.recovery_node == null ? [] : [
+    {
+      Sid      = "ServingRecoveryList"
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket"]
+      Resource = local.serving_recovery_arn
+    },
+    {
+      Sid      = "ServingRecoveryObjects"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = "${local.serving_recovery_arn}/*"
+    },
+  ]
+
+  source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${var.recovery_source.account}:table/${var.recovery_source.witness_table}"
+  source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${var.recovery_source.replica_key_bucket}"
+  source_key_objects = var.recovery_source == null ? [] : [
+    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/lineage/*",
+    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/${join("", [for _ in range(64) : "?"])}/*",
+  ]
+
+  # The partner half of the source's grants, for Control and the designated node: the source witness replica here.
+  recovery_source_witness_read = var.recovery_source == null ? [] : [
+    {
+      Sid      = "ReadSourceWitnessReplica"
+      Effect   = "Allow"
+      Action   = ["dynamodb:GetItem"]
+      Resource = local.source_witness_replica
+    },
+  ]
+  # The designated node alone: the source's recovery-region key objects, their Decrypt, and the declared-loss reader.
+  recovery_source_node_grants = var.recovery_source == null ? [] : concat(local.recovery_source_witness_read, [
+    {
+      Sid      = "ReadSourceRecoveryKeys"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = local.source_key_objects
+    },
+    {
+      Sid       = "DecryptSourceKeyEnvelopes"
+      Effect    = "Allow"
+      Action    = ["kms:Decrypt"]
+      Resource  = var.recovery_source.replica_kms_key_arn
+      Condition = { StringEquals = { "kms:EncryptionContext:domain" = var.recovery_source.domain } }
+    },
+    {
+      Sid      = "DecryptSourceKeyBucket"
+      Effect   = "Allow"
+      Action   = ["kms:Decrypt"]
+      Resource = var.recovery_source.replica_kms_key_arn
+      Condition = { StringEquals = {
+        "kms:ViaService"                   = "s3.${local.region}.${local.aws_suffix}"
+        "kms:EncryptionContext:aws:s3:arn" = local.source_key_bucket
+      } }
+    },
+    {
+      Sid      = "AssumeSourceDeclaredLossReader"
+      Effect   = "Allow"
+      Action   = ["sts:AssumeRole"]
+      Resource = var.recovery_source.reader_role_arn
+    },
+  ])
+
+  # Statements of the designated pool's node role (rtdb-pool `cell.grants.recovery_node`).
+  recovery_node_statements = concat(local.recovery_node_grants, local.recovery_source_node_grants)
+}
+
+resource "aws_s3_bucket" "recovery_serving" {
+  count  = var.recovery_node == null ? 0 : 1
+  bucket = "${var.name}-recovery-${local.bucket_suffix}"
+  tags   = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.recovery_source == null || var.recovery_node != null
+      error_message = "A partner Cell needs its designated recovery node."
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "recovery_serving" {
+  count                   = length(aws_s3_bucket.recovery_serving)
+  bucket                  = aws_s3_bucket.recovery_serving[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "recovery_serving" {
+  count  = length(aws_s3_bucket.recovery_serving)
+  bucket = aws_s3_bucket.recovery_serving[0].id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "recovery_serving" {
+  count  = length(aws_s3_bucket.recovery_serving)
+  bucket = aws_s3_bucket.recovery_serving[0].id
+  rule {
+    bucket_key_enabled = true
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.domain.arn
+    }
+  }
+}
+
+# Only the designated node's role reaches the bucket; names are written once, conditionally, and never removed, and
+# every write is under the domain key.
+resource "aws_s3_bucket_policy" "recovery_serving" {
+  count  = length(aws_s3_bucket.recovery_serving)
+  bucket = aws_s3_bucket.recovery_serving[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyServingRecoveryOutsideDesignatedNode"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:*Object*", "s3:ListBucket*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+        Resource  = [local.serving_recovery_arn, "${local.serving_recovery_arn}/*"]
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.recovery_node_role } }
+      },
+      {
+        Sid       = "DenyRemovingServingRecoveryNames"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+      },
+      {
+        Sid       = "DenyUnconditionalServingRecoveryPut"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+        Condition = { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } }
+      },
+      {
+        Sid       = "DenyServingRecoveryOtherKey"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${local.serving_recovery_arn}/*"]
+        Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.domain.arn } }
+      },
+    ]
+  })
+  depends_on = [aws_s3_bucket_public_access_block.recovery_serving, aws_s3_bucket_server_side_encryption_configuration.recovery_serving]
+}
+
+# A partner Cell's Control reads and fences the source through the source witness replica here.
+resource "aws_iam_role_policy" "control_recovery_source" {
+  count  = var.recovery_source == null ? 0 : 1
+  name   = "rtdb-recovery-source"
+  role   = aws_iam_role.control.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = local.recovery_source_witness_read })
+}

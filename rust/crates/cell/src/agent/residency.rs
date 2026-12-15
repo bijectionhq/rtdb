@@ -116,6 +116,8 @@ impl NodeServing {
 
     pub fn acts(&self) -> &Arc<LifecycleActs> { &self.acts }
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
+    /// The table of this node's held databases, which a writer tenure signer reads its seat from.
+    pub fn table(&self) -> &Arc<Residency> { &self.residency }
     fn log(&self) -> &PoolLog { self.seats.pool_log() }
     pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
     pub(super) fn utilization(&self) -> f64 {

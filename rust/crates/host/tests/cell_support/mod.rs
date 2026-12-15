@@ -439,7 +439,7 @@ impl Cell {
             certification: Certification::Fixed(certification),
             registers: self.register_store.space().clone(),
             heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
-            region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
+            region_recovery: None,
             network,
         });
         let (process, driver) = Box::pin(assemble(spec, providers)).await?;
@@ -655,6 +655,7 @@ impl Cell {
             grpc: None,
             roots_rotated: Arc::new(|_| {}),
             membership,
+            partner: None,
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {

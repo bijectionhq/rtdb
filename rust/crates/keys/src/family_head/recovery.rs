@@ -747,6 +747,39 @@ impl VerifiedCertificateRead {
     pub fn writer_epoch(&self) -> NonZeroU64 { self.opening.writer_epoch }
     pub fn covered_log_position(&self) -> Lsn { self.opening.covered }
     pub fn witnessed_now(&self) -> Timestamp { self.witnessed_now }
+
+    /// The keyless facts of this checked read, as a partner Cell's recovery node reports them to its Control.
+    pub fn report(&self) -> CertificateReadReport {
+        CertificateReadReport {
+            certificate: self.opening.certificate.clone(),
+            certified_head: self.opening.certified,
+            checked_head: self.opening.observed,
+            cut: self.cut,
+            bucket: self.opening.bucket.clone(),
+            bucket_end: self.bucket_end,
+            writer_epoch: self.opening.writer_epoch,
+            covered_log_position: self.opening.covered.0,
+            witnessed_now: self.witnessed_now,
+        }
+    }
+}
+
+/// What a checked database certificate read established, without its opening: the data a partner Cell's Control
+/// relays to the operator. It proves nothing by itself; only the recovery node that checked it constructs one from a
+/// [`VerifiedCertificateRead`], and Control receives it over the authenticated peer channel it dialed.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertificateReadReport {
+    /// The signed database certificate whose digest the Cell manifest records.
+    pub certificate: Vec<u8>,
+    pub certified_head: HeadIdentity,
+    pub checked_head: HeadIdentity,
+    pub cut: TimedCut,
+    pub bucket: Bucket,
+    pub bucket_end: Timestamp,
+    pub writer_epoch: NonZeroU64,
+    pub covered_log_position: u64,
+    pub witnessed_now: Timestamp,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -210,6 +210,13 @@ entity PublicationReceipt {
 
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
+-- Exactly one node per cell, the one node of its designated recovery pool, ships recovery images and owns the recovery buckets.
+-- That pool runs one task, which stops before its successor starts, so two nodes never ship at once.
+-- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the designated pool's node role, with create-only conditional writes and no deletion.
+-- The designated node signs a certificate only under the keeper-authenticated tenure of a seat it holds at the certified epoch.
+-- In a partner cell the designated node reads the source cell's recovery-region key objects, domain-key replica, witness replica and declared-loss reader, and nothing else of the source.
+-- A partner cell's Control reads the source witness replica and alone writes the loss fence, import claims, birth records, inherited founder entries and admissions; it reaches the source's storage only through its designated node.
+-- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.

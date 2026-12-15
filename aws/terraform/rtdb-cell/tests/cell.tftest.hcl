@@ -1319,3 +1319,127 @@ run "recovery_partners_are_distinct_other_cells_with_their_accounts" {
   }
   expect_failures = [var.recovery_partners]
 }
+
+run "a_cell_without_a_designated_recovery_node_ships_nothing" {
+  command = apply
+  assert {
+    condition = (
+      length(aws_s3_bucket.recovery_serving) == 0 && output.pool_contract.recovery_pool == null &&
+      output.pool_contract.recovery_deployment == null && jsondecode(output.pool_contract.grants.recovery_node) == [] &&
+      !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
+      !strcontains(output.pool_contract.deployment, "recoveryPartner") &&
+      length(aws_iam_role_policy.control_recovery_source) == 0
+    )
+    error_message = "With no recovery node a Cell renders no shipping, no serving recovery bucket and no recovery grants."
+  }
+}
+
+run "the_designated_recovery_node_alone_ships_to_its_encrypted_serving_bucket" {
+  command = apply
+  variables {
+    recovery_node = {
+      pool = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+    }
+  }
+  assert {
+    condition = (
+      output.pool_contract.recovery_pool == "recovery" &&
+      !strcontains(output.pool_contract.deployment, "recoveryShipping") &&
+      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
+      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
+      yamldecode(output.pool_contract.recovery_deployment).deployment.cloud.domain == "main"
+    )
+    error_message = "Only the designated node's document names recoveryShipping and its serving bucket."
+  }
+  assert {
+    condition = (
+      one(one(aws_s3_bucket_server_side_encryption_configuration.recovery_serving[0].rule).apply_server_side_encryption_by_default).sse_algorithm == "aws:kms" &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.recovery_serving[0].rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.domain.arn &&
+      aws_s3_bucket_public_access_block.recovery_serving[0].restrict_public_buckets
+    )
+    error_message = "The serving recovery bucket is private and encrypted under the domain key."
+  }
+  assert {
+    condition = length([
+      for statement in jsondecode(aws_s3_bucket_policy.recovery_serving[0].policy).Statement : statement.Sid
+      if try(
+        statement.Sid == "DenyServingRecoveryOutsideDesignatedNode" && statement.Effect == "Deny" &&
+        statement.Condition.ArnNotLike["aws:PrincipalArn"] == "arn:aws:iam::123456789012:role/rtdb.${var.cell}.recovery.node",
+        false,
+      )
+    ]) == 1
+    error_message = "Every principal but the designated pool's node role is denied the serving recovery bucket."
+  }
+  assert {
+    condition = (
+      toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) ==
+      toset(["ServingRecoveryList", "ServingRecoveryObjects"]) &&
+      !contains([for g in jsondecode(output.pool_contract.grants.node) : g.Sid], "ServingRecoveryObjects")
+    )
+    error_message = "Only the designated node's grants reach the serving recovery bucket."
+  }
+}
+
+run "a_partner_cells_roles_read_only_their_commissioned_source" {
+  command = apply
+  variables {
+    recovery_node = {
+      pool = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+    }
+    recovery_source = {
+      cell                = "cell-b"
+      account             = "111122223333"
+      domain              = "source"
+      witness_table       = "rtdb-cell-b-witness"
+      history_bucket      = "rtdb-cell-b-history-111122223333-eu-north-1"
+      replica_key_bucket  = "rtdb-cell-b-keys-111122223333-eu-north-1"
+      replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1111"
+      reader_role_arn     = "arn:aws:iam::111122223333:role/rtdb-loss/cell-b"
+      trust_pem           = "-----BEGIN CERTIFICATE-----\nsource\n-----END CERTIFICATE-----"
+    }
+  }
+  assert {
+    condition = (
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.pool == "recovery" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == var.recovery_source.reader_role_arn &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+    )
+    error_message = "Every process of a partner Cell names its source Cell and designated pool."
+  }
+  assert {
+    condition = (
+      toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
+        "ServingRecoveryList", "ServingRecoveryObjects", "ReadSourceWitnessReplica", "ReadSourceRecoveryKeys",
+        "DecryptSourceKeyEnvelopes", "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
+      ]) &&
+      alltrue([
+        for statement in jsondecode(output.pool_contract.grants.recovery_node) :
+        statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") || statement.Sid == "ServingRecoveryObjects"
+      ])
+    )
+    error_message = "The designated node reads the source and writes only its own serving recovery bucket."
+  }
+  assert {
+    condition = (
+      [for statement in jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement : statement.Sid] == ["ReadSourceWitnessReplica"] &&
+      jsondecode(aws_iam_role_policy.control_recovery_source[0].policy).Statement[0].Resource ==
+      "arn:aws:dynamodb:eu-north-1:111122223333:table/rtdb-cell-b-witness"
+    )
+    error_message = "A partner Control reads only the source witness replica in its own region."
+  }
+}
+
+run "a_recovery_source_names_another_cell" {
+  command = plan
+  variables {
+    recovery_source = {
+      cell = "cell-a", account = "111122223333", domain = "source", witness_table = "w", history_bucket = "h",
+      replica_key_bucket = "k", replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1",
+      reader_role_arn = "arn:aws:iam::111122223333:role/rtdb-loss/x", trust_pem = "pem"
+    }
+  }
+  expect_failures = [var.recovery_source]
+}

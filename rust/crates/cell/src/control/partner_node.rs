@@ -1,0 +1,99 @@
+//! A partner Cell's Control end of whole-Cell recovery: it keeps the loss fence, the import and birth records, the
+//! inherited founder entry, the signed birth receipt and the replacement's admission, and dials the Cell's designated
+//! recovery node for the storage half (`region_recovery::partner`).
+
+use async_trait::async_trait;
+use rtdb_identity::NodeIdentity;
+use rtdb_keys::family_head::recovery::{CertificateReadRefusal, CertificateReadReport};
+use rtdb_store::register::RegisterStore;
+
+use crate::lifecycle::region_recovery::{
+    CommissionedPorts, ControlRecoveryPorts, OperatorRecovery,
+    history::{FounderCommission, ImportedHistory},
+    installer::RegionImports,
+    partner::{PartnerAnswer, PartnerBirth, PartnerBirthRequest, PartnerCertificateRequest, PartnerNode, PartnerRequest},
+};
+
+use super::*;
+
+/// The designated node is the one member of its pool; a pool running more than this many is not a designated pool.
+const DESIGNATED_CANDIDATES: usize = 1;
+
+/// Dials the designated recovery node: the live member of the designated pool, over the authenticated peer channel
+/// this Control's certificate opens (`peer::Request::PartnerRecovery`, which a node admits only from its Control).
+struct PeerPartnerNode {
+    plane: Arc<ControlPlane>,
+    pool: Pool,
+}
+
+impl PeerPartnerNode {
+    async fn ask(&self, request: PartnerRequest) -> Result<PartnerAnswer> {
+        let budget = DispatchBudget::standard();
+        let DispatchResolution::Live(targets) = self.plane.edge.resolve_dispatch(&self.pool, "region-recovery", budget).await else {
+            return Err(node_unavailable());
+        };
+        if targets.len() != DESIGNATED_CANDIDATES {
+            return Err(Anomaly::from_code(
+                rtdb_keys::errors::KEY_HOME, "The designated recovery pool does not run exactly one live node",
+            ));
+        }
+        let request = peer::Request::PartnerRecovery(request);
+        match self.plane.dialer.request_writer_peer(&targets[0], &request, budget).await? {
+            Answer::PartnerRecovery(answer) => Ok(answer),
+            Answer::Refused(error) => Err(error),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")),
+        }
+    }
+}
+
+#[async_trait]
+impl PartnerNode for PeerPartnerNode {
+    async fn read_certificate(
+        &self, request: &PartnerCertificateRequest,
+    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal> {
+        match self.ask(PartnerRequest::ReadCertificate(request.clone())).await? {
+            PartnerAnswer::Certificate(report) => Ok(report),
+            PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
+            PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
+            PartnerAnswer::Born(_) => Err(CertificateReadRefusal::Unavailable(another_answer())),
+        }
+    }
+
+    async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
+        match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
+            PartnerAnswer::Born(born) => Ok(born),
+            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } => Err(another_answer().with_prior_use_unknown()),
+        }
+    }
+}
+
+impl ControlRecoveryPorts {
+    /// The commissioned operator recovery of this partner Cell's Control over `plane`, its register `store` and its
+    /// Control `identity`, which signs every birth receipt and every inherited founder entry. The inherited founder's
+    /// receipt pool is the designated recovery node's pool.
+    pub fn commission(
+        self, plane: Arc<ControlPlane>, store: RegisterStore, records: ControlRecords, identity: NodeIdentity,
+    ) -> Result<OperatorRecovery> {
+        let Self { active, region, view, writer, pool } = self;
+        let cell = plane.desk.cell().clone();
+        let partner: Arc<dyn PartnerNode> = Arc::new(PeerPartnerNode { plane, pool: pool.clone() });
+        let founders = FounderCommission { control: identity.clone(), pool };
+        let history = ImportedHistory::new(store.clone(), cell.clone(), records, founders, Arc::clone(&partner));
+        Ok(OperatorRecovery::commissioned(active, cell.as_str().to_owned(), region, CommissionedPorts {
+            view,
+            writer,
+            partner,
+            imports: RegionImports::new(store, cell.as_str().to_owned()),
+            history: Arc::new(history),
+            signer: identity.signer(),
+        }))
+    }
+}
+
+fn node_unavailable() -> Anomaly {
+    Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "The designated recovery node is unreachable")
+}
+
+fn another_answer() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The recovery node answered another request")
+}

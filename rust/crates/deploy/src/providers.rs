@@ -139,7 +139,9 @@ async fn node_providers(
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
-    let region_recovery = recovery::node_ports(bound, &identity.scope().cell, &key_home, &identity.scope()).await?;
+    let region_recovery = recovery::node_ports(
+        bound, &identity.scope().cell, &key_home, &identity.scope(), Arc::clone(&keeper_verifier),
+    ).await?;
     Ok(NodeProviders {
         effects,
         cloudwatch,
@@ -259,7 +261,7 @@ async fn control_providers(
         certification,
         registers,
         heads: rtdb_log::scoped_head::HeadCensus::new(heads),
-        region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
+        region_recovery: recovery::control_ports(bound)?,
         network,
     })
 }

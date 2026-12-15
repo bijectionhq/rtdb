@@ -50,6 +50,8 @@ pub struct NodeHandler {
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<rtdb_cell_membership::membership::Membership>,
+    /// The partner Cell's import plane, on the Cell's one designated recovery node.
+    pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
 }
 
 #[async_trait::async_trait]
@@ -143,6 +145,16 @@ impl Handler for NodeHandler {
                 }
             }
             Request::FenceRecovery(_) => Answer::refused(&peer::unauthenticated()),
+            Request::PartnerRecovery(request) if peer.scope.is_control() => match &self.partner {
+                Some(partner) => match partner.answer(request).await {
+                    Ok(answer) => Answer::PartnerRecovery(answer),
+                    Err(error) => Answer::refused(&error),
+                },
+                None => Answer::refused(&Anomaly::from_code(
+                    rtdb_keys::errors::KEY_HOME, "This node is not its Cell's designated recovery node",
+                )),
+            },
+            Request::PartnerRecovery(_) => Answer::refused(&peer::unauthenticated()),
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -268,8 +280,8 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
-            | Request::RunScopeJob { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
+            | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

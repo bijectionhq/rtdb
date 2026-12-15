@@ -38,7 +38,8 @@ locals {
   })
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, the keepers' zones and `q`, the storage domain's media, and the nodes' CloudWatch destination.
+  # bucket, the keepers' zones and `q`, the storage domain's media, a partner Cell's source (recovery_node.tf), and the
+  # nodes' CloudWatch destination. The designated recovery node alone adds its shipping (`recovery_deployment`).
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
     deployment:
@@ -62,7 +63,8 @@ locals {
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
         recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
         recoveryWitness: {table: ${aws_dynamodb_table.recovery_witness.name}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}
-        metrics: {namespace: rtdb.metrics}
+        %{if var.recovery_source != null}recoveryPartner: {pool: ${local.recovery_pool}, sourceCell: ${var.recovery_source.cell}, sourceDomain: ${var.recovery_source.domain}, sourceWitness: {table: ${var.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${var.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${var.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(var.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(var.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(var.recovery_source.trust_pem)}}
+        %{endif}metrics: {namespace: rtdb.metrics}
   YAML
 
   # The engine's `domainStorage` settings every storage-backed process of every pool reads (node, worker); the media
@@ -84,7 +86,17 @@ locals {
   # (`RTDB_AUTHN`); engine settings that also state `authn` repeat the key, and the process refuses the document. Every process of the cell, the pools' included, runs it.
   s3_primary = "s3.${local.region}.${local.aws_suffix}"
   s3_replica = "s3.${var.recovery_region}.${local.aws_suffix}"
-  aws_api_origins = [for host in [
+  # The designated recovery node's serving-region recovery bucket, and a partner Cell's source buckets and its
+  # declared-loss reader's STS, all in this region.
+  recovery_api_hosts = concat(
+    var.recovery_node == null ? [] : ["${var.name}-recovery-${local.bucket_suffix}.${local.s3_primary}"],
+    var.recovery_source == null ? [] : [
+      "${var.recovery_source.history_bucket}.${local.s3_primary}",
+      "${var.recovery_source.replica_key_bucket}.${local.s3_primary}",
+      "sts.${local.region}.${local.aws_suffix}",
+    ],
+  )
+  aws_api_origins = [for host in concat([
     local.s3_primary,
     local.s3_replica,
     "${aws_s3_bucket.data.bucket}.${local.s3_primary}",
@@ -96,7 +108,7 @@ locals {
     "kms.${var.recovery_region}.${local.aws_suffix}",
     "dynamodb.${local.region}.${local.aws_suffix}",
     "monitoring.${local.region}.${local.aws_suffix}",
-  ] : "https://${host}"]
+  ], local.recovery_api_hosts) : "https://${host}"]
 
   launcher = <<-SH
     umask 077

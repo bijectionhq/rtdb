@@ -8,14 +8,13 @@ use rtdb_blob::ObjectKey;
 use rtdb_crypto::PublicKey;
 use rtdb_effects::WallClock;
 use rtdb_keys::family_head::recovery::{
-    CertificateReadRefusal, LineageKey, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
-    RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore,
+    CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryAuthority, RecoveryRead,
+    RegionalFamilyRead,
     cell::{
-        AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+        AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
         DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
         verify_cell_cut, verify_fenced_database_cut,
     },
-    image::CertifiedImageBuilder,
 };
 use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
@@ -31,6 +30,7 @@ pub mod barrier;
 pub mod buckets;
 pub mod history;
 pub mod installer;
+pub mod partner;
 pub mod root;
 pub mod shipping;
 pub mod source;
@@ -51,7 +51,8 @@ pub struct SurvivingCertificateRequest {
 pub struct SurvivingCertificate {
     pub certificate: CellCertificate,
     pub view: CellRecoveryView,
-    pub database: VerifiedCertificateRead,
+    /// The checked database certificate, as this Cell's designated recovery node opened it.
+    pub database: CertificateReadReport,
 }
 
 /// The view, fence and image installation come from mounted, surviving authorities.
@@ -76,26 +77,19 @@ pub enum OperatorRecovery {
 pub struct QualifiedOperatorRecovery(Arc<dyn RegionalRecovery>);
 
 impl OperatorRecovery {
-    pub fn qualified<B: RecoveryImageBuilder + 'static>(lifecycle: RecoveryLifecycle<B>) -> Self
-    where
-        B::Image: 'static,
-    {
+    pub fn qualified(lifecycle: RecoveryLifecycle) -> Self {
         Self::Qualified(QualifiedOperatorRecovery(Arc::new(lifecycle)))
     }
 
-    /// The commissioned partner-Cell lifecycle: certified images, opened through the scoped surviving-region reader,
-    /// install through the Control-registered replacement installer.
-    pub fn commissioned(
-        active: Arc<RecoveryActivation>, cell: String, region: String, clock: Arc<dyn WallClock>,
-        ports: CommissionedPorts,
-    ) -> Self {
-        let CommissionedPorts { view, writer, source, imports, history, signer } = ports;
+    /// The commissioned partner-Cell lifecycle in Control: Control's own view and loss fence, the designated recovery
+    /// node for opening and bearing, and the Control-registered replacement installer.
+    pub fn commissioned(active: Arc<RecoveryActivation>, cell: String, region: String, ports: CommissionedPorts) -> Self {
+        let CommissionedPorts { view, writer, partner, imports, history, signer } = ports;
         let installer = installer::RegionalReplacementInstaller::new(imports, history, signer);
-        Self::qualified(RecoveryLifecycle::new(active, cell, region, clock, RecoveryPorts {
+        Self::qualified(RecoveryLifecycle::new(active, cell, region, RecoveryPorts {
             view,
             writer,
-            source,
-            builder: CertifiedImageBuilder,
+            partner,
             installer: Arc::new(installer),
         }))
     }
@@ -106,6 +100,18 @@ impl OperatorRecovery {
             Self::Qualified(qualified) => Ok(qualified.0.as_ref()),
         }
     }
+}
+
+/// What deploy opens for a partner Cell's Control: the source Cell's witness replica in this region as its view and the
+/// journal its loss fence commits through, and the pool of the Cell's designated recovery node, which Control dials
+/// (`crate::control::ControlPlane`) to open the source and bear replacements.
+pub struct ControlRecoveryPorts {
+    pub active: Arc<RecoveryActivation>,
+    /// This Cell's region, the partner region of its source Cell.
+    pub region: String,
+    pub view: Arc<dyn CellRecoveryRead>,
+    pub writer: Arc<dyn WriterAuthority>,
+    pub pool: rtdb_store::register::Pool,
 }
 
 /// Supplies only the named partner-region recovery prefix and independent family key-home.
@@ -131,35 +137,35 @@ pub struct RegionalOpening {
     pub read: Box<dyn RecoveryRead>,
 }
 
-/// The mounted authorities of a commissioned replacement Cell.
+/// The mounted authorities of a commissioned replacement Cell's Control.
 pub struct CommissionedPorts {
     pub view: Arc<dyn CellRecoveryRead>,
     pub writer: Arc<dyn WriterAuthority>,
-    pub source: Arc<dyn RegionalSource>,
+    /// The Cell's designated recovery node, which opens the source and bears replacements.
+    pub partner: Arc<dyn partner::PartnerNode>,
     pub imports: installer::RegionImports,
     pub history: Arc<dyn installer::ReplacementHistory>,
+    /// Control's own signer, whose key verifies every birth receipt.
     pub signer: Arc<dyn rtdb_crypto::Signer>,
 }
 
 pub struct NodeRecoveryPorts {
     pub writer: Arc<CellWriterEnrollment>,
     pub coverage: Arc<dyn CellCoverageRead>,
-    /// The source Cell's shipping assembly, on the one node configured to ship.
-    pub source: Option<assembly::SourceRecoveryPorts>,
+    /// The source Cell's shipping assembly and the partner Cell's import plane, on the one designated recovery node.
+    pub designated: Option<assembly::DesignatedRecoveryPorts>,
 }
 
 /// The installer owns durable replacement birth and exact retry. Each intent permanently binds the
 /// selected database to the original loss, manifest and source without assuming any source credentials.
 #[async_trait]
-pub trait ReplacementInstaller<Image>: Send + Sync {
+pub trait ReplacementInstaller: Send + Sync {
     fn signing_key(&self) -> &PublicKey;
     async fn installed(&self, intent: &ImportIntent) -> Result<Option<InstalledBirth>>;
-    /// Seal the checked history under the source's inherited lineage, whose key `lineage` this Cell wraps under its own
-    /// key home, consume the registered source custody, and install the new identity and signed receipt before serving
-    /// it. Retries recover the same birth.
-    async fn install(
-        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: Image, lineage: LineageKey,
-    ) -> Result<InstalledBirth>;
+    /// Bear the replacement from the source's checked image through the designated recovery node, consume the
+    /// registered source custody, and install the new identity and signed receipt before serving it. Retries recover
+    /// the same birth.
+    async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<InstalledBirth>;
 }
 
 pub struct ImportIntent {
@@ -190,43 +196,32 @@ pub struct InstalledBirth {
     pub proof: DeclaredLossBirth,
 }
 
-pub struct RecoveryLifecycle<B: RecoveryImageBuilder> {
-    active: Arc<RecoveryActivation>,
+pub struct RecoveryLifecycle {
+    _active: Arc<RecoveryActivation>,
     cell: String,
     region: String,
-    clock: Arc<dyn WallClock>,
     view: Arc<dyn CellRecoveryRead>,
     writer: Arc<dyn WriterAuthority>,
-    source: Arc<dyn RegionalSource>,
-    builder: B,
-    installer: Arc<dyn ReplacementInstaller<B::Image>>,
+    partner: Arc<dyn partner::PartnerNode>,
+    installer: Arc<dyn ReplacementInstaller>,
 }
 
-pub struct RecoveryPorts<B: RecoveryImageBuilder> {
+pub struct RecoveryPorts {
     pub view: Arc<dyn CellRecoveryRead>,
     pub writer: Arc<dyn WriterAuthority>,
-    pub source: Arc<dyn RegionalSource>,
-    pub builder: B,
-    pub installer: Arc<dyn ReplacementInstaller<B::Image>>,
+    pub partner: Arc<dyn partner::PartnerNode>,
+    pub installer: Arc<dyn ReplacementInstaller>,
 }
 
-impl<B: RecoveryImageBuilder> RecoveryLifecycle<B> {
-    pub fn new(
-        active: Arc<RecoveryActivation>,
-        cell: String,
-        region: String,
-        clock: Arc<dyn WallClock>,
-        ports: RecoveryPorts<B>,
-    ) -> Self {
+impl RecoveryLifecycle {
+    pub fn new(active: Arc<RecoveryActivation>, cell: String, region: String, ports: RecoveryPorts) -> Self {
         Self {
-            active,
+            _active: active,
             cell,
             region,
-            clock,
             view: ports.view,
             writer: ports.writer,
-            source: ports.source,
-            builder: ports.builder,
+            partner: ports.partner,
             installer: ports.installer,
         }
     }
@@ -236,28 +231,6 @@ impl<B: RecoveryImageBuilder> RecoveryLifecycle<B> {
             return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
         }
         Ok(())
-    }
-
-    async fn open_source(
-        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence, witnessed_now: Timestamp,
-    ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
-        fence.admit_reader(witnessed_now)?;
-        let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
-        let prefix = ObjectKey::new(cut.manifest().prefix.as_str())
-            .map_err(|_| out_of_scope("Invalid Cell recovery reader prefix"))?;
-        let opening = self.source.open(RegionalSourceCut {
-            source_cell: &cut.manifest().cell,
-            fence,
-            founder: database.bucket.founder,
-            domain: &database.bucket.domain,
-            region: &self.region,
-            prefix: &prefix,
-            expires_at,
-        }).await?;
-        if opening.family.region() != self.region {
-            return Err(out_of_scope("Family material is outside the admitted recovery region"));
-        }
-        Ok((opening, prefix, expires_at))
     }
 
     fn check_installation(
@@ -314,14 +287,14 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
 }
 
 #[async_trait]
-impl<B: RecoveryImageBuilder> CellCoverageRead for RecoveryLifecycle<B> {
+impl CellCoverageRead for RecoveryLifecycle {
     async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
         self.view.latest(cell).await
     }
 }
 
 #[async_trait]
-impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
+impl RegionalRecovery for RecoveryLifecycle {
     async fn read_surviving_certificate(
         &self, request: SurvivingCertificateRequest,
     ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal> {
@@ -330,17 +303,16 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
         let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
         self.destination(&selected.fence().loss)?;
-        let (opening, prefix, expires_at) = self.open_source(
-            selected.cell_cut(), selected.database(), selected.fence(), first.now,
-        ).await?;
-        let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
-        let checked = opening.family.read_fenced_certificate(
-            &self.active, &selected, &reader, opening.authority.as_ref(), &self.builder,
-        ).await?;
+        let bucket = selected.database().bucket.clone();
+        let checked = self.partner.read_certificate(&partner::PartnerCertificateRequest::from(&request)).await?;
+        if checked.bucket != bucket {
+            return Err(CertificateReadRefusal::Integrity(Anomaly::from_code(
+                rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket than the certified cut names",
+            )));
+        }
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        reader.check_time()?;
         Ok(SurvivingCertificate { certificate, view, database: checked })
     }
 
@@ -389,14 +361,8 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
             return self.check_installation(receipt, &cut, &intent);
         }
 
-        let (opening, prefix, expires_at) = self.open_source(&cut, database, &intent.fence, view.now).await?;
-        let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
-        let request = RestoreRequest { verified: &cut, source, fence: &intent.fence, member: replacement };
-        let image =
-            admit_restore(&self.active, &opening.family, request, &reader, opening.authority.as_ref(), &self.builder)
-                .await?;
-        let lineage = opening.authority.inherited_lineage(&database.bucket).await?;
-        let receipt = self.installer.install(&intent, &cut, image, lineage).await?;
+        intent.fence.admit_reader(view.now)?;
+        let receipt = self.installer.install(&intent, &cut).await?;
         self.check_installation(receipt, &cut, &intent).map_err(Anomaly::with_prior_use_unknown)
     }
 }

@@ -83,6 +83,31 @@ fn a_cloud_document_names_its_media_and_its_node() {
 }
 
 #[test]
+fn a_partner_cell_names_its_source_in_its_own_region_and_its_designated_pool() {
+    const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
+    let partner = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryPartner: {{{fields}}}\n"));
+    let valid = "pool: recovery, sourceCell: cell-b, sourceDomain: source, \
+        sourceWitness: {table: rtdb-cell-b-witness, clockErrorBoundMs: 5}, sourceHistoryBucket: cell-b-history, \
+        sourceReplicaKeyBucket: cell-b-keys, sourceReplicaKmsKeyArn: 'arn:aws:kms:eu-north-1:111122223333:key/mrk-1', \
+        readerRoleArn: 'arn:aws:iam::111122223333:role/rtdb-loss/cell-b', sourceTrustPem: pem";
+    let config = Config::decode(&partner(valid)).unwrap();
+    let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
+    let source = cloud.recovery_partner.as_ref().unwrap();
+    assert_eq!((source.pool.as_str(), source.source_cell.as_str()), ("recovery", "cell-b"));
+    let Deployment::Cloud(plain) = Config::decode(CLOUD).unwrap().deployment else { panic!("a cloud deployment") };
+    assert!(plain.recovery_partner.is_none());
+    for refused in [
+        valid.replace("eu-north-1:111122223333", "eu-west-1:111122223333"),
+        valid.replace("role/rtdb-loss/cell-b", "role/other"),
+        valid.replace("sourceDomain: source", "sourceDomain: pool"),
+        valid.replace("table: rtdb-cell-b-witness", "table: rtdb-cell-witness"),
+        valid.replace("pool: recovery, ", "pool: '', "),
+    ] {
+        assert!(Config::decode(&partner(&refused)).is_err(), "{refused}");
+    }
+}
+
+#[test]
 fn one_local_keeper_zone_selects_single_keeper_replication_and_hosted_cells_require_three_distinct_zones() {
     use logkeeper_contract::Replication;
 

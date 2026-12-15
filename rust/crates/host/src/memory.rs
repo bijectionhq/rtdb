@@ -321,7 +321,7 @@ impl MemoryMedia {
             certification,
             registers: self.registers.clone(),
             heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
-            region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
+            region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
         }))
     }

@@ -58,16 +58,15 @@ pub(super) fn recovery_history(cloud: &Cloud, aws: &Aws) -> Result<rtdb_log::rec
 
 /// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
-pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
-    use rtdb_s3::key_bucket::KmsDomainKey;
-    use rtdb_keys::Medium;
+/// One key bucket's generation medium: the bucket in its KMS key's region, under that key.
+pub(super) fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
+    Ok(rtdb_keys::Medium {
+        bucket: Arc::new(CompanionBucket::new(s3_client(aws, bucket, key)?, bucket)),
+        key: Arc::new(rtdb_s3::key_bucket::KmsDomainKey::new(kms_client(aws, key)?, key.as_str().to_owned())),
+    })
+}
 
-    fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<Medium> {
-        Ok(Medium {
-            bucket: Arc::new(CompanionBucket::new(s3_client(aws, bucket, key)?, bucket)),
-            key: Arc::new(KmsDomainKey::new(kms_client(aws, key)?, key.as_str().to_owned())),
-        })
-    }
+pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
     match bound.deployment() {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone()).await,
@@ -87,7 +86,7 @@ fn key_home_error(error: keyhome::Error) -> Anomaly {
     Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
-async fn bucket(aws: &Aws, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn Bucket>> {
+pub(super) async fn bucket(aws: &Aws, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn Bucket>> {
     let bucket = S3Objects::new(s3_client(aws, name, key)?, name);
     let versioning = bucket.versioning().await.map_err(|error| key_home_error(error.into()))?;
     require_unversioned(name, versioning)?;
@@ -100,7 +99,7 @@ pub(super) fn s3_client(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<aws_
 }
 
 /// A KMS client in the region the key's ARN names, admitting only that region's KMS origins.
-fn kms_client(aws: &Aws, key: &KmsKeyArn) -> Result<aws_sdk_kms::Client> {
+pub(super) fn kms_client(aws: &Aws, key: &KmsKeyArn) -> Result<aws_sdk_kms::Client> {
     Ok(aws_sdk_kms::Client::new(&aws.sdk_config(AwsService::Kms, key.region())?))
 }
 

@@ -4,6 +4,8 @@
 //! The replacement Cell's Control registers hold that mapping: the replacement's source claim is created first, then
 //! the source database's import record, which settles from claimed to installed with the signed birth receipt.
 //! An exact retry returns the recorded receipt, and any other fence, replacement or certified cut is refused.
+//! The replacement's storage is born on the Cell's designated recovery node ([`super::partner`]); this Control owns
+//! the records, the signed receipt and the admission.
 
 use std::sync::Arc;
 
@@ -24,19 +26,20 @@ use uuid::Uuid;
 
 use super::{ImportIntent, InstalledBirth, ReplacementInstaller};
 
-/// The replacement's data plane: the only owner of its fresh keys and its storage.
+/// The replacement's birth records in this Cell's Control.
 #[async_trait]
 pub trait ReplacementHistory: Send + Sync {
-    /// Seal the checked base units, committed suffix and applied closure effects under fresh keys of this Cell, and
-    /// bear `replacement` as the `SucceedsLoss { lost: source, start: At(point) }` successor at the certified cut.
-    /// The born replacement stays unservable until [`Self::admit`].
+    /// Have the designated recovery node bear `intent.replacement` as the `SucceedsLoss { lost: source, start:
+    /// At(point) }` successor at the certified cut, from the source's checked image, then record the birth and
+    /// re-establish its family founder. The born replacement stays unservable until [`Self::admit`].
     /// An exact retry for the same replacement, source and point returns the committed birth digest of the first.
-    async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<[u8; 32]>;
+    async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]>;
 
     /// Let the born replacement serve once its signed receipt is durable. Idempotent.
     async fn admit(&self, replacement: Uuid, proof: &DeclaredLossBirth) -> Result<()>;
 }
 
+/// One birth in the designated recovery node's storage plane.
 pub struct ReplacementBirth<'a> {
     pub source: Uuid,
     pub replacement: Uuid,
@@ -180,7 +183,7 @@ impl RegionalReplacementInstaller {
 }
 
 #[async_trait]
-impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
+impl ReplacementInstaller for RegionalReplacementInstaller {
     fn signing_key(&self) -> &PublicKey {
         self.signer.public_key()
     }
@@ -194,9 +197,7 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
         }
     }
 
-    async fn install(
-        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: CertifiedImage, lineage: LineageKey,
-    ) -> Result<InstalledBirth> {
+    async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<InstalledBirth> {
         let certified = cut.database(intent.source)?;
         if certified.covered_position != intent.covered_position
             || certified.covered_version != intent.covered_version
@@ -204,21 +205,11 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
         {
             return Err(another_import());
         }
-        let binding = image.check_certified(certified)?;
         let claimed = self.imports.claim(intent).await?;
         if let Some(receipt) = claimed.value.installed {
             return self.admitted(intent, receipt).await;
         }
-        let (_, logical) = rtdb_keys::family_head::recovery::RecoveryImage::cut(&image);
-        let point = ForkPoint { cut: logical, filter: None };
-        let committed_birth_digest = self.history.bear(ReplacementBirth {
-            source: intent.source,
-            replacement: intent.replacement,
-            point,
-            binding,
-            image: &image,
-            lineage: &lineage,
-        }).await?;
+        let committed_birth_digest = self.history.bear(intent).await?;
         let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;
         let receipt = self.imports
             .settle(intent, &claimed.tag, InstalledReceipt { committed_birth_digest, proof })

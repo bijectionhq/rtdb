@@ -19,12 +19,14 @@ variable "cell" {
     domain                     = string
     key_homes                  = list(string)
     deployment                 = string
+    recovery_pool              = optional(string)
+    recovery_deployment        = optional(string)
     trust                      = string
     launcher                   = string
     domain_storage             = string
     configured_access          = string
     node_configuration_secret  = optional(string)
-    grants                     = object({ node = string, worker = string, follower = string, node_disposal = string })
+    grants                     = object({ node = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
     client_hostname            = string
   })
 }
