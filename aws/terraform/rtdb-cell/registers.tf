@@ -56,6 +56,39 @@ locals {
       })
     ] if var.cell_accounts != null
   ])
+  # Coalesce statements that share the same (Effect, Principal, Action, Condition) so the rendered S3 bucket policy
+  # stays within AWS's 20,480-byte limit while preserving exact permissions. Named head statements remain distinct.
+  member_pinned_sids = toset(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"])
+  member_register_policy_compact = concat(
+    [for statement in local.member_register_policy : statement if contains(local.member_pinned_sids, statement.Sid)],
+    [
+      for group_key, group in {
+        for statement in local.member_register_policy :
+        jsonencode({
+          Effect    = statement.Effect
+          Principal = statement.Principal
+          Action    = statement.Action
+          Condition = statement.Condition
+        }) => statement...
+        if !contains(local.member_pinned_sids, statement.Sid)
+      } : merge(group[0], {
+        Resource = distinct(flatten([for s in group : s.Resource]))
+      })
+    ],
+  )
+  bucket_register_policy = [
+    for group_key, group in {
+      for statement in local.registers_policy.bucket :
+      jsonencode({
+        Effect    = statement.Effect
+        Principal = statement.Principal
+        Action    = statement.Action
+        Condition = try(statement.Condition, {})
+      }) => statement...
+    } : merge(group[0], {
+      Resource = distinct(flatten([for s in group : s.Resource]))
+    })
+  ]
 }
 
 resource "aws_s3_bucket" "registers" {
@@ -101,7 +134,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "registers" {
 
 resource "aws_s3_bucket_policy" "registers" {
   bucket     = aws_s3_bucket.registers.id
-  policy     = jsonencode({ Version = "2012-10-17", Statement = concat(local.registers_policy.bucket, local.member_register_policy) })
+  policy     = jsonencode({ Version = "2012-10-17", Statement = concat(local.bucket_register_policy, local.member_register_policy_compact) })
   depends_on = [aws_s3_bucket_public_access_block.registers]
 }
 

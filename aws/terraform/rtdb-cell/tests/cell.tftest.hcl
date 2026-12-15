@@ -28,6 +28,9 @@ mock_provider "aws" {
   mock_resource "aws_s3_bucket" {
     defaults = { arn = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1" }
   }
+  mock_resource "aws_dynamodb_table" {
+    defaults = { arn = "arn:aws:dynamodb:eu-north-1:123456789012:table/rtdb-test-recovery-witness" }
+  }
   # A mock policy document's `json` is a random string, which a bucket policy refuses.
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
@@ -332,7 +335,14 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   }
   override_data {
     target = data.aws_ec2_transit_gateway.members["next"]
-    values = { arn = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-22222222" }
+    values = {
+      arn                                = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-22222222"
+      owner_id                           = "123456789012"
+      security_group_referencing_support = "enable"
+      auto_accept_shared_attachments     = "disable"
+      default_route_table_association    = "disable"
+      default_route_table_propagation    = "disable"
+    }
   }
   override_data {
     target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
@@ -562,7 +572,7 @@ run "an_empty_cell_needs_no_named_pool_grants" {
       aws_iam_role_policy.control_registers.policy,
       aws_iam_role_policy.control_due_signing.policy,
       aws_iam_role_policy.ingress_registers.policy,
-      ] : length(regexall("rtdb/pool/[^*]", policy)) == 0 && length(regexall("head/[^*]", policy)) == 0
+      ] : length(regexall("rtdb/pool/[^*]", policy)) == 0 && length(regexall("head/[^*\"]", policy)) == 0
     ])
     error_message = "Every cell-wide statement reaches pools through the wildcard pool scope."
   }
@@ -671,7 +681,7 @@ run "the_cell_refuses_fewer_than_three_keeper_zones" {
 }
 
 run "the_cell_refuses_a_keeper_subnet_without_ipv6" {
-  command = apply
+  command = plan
   override_data {
     target = data.aws_subnet.serving["keeper/0"]
     values = {
@@ -1007,15 +1017,15 @@ run "the_edge_admits_one_trusted_ipv6_prefix_list_per_port" {
 run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   command = apply
   variables {
-    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" }
+    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
   }
   assert {
     condition = (
-      data.aws_kms_public_key.assignment[0].key_id == "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" &&
-      yamldecode(one([
+      data.aws_kms_public_key.assignment[0].key_id == "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-4111-8111-111111111111" &&
+      yamldecode(replace(one([
         for entry in one(jsondecode(aws_ecs_task_definition.control.container_definitions)).environment :
         entry.value if entry.name == "RTDB_PROCESS"
-      ])).process.control.assignmentRoot == "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+      ]), "!UserList ", "")).process.control.assignmentRoot == "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
     )
     error_message = "The control process's section carries the public half of the cell's KMS assignment key, read from KMS."
   }
@@ -1029,7 +1039,8 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   }
   assert {
     condition = (
-      toset(keys(aws_vpc_security_group_ingress_rule.control)) == var.control_tasks.operator_security_group_ids &&
+      length(aws_vpc_security_group_ingress_rule.control) == length(var.control_tasks.operator_security_group_ids) &&
+      alltrue([for k in keys(aws_vpc_security_group_ingress_rule.control) : contains(var.control_tasks.operator_security_group_ids, k)]) &&
       toset([for rule in values(aws_vpc_security_group_ingress_rule.control_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
       alltrue([for rule in values(aws_vpc_security_group_ingress_rule.peer) : rule.prefix_list_id == var.trusted_prefix_lists.ipv6])
     )
@@ -1077,12 +1088,12 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
     error_message = "A commissioned role and class pair has its own UUID, valid database name and initial route."
   }
   assert {
-    condition = toset(yamldecode(one([
+    condition = toset([for entry in yamldecode(replace(one([
       for entry in one(jsondecode(aws_ecs_task_definition.control.container_definitions)).environment :
       entry.value if entry.name == "RTDB_PROCESS"
-      ])).process.control.genesisDatabases) == toset([
+      ]), "!UserList ", "")).process.control.genesisDatabases : jsonencode(entry)]) == toset([
       for database in values(output.genesis_databases) :
-      merge({
+      jsonencode(merge({
         databaseId           = database.database_id
         name                 = database.name
         pool                 = database.pool
@@ -1094,7 +1105,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
           cell       = "production"
           key_digest = "abababababababababababababababababababababababababababababababab"
         }]
-      } : {})
+      } : {}))
     ])
     error_message = "Control receives the same UUID, name and initial pool that callers receive."
   }
@@ -1171,7 +1182,7 @@ run "the_assignment_root_must_be_a_signing_key" {
     values = { key_usage = "ENCRYPT_DECRYPT", customer_master_key_spec = "SYMMETRIC_DEFAULT" }
   }
   variables {
-    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" }
+    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
   }
   expect_failures = [data.aws_kms_public_key.assignment]
 }

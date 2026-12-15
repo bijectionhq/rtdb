@@ -71,7 +71,7 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
 
   assert {
     condition = (
-      keys(output.keeper_groups) == tolist(["euw1-az1", "euw1-az2", "euw1-az3"]) &&
+      tolist(keys(output.keeper_groups)) == tolist(["euw1-az1", "euw1-az2", "euw1-az3"]) &&
       aws_autoscaling_group.keeper["euw1-az3"].name == "cell-a-keepers-euw1-az3" &&
       one(aws_autoscaling_group.keeper["euw1-az3"].vpc_zone_identifier) == "subnet-cccccccc" &&
       one(aws_autoscaling_group.keeper["euw1-az3"].tag).value == "euw1-az3"

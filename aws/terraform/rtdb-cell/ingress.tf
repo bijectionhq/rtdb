@@ -122,7 +122,7 @@ data "aws_subnet" "serving" {
 
 locals {
   serving_attachment = one(data.aws_ec2_transit_gateway_vpc_attachment.serving)
-  serving_ranges = [
+  serving_ranges = local.serving_attachment == null ? [] : [
     for range in local.gateway_ranges : range
     if local.member_gateways[range.gateway].gateway_id == local.serving_attachment.transit_gateway_id
   ]
