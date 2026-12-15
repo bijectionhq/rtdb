@@ -1420,7 +1420,14 @@ impl Committed {
                                 if unflushed.map(|hi| u64::try_from(hi.tx_id.0).ok()) != through_tx.map(|tx| Some(tx.0)) {
                                     return Err(invalid("A boundary cut must freeze every row not yet in files"));
                                 }
-                                (self.transactions.head().seal_live_merged()?, CutTip::Boundary { end: Lsn(end.0) }, unflushed)
+                                let mut head = self.transactions.head().seal_live_merged()?;
+                                // The predecessor may have written its immutable checkpoint pages before losing
+                                // the RootPublish append. Replay their allocation without advancing the published floor.
+                                if let Some(prior) = &self.cut {
+                                    let image = self.checkpoint_image(head.catalog(), &prior.meta)?;
+                                    head = head.with_catalog(Arc::new(image));
+                                }
+                                (head, CutTip::Boundary { end: Lsn(end.0) }, unflushed)
                             }
                         };
                         self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip });

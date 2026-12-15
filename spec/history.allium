@@ -17,6 +17,7 @@
 -- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write; a self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
 -- Replay refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
+-- Replay carries the superseded cut’s checkpoint page allocations into the boundary cut without treating the superseded root as published.
 -- Opened from a root object at E, a boundary cut that froze rows is that root's own cut; one that froze nothing folds as a fresh cut, whose root is still owed.
 -- The boundary root it completes has through = E and Sealed evidence: S's header from the seat tail and the fence certificate G's genesis carries, over Logkeeper's chain at E.
 -- The boundary root is never built from Committed evidence over S's writer seal, whose commit can lie below E.

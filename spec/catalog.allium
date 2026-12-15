@@ -1,6 +1,8 @@
 -- allium: 3
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
 -- Catalog pages and roots are named in the database's catalog space.
+-- A checkpoint may write immutable pages before its RootPublish commits.
+-- A superseding boundary continues from that checkpoint image so a page name never denotes different bytes.
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
 -- Format 27 retains its ordinary byte layout.

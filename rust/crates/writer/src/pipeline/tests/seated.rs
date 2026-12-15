@@ -3232,6 +3232,41 @@ async fn a_boundary_cut_supersedes_an_inherited_unpublished_cut_and_its_root_cov
 }
 
 #[tokio::test]
+async fn a_roll_after_an_unpublished_checkpoint_preserves_its_page_names_and_retires_the_segment() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let old = segment(&handle).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+    let uploaded = upload.upload().await.unwrap();
+    for keys in uploaded.keys { keys.publish().await.unwrap(); }
+    let entries = uploaded.publications.into_iter()
+        .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)).unwrap())
+        .collect();
+    writer.writes().append_section_group(epoch, entries).await.unwrap();
+    let cut = writer.state().cut.clone().unwrap();
+    let catalog = writer.catalogs().checkpoint(writer.state().transactions.head().catalog(), &cut.meta).unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(DATABASE, writer.catalogs());
+    let publication = writer.flush_read().publications().unwrap().publication();
+    rtdb_fold_persisted::catalog::roots::write_root(
+        &catalog, empty.catalog(), rtdb_value::coord::Lsn(cut.through()), &publication.store,
+    ).await.unwrap();
+    publication.keys.publish().await.unwrap();
+    log.lose_member(old.id);
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    let boundary = segment(&handle).await.genesis.predecessor_end();
+    assert!(cut.through() < boundary.0);
+    writer.flush_writer().flush().await.unwrap();
+    assert_eq!(writer.state().root_publishes.as_ref().unwrap().1.root_publish.through.0, boundary.0);
+    assert!(!log.holds_key(old.id));
+    assert_eq!(super::visible_docs(&writer).await, 2);
+}
+
+#[tokio::test]
 async fn a_self_roll_opens_its_fresh_segment_with_the_boundary_cut_and_retires_the_old_one() {
     let cell = Cell::new();
     let log = Mem::new();
