@@ -121,27 +121,28 @@ impl Adapter {
 
     /// Follow one interest from `after` until its feed is complete through `through`, then unregister it.
     /// Unregistering fences the stream, so an invalidation due at the bound is delivered before the acknowledgement.
+    fn open(&self, after: u64, positioned: bool, cursor_pin: Option<u64>) -> wire::ChangesOpen {
+        wire::ChangesOpen {
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            after,
+            limit_groups: 32,
+            require_seal_evidence: false,
+            seal_evidence: wire::SealKind::Covering as i32,
+            database: self.target.name.clone(),
+            event_pages: positioned.then(wire::ChangePageOptions::default),
+            cursor_pin_id: cursor_pin,
+            owner_scope: None,
+            through: None,
+            pin_id: None,
+        }
+    }
+
     async fn feed(
-        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool,
+        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool, cursor_pin: Option<u64>,
     ) -> Result<InterestEvents> {
         use wire::{changes_command::Command, changes_reply::Outcome};
         let (send, receive) = tokio::sync::mpsc::channel(3);
-        send.send(wire::ChangesCommand {
-            command: Some(Command::Open(wire::ChangesOpen {
-                database_id: Bytes::copy_from_slice(&self.target.id),
-                after,
-                limit_groups: 32,
-                require_seal_evidence: false,
-                seal_evidence: wire::SealKind::Covering as i32,
-                database: self.target.name.clone(),
-                event_pages: positioned.then(wire::ChangePageOptions::default),
-                cursor_pin_id: None,
-                owner_scope: None,
-                through: None,
-                pin_id: None,
-            })),
-        })
-        .await?;
+        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned, cursor_pin))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
             capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
                 Bytes::copy_from_slice(value.as_encoded_bytes())
@@ -164,6 +165,9 @@ impl Adapter {
                 Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
                 Outcome::Registered(registered) if registered.id == 1 && registered.after == after => {}
                 Outcome::Ended(ended) if ended.id == 1 => {}
+                Outcome::CursorPinned(pinned) if cursor_pin.is_some()
+                    && pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == after) => {}
+                Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => {}
                 Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
                     let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?;
                     observed.invalidated = Some(cut.position);
@@ -391,7 +395,7 @@ impl Runner for Adapter {
         selection: &Selection,
     ) -> Result<Vec<Change>> {
         let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
-        let observed = self.feed(after, through, target, false).await?;
+        let observed = self.feed(after, through, target, false, None).await?;
         if observed.invalidated.is_some() {
             return Err("an ordinary selection was invalidated".into());
         }
@@ -408,7 +412,26 @@ impl Runner for Adapter {
                 })
             }
         };
-        self.feed(after, through, target, true).await
+        self.feed(after, through, target, true, None).await
+    }
+
+    async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
+        use wire::{changes_command::Command, changes_reply::Outcome};
+        let (send, receive) = tokio::sync::mpsc::channel(1);
+        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, false, Some(pin)))) }).await?;
+        let request = self.request(ReceiverStream::new(receive));
+        let mut feed = self.data.changes(request).await?.into_inner();
+        match feed.message().await?.and_then(|reply| reply.outcome) {
+            Some(Outcome::CursorPinned(pinned))
+                if pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == after && cursor.event.is_none()) => Ok(()),
+            other => Err(format!("expected the enrolled cursor pin, received {other:?}").into()),
+        }
+    }
+
+    async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
+        let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
+        let observed = self.feed(after, through, target, false, Some(pin)).await?;
+        Ok(observed.events.into_iter().map(|(_, change)| change).collect())
     }
 
     async fn global_changes(
@@ -556,12 +579,13 @@ impl Runner for Adapter {
         };
         let clamp = raised.clamp.ok_or("raise should be clamped")?;
         let floor = raised.floor.ok_or("raise lacks its resulting floor")?;
+        let holders = [wire::FloorHolder::ForkBirth as i32, wire::FloorHolder::Hold as i32];
         if raised.requested != through
-            || clamp.holder != wire::FloorHolder::ForkBirth as i32
+            || !holders.contains(&clamp.holder)
             || clamp.at != raised.raised_to
             || floor.position != raised.raised_to
         {
-            return Err("floor was not clamped by the fork birth".into());
+            return Err("floor was not clamped by a fork birth or hold".into());
         }
         Ok(floor.position)
     }

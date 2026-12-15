@@ -69,6 +69,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
+    vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
     vectors.push(f.erased_address());
     vectors.push(f.held_unit_erasure());
@@ -1935,6 +1936,29 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn change_cursor_pin(&self) -> Vector {
+        let def = self.def("change_cursor_pin");
+        let selection = Selection {
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+        };
+        Vector {
+            name: "an enrolled change cursor holds the floor and resumes under its pin",
+            features: &["typed.change-cursor-pin"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, row(HERE, 1, "start"))]), "start"),
+                Check { operation: Operation::EnrollCursor { pin: 11, at: "start" }, expected: Expected::Done },
+                applied(self.batch(3, vec![put(&def, row(HERE, 2, "second"))]), "second"),
+                applied(self.batch(4, vec![put(&def, row(HERE, 3, "third"))]), "third"),
+                Check { operation: Operation::RaiseFloor { through: "third" }, expected: Expected::FloorAtMost("start") },
+                Check {
+                    operation: Operation::PinnedChanges { pin: 11, after: "start", through: "third", selection },
+                    expected: Expected::Changes(vec![(HERE.to_vec(), vec![2]), (HERE.to_vec(), vec![3])]),
+                },
+            ],
+        }
     }
 
     fn held_census_ranges(&self) -> Vector {

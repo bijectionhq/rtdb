@@ -1,6 +1,6 @@
-use std::{collections::BTreeSet, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
-use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder, WitnessChanges};
+use rtdb_typed_memory::memory::{CursorPin, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
@@ -29,6 +29,7 @@ pub struct Memory {
     parent: MemoryDatabase,
     fork: Option<MemoryDatabase>,
     now: Timestamp,
+    cursors: BTreeMap<u64, CursorPin>,
 }
 
 impl Memory {
@@ -38,6 +39,7 @@ impl Memory {
             parent,
             fork: None,
             now,
+            cursors: BTreeMap::new(),
         }
     }
 
@@ -59,6 +61,27 @@ impl Runner for Memory {
         let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until };
         self.parent.pin_feed(request, &PRINCIPAL, self.now)?;
         Ok(())
+    }
+
+    async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
+        self.now = Timestamp(self.now.0 + 1);
+        let enrolled = self.parent.enroll_cursor(ChangeCursor::Commit(Version(after)), pin, &PRINCIPAL, self.now)?;
+        if self.cursors.insert(pin, enrolled).is_some() {
+            return Err("the cursor pin was already enrolled".into());
+        }
+        Ok(())
+    }
+
+    async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
+        let enrolled = self.cursors.get(&pin).ok_or("the cursor pin was not enrolled")?;
+        let held = self.parent.changes_held(
+            enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ReaderScope::Unrestricted,
+        )?;
+        let Changes::Page { groups, .. } = held.changes else { return Err("unexpected restore in a pinned feed".into()) };
+        Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
+            let change = event.change;
+            Change { place: change.place, id: change.id, before: change.before, action: change.action }
+        }).collect())
     }
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {

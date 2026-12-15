@@ -144,6 +144,9 @@ pub enum Operation {
         save: Mark,
     },
     PinFeed { pin: u64, after: Mark, until: Timestamp },
+    /// Enroll a retained change cursor; it holds the floor until acknowledged past or lapsed.
+    EnrollCursor { pin: u64, at: Mark },
+    PinnedChanges { pin: u64, after: Mark, through: Mark, selection: Selection },
     ReleaseFeedPin { pin: u64 },
     /// One census page read under a live feed pin, from the head or a saved continuation.
     HeldCensus {
@@ -366,6 +369,8 @@ pub enum Expected {
     FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
+    /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
+    FloorAtMost(Mark),
     Done,
 }
 
@@ -415,6 +420,10 @@ pub trait Runner {
         hold: Option<u64>,
     ) -> impl Future<Output = Result<CensusPage>>;
     fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> impl Future<Output = Result<()>>;
+    fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
+    fn pinned_changes(
+        &mut self, pin: u64, after: u64, through: u64, selection: &Selection,
+    ) -> impl Future<Output = Result<Vec<Change>>>;
     fn release_feed_pin(&mut self, pin: u64) -> impl Future<Output = Result<()>>;
     fn dues(
         &mut self,
@@ -681,6 +690,16 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 assert!(matches!(expected, Expected::Done));
                 runner.pin_feed(*pin, observed.position(after), *until).await?;
             }
+            Operation::EnrollCursor { pin, at } => {
+                assert!(matches!(expected, Expected::Done));
+                runner.enroll_cursor(*pin, observed.position(at)).await?;
+            }
+            Operation::PinnedChanges { pin, after, through, selection } => {
+                let Expected::Changes(expected) = expected else { panic!("expected pinned change keys") };
+                let rows = runner.pinned_changes(*pin, observed.position(after), observed.position(through), selection).await?;
+                let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
+                assert_eq!(&keys, expected, "{}", vector.name);
+            }
             Operation::ReleaseFeedPin { pin } => {
                 assert!(matches!(expected, Expected::Done));
                 runner.release_feed_pin(*pin).await?;
@@ -872,13 +891,12 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
             Operation::WaitUntil(time) => runner.wait_until(*time).await?,
             Operation::Fork { at } => runner.fork(observed.position(at)).await?,
             Operation::RaiseFloor { through } => {
-                let Expected::FloorPinnedAt(pinned) = expected else {
-                    panic!("expected pinned floor");
-                };
-                assert_eq!(
-                    runner.raise_floor(observed.position(through)).await?,
-                    observed.position(pinned)
-                );
+                let floor = runner.raise_floor(observed.position(through)).await?;
+                match expected {
+                    Expected::FloorPinnedAt(pinned) => assert_eq!(floor, observed.position(pinned)),
+                    Expected::FloorAtMost(pinned) => assert!(floor <= observed.position(pinned), "{}", vector.name),
+                    _ => panic!("expected a pinned floor"),
+                }
             }
         }
     }
