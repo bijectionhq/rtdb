@@ -71,12 +71,14 @@ Its entrypoints are the listener installations and request callbacks of that bin
 
 Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
 Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
+Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
 The policy does not yet qualify the release.
 The health handler also routes loopback operator requests, so a public entrypoint reaches authenticated operator work.
 RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
 The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
-The node and protocol drivers reach blob stores, transports and handlers through trait objects and function pointers that the export reports as unresolved, so no reviewed effect is reachable in the compiled graph yet and the absence of an unmediated effect proves nothing.
+The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
+The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
 Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and every destructor call is unresolved until the exporter enumerates drop glue.
 
 ## Gates

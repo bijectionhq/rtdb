@@ -186,7 +186,11 @@
             "client"
           ]
         }
-      }
+      },
+      "closed_dispatch": [
+        "rtdb_blob::store::BlobStore::get_tagged",
+        "rtdb_blob::store::BlobStore::read"
+      ]
     }
   }
 }
