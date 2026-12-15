@@ -5046,8 +5046,9 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     assert_eq!(replayed.outcome, refused.outcome);
     assert_eq!(replayed.basis, refused.basis);
     let rewritten = admitted(submission(&cell, &writer, 93, vec![], vec![put_value(b"other", b"effect"), advance.clone()]));
-    assert!(writer.apply_serial_transaction(&rewritten, TransactionOrder::Bound { epoch }, None).await.is_err(),
-        "another body under the refused key conflicts");
+    let conflict = writer.apply_serial_transaction(&rewritten, TransactionOrder::Bound { epoch }, None).await.unwrap().receipt;
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))),
+        "another body under the refused key conflicts: {conflict:?}");
 
     let consumed = submission(&cell, &writer, 94, vec![], vec![advance]);
     assert!(matches!(submit(&mut writer, epoch, consumed).await.adapter, Some(Evidence::Applied { .. })),

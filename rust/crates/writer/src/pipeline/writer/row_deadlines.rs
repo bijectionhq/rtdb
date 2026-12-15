@@ -514,6 +514,20 @@ impl WriterCore {
     }
 }
 
+impl WriterCore {
+    /// The deadline roots the firing gate reads at the writer's own committed head, and that head's version: the ordered
+    /// predecessor of the decision it gates.
+    pub(super) async fn gate_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
+        self.require_reaction_index()?;
+        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()); };
+        Ok((log, roots, self.head().cut().basis.version()))
+    }
+}
+
 impl Authority {
     pub(super) async fn open_owner_reactions(&mut self) -> Result<()> {
         let Some(head) = self.reaction_head.take() else { return Ok(()); };

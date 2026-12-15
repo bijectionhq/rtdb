@@ -75,7 +75,7 @@ impl WriterCore {
         let Some((principal, submit)) = request.adapter_submit() else { return Ok(Gated::Judge) };
         let edits = gated_edits(submit)?;
         if edits.is_empty() { return Ok(Gated::Judge); }
-        let (log, roots, at) = self.keyed_read_head().await?;
+        let (log, roots, at) = self.gate_read_head().await?;
         let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
@@ -92,6 +92,10 @@ impl WriterCore {
         for (edit, consume) in edits.iter().enumerate() {
             match consume {
                 SourceConsume::Keyed(mutation) => {
+                    if head.meta.placed() {
+                        return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
+                            "Keyed Changes requires certified historical owner coverage"));
+                    }
                     let gated = index.gated_reaction_lane(roots, mutation.reaction, &mutation.place, *principal, at, mutation.commit).await?;
                     let table = gated.address.row().table.clone();
                     let place = keys.change_place(&table, &mutation.place);
