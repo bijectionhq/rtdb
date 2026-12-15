@@ -24,8 +24,7 @@ struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 
 /// The one clock the node and the cell read, ticking a millisecond each time it is read.
-#[derive(Clone)]
-struct TickClock(Arc<AtomicI64>);
+struct TickClock(AtomicI64);
 impl TickClock {
     fn tick(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) }
 }
@@ -76,10 +75,17 @@ impl Running {
         config: ServerConfig, front: Front, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
-        let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
+        let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
+        Self::start_on(clock, config, front, authentication, roots, configure, isolated_databases).await
+    }
+
+    pub(super) async fn start_on(
+        clock: Arc<dyn WallClock>, config: ServerConfig, front: Front, authentication: AuthConfig,
+        roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>, configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
+    ) -> Self {
         let cell = HostedCell::new({
-            let clock = clock.clone();
-            Arc::new(move || clock.tick())
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.now().as_micros()))
         });
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
@@ -88,9 +94,8 @@ impl Running {
             .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DATABASE))
             .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
 
-        let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
+        let mut services = NodeServices { clock, ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
         configure(&mut services);
         let mut options = NodeOptions::default();
         options.execution_memory_bytes = options.execution_memory_bytes.max((isolated_databases as usize + 1) * (64 << 20));

@@ -3541,27 +3541,31 @@ async fn copy_fail_discards_arrow_input_and_leaves_the_connection_usable() {
 #[ignore = "explicit loopback commit profile with Python and psycopg"]
 async fn profile_commits_with_compaction() {
     let running = Running::start(ServerConfig::default(), None).await;
-    let address = running.server.address().as_tcp().unwrap();
-    let scripts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bench/scripts");
     for args in [
         &["temporal_compare.py", "LOOPBACK", "--clients", "1", "4", "8", "--writes", "80"][..],
         &["commit_profile.py", "LOOPBACK", "--rounds", "4", "--writes", "192", "--samples", "24"][..],
     ] {
-        let mut client = tokio::process::Command::new("python3")
-            .current_dir(&scripts)
-            .args(args)
-            .env("LOOPBACK", format!("postgresql://rtdb@{address}/rtdb?sslmode=disable"))
-            .kill_on_drop(true)
-            .spawn().unwrap();
-        let status = tokio::time::timeout(Duration::from_secs(600), async {
-            loop {
-                tokio::select! {
-                    result = client.wait() => break result.unwrap(),
-                    _ = tokio::time::sleep(Duration::from_secs(1)) => running.compact_once().await,
-                }
-            }
-        }).await.expect("loopback profile timed out");
-        assert!(status.success(), "profile client exited with {status}");
+        run_profile(&running, args).await;
     }
     running.stop().await;
+}
+
+async fn run_profile(running: &Running, args: &[&str]) {
+    let address = running.server.address().as_tcp().unwrap();
+    let scripts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bench/scripts");
+    let mut client = tokio::process::Command::new("python3")
+        .current_dir(&scripts)
+        .args(args)
+        .env("LOOPBACK", format!("postgresql://rtdb@{address}/rtdb?sslmode=disable"))
+        .kill_on_drop(true)
+        .spawn().unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(600), async {
+        loop {
+            tokio::select! {
+                result = client.wait() => break result.unwrap(),
+                _ = tokio::time::sleep(Duration::from_secs(1)) => running.compact_once().await,
+            }
+        }
+    }).await.expect("loopback profile timed out");
+    assert!(status.success(), "profile client exited with {status}");
 }
