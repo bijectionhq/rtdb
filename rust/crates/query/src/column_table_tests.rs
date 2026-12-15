@@ -1,5 +1,5 @@
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_columns},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, operators::build_columns},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation, RuntimeSchema},
     rtdb_columnar::BoxBatchCursor,
     rtdb_eval::parameters::BoundParameters,
@@ -100,7 +100,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
 
-    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::execution::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -142,7 +142,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     use arrow_array::{Float32Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
-    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::execution::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -195,7 +195,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     use arrow_array::{Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
-    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::execution::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -329,7 +329,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
     use rtdb_value::logical::ListKind;
-    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::execution::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let memory = &execution.context.memory;

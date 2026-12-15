@@ -7,7 +7,7 @@ use rtdb_query_operators::sort::sort_size_error;
 use rtdb_query_operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use rtdb_value::{logical::LogicalType, error::Result};
 
-use crate::{QueryContext, context::Execution};
+use crate::{QueryContext, execution::Execution};
 use rtdb_query_operators::spill::{SpillFile, SpillWriter};
 
 pub(crate) struct SortRuntime(Execution);

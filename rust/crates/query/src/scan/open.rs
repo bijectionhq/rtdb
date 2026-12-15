@@ -17,7 +17,7 @@ use crate::{
         PointOutcome, PointRead,
         access_path::{AccessPathSelection, PrimaryAccess},
         gather::PointGatherer,
-    }, context::Execution, invalid, scan_admission::ScanAdmission};
+    }, execution::Execution, invalid, scan_admission::ScanAdmission};
 
 use super::{PushdownFilters, ScanCursor, bind_partition, persisted_bytes};
 

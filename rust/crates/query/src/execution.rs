@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use std::sync::Arc;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
-use super::{QueryContext, invalid};
+use crate::{QueryContext, invalid};
 use rtdb_query_operators::expression_execution::{ExpressionExecution, OuterInput, OuterRows};
 use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 #[derive(Clone)]
@@ -223,7 +223,10 @@ impl rtdb_columnar::BatchWork for Execution {
 #[cfg(test)]
 mod apply_argument_tests {
     use super::*;
-    use super::super::{BTreeMap, BufferPool, CatalogSnapshot, DatabaseSnapshot, QueryOptions, Timestamp};
+    use std::collections::BTreeMap;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::timestamp::Timestamp;
+    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_query_operators::expression_execution::ExpressionInputs;
     use tokio_util::sync::CancellationToken;
     use arrow_array::{Int64Array, RecordBatch};

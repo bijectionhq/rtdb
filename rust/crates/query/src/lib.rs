@@ -5,6 +5,7 @@ pub use text_scores::TextStatisticsFootprint;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;
+mod execution;
 mod cursor;
 mod operators;
 mod limit_bounds;

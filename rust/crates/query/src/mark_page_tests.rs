@@ -645,7 +645,7 @@ mod facts_tests {
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
         use rtdb_value::logical::ScalarType;
         use rtdb_eval::parameters::BoundParameters;
-        use crate::context::Execution;
+        use crate::execution::Execution;
         use rtdb_query_operators::expressions::BatchRow;
         use rtdb_query_operators::expression_execution::OuterRows;
 

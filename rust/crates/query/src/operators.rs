@@ -12,7 +12,7 @@ use rtdb_value::{error::Result, value::Value};
 
 use rtdb_query_operators::apply::{ApplyReuse, BatchApply, BatchApplyPlan, BatchFilteredUnnest, BatchFilteredUnnestPlan, BoundDependent};
 use rtdb_query_operators::{BatchInput, BatchShape, OperatorTemplate, Predicates, Projections, StackedFilters};
-use crate::context::Execution;
+use crate::execution::Execution;
 use crate::limit_bounds::checked_row_count;
 use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
@@ -26,7 +26,7 @@ fn apply_plan(
     kind: ApplyKind, document_field: Option<rtdb_plan::Field>, comparison: Option<(Expr, Schema)>,
     reuse: Option<ApplyReuse>, execution: Execution,
 ) -> BatchApplyPlan {
-    let arguments = Arc::new(crate::context::ApplyArguments::new(schema, arguments.to_vec()));
+    let arguments = Arc::new(crate::execution::ApplyArguments::new(schema, arguments.to_vec()));
     BatchApplyPlan::new(Arc::clone(&dependent), kind, document_field, comparison, reuse,
         execution.expressions(), execution.operator_observation(), move |batch, row| {
             let arguments = Arc::clone(&arguments);

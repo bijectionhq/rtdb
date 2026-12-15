@@ -5,7 +5,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 use {
-    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_columns},
+    crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, execution::Execution, operators::build_columns},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation},
     rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch},
     rtdb_eval::parameters::BoundParameters,

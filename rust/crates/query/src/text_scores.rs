@@ -25,7 +25,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{context::Execution, scan_admission::ScanAdmission};
+use crate::{execution::Execution, scan_admission::ScanAdmission};
 
 /// Statistics used by the cursor's SQL text expressions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,9 +1,7 @@
 mod admission;
-mod execution;
 mod snapshot;
 
 pub use admission::{QueryAdmission, QueryBinding, QueryHost};
-pub(crate) use execution::{ApplyArguments, Execution};
 pub use snapshot::{CatalogSnapshot, DatabaseSnapshot};
 pub(crate) use snapshot::authorization_catalog_unavailable;
 

@@ -146,7 +146,7 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_columnar::BoxBatchCursor;
-    use crate::context::Execution;
+    use crate::execution::Execution;
     use rtdb_query_operators::expression_execution::OuterRows;
     use crate::operators::build_columns;
     use rtdb_query_operators::EmittedRelation;

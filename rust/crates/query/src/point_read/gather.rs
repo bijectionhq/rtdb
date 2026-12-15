@@ -8,7 +8,7 @@ use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gat
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
 
-use crate::{context::Execution, invalid};
+use crate::{execution::Execution, invalid};
 
 use super::{PointRowLocation, PointTemporalBasis, ResolvedPointRow};
 
