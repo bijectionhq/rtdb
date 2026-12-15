@@ -2324,9 +2324,9 @@ async fn uploads(cell: &Cell) -> std::collections::BTreeSet<String> {
 }
 
 // Segment-key distinctness.
-// Setup: one cell, one node, D_SEG 2s; one keeper of S1 stopped, so a genesis may fall short of its quorum and retry.
+// Setup: one cell, one node, D_SEG 2s; one keeper of S1 stopped and the first successor genesis held below quorum.
 // Actions and assertions:
-// 1. The writer rolls until a key file exists that no head CAS named: an orphan of a short genesis attempt.
+// 1. The first successor attempt leaves a key file that no head CAS named, and the retry installs another segment.
 // 2. Every `K_S` a node created, installed or orphan, wraps a data key no other `K_S` wraps.
 // Must NOT happen: an orphan's `K_S` unwrapping to an installed segment's data key, so that deleting the installed
 // segment's `K_S` leaves its records readable.
@@ -2337,20 +2337,13 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
     let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
-    cell.keepers().stop(g1.members[0].keeper);
-    let mut segment = s1;
-    let mut orphaned = false;
-    for _ in 0..6 {
-        segment = rolled_past(&node, db, segment).await;
-        let cases = head_cases(&cell, &node, db).await;
-        let installed = installed(&cases).into_iter().collect();
-        let (_, named_lost, unnamed) = key_files_are_created_segments(&cell, &installed, &cell.head_cases(db).lost);
-        if !(named_lost.is_empty() && unnamed.is_empty()) {
-            orphaned = true;
-            break;
-        }
-    }
-    assert!(orphaned, "a genesis attempt short of its quorum leaves an orphan key file");
+    let attempt = cell.shorten_successor_genesis(s1, &g1.members[0]);
+    rolled_past(&node, db, s1).await;
+    let orphan = attempt.get().expect("the first successor genesis was attempted");
+    let cases = head_cases(&cell, &node, db).await;
+    let installed = installed(&cases).into_iter().collect();
+    let (_, _, unnamed) = key_files_are_created_segments(&cell, &installed, &cell.head_cases(db).lost);
+    assert!(unnamed.contains(orphan), "the exact attempt short of quorum left an uninstalled key file");
 
     let created = cell.created_keys();
     for (owner, file) in cell.segment_keys().unwrap() {

@@ -41,7 +41,7 @@ const WITNESS_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2
 mod visible_rows;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -186,13 +186,33 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 const ALLOCATION_LIMIT: usize = 512 << 20;
 
-/// Fail ciphertext deletion at one keeper while allowing fencing and checkpoint verification.
-struct KeeperDropLink {
-    port: Arc<dyn KeeperPort>,
-    omit: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
+/// Only the stopped keeper's zone can answer the first successor genesis.
+/// The other zones still have their alternate members for the retry.
+struct ShortGenesis {
+    predecessor: SegmentId,
+    zone: logkeeper_contract::Zone,
+    attempt: Arc<OnceLock<SegmentId>>,
 }
 
-impl KeeperPort for KeeperDropLink {
+impl ShortGenesis {
+    fn omit(&self, keeper: KeeperId, genesis: &logkeeper_contract::SegmentGenesis) -> bool {
+        if !matches!(&genesis.predecessor, logkeeper_contract::Predecessor::Segment { id, .. } if *id == self.predecessor) {
+            return false;
+        }
+        let segment = genesis.id();
+        *self.attempt.get_or_init(|| segment) == segment
+            && genesis.members.iter().any(|member| member.keeper == keeper && member.zone != self.zone)
+    }
+}
+
+/// Inject faults at the keeper port without changing placement, key creation or head installation.
+struct KeeperFaultLink {
+    port: Arc<dyn KeeperPort>,
+    omit: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
+    short: Arc<OnceLock<ShortGenesis>>,
+}
+
+impl KeeperPort for KeeperFaultLink {
     fn key(&self) -> KeyDigest { self.port.key() }
     fn node(&self) -> KeeperNodeId { self.port.node() }
 
@@ -201,6 +221,11 @@ impl KeeperPort for KeeperDropLink {
     }
 
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, logkeeper::PortError>> {
+        if let SegRequest::Genesis { genesis } = &request
+            && self.short.get().is_some_and(|fault| fault.omit(keeper, genesis))
+        {
+            return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
+        }
         if let SegRequest::Drop { segment } = &request
             && *self.omit.lock().unwrap() == Some((keeper, *segment))
         {
@@ -214,6 +239,7 @@ impl KeeperPort for KeeperDropLink {
 pub struct Cell {
     keepers: MemoryKeepers,
     omit_drop: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
+    short_genesis: Arc<OnceLock<ShortGenesis>>,
     registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
     heads: Arc<keyhome::MemoryKeyBucket>,
@@ -349,6 +375,7 @@ impl Cell {
         Self {
             keepers,
             omit_drop: Arc::default(),
+            short_genesis: Arc::default(),
             registers: DueStore::new(register_store.space().clone()),
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
@@ -363,6 +390,14 @@ impl Cell {
     }
 
     pub fn keepers(&self) -> &MemoryKeepers { &self.keepers }
+
+    pub fn shorten_successor_genesis(&self, predecessor: SegmentId, stopped: &logkeeper_contract::Member) -> Arc<OnceLock<SegmentId>> {
+        let attempt = Arc::new(OnceLock::new());
+        let fault = ShortGenesis { predecessor, zone: stopped.zone.clone(), attempt: Arc::clone(&attempt) };
+        assert!(self.short_genesis.set(fault).is_ok());
+        self.keepers.stop(stopped.keeper);
+        attempt
+    }
 
     pub fn omit_keeper_drop(&self, keeper: KeeperId, segment: SegmentId) {
         *self.omit_drop.lock().unwrap() = Some((keeper, segment));
@@ -560,9 +595,10 @@ impl Cell {
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = fixture_pool_id(&options.pool)?;
-        let port: Arc<dyn KeeperPort> = Arc::new(KeeperDropLink {
+        let port: Arc<dyn KeeperPort> = Arc::new(KeeperFaultLink {
             port: self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone()),
             omit: Arc::clone(&self.omit_drop),
+            short: Arc::clone(&self.short_genesis),
         });
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
