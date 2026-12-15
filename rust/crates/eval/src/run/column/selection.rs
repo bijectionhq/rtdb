@@ -162,7 +162,17 @@ impl ProgramRun<'_> {
                         }
                     });
                 }
-                self.eval_vector_case(None, branches, otherwise, data_type, batch, mask, ctx)
+                match self.eval_vector_case(None, branches, otherwise, data_type, batch, mask, ctx) {
+                    Err(error) if len > 1 && matches!(error.kind, rtdb_value::error::Kind::Incorrect(_)) => {
+                        // A branch-wide pass can reach a later row first. Replay nonvolatile branches
+                        // in input order to report the first reached value error.
+                        for row in mask.iter() {
+                            self.eval_vector_case(None, branches, otherwise, data_type, batch, &RowMask::One(row), ctx)?;
+                        }
+                        Err(error)
+                    }
+                    result => result,
+                }
             }
             SelectionNode::SimpleCase {
                 operand,
