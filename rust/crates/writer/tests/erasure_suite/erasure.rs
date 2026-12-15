@@ -2733,8 +2733,11 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     assert!(!lineage_secrets::has_birth(store, FOUNDER).await.unwrap(), "the founder was never born in this domain");
 
     let ended = cell.end(CHILD).await;
+    let end = ended.end().0;
     Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
-    assert!(cell.storage.disposed(CHILD).await.unwrap());
+    let settlement = rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
+        .disposal_settled(CHILD).await.unwrap().expect("disposal settled");
+    assert_eq!(settlement.end, end);
     assert!(!families.holds(FOUNDER).await.unwrap(), "the adopted key goes with the family's last member here");
     assert!(erasure.units().keys().lineages().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
     assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
