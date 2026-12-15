@@ -2,7 +2,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
-pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleasePermit};
+pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleaseHold};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
 use rtdb_trust::release::AnswerRelease;
@@ -32,8 +32,8 @@ where
     rtdb_delivery::delivery::DeliveryIo::new(socket, handoff.0)
 }
 
-pub fn release_permit(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleasePermit {
-    ReleasePermit::new(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), hold, monotonic)
+pub(crate) fn release_hold(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleaseHold {
+    ReleaseHold::new(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), hold, monotonic)
 }
 
 /// A transport cutoff under both the cell's scheduling and wall clocks.

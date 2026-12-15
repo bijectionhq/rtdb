@@ -525,12 +525,12 @@ impl HostedDatabase {
 
     pub async fn release_read(
         &self, _generation: Option<u64>, cancellation: &CancellationToken,
-    ) -> Result<Option<crate::delivery::ReleasePermit>> {
+    ) -> Result<Option<crate::delivery::ReleaseHold>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.enter()?;
             let monotonic = self.handle.monotonic();
             let started = monotonic.now();
-            Ok(admitted.map(|permit| crate::delivery::release_permit(started, permit.into_guard(), monotonic)))
+            Ok(admitted.map(|permit| crate::delivery::release_hold(started, permit.into_guard(), monotonic)))
         }).await.ok_or_else(interrupted)?
     }
 }

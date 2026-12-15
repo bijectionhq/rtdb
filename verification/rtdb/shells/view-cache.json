@@ -190,7 +190,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "read delivery enters the writer gate before releasing guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.enter\\(\\)\\?;.*?Ok\\(admitted\\.map\\(\\|permit\\| crate::delivery::release_permit"
+        "read delivery enters the writer gate before releasing guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.enter\\(\\)\\?;.*?Ok\\(admitted\\.map\\(\\|permit\\| crate::delivery::release_hold"
       }
     },
     {

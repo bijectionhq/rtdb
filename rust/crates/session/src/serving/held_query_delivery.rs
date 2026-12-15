@@ -66,7 +66,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_database::delivery::ReleasePermit>> {
+    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_database::delivery::ReleaseHold>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();

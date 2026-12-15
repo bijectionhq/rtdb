@@ -193,7 +193,7 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_delivery::delivery::ReleasePermit>> {
+    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_delivery::delivery::ReleaseHold>> {
         self.check(cancellation).await?;
         Ok(None)
     }
@@ -214,10 +214,10 @@ impl QueryDelivery {
         let mut grant = owner.run_until_cancelled(cancellation.run_until_cancelled(self.plaintext.grant()))
             .await.flatten().ok_or_else(cancelled)??;
         if let Some(guard) = &self.guard
-            && let Some(permit) = owner.run_until_cancelled(guard.release_permit(cancellation))
+            && let Some(permit) = owner.run_until_cancelled(guard.release_hold(cancellation))
                 .await.ok_or_else(cancelled)??
         {
-            grant = grant.with_release_permit(permit);
+            grant = grant.with_release_hold(permit);
         }
         if let Some(lease) = lease { lease.check()?; }
         check_cancellation(cancellation, owner)?;

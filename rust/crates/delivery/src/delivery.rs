@@ -33,13 +33,14 @@ pub trait PlaintextReleaseCheck: Send + Sync {
 }
 
 /// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
-pub struct ReleasePermit {
+/// It is a consistency hold, not authority: it can only bring a delivery's deadline earlier and keep its guard alive.
+pub struct ReleaseHold {
     deadline: Tick,
     hold: Arc<dyn Send + Sync>,
     monotonic: Arc<dyn Monotonic>,
 }
 
-impl ReleasePermit {
+impl ReleaseHold {
     pub fn new(
         deadline: Tick,
         hold: impl Send + Sync + 'static,
@@ -502,7 +503,7 @@ impl PlaintextDelivery {
         self
     }
 
-    pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
+    pub fn with_release_hold(mut self, permit: ReleaseHold) -> Self {
         let (deadline, hold, monotonic) = permit.into_parts();
         self.limit(Arc::new(ReadLease::until(deadline, monotonic)));
         self._holds.push(hold);
@@ -702,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn the_release_permit_preserves_the_original_deadline_and_retains_its_hold() {
+    fn the_release_hold_preserves_the_original_deadline_and_retains_its_hold() {
         struct PanicMonotonic;
         impl Monotonic for PanicMonotonic {
             fn now(&self) -> Tick { panic!("a permit carries the admitted cutoff") }
@@ -714,7 +715,7 @@ mod tests {
         let hold = Arc::new(());
         let retained = Arc::downgrade(&hold);
         let deadline = rtdb_effects::system::monotonic().now();
-        let permit = ReleasePermit::new(deadline, hold, Arc::new(PanicMonotonic));
+        let permit = ReleaseHold::new(deadline, hold, Arc::new(PanicMonotonic));
         let (observed, held, _) = permit.into_parts();
         assert_eq!(observed, deadline);
         assert!(retained.upgrade().is_some());

@@ -643,13 +643,13 @@ This section records how release is gated, the endgame in which every release sp
   A sealed answer's payload is ciphertext but its framing names rows and cuts, so it is a release and takes an `AnswerRelease` like any other page.
 - Relays, the cell ingress and relayed family member pages `restrict` the egress with the upstream peer's `x-rtdb-answer-deadline`, which no local authority backs.
 - `EgressIo` passes every write when nothing is admitted, and `DeliveryIo` passes a write with no entered handoff.
-- `ReleasePermit` is a consistency hold (the attachment's writer work gate), not authority, and `ReleasePermit::new` is public.
+- `ReleaseHold` is a consistency hold (the attachment's writer work gate), not authority: it can only bring a delivery's deadline earlier and keep its guard alive, so its public constructor grants nothing.
+  `rtdb-query`'s guard trait returns it, so it lives in `rtdb-delivery` with the delivery it limits.
 
 ### Endgame
 
 - `ConnectionEgress::admit` returns the `AdmittedAnswer` that alone builds the `ReleasedBody` an answer-bearing response must use, because HTTP/2 multiplexes control and answer frames on one byte stream; an answer write with no entered handoff or admitted answer is refused rather than passed.
 - `AnswerRelease::relayed` mints from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window, and the unauthenticated `restrict` goes away.
-- `ReleasePermit` becomes `ReleaseHold`, constructed only inside `rtdb-database`, and `deliver` takes both.
 - `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
 
 ### Authorization checker
@@ -666,7 +666,6 @@ The type is constructed only by its reviewed constructors, and only where `relea
 | 1 | `AnswerRelease` with its permit, member page and configured mints; every page that `DeliveryGrant::deliver` or `ConnectionEgress::admit` hands off consumes one; the checker's authority types | landed |
 | 2 | `ReleasedBody`; `Data.Changes`, `SealedRead`, `SealedChanges` and `Place` ported; unadmitted answer writes refused | planned |
 | 3 | Relays mint from the authenticated peer; `restrict` removed | planned |
-| 4 | `ReleaseHold` with a crate-private constructor; `ReleasePermit::new` removed | planned |
 
 ## Protected rows
 
