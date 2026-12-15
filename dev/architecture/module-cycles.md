@@ -18,3 +18,10 @@ The remaining cycle joins `agent`, `node_dues`, and `peer` in the serving node's
 `Agent` assembles the node's due executor and uses peer dispatch for remote writers, while the due executor calls the agent's `Mover` to find and reach the writer that can carry out an already claimed job.
 The peer listener's node handler admits sessions through `Agent` and runs requests against the same writer and residency state.
 A cut requires a node composition boundary that owns authenticated request admission and assembles the peer and due endpoints over writer-job dispatch whose inputs include the claimed job and resolved writer.
+
+## `rtdb-tx`
+
+`adapter`, `family`, `index_derive`, `ledger`, `publication`, `request`, `time_window`, `transact`, and `typed` implement the ordered transaction and its replay.
+Request encoding and publication share the admitted operations and fence evidence, the retry ledger reads the receipt from the transaction's predecessor, and window admission projects the concrete guarded write.
+The same settlement derives typed and SQL index updates against one predecessor, including the text epochs it advances or retires.
+A cut would require independently constructible request and receipt values with their canonical encoding, plus a shared index settlement that composes typed and SQL derivation at the same predecessor.
