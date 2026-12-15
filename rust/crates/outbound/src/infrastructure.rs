@@ -152,9 +152,7 @@ fn check_ip(ip: IpAddr) -> Result<()> {
 mod tests {
     use std::{num::NonZeroUsize, time::Duration};
 
-    use bytes::Bytes;
-    use http::Request;
-    use http_body_util::Full;
+    use http::{HeaderMap, Method};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_net::{MemoryNetwork, NetAddress};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -206,13 +204,10 @@ mod tests {
             assert!(head.starts_with(b"GET /latest HTTP/1.1\r\n"));
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
         };
-        let request = Request::get("http://169.254.169.254/latest")
-            .body(Full::new(Bytes::new())).unwrap();
-        let response = async {
-            client.stream_aws(request, timeout, timeout, NonZeroUsize::new(64).unwrap())
-                .await.unwrap().bytes().await.unwrap()
-        };
-        let (body, ()) = tokio::join!(response, server);
-        assert_eq!(body, "ok");
+        let response = client.send_metadata(
+            "/latest".parse().unwrap(), Method::GET, HeaderMap::new(), timeout, NonZeroUsize::new(64).unwrap(),
+        );
+        let (response, ()) = tokio::join!(response, server);
+        assert_eq!(response.unwrap().body, "ok");
     }
 }

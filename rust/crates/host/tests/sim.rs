@@ -106,14 +106,15 @@ fn skewed_wall_clock_tracks_deterministic_auto_advance_and_reanchors_on_restart(
 fn skewed_wall_clock_preserves_pre_epoch_readings() {
     let det = DeterministicEffects::with_epoch(
         Seed(0),
-        WallTime::from_micros(-1),
+        WallTime::from_micros(-1_001),
         FaultPlan::empty(),
     )
     .unwrap();
     let effects = det.effects();
     det.block_on(async move {
         let clock = Skewed::new(Arc::clone(effects.wall()), Skew::NONE);
-        effects.monotonic().sleep(Duration::from_nanos(500)).await;
+        assert_eq!(clock.now(), WallTime::from_micros(-1_001));
+        effects.monotonic().sleep(Duration::from_millis(1)).await;
         assert_eq!(clock.now(), WallTime::from_micros(-1));
     });
 }
