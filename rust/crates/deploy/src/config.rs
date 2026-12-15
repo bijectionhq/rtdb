@@ -11,7 +11,6 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::lifecycle::desk::GenesisDatabase;
-use rtdb_cell::zone_peers;
 use rtdb_cell::edge::ingress::IngressOptions;
 use rtdb_host::config::{ModuleSettings, NodeConfiguration};
 use rtdb_host::config::yaml::Yaml;
@@ -76,10 +75,6 @@ pub struct NodeProcess {
     pub zone: Option<String>,
     /// The node's disk cache directory.
     pub cache: PathBuf,
-    /// Where the node serves its disk cache to its zone, on the peer listener's IP; `zone_peers::PEER_CACHE_PORT` when
-    /// absent, `0` for a free port.
-    #[serde(default)]
-    pub peer_cache_port: Option<u16>,
     /// Bounds on per-database retained bytes and on one record's size.
     pub quota_bytes: u64,
     pub max_record_bytes: usize,
@@ -157,7 +152,8 @@ pub struct LocalListener {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkerProcess {
-    pub listen: SocketAddr,
+    /// The worker's peer listener: its pool's nodes dispatch jobs to it, and its zone reads its peer cache from it.
+    pub peer: SocketAddr,
     #[serde(default)]
     pub advertise_host: Option<String>,
     #[serde(default)]
@@ -165,8 +161,6 @@ pub struct WorkerProcess {
     /// The worker's disk cache, when the engine settings name none.
     #[serde(default)]
     pub cache: Option<PathBuf>,
-    #[serde(default)]
-    pub peer_cache_port: Option<u16>,
     #[serde(default)]
     pub memory_limit_bytes: Option<usize>,
     #[serde(default)]
@@ -304,7 +298,7 @@ impl Process {
     fn validate_network(&self, local: bool) -> Result<()> {
         match self {
             Self::Node(node) => validate_listener(node.peer, node.advertise_host.as_deref(), local),
-            Self::Worker(worker) => validate_listener(worker.listen, worker.advertise_host.as_deref(), local),
+            Self::Worker(worker) => validate_listener(worker.peer, worker.advertise_host.as_deref(), local),
             Self::Follower(follower) => validate_listener(follower.peer, follower.advertise_host.as_deref(), local),
             Self::Control(control) => validate_listener(control.listen, control.advertise_host.as_deref(), local),
             Self::Ingress(ingress) => {
@@ -423,7 +417,6 @@ impl NodeProcess {
             client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(NODE_CLIENT_PORT)),
             local: local_listener,
             advertise_host: self.advertise_host.clone(),
-            peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
             cache_dir: self.cache.clone(),
             local_compaction: self.local_compaction,
             drain_within: if local { Duration::from_secs(5) } else { rtdb_host::process::DRAIN_WITHIN },
@@ -494,11 +487,6 @@ impl WorkerProcess {
         Ok(configuration)
     }
 
-    /// Where the worker serves its disk cache to its zone, on its listener's IP.
-    pub fn peer_cache(&self, listening: SocketAddr) -> SocketAddr {
-        SocketAddr::new(listening.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))
-    }
-
     /// The worker's process spec.
     pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let mut configuration = self.configuration(wall)?;
@@ -509,10 +497,9 @@ impl WorkerProcess {
             role: Role::Worker(WorkerSections {
                 configuration,
                 memory,
-                listen: self.listen,
+                peer: self.peer,
                 advertise_host: self.advertise_host.clone(),
                 zone,
-                peer_cache: Some(self.peer_cache(self.listen)),
                 member_ttl: AgentOptions::default().member_ttl,
             }),
         })

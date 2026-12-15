@@ -80,7 +80,6 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         client: "127.0.0.1:0".parse().unwrap(),
         local: None,
         advertise_host: None,
-        peer_cache: None,
         cache_dir: cache.to_owned(),
         local_compaction: true,
         drain_within: crate::process::DRAIN_WITHIN,
@@ -213,7 +212,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let key = records.member_key(&pool, &node).unwrap();
     let advertisement = MemberRecord {
         node, instance: Default::default(), zone: "a".into(),
-        role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), client: None, peer_cache: None,
+        role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), client: None, serves_cache: false,
             cache: None, schemas: Default::default(), draining: false },
         expires_at_millis: now.as_millis() + 60_000, utilization: 0.0,
         writer_append_capacity: None, placement_load: None,
@@ -640,10 +639,9 @@ async fn a_worker_assembled_over_memory_media_serves_with_shared_keys_and_drains
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             zone: "local".into(),
-            peer_cache: None,
             member_ttl: Duration::from_secs(15),
         }),
     };
@@ -679,10 +677,9 @@ async fn a_follower_certificate_runs_only_a_follower() {
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             zone: "local".into(),
-            peer_cache: None,
             member_ttl: Duration::from_secs(15),
         }),
     };
@@ -709,10 +706,9 @@ async fn a_worker_refuses_retiring_key_providers() {
         role: Role::Worker(WorkerSections {
             configuration,
             memory,
-            listen: "127.0.0.1:0".parse().unwrap(),
+            peer: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             zone: "local".into(),
-            peer_cache: None,
             member_ttl: Duration::from_secs(15),
         }),
     };

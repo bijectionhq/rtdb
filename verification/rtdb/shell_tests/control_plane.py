@@ -1459,8 +1459,8 @@ class ControlPlaneShellTests(ShellCase):
             ('ip_address_type      = "ipv4"',),
         )
         self.check_forbidden_replacements(
-            shell, "deployment listeners never bind an IPv4 literal", "listen: '[::]:${local.jobs_port}'",
-            ("listen: '0.0.0.0:${local.jobs_port}'",),
+            shell, "deployment listeners never bind an IPv4 literal", "worker:\n          peer: '[::]:${local.peer_port}'",
+            ("worker:\n          peer: '0.0.0.0:${local.peer_port}'",),
         )
         self.check_rejected_replacements(
             shell, "every IPv6 TCP socket binds IPv6-only", "socket.set_only_v6(true)?;",
@@ -1493,7 +1493,7 @@ class ControlPlaneShellTests(ShellCase):
             ("data advertisement admission refuses Control and checks each endpoint",
              "Self::Control { .. } => return Err(Anomaly::from_code(", "Self::Control { .. } => Err(Anomaly::from_code("),
             ("data advertisement admission refuses Control and checks each endpoint",
-             "std::iter::once(addr).chain(client).chain(peer_cache)", "std::iter::once(addr).chain(peer_cache)"),
+             "std::iter::once(addr).chain(client)", "std::iter::once(addr)"),
             ("membership snapshots check addresses on both restore and gossip",
              "if let Err(error) = record.role.require_data_advertisement() {", "if false {"),
         ):

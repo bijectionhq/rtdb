@@ -798,7 +798,7 @@ async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDigest)
             writer_key: me,
             addr: format!("{name}:7000"),
             client: None,
-            peer_cache: None,
+            serves_cache: false,
             cache: None,
             schemas: Default::default(),
             draining: false,

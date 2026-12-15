@@ -117,7 +117,7 @@
         "rust/crates/cell-records/src/records/members.rs"
       ],
       "require": {
-        "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(client\\)\\.chain\\(peer_cache\\) \\{\\s*rtdb_net::check_member_endpoint\\(endpoint\\)\\?;"
+        "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(client\\) \\{\\s*rtdb_net::check_member_endpoint\\(endpoint\\)\\?;"
       }
     },
     {

@@ -4,9 +4,9 @@
 #   ingress ─► node client listener (6432)                       pgwire TLS spliced by SNI
 #   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
 #   node ─► node peer listener (3001)                            mTLS between the cell's processes
-#   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
-#   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
-#                                                                 cell's `node` and `worker` certificates only
+#   node ─► worker peer listener (3001)                          jobs under ALPN `rtdb-jobs/1`
+#   node, worker ◄─► node, worker peer listener (3001)            zone disk-cache reads under ALPN `rtdb-cache/1`; both
+#                                                                 member ALPNs admit only members of the same pool
 # The Cell-owned edge and data role groups follow the serving VPC. Other member role groups live with their pools.
 # Tasks keep open TCP egress for AWS APIs, keepers and peers.
 
@@ -16,11 +16,6 @@ locals {
     pgwire = { port = local.pgwire_port, container_port = local.pgwire_port, enabled = true }
     flight = { port = 443, container_port = local.flight_port, enabled = local.flight }
   } : name => { port = listener.port, container_port = listener.container_port } if listener.enabled }
-  # Peer-cache listeners: every (listening role, source role) pair of nodes and workers, both directions.
-  peer_cache_pairs = { for pair in setproduct(["node", "worker"], ["node", "worker"]) : "${pair[0]}-from-${pair[1]}" => {
-    listener = pair[0]
-    source   = pair[1]
-  } }
 
   # The HTTP/2 ingress obtains the cell's client wildcard and authenticates client pool grants.
   ingress_process = <<-YAML
@@ -82,23 +77,15 @@ resource "aws_vpc_security_group_ingress_rule" "follower" {
   to_port                      = local.peer_port
 }
 
-# The worker's jobs listener: nodes only (OD-SP14).
-resource "aws_vpc_security_group_ingress_rule" "jobs" {
+# The worker's peer listener: nodes dispatch jobs (`rtdb-jobs/1`, OD-SP14), and nodes and workers read its zone peer
+# cache (`rtdb-cache/1`). A node's peer listener already admits both through the trusted rule above.
+resource "aws_vpc_security_group_ingress_rule" "worker_peer" {
+  for_each                     = toset(["node", "worker"])
   security_group_id            = aws_security_group.role["worker"].id
-  referenced_security_group_id = aws_security_group.role["node"].id
+  referenced_security_group_id = aws_security_group.role[each.key].id
   ip_protocol                  = "tcp"
-  from_port                    = local.jobs_port
-  to_port                      = local.jobs_port
-}
-
-# The peer-cache listener of nodes and workers (zone_peers.rs): other nodes and workers only, in both directions.
-resource "aws_vpc_security_group_ingress_rule" "peer_cache" {
-  for_each                     = local.peer_cache_pairs
-  security_group_id            = aws_security_group.role[each.value.listener].id
-  referenced_security_group_id = aws_security_group.role[each.value.source].id
-  ip_protocol                  = "tcp"
-  from_port                    = local.cache_port
-  to_port                      = local.cache_port
+  from_port                    = local.peer_port
+  to_port                      = local.peer_port
 }
 
 data "aws_ec2_transit_gateway_vpc_attachment" "serving" {

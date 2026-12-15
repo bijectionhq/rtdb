@@ -225,7 +225,7 @@ mod tests {
         let jobs = network::bind(JobServer, &net, &MemberContext { identity: worker, wall: wall.clone() }).unwrap();
         let cancel = CancellationToken::new();
         let dispatched = Arc::new(AtomicUsize::new(0));
-        let serving = tokio::spawn(jobs.run(listener, cancel.clone(), {
+        let route = jobs.route({
             let dispatched = Arc::clone(&dispatched);
             let cancel = cancel.clone();
             move |mut channel| {
@@ -236,7 +236,8 @@ mod tests {
                     serve_connection(&mut channel, |channel| channel.check_live(), &builder, &cancel).await.unwrap();
                 }
             }
-        }));
+        });
+        let serving = tokio::spawn(network::serve_member_routes(listener, vec![route], net.monotonic().clone(), cancel.clone()));
 
         let pool = Pool::new("pool");
         let now = wall.now().as_millis();
@@ -244,7 +245,7 @@ mod tests {
         let advertised = |node: NodeId| MemberRecord {
             node: rtdb_store::register::NodeId::new(node.to_string()),
             role: MemberRole::Worker {
-                addr: address.into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+                addr: address.into(), serves_cache: false, cache: None, schemas: Default::default(), draining: false,
             },
             instance: Default::default(), zone: "zone".into(),
             expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,

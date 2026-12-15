@@ -1,30 +1,23 @@
-//! The worker's side of the job protocol over TLS: the listener a pool's writers dispatch their jobs to
-//! (`rtdb_maintenance::jobs::JobDispatcher`). Transport is the host's; what a job builds is storage's
+//! The worker's side of the job protocol: the `rtdb-jobs/1` route on its peer listener that a pool's writers dispatch
+//! their jobs to (`rtdb_maintenance::jobs::JobDispatcher`). Transport is the host's; what a job builds is storage's
 //! (`rtdb_maintenance::jobs::JobBuilder`).
 
 use std::sync::Arc;
 
-use rtdb_identity::network_caps::{Job, MemberListener};
+use rtdb_identity::network_caps::{Job, MemberAcceptor, MemberRoute};
 use rtdb_maintenance::jobs::{JobBuilder, serve_connection};
-use rtdb_net::BoundListener;
-use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-/// Serves jobs over the worker's mutually authenticated listener.
-pub(crate) async fn serve(
-    listener: Box<dyn BoundListener>,
-    endpoint: MemberListener<Job>,
-    builder: Arc<dyn JobBuilder>,
-    cancel: CancellationToken,
-) -> Result<()> {
-    endpoint.run(listener, cancel.clone(), move |mut channel| {
+/// The route that serves the pool writers' jobs on the worker's peer listener.
+pub(crate) fn route(acceptor: MemberAcceptor<Job>, builder: Arc<dyn JobBuilder>, cancel: CancellationToken) -> MemberRoute {
+    acceptor.route(move |mut channel| {
         let (builder, cancel) = (builder.clone(), cancel.clone());
         async move {
             if let Err(error) = serve_connection(&mut channel, |channel| channel.check_live(), builder.as_ref(), &cancel).await {
                 tracing::warn!(peer = %channel.peer_addr(), code = %error.code.name, "A job connection ended in error");
             }
         }
-    }).await
+    })
 }
 
 #[cfg(test)]
@@ -39,7 +32,7 @@ mod tests {
         network_caps::{self, JobClient, JobServer, MemberContext, NamedMember},
     };
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
-    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
     use rtdb_domain::{names::NodeId};
     use uuid::Uuid;
     struct Unoffered;
@@ -54,7 +47,8 @@ mod tests {
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }
 
-    async fn ask(network: &dyn Network, address: &NetAddress, tls: Arc<rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
+    async fn ask(network: &dyn Network, address: &NetAddress, mut tls: Arc<rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
+        Arc::make_mut(&mut tls).alpn_protocols = vec![b"rtdb-jobs/1".to_vec()];
         let within = Duration::from_secs(5);
         let mut stream = network.dial(address, within).await?
             .secure_client(rustls::pki_types::ServerName::try_from("rtdb-peer").unwrap(), tls, within).await?;
@@ -72,8 +66,10 @@ mod tests {
         let worker_node = worker.node();
         let cancellation = CancellationToken::new();
         let context = |identity| MemberContext { identity, wall: rtdb_effects::system::wall() };
-        let endpoint = network_caps::bind(JobServer, &network, &context(worker)).unwrap();
-        let served = tokio::spawn(serve(listener, endpoint, Arc::new(Unoffered), cancellation.clone()));
+        let jobs = route(network_caps::bind(JobServer, &network, &context(worker)).unwrap(), Arc::new(Unoffered), cancellation.clone());
+        let served = tokio::spawn(network_caps::serve_member_routes(
+            listener, vec![jobs], network.monotonic().clone(), cancellation.clone(),
+        ));
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),

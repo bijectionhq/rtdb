@@ -92,8 +92,6 @@ pub struct NodeSections {
     pub local: Option<LocalListener>,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
-    /// Where the node serves its disk cache to its zone; `None` keeps it out of the peer cache.
-    pub peer_cache: Option<SocketAddr>,
     pub cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
@@ -114,14 +112,12 @@ pub struct WorkerSections {
     pub configuration: NodeConfiguration,
     /// The worker's execution memory budget.
     pub memory: Arc<MemoryBudget>,
-    /// Where the worker accepts verified job requests from its pool's nodes.
-    pub listen: SocketAddr,
+    /// The worker's peer listener: its pool's nodes dispatch jobs to it, and its zone reads its peer cache from it.
+    pub peer: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
     /// The worker's zone, advertised in its member record and used to scope its peer cache.
     pub zone: String,
-    /// Where the worker serves its disk cache to its zone; `None` keeps it out of the peer cache.
-    pub peer_cache: Option<SocketAddr>,
     /// How long the worker's member record stays fresh before expiry.
     pub member_ttl: Duration,
 }

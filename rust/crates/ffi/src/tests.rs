@@ -419,7 +419,7 @@ process:
         diagnostic
     };
     let limited = node.replace("maxRecordBytes: 64", "maxRecordBytes: 64, memoryLimitBytes: 1");
-    let worker = document("worker: {listen: '[::1]:0'}");
+    let worker = document("worker: {peer: '[::1]:0'}");
     let refused: [(&[u8], &str); 4] = [
         (b"not a document", "configuration document"),
         (br#"["--peer", "127.0.0.1:0"]"#, "configuration document"),

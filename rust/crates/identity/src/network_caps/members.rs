@@ -3,7 +3,7 @@ use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc, task::{Conte
 use rtdb_crypto::KeyDigest;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_net::{
-    Acceptance, BoundListener, NetAddress, NetStream, Network, dial_name, timeout,
+    Acceptance, BoundListener, Hello, NetAddress, NetStream, Network, dial_name, timeout,
     listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},
 };
 use rtdb_value::{error::{Anomaly, Result}};
@@ -16,8 +16,29 @@ use crate::{Certified, NodeIdentity, PeerPolicy, PoolAddress, PoolRole, Usage, e
 
 use super::{Role, sealed};
 
+/// A pool-member protocol: an ALPN on the member's one peer listener, admitted only between members of one data pool.
+pub trait MemberProtocol: protocol::Sealed + Send + Sync + 'static {
+    const ALPN: &'static [u8];
+}
+
+mod protocol {
+    pub trait Sealed {}
+}
+
+/// The writers' job dispatch to the pool's workers.
 pub enum Job {}
+/// The zone peer cache between a pool's nodes and workers.
 pub enum Cache {}
+
+impl protocol::Sealed for Job {}
+impl MemberProtocol for Job {
+    const ALPN: &'static [u8] = b"rtdb-jobs/1";
+}
+
+impl protocol::Sealed for Cache {}
+impl MemberProtocol for Cache {
+    const ALPN: &'static [u8] = b"rtdb-cache/1";
+}
 
 pub struct JobClient;
 pub struct JobServer;
@@ -31,7 +52,7 @@ pub struct MemberContext {
 
 pub struct CachePorts {
     pub dialer: MemberDialer<Cache>,
-    pub listener: MemberListener<Cache>,
+    pub acceptor: MemberAcceptor<Cache>,
 }
 
 impl Role for JobClient {
@@ -46,13 +67,13 @@ impl sealed::Role for JobClient {
 }
 
 impl Role for JobServer {
-    type Ports = MemberListener<Job>;
+    type Ports = MemberAcceptor<Job>;
     type Context = MemberContext;
 }
 
 impl sealed::Role for JobServer {
-    fn issue(self, network: &Arc<dyn Network>, context: &MemberContext) -> Result<MemberListener<Job>> {
-        MemberListener::bind(network, context)
+    fn issue(self, _network: &Arc<dyn Network>, context: &MemberContext) -> Result<MemberAcceptor<Job>> {
+        MemberAcceptor::bind(context)
     }
 }
 
@@ -65,7 +86,7 @@ impl sealed::Role for CachePeer {
     fn issue(self, network: &Arc<dyn Network>, context: &MemberContext) -> Result<CachePorts> {
         Ok(CachePorts {
             dialer: MemberDialer::bind(network, context, self.0)?,
-            listener: MemberListener::bind(network, context)?,
+            acceptor: MemberAcceptor::bind(context)?,
         })
     }
 }
@@ -86,11 +107,13 @@ pub struct MemberDialer<P> {
     protocol: PhantomData<P>,
 }
 
-impl<P> MemberDialer<P> {
+impl<P: MemberProtocol> MemberDialer<P> {
     fn bind(network: &Arc<dyn Network>, peer: &MemberContext, within: Duration) -> Result<Self> {
+        let mut tls = peer.identity.client_config(peer.policy()?)?;
+        Arc::make_mut(&mut tls).alpn_protocols = vec![P::ALPN.to_vec()];
         Ok(Self {
             network: Arc::clone(network),
-            tls: peer.identity.client_config(peer.policy()?)?,
+            tls,
             peer: peer.clone(),
             within,
             protocol: PhantomData,
@@ -101,6 +124,7 @@ impl<P> MemberDialer<P> {
         self.peer.identity.scope()
     }
 
+    /// Dials the member's peer listener and negotiates `P`'s ALPN on it.
     pub async fn open(&self, target: NamedMember<'_>) -> Result<MemberChannel<P>> {
         if target.scope != &self.scope() {
             return Err(invalid("The destination must be in the bound data pool"));
@@ -115,47 +139,97 @@ impl<P> MemberDialer<P> {
     }
 }
 
-/// Runs a dedicated, mutually authenticated endpoint on the supplied listener.
-pub struct MemberListener<P> {
+/// Admits one pool-member protocol's connections on a member's peer listener; [`MemberAcceptor::route`] gives what it
+/// serves each admitted channel.
+pub struct MemberAcceptor<P> {
     peer: MemberContext,
     tls: Arc<ServerConfig>,
-    clock: Arc<dyn Monotonic>,
     protocol: PhantomData<P>,
 }
 
-impl<P: Send + 'static> MemberListener<P> {
-    fn bind(network: &Arc<dyn Network>, peer: &MemberContext) -> Result<Self> {
-        Ok(Self {
-            tls: peer.identity.server_config(peer.policy()?)?,
-            peer: peer.clone(),
-            clock: Arc::clone(network.monotonic()),
-            protocol: PhantomData,
-        })
+impl<P: MemberProtocol> MemberAcceptor<P> {
+    fn bind(peer: &MemberContext) -> Result<Self> {
+        let mut tls = peer.identity.server_config(peer.policy()?)?;
+        Arc::make_mut(&mut tls).alpn_protocols = vec![P::ALPN.to_vec()];
+        Ok(Self { tls, peer: peer.clone(), protocol: PhantomData })
     }
 
-    pub async fn run<F, Fut>(
-        self, listener: Box<dyn BoundListener>, cancel: CancellationToken, serve: F,
-    ) -> Result<()>
+    /// The route that admits `P`'s connections and serves each admitted channel with `serve`.
+    pub fn route<F, Fut>(self, serve: F) -> MemberRoute
     where
         F: Fn(MemberChannel<P>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        let listening = Listening::new(
-            listener,
-            ListenerMode::Tls { acceptance: Acceptance::Tls(self.tls), alpn_protocols: Vec::new() },
-            AcceptConfig::default(),
-            Arc::new(AcceptMetrics::default()),
-            self.clock,
-            cancel,
-        );
-        listening.run(move |stream| {
-            let admitted = self.peer.admit(stream, Usage::Client, None);
-            let serve = admitted.ok().map(&serve);
-            async move {
-                if let Some(serve) = serve { serve.await; }
-            }
-        }, |_| async {}).await
+        let Self { peer, tls, .. } = self;
+        MemberRoute {
+            alpn: P::ALPN,
+            tls,
+            serve: Arc::new(move |stream| match peer.admit::<P>(stream, Usage::Client, None) {
+                Ok(channel) => Box::pin(serve(channel)),
+                Err(error) => {
+                    tracing::debug!(code = %error.code, "Member connection refused");
+                    Box::pin(async {})
+                }
+            }),
+        }
     }
+}
+
+type Served = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// One pool-member protocol a peer listener serves: chosen by the ClientHello's ALPN, handshaken under the pool's
+/// member policy, then admitted and served.
+#[derive(Clone)]
+pub struct MemberRoute {
+    alpn: &'static [u8],
+    tls: Arc<ServerConfig>,
+    serve: Arc<dyn Fn(NetStream) -> Served + Send + Sync>,
+}
+
+impl MemberRoute {
+    pub fn alpn(&self) -> &'static [u8] {
+        self.alpn
+    }
+
+    /// The server configuration for a ClientHello offering this route's ALPN.
+    pub fn chosen(routes: &[Self], hello: &Hello<'_>) -> Option<Arc<ServerConfig>> {
+        routes.iter().find(|route| hello.alpn.contains(&route.alpn)).map(|route| Arc::clone(&route.tls))
+    }
+
+    /// The route for a handshaken stream whose negotiated ALPN names one.
+    pub fn negotiated<'a>(routes: &'a [Self], stream: &NetStream) -> Option<&'a Self> {
+        let alpn = stream.alpn_protocol()?;
+        routes.iter().find(|route| route.alpn == alpn)
+    }
+
+    /// Admits the handshaken stream as a pool member and serves it; a refused stream is closed.
+    pub fn serve(&self, stream: NetStream) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        (self.serve)(stream)
+    }
+}
+
+/// Serves `routes` as a process's whole peer listener, for a process that speaks only pool-member protocols.
+pub async fn serve_member_routes(
+    listener: Box<dyn BoundListener>, routes: Vec<MemberRoute>, clock: Arc<dyn Monotonic>, cancel: CancellationToken,
+) -> Result<()> {
+    let routes: Arc<[MemberRoute]> = routes.into();
+    let chosen = Arc::clone(&routes);
+    let choose = move |hello: &Hello<'_>| MemberRoute::chosen(&chosen, hello)
+        .ok_or_else(|| invalid("The member listener serves no protocol the client offered"));
+    let listening = Listening::new(
+        listener,
+        ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
+        AcceptConfig::default(),
+        Arc::new(AcceptMetrics::default()),
+        clock,
+        cancel,
+    );
+    listening.run(move |stream| {
+        let served = MemberRoute::negotiated(&routes, &stream).map(|route| route.serve(stream));
+        async move {
+            if let Some(served) = served { served.await; }
+        }
+    }, |_| async {}).await
 }
 
 impl MemberContext {
@@ -167,11 +241,10 @@ impl MemberContext {
         Ok(PeerPolicy::Pool(scope))
     }
 
-    fn admit<P>(&self, stream: NetStream, usage: Usage, target: Option<NamedMember<'_>>) -> Result<MemberChannel<P>> {
+    fn admit<P: MemberProtocol>(&self, stream: NetStream, usage: Usage, target: Option<NamedMember<'_>>) -> Result<MemberChannel<P>> {
         stream.peer_addr().require_member_family()?;
-        // Jobs and cache use separate listeners with no negotiated ALPN.
-        if stream.alpn_protocol().is_some() {
-            return Err(invalid("The dedicated member endpoint does not negotiate an ALPN"));
+        if stream.alpn_protocol() != Some(P::ALPN) {
+            return Err(invalid("The member connection did not negotiate its protocol's ALPN"));
         }
         let (stream, peer) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("The member certificate is missing"))?;
@@ -262,11 +335,11 @@ mod tests {
         let listener = network.bind(NetAddress::memory("cache")).await.unwrap();
         let within = Duration::from_secs(5);
         let context = |identity| MemberContext { identity, wall: Arc::clone(&wall) };
-        let endpoint = bind(CachePeer(within), &network, &context(serving)).unwrap().listener;
-        let cancel = CancellationToken::new();
-        let task = tokio::spawn(endpoint.run(listener, cancel.clone(), |mut channel| async move {
+        let route = bind(CachePeer(within), &network, &context(serving)).unwrap().acceptor.route(|mut channel| async move {
             let _ = channel.shutdown().await;
-        }));
+        });
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(serve_member_routes(listener, vec![route], network.monotonic().clone(), cancel.clone()));
         let client = bind(CachePeer(within), &network, &context(caller)).unwrap().dialer;
         let target = |node, key| NamedMember { scope: &scope, node, key: Some(key), address: "mem://cache" };
         assert!(matches!(client.open(target(id(3), serving_key)).await, Err(error) if error.code == INVALID_CERTIFICATE));

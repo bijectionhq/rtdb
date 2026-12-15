@@ -102,8 +102,6 @@ locals {
   cell        = var.cell.cell
   peer_port   = 3001
   client_port = 6432
-  jobs_port   = 3002
-  cache_port  = 3003
   cache       = "/var/lib/rtdb/cache"
   gib         = 1024 * 1024 * 1024
   cache_bytes = { node = var.node_disk_cache_max_size_bytes, worker = local.gib, follower = 0 }
@@ -138,7 +136,6 @@ locals {
           zone: '@ZONE@'
           clientPort: ${local.client_port}
           cache: ${local.cache}
-          peerCachePort: ${local.cache_port}
           quotaBytes: ${local.limits.quota_bytes}
           maxRecordBytes: ${local.limits.max_record_bytes}
           poolClass: ${var.class}
@@ -151,11 +148,10 @@ locals {
     worker   = <<-YAML
       process:
         worker:
-          listen: '[::]:${local.jobs_port}'
+          peer: '[::]:${local.peer_port}'
           advertiseHost: '@ADVERTISE_HOST@'
           zone: '@ZONE@'
           cache: ${local.cache}
-          peerCachePort: ${local.cache_port}
           memoryLimitBytes: ${local.memory_limit.worker}
     YAML
     follower = <<-YAML
@@ -195,8 +191,8 @@ locals {
   }
 
   ports = {
-    node     = [local.peer_port, local.client_port, local.cache_port]
-    worker   = [local.jobs_port, local.cache_port]
+    node     = [local.peer_port, local.client_port]
+    worker   = [local.peer_port]
     follower = [local.peer_port]
   }
 

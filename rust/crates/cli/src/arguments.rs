@@ -28,7 +28,7 @@ process, on the deployment the same document names, cloud or local. The document
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3: {bucket, prefix}}, keys: {primaryBucket, replicaBucket,\n\
     kmsKeyArn, replicaKmsKeyArn}, recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
-  process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
+  process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {peer, ...}} | {follower: {peer, cache,\n\
     ...}} | {ingress: {cell, listen, ...}} | {control: {listen, legalErasureBound, ...}}\n\
     or {local: {controlIdentity: {certificate, privateKey}, control: {...}, node: {...}}} for deployment.local only\n\
 A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\

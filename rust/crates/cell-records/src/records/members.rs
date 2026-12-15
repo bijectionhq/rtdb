@@ -13,8 +13,9 @@ pub enum MemberRole {
         /// protocol. The edge dials exactly this address.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         client: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        peer_cache: Option<String>,
+        /// Whether the node serves its disk cache to its zone, on its peer listener at `addr`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        serves_cache: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache: Option<String>,
         #[serde(default)]
@@ -22,9 +23,10 @@ pub enum MemberRole {
         draining: bool,
     },
     Worker {
+        /// The worker's peer listener, which serves jobs and, when `serves_cache`, its zone peer cache.
         addr: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        peer_cache: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        serves_cache: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache: Option<String>,
         #[serde(default)]
@@ -51,15 +53,14 @@ pub enum MemberRole {
 
 impl MemberRole {
     pub fn require_data_advertisement(&self) -> Result<()> {
-        let (addr, client, peer_cache) = match self {
-            Self::Node { addr, client, peer_cache, .. } => (addr, client.as_ref(), peer_cache.as_ref()),
-            Self::Worker { addr, peer_cache, .. } => (addr, None, peer_cache.as_ref()),
-            Self::Follower { addr, .. } => (addr, None, None),
+        let (addr, client) = match self {
+            Self::Node { addr, client, .. } => (addr, client.as_ref()),
+            Self::Worker { addr, .. } | Self::Follower { addr, .. } => (addr, None),
             Self::Control { .. } => return Err(Anomaly::from_code(
                 crate::errors::CONTROL_POOL, "A control advertisement must use the control roster",
             )),
         };
-        for endpoint in std::iter::once(addr).chain(client).chain(peer_cache) {
+        for endpoint in std::iter::once(addr).chain(client) {
             rtdb_net::check_member_endpoint(endpoint)?;
         }
         Ok(())
@@ -219,10 +220,11 @@ impl MemberRecord {
         }
     }
 
-    pub fn peer_cache(&self) -> Option<&str> {
+    /// Whether this member serves its zone peer cache on its peer listener.
+    pub fn serves_cache(&self) -> bool {
         match &self.role {
-            MemberRole::Node { peer_cache, .. } | MemberRole::Worker { peer_cache, .. } => peer_cache.as_deref(),
-            MemberRole::Control { .. } | MemberRole::Follower { .. } => None,
+            MemberRole::Node { serves_cache, .. } | MemberRole::Worker { serves_cache, .. } => *serves_cache,
+            MemberRole::Control { .. } | MemberRole::Follower { .. } => false,
         }
     }
 

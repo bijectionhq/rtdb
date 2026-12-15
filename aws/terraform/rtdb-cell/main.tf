@@ -22,8 +22,6 @@ locals {
   aws_suffix  = data.aws_partition.current.dns_suffix
   peer_port   = 3001
   client_port = 6432
-  jobs_port   = 3002
-  cache_port  = 3003
   pgwire_port = 5432
   flight_port = 3000
   flight      = var.ingress.flight

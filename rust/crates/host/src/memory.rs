@@ -140,7 +140,6 @@ impl MemoryMedia {
                 client: loopback,
                 local: None,
                 advertise_host: None,
-                peer_cache: None,
                 cache_dir: cache_dir.to_owned(),
                 local_compaction: true,
                 drain_within: crate::process::DRAIN_WITHIN,

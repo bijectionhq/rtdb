@@ -43,7 +43,7 @@ impl Cluster {
                 writer_key: [0; 32],
                 addr: "[::1]:7000".into(),
                 client: client.map(str::to_owned),
-                peer_cache: None,
+                serves_cache: false,
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
@@ -220,7 +220,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         zone: "a".into(),
         role: MemberRole::Worker {
             addr: "[::1]:7000".into(),
-            peer_cache: None,
+            serves_cache: false,
             cache: None,
             schemas: Default::default(),
             draining: false,
@@ -237,7 +237,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         writer_key: peer.key,
         addr: "[::1]:7000".into(),
         client: None,
-        peer_cache: None,
+        serves_cache: false,
         cache: None,
         schemas: Default::default(),
         draining: false,
@@ -251,8 +251,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..peer.clone() };
     assert!(!admit(&follower).await.unwrap());
 
-    let MemberRole::Node { peer_cache, .. } = &mut record.role else { unreachable!() };
-    *peer_cache = Some("[::ffff:10.0.0.7]:3003".into());
+    let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };
+    *client = Some("[::ffff:10.0.0.7]:6432".into());
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert_eq!(
         admit(&peer).await.unwrap_err().code,
@@ -263,8 +263,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
             .await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );
-    let MemberRole::Node { peer_cache, .. } = &mut record.role else { unreachable!() };
-    *peer_cache = None;
+    let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };
+    *client = None;
     record.expires_at_millis = wall_millis() - 1;
     records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(!admit(&peer).await.unwrap());

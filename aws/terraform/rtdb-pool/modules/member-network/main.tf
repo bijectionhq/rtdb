@@ -87,13 +87,10 @@ locals {
   # These ports are reached within a member, with the sending task's role group as the source.
   local_listeners = {
     follower-peer        = { source = "node", target = "follower", port = local.ports.peer }
-    worker-jobs          = { source = "node", target = "worker", port = local.ports.jobs }
-    node-cache-node      = { source = "node", target = "node", port = local.ports.cache }
-    node-cache-worker    = { source = "worker", target = "node", port = local.ports.cache }
-    worker-cache-node    = { source = "node", target = "worker", port = local.ports.cache }
-    worker-cache-worker  = { source = "worker", target = "worker", port = local.ports.cache }
+    worker-peer-node     = { source = "node", target = "worker", port = local.ports.peer }
+    worker-peer-worker   = { source = "worker", target = "worker", port = local.ports.peer }
   }
-  # Cross-VPC listeners each take the trusted IPv6 list; jobs, follower reads and cache stay local.
+  # Cross-VPC listeners each take the trusted IPv6 list; jobs, follower reads and the worker's peer cache stay local.
   trusted_listeners = { for listener in ["client", "peer"] : "${listener}/ipv6" => local.ports[listener] }
   gateway = try(local.transit.gateways[var.network.gateway], null)
   peer_routes = {

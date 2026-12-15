@@ -964,6 +964,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 }
 
 -- A zone's peer-cache roster joins each stable cache identity with the live member's process, advertised address and any published writer key.
+-- A member that serves its zone peer cache advertises only that it does; a peer reads it on the member's advertised peer listener under the cache ALPN.
+-- Jobs and the zone peer cache are ALPNs on a member's one peer listener, each admitted only between members of the same data pool, and neither has a port of its own.
 -- A cached channel is checked out only for the current route of that cache identity.
 -- The requester checks the same roster route before sending and before releasing a decoded reply.
 

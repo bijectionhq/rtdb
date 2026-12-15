@@ -262,8 +262,8 @@ Clients in the trusted transit domain follow the same wildcard to the member NLB
 Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted IPv6 prefix list.
 Nodes accept peer requests on port 3001 from nodes, workers, followers, the control process and the edge, over mutual TLS.
 A read follower accepts its pool's nodes' relayed reads on port 3001 from nodes only, and reaches the keepers as a node does.
-Workers accept jobs from nodes on port 3002.
-Nodes and workers serve their disk caches to each other on port 3003.
+A worker accepts jobs from nodes and peer-cache reads from nodes and workers on its port 3001 peer listener; a node serves its peer cache on its own peer listener.
+Jobs and the peer cache are ALPNs (`rtdb-jobs/1`, `rtdb-cache/1`) on the peer listener, admitted only between members of one pool, so neither has a port of its own.
 
 == Replacing an `rtdb-cluster` cell
 

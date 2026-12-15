@@ -61,6 +61,8 @@ pub struct NodeHandler {
     pub records: rtdb_cell_records::records::ControlRecords,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
+    /// The pool-member protocols this node serves on its peer listener: its zone peer cache, when it serves one.
+    pub member_routes: Vec<rtdb_identity::network_caps::MemberRoute>,
     /// The node's gRPC listener, which serves relayed and cell-ingress connections.
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
@@ -87,6 +89,8 @@ impl Handler for NodeHandler {
     }
 
     fn extension_protocols(&self) -> &[Arc<dyn peer::ExtensionProtocol>] { &self.extension_protocols }
+
+    fn member_routes(&self) -> &[rtdb_identity::network_caps::MemberRoute] { &self.member_routes }
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();

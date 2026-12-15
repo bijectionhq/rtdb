@@ -107,7 +107,7 @@ impl NodePresence {
             writer_key: writer,
             addr,
             client: options.client.clone(),
-            peer_cache: options.peer_cache.clone(),
+            serves_cache: options.serves_cache,
             cache: options.cache.clone(),
             schemas,
             draining: false,
@@ -288,9 +288,9 @@ pub struct AgentOptions {
     pub timing: Timing,
     /// Per-pool history window cap and default (Pass C §3.1, T6).
     pub history_policy: rtdb_cell_records::records::HistoryPolicy,
-    /// The member record's `cache`, `peer_cache` and `client` (`process::start_node` fills them).
+    /// The member record's `cache`, `serves_cache` and `client` (`process::start_node` fills them).
     pub cache: Option<String>,
-    pub peer_cache: Option<String>,
+    pub serves_cache: bool,
     pub client: Option<String>,
 }
 
@@ -307,7 +307,7 @@ impl Default for AgentOptions {
             timing: Timing::default(),
             history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
             cache: None,
-            peer_cache: None,
+            serves_cache: false,
             client: None,
         }
     }

@@ -17,9 +17,6 @@ use uuid::Uuid;
 
 use rtdb_cell_membership::membership::{CacheRoute, Membership};
 
-/// The default `--peer-cache-port` of nodes and workers: after the peer listener (3001) and the jobs listener (3002).
-pub const PEER_CACHE_PORT: u16 = 3003;
-
 /// The file, inside the disk cache's directory, that keeps the cache's lifetime across restarts. The disk cache leaves
 /// names it does not own alone.
 const CACHE_LIFETIME: &str = ".rtdb-cache-id";

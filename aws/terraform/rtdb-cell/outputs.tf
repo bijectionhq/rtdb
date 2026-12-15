@@ -35,7 +35,7 @@ output "pool_contract" {
         }
       }
       peer_cidrs = local.member_peer_cidrs
-      ports      = { peer = local.peer_port, client = local.client_port, jobs = local.jobs_port, cache = local.cache_port }
+      ports      = { peer = local.peer_port, client = local.client_port }
     }
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern

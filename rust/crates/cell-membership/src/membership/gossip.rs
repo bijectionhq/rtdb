@@ -213,7 +213,7 @@ mod tests {
                 writer_key: identity.key_digest(),
                 addr: "node.test:7000".to_owned(),
                 client: None,
-                peer_cache: None,
+                serves_cache: false,
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
@@ -294,7 +294,7 @@ mod tests {
             instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Worker {
-                addr: "[::1]:7000".into(), peer_cache: None, cache: None,
+                addr: "[::1]:7000".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
             expires_at_millis: now + 600_000,

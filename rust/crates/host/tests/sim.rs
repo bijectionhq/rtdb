@@ -49,7 +49,6 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             client: "127.0.0.1:0".parse().unwrap(),
             local: None,
             advertise_host: None,
-            peer_cache: None,
             cache_dir,
             local_compaction: true,
             drain_within: rtdb_host::process::DRAIN_WITHIN,

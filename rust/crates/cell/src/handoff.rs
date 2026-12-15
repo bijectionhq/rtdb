@@ -112,7 +112,7 @@ mod tests {
                 writer_key: identity.key().digest(),
                 addr,
                 client: None,
-                peer_cache: None,
+                serves_cache: false,
                 cache: None,
                 schemas: Default::default(),
                 draining: false,

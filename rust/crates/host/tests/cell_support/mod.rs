@@ -674,6 +674,7 @@ impl Cell {
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
             extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent)))],
+            member_routes: Vec::new(),
             grpc: None,
             roots_rotated: Arc::new(|_| {}),
             membership,

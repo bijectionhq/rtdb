@@ -74,7 +74,6 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert!(sections.configuration.grpc.as_ref().unwrap().flight_sql.is_some());
     assert_eq!(sections.peer, "[::]:3001".parse().unwrap());
     assert_eq!(sections.client, "[::]:6432".parse().unwrap());
-    assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
     assert_eq!(sections.max_nodes, std::num::NonZeroU32::new(12), "the pool envelope's node bound is the pool root's");
     assert!(matches!(
         sections.configuration.modules.as_slice(),
@@ -340,7 +339,7 @@ fn a_cell_process_configuration_refuses_ipv4_listeners_and_advertisements() {
     let code = rtdb_net::errors::MEMBER_IPV4;
     for process in [
         "  node: {peer: '127.0.0.1:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}\n",
-        "  worker: {listen: '127.0.0.1:3002', cache: /var/lib/rtdb/cache}\n",
+        "  worker: {peer: '127.0.0.1:3002', cache: /var/lib/rtdb/cache}\n",
         "  follower: {peer: '[::ffff:127.0.0.1]:3001', cache: /var/lib/rtdb/cache}\n",
         "  ingress: {cell: test-cell, listen: '[::1]:5432', flightListen: '127.0.0.1:443'}\n",
         "  control: {listen: '[::1]:3001', advertiseHost: 127.0.0.1, legalErasureBound: P2D}\n",
@@ -409,13 +408,15 @@ fn a_node_with_pgwire_off_runs_no_pgwire_service_and_names_no_engine_pgwire() {
 
 #[test]
 fn a_worker_without_an_engine_cache_takes_its_sections_cache() {
-    let config = Config::decode(&local("  worker: {listen: '[::1]:3002', cache: /var/lib/rtdb/worker}\n")).unwrap();
+    let config = Config::decode(&local("  worker: {peer: '[::1]:3002', cache: /var/lib/rtdb/worker}\n")).unwrap();
     let Process::Worker(worker) = &config.process else { panic!("a worker") };
     let cache = worker.configuration(UNIX_EPOCH).unwrap().disk_cache.unwrap();
     assert_eq!((cache.path.as_path(), cache.maximum_bytes), (std::path::Path::new("/var/lib/rtdb/worker"), Some(WORKER_CACHE_BYTES)));
     let ProcessSpec { role: Role::Worker(sections) } = config.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Worker") };
-    assert_eq!(sections.listen, "[::1]:3002".parse().unwrap());
-    assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.listen.ip(), zone_peers::PEER_CACHE_PORT)));
+    assert_eq!(sections.peer, "[::1]:3002".parse().unwrap());
+    for retired in ["listen: '[::1]:3002'", "peer: '[::1]:3002', peerCachePort: 3003"] {
+        assert!(Config::decode(&local(&format!("  worker: {{{retired}, cache: /var/lib/rtdb/worker}}\n"))).is_err(), "{retired}");
+    }
 }
 
 #[test]

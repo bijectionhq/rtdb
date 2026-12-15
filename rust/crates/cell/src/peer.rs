@@ -18,7 +18,7 @@ use std::time::Duration;
 #[cfg(test)]
 use rtdb_identity::KEEPERS_POOL;
 use rtdb_cell_records::pool_name::data_pool;
-use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener};
+use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
@@ -500,6 +500,9 @@ pub trait Handler: Send + Sync + 'static {
 
     fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &[] }
 
+    /// The pool-member protocols (jobs, zone peer cache) this listener serves under the pool's member policy.
+    fn member_routes(&self) -> &[MemberRoute] { &[] }
+
 }
 
 /// One HTTP/2 operator connection with the certified control-pool member its admitted mTLS handshake proved.
@@ -550,7 +553,12 @@ pub async fn serve(
         Some(GossipListener::bind(&identity)?)
     } else { None };
     let gossip_tls = gossip.clone();
+    let members: Arc<[MemberRoute]> = if identity.scope().is_data() { handler.member_routes().into() } else { Arc::from([]) };
+    let member_tls = Arc::clone(&members);
     let choose = move |hello: &Hello<'_>| {
+        if let Some(config) = MemberRoute::chosen(&member_tls, hello) {
+            return Ok(config);
+        }
         let config = match &gossip_tls {
             Some(listener) if hello.alpn.contains(&GOSSIP_ALPN) => listener.config(),
             _ => &tls,
@@ -570,7 +578,12 @@ pub async fn serve(
     listening.run(move |stream| {
         let (identity, admission, wall, handler) = (identity.clone(), admission.clone(), wall.clone(), handler.clone());
         let (pool, gossip_slots, monotonic, gossip) = (pool.clone(), gossip_slots.clone(), monotonic.clone(), gossip.clone());
+        let member = MemberRoute::negotiated(&members, &stream).cloned();
         async move {
+            if let Some(member) = member {
+                member.serve(stream).await;
+                return;
+            }
             if stream.alpn_protocol() == Some(GOSSIP_ALPN) {
                 if let (Some(listener), Some(membership)) = (gossip, handler.pool_membership())
                     && let Ok(_slot) = gossip_slots.try_acquire()
@@ -1136,7 +1149,7 @@ mod tests {
             let membership = Membership::default();
             let member = MemberRecord {
                 node: node.clone(), instance: Default::default(), zone: "a".into(),
-                role: MemberRole::Node { writer_key, addr: address.clone(), client: None, peer_cache: None, cache: None,
+                role: MemberRole::Node { writer_key, addr: address.clone(), client: None, serves_cache: false, cache: None,
                     schemas: Default::default(), draining: false },
                 expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
             };

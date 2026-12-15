@@ -481,7 +481,8 @@ impl PoolView {
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
         for record in &records {
             if record.draining() { continue; }
-            let Some(addr) = record.peer_cache() else { continue; };
+            if !record.serves_cache() { continue; }
+            let addr = record.addr();
             let Some(id) = node_uuid(record.rank_id()) else { continue; };
             let Some(node) = node_uuid(record.node.as_str()) else { continue; };
             let route = CacheRoute { node, address: addr.to_owned(), key: record.writer_key() };
@@ -1481,7 +1482,7 @@ mod tests {
             instance: Default::default(),
             zone: "z".into(),
             role: MemberRole::Node {
-                writer_key: [1; 32], addr: "writer:1".into(), client: None, peer_cache: None, cache: None, schemas: Default::default(),
+                writer_key: [1; 32], addr: "writer:1".into(), client: None, serves_cache: false, cache: None, schemas: Default::default(),
                 draining: false,
             },
             expires_at_millis: 100,
@@ -1533,7 +1534,7 @@ mod tests {
                 writer_key: [0xaa; 32],
                 addr: "[::1]:7000".into(),
                 client: None,
-                peer_cache: None,
+                serves_cache: false,
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
@@ -1581,7 +1582,7 @@ mod tests {
     fn seat_candidates_are_the_live_undrained_data_plane_nodes() {
         let worker = MemberRecord {
             role: MemberRole::Worker {
-                addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+                addr: "localhost:1".into(), serves_cache: false, cache: None, schemas: Default::default(), draining: false,
             },
             ..node_record("worker", 100)
         };
@@ -2065,7 +2066,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "localhost:1".into(),
-                peer_cache: Some("mem://worker-cache".into()),
+                serves_cache: true,
                 cache: None,
                 schemas: Default::default(),
                 draining,
@@ -2100,7 +2101,7 @@ mod tests {
                 writer_key: [n as u8; 32],
                 addr: "mem://writer".into(),
                 client: None,
-                peer_cache: Some("mem://cache".into()),
+                serves_cache: true,
                 cache: Some(id(1).to_string()),
                 schemas: Default::default(),
                 draining: false,
@@ -2115,7 +2116,7 @@ mod tests {
         assert_eq!(first.cache_peers("a", 5), replaced.cache_peers("a", 5));
         assert_eq!(first.cache_route("a", id(1), 5).unwrap().node, id(2));
         assert_eq!(replaced.cache_route("a", id(1), 5), Some(CacheRoute {
-            node: id(3), address: "mem://cache".into(), key: Some([3; 32]),
+            node: id(3), address: "mem://writer".into(), key: Some([3; 32]),
         }));
     }
 
@@ -2132,7 +2133,7 @@ mod tests {
                 instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Node {
-                    writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, peer_cache: None, cache: None,
+                    writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, serves_cache: false, cache: None,
                     schemas: advertised, draining: false,
                 },
                 expires_at_millis: 20,
@@ -2145,7 +2146,7 @@ mod tests {
                 instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Worker {
-                    addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: true,
+                    addr: "localhost:1".into(), serves_cache: false, cache: None, schemas: Default::default(), draining: true,
                 },
                 expires_at_millis: 20,
                 utilization: 0.0,
@@ -2173,7 +2174,7 @@ mod tests {
             instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
-                writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, peer_cache: None, cache: None,
+                writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, serves_cache: false, cache: None,
                 schemas: Default::default(), draining: index < K && index % 2 == 0,
             },
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },
@@ -2240,7 +2241,7 @@ mod tests {
             instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Worker {
-                addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+                addr: "localhost:1".into(), serves_cache: false, cache: None, schemas: Default::default(), draining: false,
             },
             expires_at_millis: now + 60_000,
             utilization: 0.0,

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext}};
+use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext, MemberRoute}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
@@ -318,10 +318,6 @@ struct NodeSettings {
     client_tls: Arc<rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
     advertise_host: Option<String>,
-    /// Where the node serves its disk cache to its zone's nodes and workers (`--peer-cache-port`, default
-    /// `zone_peers::PEER_CACHE_PORT`, on the peer listener's IP); `None` keeps it out of the peer cache.
-    /// `peerCache.enabled: false` does too.
-    peer_cache: Option<SocketAddr>,
     cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     local_compaction: bool,
@@ -568,7 +564,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let client_tls = Arc::new(identity.client_listener_config()?);
     let standing = certification.standing();
     let NodeSections {
-        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, local, advertise_host, peer_cache, cache_dir,
+        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, local, advertise_host, cache_dir,
         local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
@@ -603,7 +599,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
-        peer, client, local, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
+        peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = node(settings, domain).await?;
@@ -795,20 +791,21 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
+    let mut member_routes = Vec::new();
     agent_options.client = client.as_ref()
         .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root)?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());
-        if let Some(bind) = settings.peer_cache {
-            let peer = PeerCache {
-                network: settings.network.clone(),
-                wall: Arc::clone(effects.wall()),
-                identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
-                zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
-                bind, advertise_host: settings.advertise_host.as_deref(),
-            };
-            agent_options.peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
+        let peer = PeerCache {
+            network: settings.network.clone(),
+            wall: Arc::clone(effects.wall()),
+            identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
+            zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
+        };
+        if let Some(route) = join(peer, cancellation.clone(), driver.components())? {
+            agent_options.serves_cache = true;
+            member_routes.push(route);
         }
     }
     let attachments = server.node().clone();
@@ -912,6 +909,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],
+        member_routes,
         grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
@@ -990,15 +988,12 @@ pub(crate) struct PeerCache<'a> {
     /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
     pub(crate) lifetime: rtdb_domain::names::NodeId,
     pub(crate) memory: &'a Arc<MemoryBudget>,
-    /// Where the verified peer-cache listener binds.
-    pub(crate) bind: SocketAddr,
-    pub(crate) advertise_host: Option<&'a str>,
 }
 
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
-/// and serves them on `bind` until `cancellation`. The cache endpoint uses mutual TLS
-/// and the roster selects processes in its zone. Returns the address for the member advertisement.
-pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
+/// and the returned route serves them on the member's peer listener under the `rtdb-cache/1` ALPN. The roster selects
+/// processes in its zone; a member that returns a route advertises `serves_cache`.
+pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<MemberRoute>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let endpoint = network_caps::bind(CachePeer(peer.settings.timeout), &peer.network, &MemberContext {
@@ -1022,13 +1017,8 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         membership
     };
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, Arc::clone(&peer.wall));
-    let listener = peer.network.bind(peer.bind.into()).await?;
-    let advertised = advertised(&listener.local_addr(), peer.advertise_host)?;
     crate::peer_cache_server::attach_peer_cache(
         endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, peers, peer.memory,
     )?;
-    tasks.spawn(crate::peer_cache_server::serve_peer_cache(
-        listener, endpoint.listener, peer.cache, cancellation,
-    ));
-    Ok(Some(advertised))
+    Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache)))
 }

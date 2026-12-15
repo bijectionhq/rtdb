@@ -13,8 +13,8 @@ pub use cell::{CellAdmission, CellChannel, ControlOperator, RelayPeer, RelaySess
 
 pub use gossip::{GOSSIP_ALPN, GossipChannel, GossipDial, GossipDialer, GossipListener, GossipServing, GossipTarget};
 pub use members::{
-    Cache, CachePeer, CachePorts, Job, JobClient, JobServer, MemberChannel, MemberContext,
-    MemberDialer, MemberListener, NamedMember,
+    Cache, CachePeer, CachePorts, Job, JobClient, JobServer, MemberAcceptor, MemberChannel, MemberContext,
+    MemberDialer, MemberProtocol, MemberRoute, NamedMember, serve_member_routes,
 };
 
 /// A process role's closed description of the network uses it requires.

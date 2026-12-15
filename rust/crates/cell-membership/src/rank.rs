@@ -85,7 +85,7 @@ mod tests {
                 writer_key: [0; 32],
                 addr: format!("{node}:1"),
                 client: None,
-                peer_cache: None,
+                serves_cache: false,
                 cache: None,
                 schemas: Default::default(),
                 draining,

@@ -16,9 +16,7 @@ use rtdb_read_tiers::DiskCache;
 use rtdb_value::{error::Result};
 use rtdb_domain::{names::NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use rtdb_identity::network_caps::{Cache, MemberChannel, MemberDialer, MemberListener, NamedMember};
-use rtdb_net::BoundListener;
-use tokio_util::sync::CancellationToken;
+use rtdb_identity::network_caps::{Cache, MemberAcceptor, MemberChannel, MemberDialer, MemberRoute, NamedMember};
 
 const MAX_KEY_BYTES: usize = 1024;
 const IDLE_PER_PEER: usize = 4;
@@ -185,18 +183,14 @@ pub(crate) fn attach_peer_cache(
     Ok(())
 }
 
-pub(crate) async fn serve_peer_cache(
-    listener: Box<dyn BoundListener>,
-    endpoint: MemberListener<Cache>,
-    cache: Arc<DiskCache>,
-    cancel: CancellationToken,
-) -> Result<()> {
-    endpoint.run(listener, cancel, move |mut stream| {
+/// The zone peer cache's route on the member's peer listener: it answers the zone's ranged reads from `cache`.
+pub(crate) fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>) -> MemberRoute {
+    acceptor.route(move |mut stream| {
         let cache = cache.clone();
         async move {
             if let Err(error) = serve_peer_connection(&mut stream, &cache).await {
                 tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
             }
         }
-    }).await
+    })
 }

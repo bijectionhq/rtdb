@@ -70,7 +70,7 @@ async fn telemetry(
 /// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
 /// (Pass C §3.3, I05-37; Pass O §3.1).
 pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders) -> Result<(HostHandle, HostDriver)> {
-    let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
+    let WorkerSections { configuration, memory, peer, advertise_host, zone, member_ttl } = sections;
     let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let job_endpoint = network_caps::bind(JobServer, &network, &MemberContext {
@@ -97,7 +97,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let listener = match network.bind(listen.into()).await {
+    let listener = match network.bind(peer.into()).await {
         Ok(listener) => listener,
         Err(error) => {
             if let Some(disk) = disk {
@@ -135,26 +135,26 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             Ok(())
         });
     }
-    let (mut cache, mut peer_cache) = (None, None);
+    let mut routes = vec![crate::jobs::route(job_endpoint, jobs, cancellation.clone())];
+    let (mut cache, mut serves_cache) = (None, false);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
         cache = Some(lifetime.as_uuid().hyphenated().to_string());
-        if let Some(bind) = peer_cache_bind {
-            let peer = PeerCache {
-                network: network.clone(),
-                wall: Arc::clone(effects.wall()),
-                identity: &identity,
-                registers: registers.clone(),
-                membership: None,
-                zone: zone.clone(),
-                settings: &configuration.peer_cache,
-                cache: Arc::clone(opened),
-                lifetime,
-                memory: &memory,
-                bind,
-                advertise_host: advertise_host.as_deref(),
-            };
-            peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
+        let peer = PeerCache {
+            network: network.clone(),
+            wall: Arc::clone(effects.wall()),
+            identity: &identity,
+            registers: registers.clone(),
+            membership: None,
+            zone: zone.clone(),
+            settings: &configuration.peer_cache,
+            cache: Arc::clone(opened),
+            lifetime,
+            memory: &memory,
+        };
+        if let Some(route) = join(peer, cancellation.clone(), driver.components())? {
+            serves_cache = true;
+            routes.push(route);
         }
     }
     let agent = Arc::new(MembershipAgent::new(
@@ -164,7 +164,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         zone,
         MemberRole::Worker {
             addr,
-            peer_cache,
+            serves_cache,
             cache,
             schemas: crate::database_runtime::install().schemas()?.advertised(),
             draining: false,
@@ -180,7 +180,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             Ok(())
         });
     }
-    driver.spawn(crate::jobs::serve(listener, job_endpoint, jobs, cancellation));
+    driver.spawn(network_caps::serve_member_routes(listener, routes, Arc::clone(effects.monotonic()), cancellation));
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;

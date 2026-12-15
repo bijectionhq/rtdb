@@ -24,7 +24,7 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
             instance: Default::default(),
             zone: "z".into(),
             role: MemberRole::Worker {
-                addr: "[fd00::1]:1".into(), peer_cache: None, cache: None,
+                addr: "[fd00::1]:1".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
             expires_at_millis: 100,
@@ -253,7 +253,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
             writer_key: [1; 32],
             addr: "[fd00::1]:1".into(),
             client: None,
-            peer_cache: None,
+            serves_cache: false,
             cache: Some("cache-1".into()),
             schemas: advertised.clone(),
             draining: false,
@@ -277,7 +277,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
         zone: "z1".into(),
         role: MemberRole::Worker {
             addr: "[fd00::2]:1".into(),
-            peer_cache: None,
+            serves_cache: false,
             cache: None,
             schemas: advertised,
             draining: false,
@@ -351,7 +351,7 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
             writer_key: [9; 32],
             addr: "[fd00::1]:7000".into(),
             client: None,
-            peer_cache: None,
+            serves_cache: false,
             cache: Some("cache-1".into()),
             schemas: Default::default(),
             draining: false,
@@ -388,7 +388,7 @@ async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_it
             instance: Uuid::from_u128(index),
             zone: "z1".into(),
             role: MemberRole::Worker {
-                addr: "[fd00::1]:7000".into(), peer_cache: None, cache: None,
+                addr: "[fd00::1]:7000".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
         })
@@ -429,7 +429,7 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
             instance: Uuid::from_u128(index as u128),
             zone: "z1".into(),
             role: MemberRole::Worker {
-                addr: "[fd00::1]:7000".into(), peer_cache: None, cache: None,
+                addr: "[fd00::1]:7000".into(), serves_cache: false, cache: None,
                 schemas: Default::default(), draining: false,
             },
             expires_at_millis: 1_000,
@@ -479,7 +479,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
                 node, instance: Uuid::nil(), zone: "z".into(),
                 role: MemberRole::Node {
                     writer_key: [if index == last { 9 } else { 1 }; 32],
-                    addr: "[::1]:7000".into(), client: None, peer_cache: None, cache: None,
+                    addr: "[::1]:7000".into(), client: None, serves_cache: false, cache: None,
                     schemas: Default::default(), draining: false,
                 },
                 expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
@@ -549,7 +549,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
 #[test]
 fn a_node_advertises_its_client_address_as_a_checked_member_endpoint() {
     let role = |client: Option<&str>| MemberRole::Node {
-        writer_key: [1; 32], addr: "[fd00::1]:7000".into(), client: client.map(str::to_owned), peer_cache: None,
+        writer_key: [1; 32], addr: "[fd00::1]:7000".into(), client: client.map(str::to_owned), serves_cache: false,
         cache: None, schemas: Default::default(), draining: false,
     };
     let record = |client| MemberRecord {

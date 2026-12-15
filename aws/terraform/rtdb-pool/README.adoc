@@ -53,7 +53,7 @@ Drain and remove its pools before removing the member network.
 
 Member nodes admit the Cell's managed IPv6 prefix list on their TCP 6432 client listener and TCP 3001 peer listener.
 Home listeners reachable across transit use the same list.
-Within the member VPC, node-to-follower traffic uses TCP 3001, node-to-worker jobs use TCP 3002, and node and worker cache traffic uses TCP 3003.
+Within the member VPC, node-to-follower reads, node-to-worker jobs and node and worker peer-cache reads all use TCP 3001, each protocol named by its ALPN.
 The peer protocols authenticate the cell, pool and role; membership gossip authenticates the serving node.
 Run customer code in the member's separate sandbox VPC, outside the trusted list and transit.
 Adding a member requires no admission changes in home or other members.
