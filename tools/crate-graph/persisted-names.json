@@ -924,7 +924,6 @@
    "rtdb.lang/unknown-function",
    "rtdb.lang/unknown-overload",
    "rtdb.lang/unknown-scalar",
-   "rtdb.lang/unknown-symbol",
    "rtdb.lang/unsupported",
    "rtdb.lang/unsupported-cast",
    "rtdb.lang/unsupported-precision",
@@ -2780,6 +2779,7 @@
    "rtdb.cell.v1.RecoveryBucket.retention_class=4",
    "rtdb.cell.v1.RecoveryBucket.start_micros=6",
    "rtdb.cell.v1.RecoveryDatabaseCut.bucket=1",
+   "rtdb.cell.v1.RecoveryDatabaseCut.bucket_time_micros=8",
    "rtdb.cell.v1.RecoveryDatabaseCut.certificate_locator=5",
    "rtdb.cell.v1.RecoveryDatabaseCut.covered_position=3",
    "rtdb.cell.v1.RecoveryDatabaseCut.covered_time_micros=4",
@@ -4150,6 +4150,7 @@
    "rtdb.data.v1.RecoveryCertifiedHead.bucket_end_micros=8",
    "rtdb.data.v1.RecoveryCertifiedHead.bucket_expires_at_micros=9",
    "rtdb.data.v1.RecoveryCertifiedHead.bucket_start_micros=7",
+   "rtdb.data.v1.RecoveryCertifiedHead.bucket_time_micros=14",
    "rtdb.data.v1.RecoveryCertifiedHead.certified_family_head=12",
    "rtdb.data.v1.RecoveryCertifiedHead.covered_log_position=13",
    "rtdb.data.v1.RecoveryCertifiedHead.cut=1",
@@ -8922,6 +8923,8 @@
    "BalanceWork::Move",
    "BalanceWork::Publish",
    "BalanceWork::Retire",
+   "BarrierEntry::Parked",
+   "BarrierEntry::Serving",
    "BinaryOp::Add",
    "BinaryOp::And",
    "BinaryOp::BitAnd",
@@ -10108,6 +10111,7 @@
    "Request::PartnerRecovery",
    "Request::Read",
    "Request::ReadReceiptBirth",
+   "Request::RefreshParkRecovery",
    "Request::RootsRotated",
    "Request::RotateGrantRoot",
    "Request::RunScopeJob",
@@ -17001,6 +17005,12 @@
     "serde.variant Request::RetirePool"
    ],
    "reason": "Move operator calls and their messages to the dedicated operator package, retire forced swap fields on the client and register the peer maintenance protocol."
+  },
+  {
+   "names": [
+    "error.code rtdb.lang/unknown-symbol"
+   ],
+   "reason": "XTQL unknown-symbol error retired by 0de0d9474e (unused relational binding path removed); zero users"
   }
  ]
 }
