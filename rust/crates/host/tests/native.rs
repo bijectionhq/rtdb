@@ -1398,7 +1398,7 @@ impl rtdb_observe::TraceSpan for BatchSortTrace {
     }
 }
 
-async fn await_spill_cleanup(context: &rtdb_query::context::QueryContext) {
+async fn await_spill_cleanup(context: &rtdb_query::QueryContext) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while context.spill_bytes() != 0 {
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
