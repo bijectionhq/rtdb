@@ -865,6 +865,9 @@ impl SeatLifecycle<'_> {
             Ok(Some(end)) => {
                 let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
                 self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &segment, end).await?;
+                // An interrupted append may have left this epoch recovering. Settle the durable prefix
+                // after the roll before reporting a serving writer that can cover the old segment.
+                self.database.writes().recover_writer().await?;
                 Ok(Roll::InPlace(end))
             }
             Ok(None) => Ok(Roll::NotDue),
