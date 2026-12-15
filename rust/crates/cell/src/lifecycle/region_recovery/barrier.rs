@@ -3,9 +3,13 @@
 //! A barrier's census is every database with a birth record in this Cell, whatever pool serves it: a Cell-pool
 //! database (such as the Cell catalog's root database) and an installation database alike, so a whole-Cell manifest
 //! never omits one. A database whose head has ended has no history left to recover and leaves the census.
-//! Each live database enters at its committed cut, read from durable state (`DatabaseOpener::committed_cut`) through
+//! Each serving database enters at its committed cut, read from durable state (`DatabaseOpener::committed_cut`) through
 //! its log in the pool its route names ([`CellDatabaseLogs`]), so the holding node's export at that cut reaches it
-//! exactly under the same writer epoch. A database no route names serves no history and leaves the census.
+//! exactly under the same writer epoch.
+//! No database with a birth record is ever left out silently: one that no route names (a birth, move or replacement
+//! in flight, or a disposal between its route and its birth record) and one parked `Cold` (no seat, so no writer
+//! tenure signs its cut) refuse the reservation before the witness records anything, naming the database
+//! (`rtdb/uncertified-coverage`), and the next pass retries.
 //! Commits after the reservation stay above the cut; effects with causes above a certified position wait for its
 //! coverage, which keeps the per-database cuts dependency-closed.
 
@@ -20,7 +24,7 @@ use rtdb_keys::family_head::recovery::{
 };
 use rtdb_log::database_scope::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use super::shipping::BarrierReservation;
 use crate::{PoolLogs, databases::WriterDatabases};
@@ -77,14 +81,17 @@ impl WitnessBarriers {
         Ok(Self { witness, cell, placement, logs, databases, records })
     }
 
-    /// Every live database of this Cell at its committed cut, in database order.
+    /// Every serving database of this Cell at its committed cut, in database order; refused while any database with
+    /// a birth record is unrouted or parked.
     async fn census(&self) -> Result<Vec<BarrierDatabase>> {
         let mut census = Vec::new();
         for db in self.records.named_databases(&self.cell).await? {
-            let Some(log) = self.logs.routed(db).await? else { continue };
+            let Some(log) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
             let head = log.head().await.map_err(rtdb_log::log_error)?;
-            if matches!(head.value, Head::End { .. }) {
-                continue;
+            match &head.value {
+                Head::End { .. } => continue,
+                Head::Cold(_) => return Err(uncertifiable(db, Uncertifiable::Parked)),
+                Head::Hot { .. } => {}
             }
             let cut = self.databases.opener().committed_cut(log, head).await?;
             census.push(BarrierDatabase {
@@ -124,6 +131,27 @@ impl BarrierReservation for WitnessBarriers {
     }
 }
 
+/// Why a database with a birth record cannot enter this pass's census.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Uncertifiable {
+    /// No route names it, so no log or holder of it can be read.
+    Unrouted,
+    /// Its head is `Cold`: no node holds its seat, so no writer tenure can sign its cut until it wakes.
+    Parked,
+}
+
+/// The pass refuses rather than publish a whole-Cell manifest without the database.
+fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
+    let reason = match why {
+        Uncertifiable::Unrouted => "has a birth record but no route",
+        Uncertifiable::Parked => "is parked, and no writer tenure signs its cut until it wakes",
+    };
+    Anomaly::from_code(
+        Kind::Busy(BusyKind::UncertifiedCoverage).code(),
+        format!("Database {} {reason}; the recovery pass refuses rather than omit it from the Cell manifest", db.0),
+    )
+}
+
 fn barrier_prefix(root: &str, cell: &str, barrier: NonZeroU64) -> String {
     format!("{root}/{cell}/{:020}", barrier.get())
 }
@@ -142,5 +170,15 @@ mod tests {
         assert_eq!(barrier_prefix("recovery", "source", barrier), "recovery/source/00001700000000000000");
         let later = NonZeroU64::new(barrier.get() + 1).unwrap();
         assert_ne!(barrier_prefix("recovery", "source", barrier), barrier_prefix("recovery", "source", later));
+    }
+
+    #[test]
+    fn an_unrouted_or_parked_database_refuses_the_pass_by_name() {
+        let db = Db(uuid::Uuid::from_u128(0xc01d));
+        for why in [Uncertifiable::Unrouted, Uncertifiable::Parked] {
+            let refused = uncertifiable(db, why);
+            assert!(refused.is(&Kind::Busy(BusyKind::UncertifiedCoverage)));
+            assert!(refused.to_string().contains(&db.0.to_string()), "the refusal names the database");
+        }
     }
 }
