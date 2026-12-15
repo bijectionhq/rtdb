@@ -332,14 +332,18 @@ impl CursorHandle {
         };
         let Some(mut cursor) = positioned else { return Ok(None); };
         let cursor_handle = Arc::clone(self);
-        let page = self.region.run(move || async move {
+        let (batch, positioned) = self.region.run(move || async move {
             let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(super::cancelled)??;
-            let Some(batch) = batch else { return Ok(None); };
-            let batch = cursor_handle.schema.conform(batch, cursor_handle.region.memory()).inspect_err(|_| cursor.record_consumer_error())?;
-            Ok(Some((batch, cursor)))
+            let batch = batch.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()))
+                .transpose().inspect_err(|_| cursor.record_consumer_error())?;
+            Ok((batch, cursor))
         })?;
-        let Some((batch, positioned)) = page else {
-            return self.claim_delivery(|_| None);
+        let Some(batch) = batch else {
+            return self.claim_delivery(|state| {
+                // Dropping the cursor cancels the read, including the final delivery observation.
+                state.positioned = Some(positioned);
+                None
+            });
         };
         let output = prepare(batch).inspect_err(|_| positioned.record_consumer_error())?;
         self.claim_delivery(|state| {
