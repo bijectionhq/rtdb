@@ -634,16 +634,15 @@ mod tests {
         let input_memory = MemoryBudget::new(1 << 20);
         let decode_memory = MemoryBudget::new(1 << 20);
         let bytes = wire::retain(bytes, input_memory.reserve(4096).unwrap());
-        let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from(bytes), &decode_memory).unwrap();
-        let array = Arc::clone(stream.pages()[0].as_record_batch().column(0));
-        drop(stream);
-
+        let arguments = decode_query_arguments(Buffer::from(bytes), &decode_memory).unwrap();
+        let page = arguments.single_page().unwrap();
+        let array = page.as_record_batch().column(0);
         let values = array.as_any().downcast_ref::<Int64Array>().unwrap().values();
         assert!(input.contains(&(values.as_ptr() as usize)));
         assert_eq!(values.as_ref(), &[42]);
         assert_eq!(input_memory.used_bytes(), 4096);
         assert!(decode_memory.used_bytes() > 0);
-        drop(array);
+        drop(arguments);
         assert_eq!(input_memory.used_bytes(), 0);
         assert_eq!(decode_memory.used_bytes(), 0);
     }
