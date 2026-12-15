@@ -100,6 +100,17 @@ impl HostedCell {
         Self::from_settings(settings, lease, keyrings, fence_registers)
     }
 
+    pub fn placed(clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        let settings = DatabaseSettings::placed(
+            rtdb_effects::system::monotonic(), clock, MemoryBudget::new(rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES),
+            Arc::new(rtdb_keys::memory::FixedLineageSecret), rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+            rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
+        );
+        Self::from_settings(settings, lease, keyrings, None)
+    }
+
     fn from_settings(
         settings: DatabaseSettings, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
         fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,

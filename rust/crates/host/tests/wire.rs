@@ -3584,8 +3584,10 @@ async fn profile_fixed_table_64() {
 }
 
 async fn fixed_table_profile(config: ServerConfig, clients: &[&str]) {
+    let clock = rtdb_effects::system::wall();
+    let cell = fixtures::hosted_cell::HostedCell::placed(Arc::clone(&clock));
     let running = Running::start_on(
-        rtdb_effects::system::wall(), config, support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
+        clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
     ).await;
     let mut args = vec![
         "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", "4", "--writes", "192", "--samples", "24", "--clients",

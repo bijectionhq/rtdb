@@ -76,17 +76,17 @@ impl Running {
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-        Self::start_on(clock, config, front, authentication, roots, configure, isolated_databases).await
+        let cell = HostedCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || clock.tick())
+        });
+        Self::start_on(clock, cell, config, front, authentication, roots, configure, isolated_databases).await
     }
 
     pub(super) async fn start_on(
-        clock: Arc<dyn WallClock>, config: ServerConfig, front: Front, authentication: AuthConfig,
+        clock: Arc<dyn WallClock>, cell: HostedCell, config: ServerConfig, front: Front, authentication: AuthConfig,
         roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>, configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
-        let cell = HostedCell::new({
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.now().as_micros()))
-        });
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
         let multi = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))

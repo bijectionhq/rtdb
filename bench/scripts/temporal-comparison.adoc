@@ -174,7 +174,8 @@ cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_64 --
 
 The first profile uses the default pgwire limit of 42 connections and measures 1, 2, 4, 8, 16 and 32 clients.
 The second raises only the connection limit to 64 and adds a 64-client case.
-Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, hosted cell limits, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, keeper limits, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The in-process keeper witness and key lease clocks remain fixture-controlled.
 
 Each run seeds one table once and appends disjoint integer keys over four rounds in one database.
