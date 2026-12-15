@@ -175,6 +175,7 @@ cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_64 --
 The first profile uses the default pgwire limit of 42 connections and measures 1, 2, 4, 8, 16 and 32 clients.
 The second raises only the connection limit to 64 and adds a 64-client case.
 Both use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+The fixed-table fixture shares one adaptive append controller using the in-process Logkeeper configuration and the writer monotonic clock.
 The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The test cell raises its per-database keeper quota from 64 MiB to cover the placed 256 MiB unpublished bound.
 The fixture seeds the keeper interval at startup wall time so that pgwire retry deadlines fall inside the retry window.
@@ -301,4 +302,4 @@ In the fourth round, one client delivered 43.6 commits/s versus 7.3, and 32 clie
 The fourth-round 32-client p95 fell from 10,084 ms to 222.7 ms.
 A four-second stack sample during that round showed keeper WAL synchronization as a prominent wait.
 The runs shared a machine but background load varied.
-These numbers precede sealed IID membership, reader-side confirmation, worker preparation, and the scheduling changes.
+These numbers precede the adaptive controller in the fixture, sealed IID membership, reader-side confirmation, worker preparation, and the scheduling changes.

@@ -6,6 +6,7 @@
 -- Fixed-table diagnostics count group size once per ordered outcome and compute sent writes per group from burst totals.
 -- Pipeline occupancy divides outstanding group time by the sum of each burst duration times its finite depth.
 -- An unbounded depth makes the capacity fraction unavailable.
+-- The placed fixed-table fixture shares one adaptive pool controller at the configured Logkeeper depth.
 -- Staging and wait shares use total observed burst time and the longest stage survives aggregation by maximum.
 -- A keeper acknowledgement establishes no physical sync count or duration.
 -- Fixed-table diagnostics use per-replica WAL counter deltas, dividing accepted seals by append-bearing syncs and elapsed sync time by all successful syncs.

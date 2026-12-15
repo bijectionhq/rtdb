@@ -105,3 +105,15 @@ fn wal_intervals_weight_sync_time_and_exclude_maintenance_from_append_grouping()
         "groups_per_sync": 3.0, "records_per_sync": 5.0, "failures": 0.0,
     }));
 }
+
+#[tokio::test]
+async fn placed_profile_uses_a_shared_adaptive_window_at_the_actual_keeper_depth() {
+    let cell = fixtures::hosted_cell::HostedCell::placed(rtdb_effects::system::wall());
+    let logs = cell.logs();
+    let a = logs.observer(uuid::Uuid::from_u128(1));
+    let b = logs.observer(uuid::Uuid::from_u128(2));
+    let controller = a.append_capacity().unwrap();
+    assert!(std::sync::Arc::ptr_eq(controller, b.append_capacity().unwrap()));
+    assert_eq!(controller.pipeline_depth().get(), logs.handle(1).config().pipeline_depth);
+    assert_eq!(controller.effective_depth(), 1);
+}

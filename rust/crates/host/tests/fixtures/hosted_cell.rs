@@ -108,7 +108,9 @@ impl HostedCell {
             Arc::new(rtdb_keys::memory::FixedLineageSecret), rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         );
-        let cell = Self::from_settings(settings, lease, keyrings, None);
+        let monotonic = Arc::clone(&settings.monotonic);
+        let mut cell = Self::from_settings(settings, lease, keyrings, None);
+        cell.logs = cell.logs.with_append_capacity(monotonic);
         cell.set_keeper_interval(start, start + 1);
         cell
     }

@@ -33,6 +33,7 @@ const QUIET: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
+    capacity: Option<Arc<rtdb_log::append_capacity::AppendCapacity>>,
     limits: CellLimits,
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
@@ -41,6 +42,13 @@ pub struct CellLogs {
 }
 
 impl CellLogs {
+    pub fn with_append_capacity(mut self, clock: Arc<dyn rtdb_effects::Monotonic>) -> Self {
+        let config = logkeeper::LogConfig::new(QUIET);
+        let depth = std::num::NonZeroUsize::new(config.pipeline_depth).expect("positive keeper pipeline depth");
+        self.capacity = Some(Arc::new(rtdb_log::append_capacity::AppendCapacity::new(depth, clock)));
+        self
+    }
+
     pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
         self.keepers.wal_sample().expect("profile keepers must be running")
     }
@@ -50,7 +58,7 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -111,7 +119,9 @@ impl CellLogs {
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        DatabaseLog::over(log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
+        let mut pool = rtdb_log::PoolLog::over(log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
+        if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
+        pool.database(db_id)
     }
 
     /// Uses the keeper-selected writer epoch when a head update changes only its annex.
