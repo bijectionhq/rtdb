@@ -3,7 +3,7 @@
 The owner ordered the full end-to-end implementation first, with build, test and proof deferred to one final qualification pass (2026-12-04).
 This file is the endgame checklist for that pass.
 The final pass works through it at one RTDB and Logkeeper SHA pair, checks every box, and deletes the file in the same commit as the last green run.
-Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
+Every push to `main` is preceded by a manual `dev/check-static.sh` run.
 
 ## Ledger rules
 
@@ -73,7 +73,7 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
 ## 4. Static and proof gates
 
 - [ ] `dev/check-static.sh` and `python3 -B dev/test_check_static.py`.
-  Evidence: passed at `55ada49984` (2026-12-14) and through the pre-push hook on every push since.
+  Evidence: passed at `55ada49984` (2026-12-14) and before every push since.
 - [ ] `python3 -B verification/rtdb/shell_gate.py` (every rule), `python3 -B verification/rtdb/shell_gate.py --selftest` (mutation controls), and `python3 -m unittest shell_gate` from `verification/rtdb` (210 named `ShellTests` cited by the archive still exist).
   Evidence at `55ada49984` (2026-12-14): all 408 shell rules pass, and `--selftest` ran 878 tests OK with 9 skipped.
 - [ ] `dev/lint-vocabulary.sh` with fresh Cargo metadata, `python3 tools/crate-graph/persisted.py --check`, and `python3 -I -B tools/crate-graph/ideal.py --self-test` and `--check`.

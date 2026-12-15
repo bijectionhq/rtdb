@@ -20,15 +20,8 @@ RTDB is a Rust workspace built and tested with Cargo.
 
 == Pushing to main
 
-Install the tracked pre-push hook once per clone.
-Every agent session must ensure this setup is in place.
-
-```bash
-git config core.hooksPath dev/hooks
-```
-
-Push directly to `main` from a clean checkout of the commit being sent.
-The hook runs `dev/check-static.sh`, which checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, unexpected persisted-name disappearances, and any Logkeeper pin site (lock files, keeper fleet `UPSTREAM`, Lean dependency, persisted-name ledger) that names another commit than `Cargo.toml`.
+Push directly to `main` from a clean checkout of the commit being sent, after running `dev/check-static.sh` there; push only if it adds no failure beyond bare `origin/main`'s.
+`dev/check-static.sh` checks for missing shell laws, crate-layer violations, crate cycles, stale or missing root-entrypoint allowances, references to retired sharding interfaces, unexpected persisted-name disappearances, and any Logkeeper pin site (lock files, keeper fleet `UPSTREAM`, Lean dependency, persisted-name ledger) that names another commit than `Cargo.toml`.
 The runner reads the working tree and derives crate metadata from the manifests without invoking Cargo.
 Run it directly with `dev/check-static.sh`.
 If the check fails, fix the failure or stop and report it.

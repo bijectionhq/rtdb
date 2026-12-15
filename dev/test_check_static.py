@@ -1,4 +1,4 @@
-"""Exercise the pre-push entry point against a small Rust workspace."""
+"""Exercise the static check entry point against a small Rust workspace."""
 
 import json
 from pathlib import Path

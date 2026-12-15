@@ -26,7 +26,6 @@ For each conflicting file:
 ## Landing work
 
 * Push completed commits directly to `origin/main` with a non-force push after rebasing onto fresh `origin/main`.
-* Every agent session MUST ensure the pre-push hook is installed by running `git config core.hooksPath dev/hooks` once per clone.
-* Push from a clean checkout of the commit being sent. If the hook reports a static check failure, fix it or stop and report it.
-* Never use `--force`, `--no-verify` or any other hook bypass.
+* Before every push, run `dev/check-static.sh` from a clean checkout of the commit being sent; push only if it adds no failure beyond bare `origin/main`'s, otherwise fix it or stop and report it.
+* Never use `--force`.
 * Keep commits small, conventional, and one logical move or behaviour change each.

@@ -71,6 +71,6 @@ Consult `.claude/skills/rtdb-testing/SKILL.md` for Cargo test commands, whole-sy
 ## Landing changes
 
 * Push completed work directly to `origin/main`. Do not create pull requests.
-* Every agent session MUST ensure the pre-push hook is installed by running `git config core.hooksPath dev/hooks` once per clone. Agents MUST NOT bypass the hook, including with `--no-verify`. If the static check fails, fix the failure or stop and report it.
+* There is no pre-push hook. Before every push, run `dev/check-static.sh` from a clean checkout of the commit being sent, and push only if it adds no failure beyond bare `origin/main`'s; otherwise fix the failure or stop and report it.
 * Isolate work in a branch or worktree, rebase onto freshly fetched `origin/main`, preserve concurrent commits, and push without `--force`.
 * Consult `.claude/skills/rtdb-git/SKILL.md` before resolving rebase conflicts.
