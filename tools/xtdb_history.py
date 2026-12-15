@@ -1,10 +1,12 @@
 """Replay visible bitemporal history from a quiescent XTDB into an empty RTDB."""
 import argparse
 import hashlib
+import json
+import sqlite3
 import os
 import math
 import uuid
-from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import date, datetime, timezone
 
 import psycopg
@@ -43,51 +45,78 @@ def literal(value):
     raise ValueError(f"unsupported document value {type(value).__name__}")
 
 
+def stamp(value):
+    if value is None:
+        return None
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise ValueError("expected timestamp with time zone")
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
 def fingerprint(value):
     if isinstance(value, dict):
-        return tuple(sorted((k, fingerprint(v)) for k, v in value.items()))
+        return ["object", sorted((k, fingerprint(v)) for k, v in value.items())]
     if isinstance(value, (list, tuple)):
-        return type(value), tuple(map(fingerprint, value))
-    return type(value), value
+        return [type(value).__name__, list(map(fingerprint, value))]
+    if isinstance(value, datetime):
+        return ["datetime", stamp(value)]
+    return [type(value).__name__, str(value)]
 
 
 def read(conn, tables):
-    rows = []
     for table in tables:
         query = sql.SQL("SELECT *, _valid_from, _valid_to, _system_from, _system_to "
                         "FROM {} FOR ALL VALID_TIME FOR ALL SYSTEM_TIME").format(identifier(table))
-        cursor = conn.execute(query)
-        columns = [c.name for c in cursor.description[:-4]]
-        if len(set(columns)) != len(columns):
-            raise ValueError("ambiguous column names")
-        for record in cursor:
-            doc = tuple(sorted((k, v) for k, v in zip(columns, record) if v is not None))
-            if "_id" not in dict(doc):
-                raise ValueError("missing document id")
-            for _, value in doc:
-                literal(value)
-            rows.append((table, doc, *record[-4:]))
-    return rows
+        with conn.cursor() as cursor, closing(cursor.stream(query)) as records:
+            columns = None
+            for record in records:
+                if columns is None:
+                    columns = [c.name for c in cursor.description[:-4]]
+                    if len(set(columns)) != len(columns):
+                        raise ValueError("ambiguous column names")
+                doc = tuple(sorted((k, v) for k, v in zip(columns, record) if v is not None))
+                if "_id" not in dict(doc):
+                    raise ValueError("missing document id")
+                yield table, doc, *record[-4:]
 
 
-def replay_plan(rows):
-    events = defaultdict(lambda: ([], []))
-    for table, doc, start, end, recorded, closed in rows:
-        if (end is not None and end <= start) or (closed is not None and closed <= recorded):
-            raise ValueError("invalid temporal interval")
-        name = identifier(table)
-        if closed is not None:
-            until = sql.SQL(" TO {}").format(instant(end)) if end else sql.SQL("")
-            delete = sql.SQL("DELETE FROM {} FOR PORTION OF VALID_TIME FROM {}{} WHERE _id = {}")
-            events[closed][0].append(delete.format(name, instant(start), until, literal(dict(doc)["_id"])))
-        keys = [sql.Identifier(k) for k, _ in doc] + [sql.Identifier("_valid_from")]
-        values = [literal(v) for _, v in doc] + [instant(start)]
-        if end is not None:
-            keys.append(sql.Identifier("_valid_to"))
-            values.append(instant(end))
-        insert = sql.SQL("INSERT INTO {} ({}) VALUES ({})")
-        events[recorded][1].append(insert.format(name, sql.SQL(",").join(keys), sql.SQL(",").join(values)))
-    return [(t, deletes + inserts) for t, (deletes, inserts) in sorted(events.items())]
+def statements(table, doc, start, end, recorded, closed):
+    if (end is not None and end <= start) or (closed is not None and closed <= recorded):
+        raise ValueError("invalid temporal interval")
+    name = identifier(table)
+    if closed is not None:
+        until = sql.SQL(" TO {}").format(instant(end)) if end else sql.SQL("")
+        delete = sql.SQL("DELETE FROM {} FOR PORTION OF VALID_TIME FROM {}{} WHERE _id = {}")
+        yield stamp(closed), 0, delete.format(name, instant(start), until, literal(dict(doc)["_id"]))
+    keys = [sql.Identifier(k) for k, _ in doc] + [sql.Identifier("_valid_from")]
+    values = [literal(v) for _, v in doc] + [instant(start)]
+    if end is not None:
+        keys.append(sql.Identifier("_valid_to"))
+        values.append(instant(end))
+    insert = sql.SQL("INSERT INTO {} ({}) VALUES ({})")
+    yield stamp(recorded), 1, insert.format(name, sql.SQL(",").join(keys), sql.SQL(",").join(values))
+
+
+def row_key(row):
+    return json.dumps(fingerprint(row[:4]), separators=(",", ":"))
+
+
+def replay_plan(db, rows, target):
+    db.executescript("""
+        CREATE TABLE events (tick TEXT NOT NULL, phase INTEGER, statement TEXT);
+        CREATE INDEX event_order ON events(tick, phase);
+        CREATE TABLE history (document TEXT, recorded TEXT NOT NULL, closed TEXT);
+        CREATE TABLE balance (document TEXT, recorded TEXT, closed TEXT, count INTEGER,
+                              PRIMARY KEY(document, recorded, closed)) WITHOUT ROWID;
+    """)
+    populated = set()
+    for row in rows:
+        populated.add(row[0])
+        for tick, phase, statement in statements(*row):
+            db.execute("INSERT INTO events VALUES (?,?,?)", (tick, phase, statement.as_string(target)))
+        db.execute("INSERT INTO history VALUES (?,?,?)", (row_key(row), stamp(row[4]), stamp(row[5])))
+    db.commit()
+    return [datetime.fromisoformat(t) for t, in db.execute("SELECT DISTINCT tick FROM events ORDER BY tick")], populated
 
 
 def timeline(tables):
@@ -98,58 +127,122 @@ def timeline(tables):
     return "xtdb_import_" + digest
 
 
-def translate(rows, ticks, expected):
+def time_mapping(ticks, expected):
     ticks = sorted(ticks)
     if [source for target, source in ticks] != expected or len(dict(ticks)) != len(ticks):
         raise ValueError("timeline is incomplete, duplicated or out of order")
-    mapping = dict(ticks)
-    try:
-        return [(name, doc, start, end, mapping[recorded], mapping[closed] if closed else None)
-                for name, doc, start, end, recorded, closed in rows]
-    except KeyError as error:
-        raise ValueError("target has a version outside the imported timeline") from error
+    return dict(ticks)
 
 
-def migrate(source, target, tables, verify_only):
+def checkpoints(target, clock):
+    query = sql.SQL("SELECT _id, _system_from, source_time, _system_to FROM {} "
+                    "FOR ALL VALID_TIME FOR ALL SYSTEM_TIME ORDER BY _system_from")
+    ticks = []
+    for index, (key, recorded, source, closed) in enumerate(target.execute(query.format(identifier(clock)))):
+        if key != index or closed is not None:
+            raise ValueError("import timeline has been edited")
+        ticks.append((recorded, source))
+    return ticks
+
+
+def verify_prefix(db, actual, ticks, times):
+    """Balance each typed interval against the committed prefix, including duplicates."""
+    n = len(ticks)
+    mapping = time_mapping(ticks, times[:n])
+    cutoff = stamp(times[n - 1]) if n else None
+    db.execute("DELETE FROM balance")
+    db.execute("""
+        INSERT INTO balance
+        SELECT document, recorded, CASE WHEN closed <= ? THEN closed ELSE '' END AS until, COUNT(*)
+        FROM history WHERE recorded <= ? GROUP BY document, recorded, until
+    """, (cutoff, cutoff))
+    for row in actual:
+        try:
+            recorded = stamp(mapping[row[4]])
+            closed = stamp(mapping[row[5]]) if row[5] is not None else ""
+        except KeyError as error:
+            raise ValueError("target has a version outside the imported timeline") from error
+        updated = db.execute("UPDATE balance SET count=count-1 WHERE document=? AND recorded=? AND closed=? AND count>0",
+                             (row_key(row), recorded, closed))
+        if not updated.rowcount:
+            raise ValueError(f"unexpected target interval at checkpoint {n}")
+    if db.execute("SELECT 1 FROM balance WHERE count<>0 LIMIT 1").fetchone():
+        raise ValueError(f"missing target interval at checkpoint {n}")
+    return n
+
+
+def target_time(target, tables, source_time):
+    stamp(source_time)
+    ticks = checkpoints(target, timeline(tables))
+    times = sorted({source for _, source in ticks})
+    time_mapping(ticks, times)
+    return next((target_at for target_at, source_at in reversed(ticks) if source_at <= source_time), None)
+
+
+def migrate(source, target, tables, verify_only, *, resume=False):
+    if resume and verify_only:
+        raise ValueError("choose either resume or verification")
+    with closing(sqlite3.connect("")) as db:
+        replay(db, source, target, tables, verify_only, resume)
+
+
+def replay(db, source, target, tables, verify_only, resume):
     clock = timeline(tables)
     with source.transaction():
         source.execute("SET TRANSACTION READ ONLY")
-        rows = read(source, tables)
-    plan = replay_plan(rows)
+        with closing(read(source, tables)) as rows:
+            times, populated = replay_plan(db, rows, target)
     existing = set(target.execute("SELECT table_schema, table_name FROM information_schema.tables").fetchall())
     present = [table for table in tables if tuple(("public." + table if "." not in table else table).split(".")) in existing]
+    has_clock = ("public", clock) in existing
+    offset = 0
     if not verify_only:
-        if ("public", clock) in existing or read(target, present):
-            raise ValueError("target tables and import timeline must be empty")
+        if resume:
+            ticks = checkpoints(target, clock) if has_clock else []
+            with closing(read(target, present)) as actual:
+                offset = verify_prefix(db, actual, ticks, times)
+        else:
+            with closing(read(target, present)) as actual:
+                if has_clock or any(actual):
+                    raise ValueError("target tables and import timeline must be empty")
         marker = sql.SQL("INSERT INTO {} (_id, source_time) VALUES ({}, {})")
-        for index, (timestamp, statements) in enumerate(plan):
+        for index in range(offset, len(times)):
+            timestamp = times[index]
             target.execute("BEGIN READ WRITE")
             try:
                 target.execute(marker.format(identifier(clock), sql.Literal(index), instant(timestamp)))
-                for statement in statements:
+                for statement, in db.execute("SELECT statement FROM events WHERE tick=? ORDER BY phase, rowid",
+                                             (stamp(timestamp),)):
                     target.execute(statement)
                 target.execute("COMMIT")
             except Exception:
                 target.execute("ROLLBACK")
                 raise
-    ticks = target.execute(sql.SQL("SELECT _system_from, source_time FROM {} FOR ALL VALID_TIME FOR ALL SYSTEM_TIME")
-                           .format(identifier(clock))).fetchall() if plan or ("public", clock) in existing else []
-    populated = {r[0] for r in rows}.union(present)
-    actual = translate(read(target, sorted(populated)), ticks, [t for t, _ in plan])
-    if Counter(map(fingerprint, rows)) != Counter(map(fingerprint, actual)):
-        raise ValueError(f"history differs after replay ({len(rows)} source, {len(actual)} target rows)")
-    print(f"Verified {len(rows)} intervals across {len(tables)} tables")
-    if plan:
+    ticks = checkpoints(target, clock) if times or has_clock else []
+    if len(ticks) != len(times):
+        raise ValueError("incomplete import timeline")
+    with closing(read(target, sorted(populated.union(present)))) as actual:
+        verify_prefix(db, actual, ticks, times)
+    count, = db.execute("SELECT COUNT(*) FROM history").fetchone()
+    print(f"Verified {count} intervals across {len(tables)} tables")
+    if times:
         print(f"Source timestamps are mapped to writer-assigned system times in public.{clock}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-only", action="store_true")
+    mode.add_argument("--resume", action="store_true", help="verify the committed prefix before continuing")
+    mode.add_argument("--as-of", type=datetime.fromisoformat, help="translate a zoned source time on a verified target")
     parser.add_argument("tables", nargs="+")
     args = parser.parse_args()
     if len(set(args.tables)) != len(args.tables):
         parser.error("duplicate table")
-    with (psycopg.connect(os.environ["XTDB_SOURCE"], autocommit=True, prepare_threshold=None) as source,
-          psycopg.connect(os.environ["RTDB_TARGET"], autocommit=True, prepare_threshold=None) as target):
-        migrate(source, target, args.tables, args.verify_only)
+    with psycopg.connect(os.environ["RTDB_TARGET"], autocommit=True, prepare_threshold=None) as target:
+        if args.as_of is not None:
+            result = target_time(target, args.tables, args.as_of)
+            print(result.isoformat() if result else "NULL")
+        else:
+            with psycopg.connect(os.environ["XTDB_SOURCE"], autocommit=True, prepare_threshold=None) as source:
+                migrate(source, target, args.tables, args.verify_only, resume=args.resume)

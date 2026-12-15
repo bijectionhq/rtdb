@@ -106,18 +106,37 @@ Supply table names as separate arguments, optionally qualified by schema.
 ----
 python3 tools/xtdb_history.py orders public.customers
 python3 tools/xtdb_history.py --verify-only orders public.customers
+python3 tools/xtdb_history.py --as-of 2025-01-02T03:04:05Z orders public.customers
 ----
 
-The tool reads visible SQL history into memory in one source transaction.
+The tool streams visible SQL history in one source transaction and stages replay statements and comparison data in a temporary SQLite database.
+Use a trusted machine with private temporary storage sized for the expanded history, indexes and replay SQL.
+SQLite closes the temporary database at the end of the run.
+Memory usage still depends on the number of source transaction timestamps and the largest individual document.
 It groups interval endings and beginnings by system time across tables, applies deletions before insertions, and checks every resulting interval and document.
 The RTDB writer assigns new system times.
 The tool writes a row in a dedicated timeline table in the same transaction as each set of changes.
 It prints the timeline table name and verifies history after mapping each target system timestamp back to its source timestamp.
 To query the imported snapshot for a source instant, select the greatest `_system_from` whose `source_time` is at or before that instant and use that target timestamp in `FOR SYSTEM_TIME AS OF`.
-An instant before the first mapping has no imported rows.
+After successful verification, `--as-of` does this translation using only `RTDB_TARGET` and the table names.
+Supply a timestamp with an explicit UTC offset.
+The command prints `NULL` for an instant before the first mapping.
 Retain the timeline table with the imported data and pass the same set of table names to verification.
 A failed run can leave earlier timestamps committed.
-Use a fresh target before retrying.
+To continue after interruption, keep the source quiescent and the target isolated, then run the same import with `--resume`.
+
+[source,shell]
+----
+python3 tools/xtdb_history.py --resume orders public.customers
+----
+
+The importer rereads the source and verifies the entire committed prefix across the requested tables before writing.
+It checks the sequence of timeline markers, every document and interval, and the multiplicity of identical versions.
+A later source closure is treated as open at the checkpoint.
+If verification fails, investigate changes to the source or target before starting over on a fresh isolated database.
+A completed import can be resumed without duplicating any commits.
+Run `PYTHONPATH=tools python3 -m unittest test_xtdb_history_live` with disposable databases to exercise an interruption after a correction and before a deletion.
+
 Erased records, failed transactions, transaction metadata and distinctions lost by the source pgwire representation cannot be reconstructed.
 SQL null and missing top-level columns are treated alike.
 The tool supports finite numeric primitives, booleans, text, dates, zoned timestamps, UUIDs, lists and objects.
