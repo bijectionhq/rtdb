@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
+use super::{CatalogCheckpoint, CatalogCut, CatalogPublication};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    crate::partition::CatalogCheckpoint, crate::partition::CatalogCut,
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -100,12 +100,6 @@ impl VisibleState {
             || self.layered.contains_key(table)
     }
 
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct CatalogPublication {
-    pub cut: CatalogCut,
-    pub checkpoint: CatalogCheckpoint,
 }
 
 #[derive(Clone, Debug)]

@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use super::CatalogCut;
+use crate::snapshot::CatalogCut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
