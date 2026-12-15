@@ -194,3 +194,16 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(writer_checkpoint));
     assert_eq!(roll.check(), Err(ContinuityRefusal::Unfenced));
 }
+
+#[test]
+fn cold_install_matches_every_planned_coordinate() {
+    let roll = Roll::new();
+    let genesis = roll.prior;
+    let last = genesis.last_allowed;
+    let empty = Predecessor::Empty;
+    assert!(matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(0)));
+    assert!(!matches_cold_install(&genesis, Lsn(2), last, &empty, Lsn(0)));
+    assert!(!matches_cold_install(&genesis, Lsn(1), Lsn(0), &empty, Lsn(0)));
+    assert!(!matches_cold_install(&genesis, Lsn(1), last, &roll.next.predecessor, Lsn(0)));
+    assert!(!matches_cold_install(&genesis, Lsn(1), last, &empty, Lsn(1)));
+}

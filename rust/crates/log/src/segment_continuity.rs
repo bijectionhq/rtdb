@@ -1,7 +1,16 @@
 use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, IdentityVerifier, Predecessor, SegmentGenesis,
+    BatchSeal, CheckpointEvidence, IdentityVerifier, Lsn, Predecessor, SegmentGenesis,
 };
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
+
+/// A Cold wake has no prior segment to roll from.
+/// The installed genesis must reproduce all four fields of the plan for the selected Cold head.
+pub(crate) fn matches_cold_install(
+    genesis: &SegmentGenesis, base: Lsn, last_allowed: Lsn, predecessor: &Predecessor, masking: Lsn,
+) -> bool {
+    genesis.base == base && genesis.last_allowed == last_allowed
+        && &genesis.predecessor == predecessor && genesis.masking_base == masking
+}
 
 /// The first failed continuity check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

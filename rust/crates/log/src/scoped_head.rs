@@ -1615,9 +1615,7 @@ impl ScopedHeadRegisters {
                 let Planned::Install { base, last_allowed, predecessor, masking } =
                     successor(&expected, wake.clone(), Recovered::NotRun, None).map_err(unreadable)?
                     else { return Err(malformed()); };
-                if genesis.base != base || genesis.last_allowed != last_allowed
-                    || genesis.predecessor != *predecessor || genesis.masking_base != masking
-                {
+                if !crate::segment_continuity::matches_cold_install(genesis, base, last_allowed, &predecessor, masking) {
                     return Err(resume_register_refusal());
                 }
                 let envelope = envelope.ok_or_else(resume_register_refusal)?;
