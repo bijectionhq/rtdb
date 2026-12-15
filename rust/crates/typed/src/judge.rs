@@ -218,13 +218,15 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 (data, selection.registry_changed)
             } else { (predicate, None) };
             let changes = view.view.changes(predicate, since).map_err(retired(index))?;
-            if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
+            if changes.images.iter().any(|(at, _)| *at > predecessor)
+                || changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
+            {
                 return Err(Refusal::EvidenceUnavailable);
             }
             for (_, row) in changes.images.iter().filter(|(at, _)| since < *at) {
                 view.require_visible(&predicate.table, row)?;
             }
-            Ok(changes
+            let known = changes
                 .images
                 .iter()
                 .filter(|(at, row)| since < *at && predicate.matches(row))
@@ -232,7 +234,15 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 .chain(changes.wholesale.filter(|at| since < *at))
                 .chain(registry_changed)
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
-                .min())
+                .min();
+            let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(known); };
+            view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)
+                .map_err(|_| Refusal::ProtectedRowUnreadable)?;
+            if predicate.row_filter().is_none() {
+                return Ok(known.into_iter().chain([redacted]).min());
+            }
+            // A filtered guard can use a proven earlier conflict. Otherwise its erased image is unavailable.
+            known.filter(|at| *at <= redacted).map(Some).ok_or(Refusal::EvidenceUnavailable)
         }
         Guard::Global { record, generation } => {
             if view.view.global_generation(record) != Some(*generation) {

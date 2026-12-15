@@ -266,7 +266,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     view.label_columns.insert(table(), "label".to_owned());
     view.changes.insert(table(), TableChanges {
         images: vec![(Version(4), protected)],
-        wholesale: None,
+        redacted: None, wholesale: None,
         expiring: Vec::new(),
     });
 
@@ -296,18 +296,24 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     for batch in [&conditional, &add] {
         assert!(matches!(decide(&view, batch), Ok(Resolution::Append(_))));
     }
+
+    view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
+    let visibility = ReaderScope::PublicOnly.for_decision();
+    let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
+    assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
+    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::EvidenceUnavailable);
 }
 
 #[test]
 fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     let mut view = defined();
-    view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], wholesale: None, expiring: Vec::new() });
+    view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], redacted: None, wholesale: None, expiring: Vec::new() });
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
-    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: Some(Version(5)), expiring: Vec::new() });
+    view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: Some(Version(5)), expiring: Vec::new() });
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 }, "an erase changes the table whole");
 }
 
@@ -564,9 +570,9 @@ fn an_unchanged_guard_conflicts_with_a_row_that_expired_since_its_basis() {
     let mut view = with_lifetime();
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
-    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: None, expiring: vec![counter_row(1, Some(121))] });
+    view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: None, expiring: vec![counter_row(1, Some(121))] });
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "still live at the commit");
-    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: None, expiring: vec![counter_row(1, Some(120))] });
+    view.changes.insert(table(), TableChanges { images: Vec::new(), redacted: None, wholesale: None, expiring: vec![counter_row(1, Some(120))] });
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "a row the predicate does not match");
@@ -1736,7 +1742,7 @@ fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
     };
     let mut view = defined();
     view.changes.insert(table(), TableChanges {
-        images: vec![(Version(5), row(b"another-program", "ada", &[]))], wholesale: None, expiring: Vec::new(),
+        images: vec![(Version(5), row(b"another-program", "ada", &[]))], redacted: None, wholesale: None, expiring: Vec::new(),
     });
     assert!(matches!(decide(&view, &request), Ok(Resolution::Append(_))));
     view.changes.get_mut(&table()).unwrap().images.push((Version(5), row(b"program", "bob", &[])));

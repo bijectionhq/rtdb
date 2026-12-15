@@ -952,9 +952,10 @@ rule JudgeTypedGuards {
     -- it selects every place.
     -- Unchanged also fails at the predecessor when a row visible and live at since's time, at its places, with an expiry
     -- that has passed by the commit's time satisfies the predicate: the predicate's answer changed without a write.
-    -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
-    -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
-    -- guard on it.
+    -- An erase with a readable image conflicts where that image satisfies the predicate. A redacted image invalidates
+    -- an unfiltered guard over its authorized address and valid slice. A filtered guard with an erased candidate
+    -- requires an earlier known conflict or refuses unavailable evidence.
+    -- A restore, a new generation or a new definition of the table after since fails every guard on it.
     -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict

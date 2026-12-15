@@ -180,8 +180,8 @@ pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::
 
 /// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
 /// written, deleted or erased after it, the image of each version written since, at its written position, and each
-/// version visible at `since`, at the position of the row's first later change. A row an erase after `since` hides
-/// keeps its images, so the erase conflicts only at that row's place.
+/// version visible at `since`, at the position of the row's first later change. If an erase has removed a row's
+/// payload, its address and valid slice still identify the affected selection.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
 pub(super) fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
@@ -210,6 +210,7 @@ fn place_changes_after(
     let boundaries = erasures.boundaries(&table);
     let meta = view.meta();
     let mut changes = TableChanges::default();
+    let pinned = predicate.pinned_keys();
     for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
@@ -253,6 +254,17 @@ fn place_changes_after(
             _ => {
                 let (slot, later) = mask(event);
                 erased_since = erased_since.into_iter().chain(later).min();
+                if slot.is_none() && matches!(event.operation, StoredOperation::Redacted)
+                    && pinned.as_ref().is_none_or(|keys| keys.contains(&key))
+                {
+                    let to = event.valid_time.upper().0;
+                    let valid = typed::ValidTime { from: event.valid_time.lower().0, to: (to < i64::MAX).then_some(to) };
+                    if predicate.valid.admits(&valid) {
+                        let redacted = later.or_else(|| event_after(event, basis)
+                            .then(|| event_version(event).map_or(latest, Version)));
+                        changes.redacted = changes.redacted.into_iter().chain(redacted).min();
+                    }
+                }
                 match slot {
                     Some(Slot::Erased) => None,
                     Some(Slot::Tombstone) => Some(tombstone(event)),

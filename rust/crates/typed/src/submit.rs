@@ -1415,6 +1415,8 @@ pub enum CopyPresence {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TableChanges {
     pub images: Vec<(Version, Row)>,
+    /// A selected address and valid slice whose image an ordered erase removed.
+    pub redacted: Option<Version>,
     pub wholesale: Option<Version>,
     /// The versions visible at the basis that were live at its time and carry an expiry: each that the guard's
     /// predicate matches and that has expired by the commit's time went absent since the basis without a write.
