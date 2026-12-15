@@ -306,7 +306,7 @@ impl FlushWriter<'_> {
         let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
         let covered = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
-        if !covered {
+        if !covered || !self.database.flush_read().retirement_aligned().await? {
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                 return Ok(());
             }
@@ -461,6 +461,7 @@ impl FlushWriter<'_> {
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Version(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.align_rolled_tail(writer_epoch).await?;
         Ok(Some(root_published))
     }
 
@@ -563,6 +564,7 @@ impl FlushWriter<'_> {
         if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty() {
             return Ok(None);
         }
+        self.roll_at_root_cut(through_lsn).await?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
@@ -599,6 +601,48 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "A root would be cut below an appended record"));
         }
         self.publish_root(writer_epoch, RootCut::Head).await
+    }
+
+    /// Rolls the seat in place at a root's cut `through`, before its `RootPublish` is appended, when the cut is the
+    /// last record and the seat's rolled tail ends at a boundary no root protects. The current segment then ends exactly
+    /// at the root, which is the published admission basis at the next retained floor's predecessor that retiring the
+    /// rolled segments requires (spec/history.allium). The root object already carries its checkpoint in the segment
+    /// it cuts, which the roll hands over.
+    /// A roll that leaves the writer on its segment leaves the root unaligned and still valid; a fenced or lost seat
+    /// appends nothing more.
+    async fn roll_at_root_cut(&mut self, through: Lsn) -> Result<()> {
+        if self.database.state().head != through || self.database.flush_read().retirement_aligned().await? {
+            return Ok(());
+        }
+        match self.database.seat_lifecycle().roll_in_place().await {
+            Ok(super::seat::Roll::InPlace(_) | super::seat::Roll::NotDue) => Ok(()),
+            Ok(super::seat::Roll::Fenced | super::seat::Roll::Lost) => Err(no_writer()),
+            Err(error) if self.database.db_log.seat().is_some() => {
+                tracing::warn!(code = %error.code.name, database = %self.database.options.database,
+                    "A root could not roll at its cut; the rolled tail retires at a later root");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Publishes a root at the head where the seat's rolled tail ends at a boundary no root protects and every row is
+    /// in files, so that root's cut ends the current segment ([`Self::roll_at_root_cut`]) and the rolled segments retire
+    /// below it.
+    pub(super) async fn align_rolled_tail(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        let idle = {
+            let state = self.database.state();
+            let head = state.transactions.head();
+            state.cut.is_none() && head.live().last_writes().is_empty() && head.live().batch_times().is_empty()
+        };
+        if !idle || !self.database.flush_read().settled_for_flush(writer_epoch)?
+            || self.database.flush_read().retirement_aligned().await?
+        {
+            return Ok(());
+        }
+        self.publish_current_root(writer_epoch).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
@@ -752,10 +796,11 @@ impl FlushWriter<'_> {
             .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
             .map(|(through, _)| Lsn(through)).collect();
         let stand = seat.stand();
+        // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
         let through = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
             .take(stand.tail.len())
             .map(|segment| segment.genesis.predecessor_end())
-            .take_while(|end| protected_bases.contains(end))
+            .filter(|end| protected_bases.contains(end))
             .last();
         let Some(through) = through else { return resumed; };
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
@@ -884,6 +929,23 @@ impl FlushRead<'_> {
             rtdb_log::segment_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
             rtdb_log::segment_log::FreshHead::Fenced | rtdb_log::segment_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
         }
+    }
+
+    /// The cuts of the roots the root register protects: the admission bases a segment drop may retire below.
+    pub(super) async fn protected_bases(&self) -> Result<BTreeSet<Lsn>> {
+        Ok(CollectionRecords::new(self.database.store.as_ref()).read_root_register(self.database.options.database).await?
+            .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
+            .map(|(through, _)| Lsn(through)).collect())
+    }
+
+    /// Whether the seat has no rolled tail, or its current segment's predecessor end is a protected root's cut.
+    pub(super) async fn retirement_aligned(&self) -> Result<bool> {
+        let end = match self.database.db_log.seat() {
+            Some(seat) if !seat.stand().tail.is_empty() => seat.stand().segment.genesis.predecessor_end(),
+            Some(_) => return Ok(true),
+            None => return Err(no_writer()),
+        };
+        Ok(self.protected_bases().await?.contains(&end))
     }
 
     pub(super) fn compaction_horizon(&self) -> Timestamp {

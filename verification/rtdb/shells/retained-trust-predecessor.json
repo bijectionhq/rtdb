@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "active trim keeps a published basis at the successor floor predecessor": "let resumed = records\\.resume_segment_drops\\(&seat\\.log, None,[\\s\\S]*?let protected_bases: BTreeSet<_> = records\\.read_root_register[\\s\\S]*?register\\.root_published\\(\\)[\\s\\S]*?\\.map\\(\\|segment\\| segment\\.genesis\\.predecessor_end\\(\\)\\)\\s*\\.take_while\\(\\|end\\| protected_bases\\.contains\\(end\\)\\)[\\s\\S]*?drop_covered\\(&coverage, through\\.min\\(database\\.drop_limit\\(\\)\\),"
+        "active trim keeps a published basis at the successor floor predecessor": "let resumed = records\\.resume_segment_drops\\(&seat\\.log, None,[\\s\\S]*?let protected_bases: BTreeSet<_> = records\\.read_root_register[\\s\\S]*?register\\.root_published\\(\\)[\\s\\S]*?\\.map\\(\\|segment\\| segment\\.genesis\\.predecessor_end\\(\\)\\)\\s*\\.filter\\(\\|end\\| protected_bases\\.contains\\(end\\)\\)\\s*\\.last\\(\\);[\\s\\S]*?drop_covered\\(&coverage, through\\.min\\(database\\.drop_limit\\(\\)\\),"
       }
     }
   ]

@@ -93,6 +93,8 @@ impl Seats {
         &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
         purpose: ParkPurpose,
     ) -> Result<Versioned<Head>> {
+        // The park can roll its seat at the root it cuts, so the segment it leaves is the one it fenced.
+        let segment = segment.map(|_| parked.segment().clone());
         // The cover can predate an admitted write. Report from the fenced root before making it Cold.
         let reported = async {
             if parked.owes_maintenance {

@@ -843,6 +843,12 @@ impl SeatLifecycle<'_> {
         if !self.database.seat_status().needs_reseal() {
             return Ok(Roll::NotDue);
         }
+        self.roll_in_place().await
+    }
+
+    /// Rolls the seat in place now, due or not, as [`Self::roll`] does once due: a root publication rolls at its own cut
+    /// so that the segment boundary it leaves is protected by that root (spec/history.allium, segment retirement).
+    pub(super) async fn roll_in_place(&mut self) -> Result<Roll> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
         let segment = seat.segment();

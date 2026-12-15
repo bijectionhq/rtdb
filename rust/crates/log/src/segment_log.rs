@@ -664,8 +664,8 @@ impl SegmentLog {
         }
     }
 
-    /// Attempts every fenced tail segment within the checkpoint and the writer's read bound.
-    /// Each drop must obtain admission and settle independently.
+    /// Attempts the fenced tail segments within the checkpoint and the writer's read bound, oldest first.
+    /// Each drop must obtain admission and settle independently, and the first that does not drop stops the pass.
     pub async fn drop_covered<Drop>(
         &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
         drop_segment: impl Fn(SegmentRef, Lsn) -> Drop + Send,
@@ -676,6 +676,8 @@ impl SegmentLog {
         let seat = self.seated_on().map_err(DropCoveredError::Log)?;
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
+        // Drops stay an oldest-first prefix of the tail: a failover's predecessor walk stops at the first dropped
+        // segment, so a segment left behind an undropped older one would leave no writer's tail holding the older.
         let mut dropped = Vec::new();
         let mut failure = None;
         for (segment, next) in stand.tail.iter().zip(bases) {
@@ -685,8 +687,11 @@ impl SegmentLog {
             }
             match drop_segment(segment.clone(), end).await {
                 Ok(DropDisposition::Dropped) => dropped.push(segment.id),
-                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {}
-                Err(error) => { failure.get_or_insert(error); }
+                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
             }
         }
         seat.writer.forget(&dropped);

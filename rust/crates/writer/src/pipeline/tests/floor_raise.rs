@@ -370,8 +370,8 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     drop(writer);
     let mut successor = cell.writer(DATABASE, 2).await;
     cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
-    let active = successor.db_log.seat().unwrap().segment();
     let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+    let active = parked.segment().clone();
     let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
     successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
     drop(successor);

@@ -2573,7 +2573,8 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     let (handle, s1, second) = s1_undropped_under_a_covering_root(&cell, &log).await;
     let s2 = segment(&handle).await;
     let (mut third, won) = resealed(&cell, &log, &handle, second).await;
-    assert_eq!(won.tail, vec![s1.clone(), s2], "S1, below the newest root but not dropped, is still the writer's to drop");
+    assert_eq!(won.tail.first(), Some(&s1), "S1, below the newest root but not dropped, is still the writer's to drop");
+    assert_eq!(won.tail.last(), Some(&s2), "the tail ends at the segment the reseal fenced");
     third.apply_transaction(&put(3, 3, "on S3")).await.unwrap();
     third.flush_writer().flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
@@ -2608,7 +2609,9 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Committed { .. }, .. })),
         "the checkpoint is built from the seal, not sealed by the successor");
     assert_eq!(super::visible_docs(&third).await, 3);
-    assert!(!log.holds_key(s0.id), "the drop of the segment below the tip verified against the checkpoint");
+    assert!(log.holds_key(s0.id), "a root inside S1 is no admission basis at S0's end, so S0 stays");
+    third.flush_writer().flush().await.unwrap().expect("the row past the cut is due");
+    assert!(!log.holds_key(s0.id), "the next idle root rolls at its own cut, and S0 drops below that basis");
 
     let observed = third.state();
     let frontier = observed.stream.version(observed.head).unwrap();

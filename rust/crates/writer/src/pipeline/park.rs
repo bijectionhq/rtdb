@@ -5,7 +5,7 @@ use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, Versioned, WriteError};
+use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, SegmentRef, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -29,6 +29,8 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
+    /// The segment the park fenced: a root cut during the park can roll the seat onto a fresh segment first.
+    pub(super) segment: SegmentRef,
 }
 
 /// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
@@ -53,6 +55,7 @@ pub enum ParkControl {
 
 impl ColdParked {
     pub fn recorded_cut(&self) -> RecordedCut { self.recorded }
+    pub fn segment(&self) -> &SegmentRef { &self.segment }
 }
 
 impl WriterCore {
@@ -124,7 +127,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded })
+            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, segment: seat.segment() })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {
@@ -210,7 +213,7 @@ impl SeatLifecycle<'_> {
         };
         let covered = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|coverage| coverage.through >= rolled_end);
-        if !covered {
+        if !covered || !self.database.flush_read().retirement_aligned().await? {
             self.database.flush_writer().publish_current_root(writer_epoch).await?;
         }
         // Segment retirement requires its predecessor cut to be protected by the root register.
