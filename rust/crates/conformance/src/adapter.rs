@@ -32,7 +32,8 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, Read, ReadAnswer, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Result, Runner};
+use rtdb_typed::changes::lanes::LaneCount;
 
 #[derive(Clone)]
 pub struct Target {
@@ -212,6 +213,37 @@ impl Adapter {
         }
     }
 
+    /// Pending dues of one key range, polled until any appear or the due wait passes.
+    async fn pending_dues(
+        &mut self, table: &TableName, start: Vec<u8>, end: Option<Vec<u8>>, through: Timestamp,
+    ) -> Result<Vec<wire::RowDueEvent>> {
+        use wire::pending_row_dues_reply::Outcome;
+        self.wait_until(through).await?;
+        let query = wire::PendingRowDuesRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            range: Some(wire::KeyRange { table: Some(typed::table_to_wire(table)), start: start.into(), end: end.map(Into::into) }),
+            continuation: None,
+            limit: 32,
+            writer_epoch: self.target.writer_epoch,
+            ..Default::default()
+        };
+        let until = tokio::time::Instant::now() + Self::ROW_DUE_WAIT;
+        loop {
+            let request = self.request(query.clone());
+            let reply = self.data.pending_row_dues(request).await?.into_inner();
+            let Some(Outcome::Page(page)) = reply.outcome else {
+                return Err(format!("unexpected due reply {reply:?}").into());
+            };
+            if !matches!(page.remainder, Some(wire::pending_row_dues_page::Remainder::Complete(_))) {
+                return Err("unexpected due continuation".into());
+            }
+            if !page.dues.is_empty() || tokio::time::Instant::now() >= until {
+                return Ok(page.dues);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
         let headers = request.metadata_mut();
@@ -280,6 +312,72 @@ impl Runner for Adapter {
             Some(Outcome::Recorded(cut)) if cut.database_id.as_ref() == self.target.id => Ok(()),
             other => Err(format!("unexpected feed pin outcome {other:?}").into()),
         }
+    }
+
+    async fn reaction_layout(&mut self, reaction: Uuid) -> Result<(Version, LaneCount)> {
+        let request = self.request(wire::LookupReactionLayoutRequest {
+            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch, id: Bytes::copy_from_slice(reaction.as_bytes()),
+        });
+        let reply = self.data.lookup_reaction_layout(request).await?.into_inner();
+        if reply.cut.as_ref().is_none_or(|cut| cut.database_id.as_ref() != self.target.id) || reply.witness.is_empty() {
+            return Err("the layout names another database or lacks its witness".into());
+        }
+        let generation = reply.layout_generation.filter(|at| *at != 0).ok_or("the layout lacks its generation")?;
+        Ok((Version(generation), typed::changes::keyed::lane_count(reply.lane_count)?))
+    }
+
+    async fn reaction_dues(&mut self, table: &TableName, reaction: Uuid, through: Timestamp) -> Result<Vec<ReactionDue>> {
+        use rtdb_typed::submit::reaction::ReactionAddress;
+
+        let start = ReactionAddress::lane_prefix(reaction);
+        let end = crate::prefix_end(&start);
+        let dues = self.pending_dues(table, start, end, through).await?;
+        dues.into_iter().map(|due| {
+            let address = due.address.ok_or("missing due address")?;
+            if typed::table(address.table.as_ref())? != *table || address.purpose != rtdb_history::row_deadline::REACTION_PURPOSE {
+                return Err("the due is not this table's reaction".into());
+            }
+            Ok(ReactionDue { row_key: address.row_key.to_vec(), event: Uuid::from_slice(&due.event_id)? })
+        }).collect()
+    }
+
+    async fn reaction_debt(&mut self, table: &TableName, reaction: Uuid, place: &[u8]) -> Result<crate::ReactionDebt> {
+        use wire::reaction_debt_reply::Outcome;
+
+        let request = self.request(wire::ReactionDebtRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id), table: Some(typed::table_to_wire(table)),
+            reaction_id: Bytes::copy_from_slice(reaction.as_bytes()), place: Bytes::copy_from_slice(place),
+        });
+        match self.data.reaction_debt(request).await?.into_inner().outcome {
+            Some(Outcome::Observation(debt)) if debt.through.as_ref().is_some_and(|cut| cut.database_id.as_ref() == self.target.id) => {
+                Ok(crate::ReactionDebt { armed: debt.armed, fired: debt.fired, earliest_armed_at_micros: debt.earliest_armed_at_micros })
+            }
+            other => Err(format!("unexpected reaction debt outcome {other:?}").into()),
+        }
+    }
+
+    async fn reaction_lane(&mut self, table: &TableName, due: &ReactionDue) -> Result<ReactionLane> {
+        let request = self.request(wire::LookupReactionLaneRequest {
+            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch,
+            address: Some(wire::RowDeadlineAddress {
+                table: Some(typed::table_to_wire(table)), row_key: Bytes::copy_from_slice(&due.row_key),
+                purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+            }),
+            event_id: Bytes::copy_from_slice(due.event.as_bytes()),
+        });
+        let reply = self.data.lookup_reaction_lane(request).await?.into_inner();
+        let guard = reply.guard.ok_or("the lane lookup lacks its guard")?;
+        let guard = rtdb_typed::changes::lanes::LaneGuard {
+            start: guard.start.ok_or("the lane guard lacks its start")?,
+            layout_generation: Version(guard.layout_generation.ok_or("the lane guard lacks its layout generation")?),
+            revised_at: Version(guard.revised_at.ok_or("the lane guard lacks its revision")?),
+        };
+        let range = typed::changes::keyed::hash_range(reply.lane_range.as_ref())?;
+        Ok(ReactionLane {
+            key: typed::changes::keyed::key_selector(reply.key.as_ref())?, guard, range: (range.start(), range.end()),
+        })
     }
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
@@ -485,54 +583,15 @@ impl Runner for Adapter {
         place: &[u8],
         through: Timestamp,
     ) -> Result<Vec<Due>> {
-        use wire::pending_row_dues_reply::Outcome;
-        self.wait_until(through).await?;
         let (start, end) = place_key_range(place).ok_or("invalid due range place")?;
-        let query = wire::PendingRowDuesRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id),
-            range: Some(wire::KeyRange {
-                table: Some(typed::table_to_wire(table)),
-                start: start.into(),
-                end: end.map(Into::into),
-            }),
-            continuation: None,
-            limit: 32,
-            writer_epoch: self.target.writer_epoch,
-            ..Default::default()
-        };
-        let until = tokio::time::Instant::now() + Self::ROW_DUE_WAIT;
-        loop {
-            let request = self.request(query.clone());
-            let reply = self.data.pending_row_dues(request).await?.into_inner();
-            let Some(Outcome::Page(page)) = reply.outcome else {
-                return Err(format!("unexpected due reply {reply:?}").into());
-            };
-            if !matches!(
-                page.remainder,
-                Some(wire::pending_row_dues_page::Remainder::Complete(_))
-            ) {
-                return Err("unexpected due continuation".into());
+        self.pending_dues(table, start, end, through).await?.into_iter().map(|due| {
+            let address = due.address.ok_or("missing due address")?;
+            if typed::table(address.table.as_ref())? != *table {
+                return Err("due names another table".into());
             }
-            if !page.dues.is_empty() || tokio::time::Instant::now() >= until {
-                return page
-                    .dues
-                    .into_iter()
-                    .map(|due| {
-                        let address = due.address.ok_or("missing due address")?;
-                        if typed::table(address.table.as_ref())? != *table {
-                            return Err("due names another table".into());
-                        }
-                        let (place, id) = split_key(&address.row_key).ok_or("invalid due key")?;
-                        Ok(Due {
-                            place: place.to_vec(),
-                            id: id.to_vec(),
-                            role: address.purpose,
-                        })
-                    })
-                    .collect();
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+            let (place, id) = split_key(&address.row_key).ok_or("invalid due key")?;
+            Ok(Due { place: place.to_vec(), id: id.to_vec(), role: address.purpose })
+        }).collect()
     }
 
     async fn await_coverage(&mut self, query: &Query, until: Timestamp) -> Result<()> {

@@ -9,7 +9,9 @@ use rtdb_typed::{
     model::TableName,
     place_census::{Request, Start},
     query::{Answer, Query},
+    changes::lanes::LaneCount,
     reservation::Order,
+    submit::reaction::{ReactionAddress, ReactionDebtSelection, ReactionFiring},
     submit::{Evidence, GlobalRef, Submit, global_changes},
 };
 use rtdb_value::{
@@ -19,7 +21,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Receipt, Result, Runner};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -82,6 +84,35 @@ impl Runner for Memory {
             let change = event.change;
             Change { place: change.place, id: change.id, before: change.before, action: change.action }
         }).collect())
+    }
+
+    async fn reaction_layout(&mut self, reaction: uuid::Uuid) -> Result<(Version, LaneCount)> {
+        let read = self.parent.lookup_reaction_layout(reaction, PRINCIPAL, &ReaderScope::Unrestricted)?;
+        Ok((read.layout.generation, read.layout.count))
+    }
+
+    async fn reaction_dues(&mut self, table: &TableName, reaction: uuid::Uuid, through: Timestamp) -> Result<Vec<ReactionDue>> {
+        self.parent.fire_due_deadlines(through)?;
+        let start = ReactionAddress::lane_prefix(reaction);
+        let end = crate::prefix_end(&start);
+        let table = table.table_ref();
+        let range = RowRange { table: Some(&table), start: &start, end: end.as_deref() };
+        Ok(self.parent.fired_deadlines(range, None, 0)?.into_iter()
+            .map(|due| ReactionDue { row_key: due.row.row_key, event: due.slot.armed.event_id })
+            .collect())
+    }
+
+    async fn reaction_debt(&mut self, table: &TableName, reaction: uuid::Uuid, place: &[u8]) -> Result<crate::ReactionDebt> {
+        let selection = ReactionDebtSelection::new(table.table_ref(), place, reaction).ok_or("an invalid reaction debt place")?;
+        let debt = self.parent.reaction_debt(&selection, &ReaderScope::Unrestricted)?;
+        Ok(crate::ReactionDebt { armed: debt.armed(), fired: debt.fired(), earliest_armed_at_micros: debt.earliest_armed_at_micros() })
+    }
+
+    async fn reaction_lane(&mut self, table: &TableName, due: &ReactionDue) -> Result<ReactionLane> {
+        let firing = ReactionFiring::new(table.table_ref(), &due.row_key, due.event).ok_or("an invalid reaction firing")?;
+        let lookup = self.parent.reaction_lane_for_firing(&firing, PRINCIPAL, &ReaderScope::Unrestricted)?;
+        let range = lookup.lane.range();
+        Ok(ReactionLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
     }
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
