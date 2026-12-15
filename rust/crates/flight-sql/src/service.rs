@@ -7,7 +7,7 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{host::SessionHost, node_runtime::Node};
-use rtdb_auth::Right;
+use rtdb_auth::{AnswerRelease, Right};
 use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -98,8 +98,10 @@ impl Call {
         }
     }
 
-    pub(crate) fn handoff(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.egress.admit(grant, relay).map_err(status)
+    /// Hands one answer frame to the connection's answer egress under `grant`, consuming the `release` authority for
+    /// it, and, on a routed call, under `relay`.
+    pub(crate) fn handoff(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
+        self.egress.admit(grant, release, relay).map_err(status)
     }
 
     pub(crate) fn delivery_headers(
@@ -381,29 +383,21 @@ pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T,
     let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
 }
 
-pub(crate) async fn action_result_stream(
+/// Streams an action's replies, ending at the first refusal. An action reply carries no database answer, so it takes
+/// no answer release and passes no answer egress.
+pub(crate) fn action_result_stream(
     call: Call, values: Vec<Result<flight::Result, Status>>,
-    plaintext: rtdb_database::delivery::AnswerRead,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
-    let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;
-    let (headers, cutoff) = call.delivery_headers(&first, false)?;
+    let headers = call.response(())?.metadata().clone();
     let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
-        (call, values.into_iter(), plaintext, Some(first), false),
-        move |(call, mut values, plaintext, mut first, stopped)| {
-            let cutoff = cutoff.clone();
-            async move {
-                if stopped { return None; }
-                let value = values.next()?;
-                let result = call.cancellation.run_until_cancelled(async {
-                    let value = value?;
-                    let grant = match first.take() { Some(grant) => grant, None => plaintext.grant().await.map_err(status)? };
-                    call.handoff(grant, cutoff)?;
-                    Ok(value)
-                }).await.unwrap_or_else(|| Err(cancelled()));
-                let stop = result.is_err();
-                Some((result, (call, values, plaintext, first, stop)))
-            }
+        (call, values.into_iter(), false),
+        move |(call, mut values, stopped)| async move {
+            if stopped { return None; }
+            let value = values.next()?;
+            let result = if call.cancellation.is_cancelled() { Err(cancelled()) } else { value };
+            let stop = result.is_err();
+            Some((result, (call, values, stop)))
         },
     ));
     let mut response = Response::new(stream);

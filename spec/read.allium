@@ -1093,6 +1093,10 @@ entity FollowedRead {
     -- For each ordinary typed Read page served here, the exact database Read Permit advances after capture and is consumed at protected release.
     -- The page's custody grant and the capability's strict monotonic and signed wall deadlines bound the transport together.
     -- An already queued page has no socket effect at the deadline.
+    -- Every answer page handed to a client transport, on any protocol, consumes one release minted for it from the caller's authority re-admitted for that page.
+    -- A page that reads several databases is released under each of their authorities, and its transport ends at the earliest of their windows.
+    -- A page whose authority no longer holds is refused before any of its bytes leave.
+    -- Flight SQL action replies carry no database answer and take no release.
     -- A node relays the original request with one read index from the writer, bound to the exact database and cut.
     -- Only a same-pool member can relay a read index.
     -- min_cut is the least cut for at_least and the exact position for exact.

@@ -113,7 +113,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "exact replicas use the admitted scoped right": "capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\),[\\s\\S]*?\\}\\s+else\\s+\\{\\s+principal\\.authorize_scoped\\(\\&target\\.database,\\s+Right::Read\\)\\.map_err\\(\\|_\\| catalog_not_admitted\\(\\)\\)\\s+\\}",
+        "exact replicas use the admitted scoped right": "capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\),[\\s\\S]*?\\}\\s+else\\s+\\{\\s+principal\\.authorize_scoped\\(\\&target\\.database,\\s+Right::Read\\)\\.map\\(DatabaseAdmission::Configured\\)\\s+\\.map_err\\(\\|_\\| catalog_not_admitted\\(\\)\\)\\?\\s+\\};",
         "session admission uses the scoped right and preserves receipt projection": "pub fn admit_database[\\s\\S]*?let principal = &caller\\.principal;\\s*let authority = authorize_principal\\(principal, database, right, node\\.now\\(\\)\\)\\?;[\\s\\S]*?let admitted = Admitted \\{ ports: Ports \\{ database, node, principal, cancellation \\}, authority, coordinates \\};[\\s\\S]*?fn authorize_principal[\\s\\S]*?principal\\.authorize_scoped\\(database\\.name\\(\\), right\\)\\.map\\(DatabaseAdmission::Configured\\)"
       }
     },

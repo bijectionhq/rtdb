@@ -526,6 +526,13 @@ impl PlaintextDelivery {
         self.deadline.is_some()
     }
 
+    /// The transport deadline a release authority sets: `allowance` from its own clock sample, on this delivery's
+    /// clocks. None when this delivery has no wall clock to bound a wall-clock sample by.
+    pub fn release_deadline(&self, sampled: Tick, wall: WallTime, allowance: Duration) -> Option<DeliveryDeadline> {
+        let clock = self.wall.as_ref()?;
+        DeliveryDeadline::from_clock_sample(sampled, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(clock))
+    }
+
     pub fn transport_deadline(&self) -> Option<DeliveryDeadline> {
         self.deadline.clone()
     }
@@ -544,11 +551,19 @@ impl PlaintextDelivery {
     /// original cutoff on every socket handoff while polling this future.
     pub async fn deliver<T>(
         &self,
+        release: Option<DeliveryDeadline>,
         handoff_slot: &AnswerHandoff,
         work: impl Future<Output = rtdb_value::error::Result<T>>,
     ) -> rtdb_value::error::Result<T> {
         self.check()?;
-        let Some(deadline) = self.deadline.clone() else {
+        if release.as_ref().is_some_and(|release| !release.is_live()) {
+            return Err(expired());
+        }
+        let deadline = match (self.deadline.clone(), release) {
+            (Some(own), Some(release)) => Some(own.earlier(&release)),
+            (own, release) => own.or(release),
+        };
+        let Some(deadline) = deadline else {
             return work.await;
         };
         let instant = deadline.instant;
@@ -786,7 +801,7 @@ mod tests {
         let handoff = AnswerHandoff::new();
         let mut bytes = Vec::new();
         let error = grant
-            .deliver(&handoff, async {
+            .deliver(None, &handoff, async {
                 now.store(10_000_000, Ordering::Relaxed);
                 let error = DeliveryIo::new(&mut bytes, handoff.clone()).write_all(b"plaintext").await.unwrap_err();
                 assert_eq!(error.kind(), io::ErrorKind::TimedOut);

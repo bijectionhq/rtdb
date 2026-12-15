@@ -77,6 +77,8 @@ entity Principal {
     -- Qualification checks that each reachable Permit constructor is approved for the active deployment profile and entrypoint origin.
     -- Client paths cannot construct host maintenance authority.
     -- Public health and discovery paths reach only public release and facts from their public source.
+    -- An answer release is minted only by consuming an exact Read Permit, a family member page Permit or a configured account's current read grant, and is spent by handing exactly one answer page to a client transport.
+    -- A release is bounded by the earlier of its Permit's root freshness and its chain's expiry; a configured grant carries no window of its own.
     authority: String
     account: AccountIdentity?
     account_proved: Boolean

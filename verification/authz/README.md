@@ -89,15 +89,14 @@ Its entrypoints are the listener installations and request callbacks of that bin
 * `public`: the health listener's probe handler;
 * `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the health listener's loopback operator application, the worker job connection and the zone's peer cache connection.
 
-Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
-Its constructor inventory admits only `authorize` and `bind_copy_actor`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
-Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
+Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, an answer release, a write admission and a copy-export actor, of `Authorized<MemberPageTarget>` into a family member page's answer release, of `ConfiguredRead` into a configured account's answer release, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
+Its constructor inventory admits only `authorize`, `authorize_member_page` and `bind_copy_actor` for `Authorized` and `Principal::configured_read` for `ConfiguredRead`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
+Its one authority type is `AnswerRelease`, minted by `AnswerRelease::bounded` and `AnswerRelease::for_configured_read` inside those consumers and spent by the two release effects, `DeliveryGrant::deliver` for pgwire and `ConnectionEgress::admit` for every HTTP/2 answer.
+Its other terminal effects are the S3 and filesystem blob reads.
 Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
 The policy does not yet qualify the release.
-RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
-Only pgwire answers pass `DeliveryIo`; every HTTP/2 answer is written by its connection task through `EgressIo` after a queued handoff, and some HTTP/2 answers admit nothing to that egress.
-The [read architecture record](../../dev/architecture/read.md) ("Answer release authority") records the move-only release authority and the authority-carrying types that close both gaps.
+Some HTTP/2 answers (`Data.Changes`, `SealedRead`, `SealedChanges` and `Place`) still admit nothing to the connection egress, and relays restrict it with an upstream deadline that no local authority backs; the [read architecture record](../../dev/architecture/read.md) ("Answer release authority") stages both.
 The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
 Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and so is every destructor defined outside the workspace.

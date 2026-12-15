@@ -17,7 +17,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{Principal, Right};
+use rtdb_auth::{AnswerRelease, Principal, Right};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
@@ -88,20 +88,26 @@ impl Node {
         Ok(current)
     }
 
-    /// Re-admit access to the databases of an already held catalog.
+    /// Re-admits access to the databases of an already held catalog, into the release of one page that reads them.
     pub(crate) async fn admit_retained_catalog(
         &self, catalog: &CatalogSnapshot, principal: &Principal, cancellation: &CancellationToken,
-    ) -> Result<()> {
+    ) -> Result<AnswerRelease> {
+        let mut release = None;
         for name in catalog.database_names() {
-            let (current, _) = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
+            let (current, admission) = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
             if !catalog.belongs_to_storage(name, current.storage().engine_files())? {
                 return Err(lost_placement(name));
             }
+            let admitted = admission.into_answer_release(principal, name, self)?;
+            release = Some(match release {
+                Some(release) => AnswerRelease::and(release, admitted),
+                None => admitted,
+            });
         }
         if let Some(lease) = catalog.read_lease() {
             lease.check()?;
         }
-        Ok(())
+        release.ok_or_else(catalog_not_admitted)
     }
 
     pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Arc<Principal>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
@@ -462,7 +468,14 @@ impl SessionPlacement {
     }
     pub(crate) async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
 
-    pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<()> {
+    /// The release of one answer page of the session's database, under the principal's current Read admission of its
+    /// own placement.
+    pub(crate) async fn answer_release(&self, cancellation: &CancellationToken) -> Result<AnswerRelease> {
+        let (_, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
+        admission.into_answer_release(&self.identity, &self.database, &self.node)
+    }
+
+    pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<AnswerRelease> {
         self.revalidate().await?;
         self.node.admit_retained_statement(read, &self.identity, cancellation).await
     }

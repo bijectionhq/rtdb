@@ -29,7 +29,7 @@ use rtdb_domain::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_auth::{Right, chain::ChainAdmission};
+use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
 use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, routed_answer_cutoff}};
 use rtdb_database::serving::ServingCatalog;
 use rtdb_effects::{Monotonic, WallClock};
@@ -221,6 +221,15 @@ struct OwnerGrant<'a> {
     skew_ceil_micros: i64,
 }
 
+impl OwnerGrant<'_> {
+    /// The release of one member page under this grant, once it still holds, bounded by its capability's own window.
+    async fn release(&self, sampled: rtdb_effects::Tick) -> rtdb_value::error::Result<AnswerRelease> {
+        FamilySubjectGrant::check(self).await?;
+        let now = self.wall.now();
+        self.authority.capability().authorize_member_page(self.member.0, now)?.into_answer_release(sampled, now)
+    }
+}
+
 #[async_trait::async_trait]
 impl FamilySubjectGrant for OwnerGrant<'_> {
     fn reader_scope(&self) -> ReaderScope {
@@ -250,14 +259,15 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
 }
 
 pub(super) enum Delivery {
-    Local(AdapterReadGrant),
+    /// A page read here, under its custody grant and the release its member authority minted for it.
+    Local { grant: AdapterReadGrant, release: AnswerRelease },
     Relayed(DeliveryCutoff),
 }
 
 impl Delivery {
     pub(super) fn cutoff(&self) -> Option<DeliveryCutoff> {
         match self {
-            Self::Local(grant) => grant.transport().transport_deadline(),
+            Self::Local { grant, .. } => grant.transport().transport_deadline(),
             Self::Relayed(cutoff) => Some(cutoff.clone()),
         }
     }
@@ -268,7 +278,7 @@ impl Delivery {
         cutoff: Option<DeliveryCutoff>,
     ) -> Result<(), Status> {
         match self {
-            Self::Local(grant) => handoff(egress, grant.into_transport(), cutoff),
+            Self::Local { grant, release } => handoff(egress, grant.into_transport(), release, cutoff),
             Self::Relayed(relay) => {
                 let cutoff = cutoff.map_or_else(|| relay.clone(), |cutoff| cutoff.earlier(&relay));
                 egress.restrict(cutoff).map_err(|_| relay_read_deadline())
@@ -791,6 +801,7 @@ impl FamilySubjects {
         if !grant.is_bounded() {
             return Err(relay_read_deadline());
         }
+        let release = authority.release(self.monotonic.now()).await.map_err(member_error)?;
         Ok(MemberPage {
             reply: proto::FamilyMemberPageReply {
                 ceiling: page.ceiling,
@@ -806,7 +817,7 @@ impl FamilySubjects {
                 }).collect(),
                 member_database_id: to_wire(DatabaseId(database.database_id())),
             },
-            delivery: Delivery::Local(grant),
+            delivery: Delivery::Local { grant, release },
         })
     }
 

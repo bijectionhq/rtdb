@@ -50,11 +50,16 @@ impl Session {
     pub fn state(&self) -> &SessionState { &self.state }
     pub fn state_mut(&mut self) -> &mut SessionState { &mut self.state }
 
+    /// The release of one answer page of this session's database, under its principal's current Read admission.
+    pub async fn answer_release(&self, cancellation: &CancellationToken) -> Result<rtdb_auth::AnswerRelease> {
+        self.service.answer_release(cancellation).await
+    }
+
     /// Re-admits a captured result for release by the session that produced it.
     pub async fn grant_retained_delivery(
         &self, read: &crate::StatementRead, cancellation: &CancellationToken,
     ) -> Result<rtdb_database::delivery::DeliveryGrant> {
-        self.service.admit_retained_statement(read, cancellation).await?;
+        drop(self.service.admit_retained_statement(read, cancellation).await?);
         read.delivery_grant().await
     }
 

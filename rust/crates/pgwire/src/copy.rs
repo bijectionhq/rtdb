@@ -61,7 +61,7 @@ async fn send_copy_arrow<W: tokio::io::AsyncWrite + Unpin>(
 /// had nothing to answer.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     mut cursor: rtdb_session::ResultCursor, first: Option<FundedBatch>, memory: &Arc<MemoryBudget>,
-    token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
+    session: &Session, token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Step<()> {
     let schema = cursor.runtime_schema();
     let bound = schema.fields().iter().try_fold(8192usize, |bytes, field| {
@@ -75,8 +75,9 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let schema = DeclaredSchema::with_reservation(arrow_schema::Schema::new(fields), schema_charge);
     let (mut encoder, header) = CopyStreamEncoder::new(schema.schema(), copy_output_size, arrow_output_error)?;
     let grant = cursor.delivery_grant().await?;
+    let release = session.answer_release(token).await?;
     let handoff = wire.handoff().clone();
-    crate::wire::deliver(&grant, &handoff, token, async {
+    crate::wire::deliver(release, &grant, &handoff, token, async {
         wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
         send_copy_arrow(wire, std::slice::from_ref(&header), usize::MAX).await?;
         drop(header);
@@ -107,16 +108,18 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         let (rows, page) = encoded.inspect_err(|_| cursor.record_consumer_error())?;
         count = count.checked_add(rows).ok_or_else(|| protocol("COPY TO row count overflow"))?;
         let grant = cursor.delivery_grant().await?;
+        let release = session.answer_release(token).await?;
         let handoff = wire.handoff().clone();
-        crate::wire::deliver(&grant, &handoff, token, async {
+        crate::wire::deliver(release, &grant, &handoff, token, async {
             send_copy_arrow(wire, page.messages(), COPY_CHUNK_BYTES).await?;
             drop(page);
             wire.flush().await
         }).await?;
     }
     let grant = cursor.delivery_grant().await?;
+    let release = session.answer_release(token).await?;
     let handoff = wire.handoff().clone();
-    crate::wire::deliver(&grant, &handoff, token, async {
+    crate::wire::deliver(release, &grant, &handoff, token, async {
         wire.send(b'd', &COPY_STREAM_END).await?;
         wire.empty(b'c').await?;
         wire.string(b'C', &format!("COPY {count}")).await?;

@@ -1,3 +1,4 @@
+use rtdb_auth::AnswerRelease;
 use rtdb_session::StatementOptions;
 use std::sync::Arc;
 use arrow_flight::FlightData;
@@ -25,7 +26,8 @@ struct Redemption {
 }
 
 impl Redemption {
-    async fn admit(&self, service: &Service, call: &Call) -> Result<(), Status> {
+    /// Re-admits the retained statement for the caller, into the release of one page of its answer.
+    async fn admit(&self, service: &Service, call: &Call) -> Result<AnswerRelease, Status> {
         if self.deadline.is_some_and(|deadline| service.0.node.runtime_now() >= deadline) {
             return Err(Status::not_found("query catalog lease expired"));
         }
@@ -272,11 +274,11 @@ impl Service {
         let work = async {
             let _decoded = decoded;
             let redeemed = Box::pin(self.redeem(&call, ticket)).await?;
-            if let Some((_, read)) = &redeemed { read.admit(self, &call).await?; }
-            Ok::<_, Status>(redeemed)
+            let release = match &redeemed { Some((_, read)) => Some(read.admit(self, &call).await?), None => None };
+            Ok::<_, Status>((redeemed, release))
         };
-        let redeemed = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
-        let Some((mut cursor, read)) = redeemed else {
+        let (redeemed, release) = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        let (Some((mut cursor, read)), Some(release)) = (redeemed, release) else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory()).map_err(|error| call.error(error))?;
@@ -286,11 +288,11 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _call = call;
             let schema_data = wire::schema_data(&schema, service.memory())?;
-            _call.handoff(initial, cutoff.clone())?;
+            _call.handoff(initial, release, cutoff.clone())?;
             yield schema_data;
             let mut encoder = match wire::Encoder::new(&schema, service.memory()) { Ok(encoder) => encoder, Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() } };
             loop {
-                read.admit(&service, &_call).await?;
+                drop(read.admit(&service, &_call).await?);
                 let batch = cursor.encode_next_batch(|batch| {
                     let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, service.memory()).map_err(status)?;
                     encoder.declared_batch(&batch, service.memory())
@@ -302,11 +304,11 @@ impl Service {
                     Ok(None) => break,
                     Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() },
                 };
-                read.admit(&service, &_call).await?;
                 for data in encoded {
                     {
+                        let release = read.admit(&service, &_call).await?;
                         let grant = cursor.delivery_grant().await.map_err(status)?;
-                        _call.handoff(grant, cutoff.clone())?;
+                        _call.handoff(grant, release, cutoff.clone())?;
                     }
                     yield data;
                 }

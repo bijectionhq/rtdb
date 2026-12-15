@@ -5,7 +5,8 @@ use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
+use rtdb_trust::release::AnswerRelease;
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::{Anomaly, Result}};
 
 pub mod egress;
 
@@ -85,12 +86,31 @@ impl From<DeliveryDeadline> for DeliveryCutoff {
 pub struct DeliveryGrant(PlaintextDelivery);
 
 impl DeliveryGrant {
+    /// Delivers one answer page through `handoff`, consuming the `release` authority for it: the transport also
+    /// stops at the release's own window when it has one.
     pub async fn deliver<T>(
         &self,
+        release: AnswerRelease,
         handoff: &DeliveryHandoff,
         work: impl Future<Output = Result<T>>,
     ) -> Result<T> {
-        self.0.deliver(&handoff.0, work).await
+        let release = self.release_deadline(release)?;
+        self.0.deliver(release, &handoff.0, work).await
+    }
+
+    /// The earliest transport deadline the windows of `release` set on this grant's clocks, consuming it.
+    fn release_deadline(&self, release: AnswerRelease) -> Result<Option<DeliveryDeadline>> {
+        release.into_bounds().into_iter().try_fold(None, |earliest: Option<DeliveryDeadline>, window| {
+            let deadline = self.0.release_deadline(window.sampled, window.wall, window.allowance).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window cannot bound this delivery")
+            })?;
+            Ok(Some(earliest.map_or_else(|| deadline.clone(), |earliest| earliest.earlier(&deadline))))
+        })
+    }
+
+    /// The transport cutoff `release` sets on this grant's clocks, consuming it.
+    pub(crate) fn release_cutoff(&self, release: AnswerRelease) -> Result<Option<DeliveryCutoff>> {
+        Ok(self.release_deadline(release)?.map(DeliveryCutoff))
     }
 
     pub fn check(&self) -> Result<()> {

@@ -272,6 +272,7 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 `rtdb-typed-memory` owns the passive in-process typed database, including its retained history, forks, family erase ledger and restores.
 
 The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
+`rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
 

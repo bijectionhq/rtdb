@@ -16,6 +16,7 @@ use std::{
 
 use futures::task::AtomicWaker;
 use rtdb_effects::{Monotonic, WallClock};
+use rtdb_trust::release::AnswerRelease;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -53,8 +54,13 @@ struct EgressState {
 }
 
 impl ConnectionEgress {
-    /// Admits one answer's grant, under the cutoff relayed with the request when there is one.
-    pub fn admit(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<()> {
+    /// Admits one answer page's grant, consuming the `release` authority for it, under the cutoff relayed with the
+    /// request when there is one and the release's own window when it has one.
+    pub fn admit(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>) -> Result<()> {
+        let relay = match (relay, grant.release_cutoff(release)?) {
+            (Some(relay), Some(release)) => Some(relay.earlier(&release)),
+            (relay, release) => relay.or(release),
+        };
         grant.check()?;
         if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay.as_ref())
             && !grant.covers(relay)
@@ -213,7 +219,7 @@ mod tests {
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
         let egress = Arc::new(ConnectionEgress::default());
-        egress.admit(grant.into(), None).unwrap();
+        egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
         let mut output = Vec::new();
 
         time.store(2_000_000, Ordering::Relaxed);
@@ -252,7 +258,7 @@ mod tests {
         let grant = view.grant().await.unwrap().holding(HeldView::new(owner),
             Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(30)), Arc::clone(&monotonic)))));
         let egress = Arc::new(ConnectionEgress::default());
-        egress.admit(grant.into(), None).unwrap();
+        egress.admit(grant.into(), AnswerRelease::for_configured_read(), None).unwrap();
         drop(view);
         assert!(lifetime.upgrade().is_some(), "the connection's egress keeps the view after the answer is admitted");
         drop(egress);

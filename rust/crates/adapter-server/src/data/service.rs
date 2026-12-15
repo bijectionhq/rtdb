@@ -38,7 +38,7 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
-use rtdb_auth::Right;
+use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
@@ -221,20 +221,32 @@ async fn read_grant(admitted: &Admitted, view: &dyn AdapterReadDelivery) -> Resu
     Ok(grant)
 }
 
-/// Hands a page to the connection's answer egress under its custody grant and, on a routed call, the routed cutoff.
-fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-    egress.admit(grant, cutoff).map_err(pre)
+/// Hands a page to the connection's answer egress under its custody grant, consuming the `release` authority for it,
+/// and, on a routed call, under the routed cutoff.
+fn handoff(
+    egress: &ConnectionEgress, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>,
+) -> Result<(), Status> {
+    egress.admit(grant, release, cutoff).map_err(pre)
 }
 
-async fn read_release_cutoff(
-    admitted: &Admitted, call: &ReadCall, cutoff: Option<DeliveryCutoff>,
-) -> Result<Option<DeliveryCutoff>, Status> {
-    let authority = run(admitted, call.answer_cutoff(), RefusalEffect::NotApplied).await?
+/// The caller's current Read authority over one page the read is about to hand off.
+async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRelease, Status> {
+    run(admitted, call.answer_release(), RefusalEffect::NotApplied).await?
         .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
-            "The current Read authority cannot release the page"))?;
-    Ok(match (cutoff, authority) {
-        (Some(custody), Some(authority)) => Some(custody.earlier(&authority)),
-        (one, other) => one.or(other),
+            "The current Read authority cannot release the page"))
+}
+
+/// `cutoff`, no later than the window the caller's current Read authority leaves, for the answer deadline a routed
+/// read announces before its first page.
+async fn read_authority_cutoff(
+    admitted: &Admitted, call: &ReadCall, cutoff: Option<DeliveryCutoff>, monotonic: &Arc<dyn Monotonic>,
+    wall: &Arc<dyn WallClock>,
+) -> Result<Option<DeliveryCutoff>, Status> {
+    read_release(admitted, call).await?.windows().iter().try_fold(cutoff, |cutoff, window| {
+        let authority = DeliveryCutoff::from_clock_sample(
+            window.sampled, window.wall, window.allowance, Arc::clone(monotonic), Arc::clone(wall),
+        ).ok_or_else(|| unavailable_status("The Read authority window cannot bound the answer", RefusalEffect::NotApplied))?;
+        Ok(Some(cutoff.map_or_else(|| authority.clone(), |cutoff| cutoff.earlier(&authority))))
     })
 }
 
@@ -566,6 +578,7 @@ impl DataService {
         let (ObservedPage { page, custody_edep }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
+        let authority = read_release(&admitted, &call).await?;
         self.check_read(&admitted, call.database())?;
         let (next, range_witness) = match page.next {
             Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
@@ -587,7 +600,7 @@ impl DataService {
             reply.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
             Some(cutoff)
         } else { None };
-        handoff(&egress, grant.into_transport(), cutoff)?;
+        handoff(&egress, grant.into_transport(), authority, cutoff)?;
         Ok(reply)
     }
 
@@ -845,7 +858,7 @@ impl DataService {
                 } else {
                     custody
                 };
-                let cutoff = read_release_cutoff(&admitted, &release, cutoff).await?;
+                let cutoff = read_authority_cutoff(&admitted, &release, cutoff, &self.0.monotonic, &self.0.wall).await?;
                 (cutoff, Some(grant))
             }
             None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => {
@@ -870,9 +883,9 @@ impl DataService {
                 service.check_certified_delivery(&admitted, &database).await?;
             }
             if let Some(grant) = first_grant {
-                let cutoff = read_release_cutoff(&admitted, &release, cutoff.clone()).await?;
+                let authority = read_release(&admitted, &release).await?;
                 service.check_read(&admitted, &database)?;
-                handoff(&egress, grant.into_transport(), cutoff)?;
+                handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
             } else if !scoped {
                 service.check_read(&admitted, &database)?;
             }
@@ -882,9 +895,9 @@ impl DataService {
                 let view = delivery.lock().unwrap().take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
-                    let cutoff = read_release_cutoff(&admitted, &release, cutoff.clone()).await?;
+                    let authority = read_release(&admitted, &release).await?;
                     service.check_read(&admitted, &database)?;
-                    handoff(&egress, grant.into_transport(), cutoff)?;
+                    handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
                 }
                 yield reply;
             }

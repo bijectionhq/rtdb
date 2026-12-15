@@ -35,6 +35,7 @@ rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-tx.workspace = true
+rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

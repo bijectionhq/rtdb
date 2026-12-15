@@ -34,10 +34,27 @@ pub use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
     receipt_namespace::ReceiptNamespace,
+    release::AnswerRelease,
     rights::{Right, RightSet},
 };
 
 pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
+
+/// A configured account's admitted read of one database, which only its authenticated [`Principal`] produces.
+pub struct ConfiguredRead {
+    scope: ReaderScope,
+}
+
+impl ConfiguredRead {
+    pub fn reader_scope(&self) -> &ReaderScope {
+        &self.scope
+    }
+
+    /// Consumes the admitted read into the release of one answer page.
+    pub fn into_answer_release(self) -> AnswerRelease {
+        AnswerRelease::for_configured_read()
+    }
+}
 pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -1200,6 +1217,11 @@ impl Principal {
             }
             Authority::Capability { .. } => Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
         }
+    }
+
+    /// Admits a configured account's read of `database` against its current configured grant, for one answer page.
+    pub fn configured_read(&self, database: &str) -> Result<ConfiguredRead> {
+        Ok(ConfiguredRead { scope: self.authorize_scoped(database, Right::Read)? })
     }
 
     pub fn authorize_control(&self, database: &str) -> Result<()> {

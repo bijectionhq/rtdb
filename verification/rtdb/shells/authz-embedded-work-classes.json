@@ -28,7 +28,7 @@
     {
       "paths": ["rust/crates/session/src/session.rs"],
       "require": {
-        "the C delivery claim re-admits the original statement before taking current custody": "(?s)fn grant_retained_delivery.*?self\\.service\\.admit_retained_statement\\(read, cancellation\\)\\.await\\?;\\s*read\\.delivery_grant\\(\\)\\.await"
+        "the C delivery claim re-admits the original statement before taking current custody": "(?s)fn grant_retained_delivery.*?drop\\(self\\.service\\.admit_retained_statement\\(read, cancellation\\)\\.await\\?\\);\\s*read\\.delivery_grant\\(\\)\\.await"
       }
     }
   ]

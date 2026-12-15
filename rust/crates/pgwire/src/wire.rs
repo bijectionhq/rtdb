@@ -4,6 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format, PgType};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::{DeliveryGrant, DeliveryHandoff};
 use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
 
@@ -16,12 +17,12 @@ pub(crate) async fn while_sending<T>(
     token.run_until_cancelled(send).await.unwrap_or_else(|| Err(delivery("Result delivery was interrupted")))
 }
 
-/// Delivers `send` under `grant`, until `token` is cancelled.
+/// Delivers `send` under `grant`, consuming the `release` authority for it, until `token` is cancelled.
 pub(crate) async fn deliver<T>(
-    grant: &DeliveryGrant, handoff: &DeliveryHandoff, token: &tokio_util::sync::CancellationToken,
+    release: AnswerRelease, grant: &DeliveryGrant, handoff: &DeliveryHandoff, token: &tokio_util::sync::CancellationToken,
     send: impl std::future::Future<Output = Step<T>>,
 ) -> Step<T> {
-    grant.deliver(handoff, async { Ok(while_sending(token, send).await) }).await
+    grant.deliver(release, handoff, async { Ok(while_sending(token, send).await) }).await
         .unwrap_or_else(|error| Err(grant_failure(error)))
 }
 

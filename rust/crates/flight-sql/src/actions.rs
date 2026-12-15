@@ -106,11 +106,10 @@ impl Service {
                 _ => Err(unsupported()),
             }
         });
-        let plaintext = rtdb_database::delivery::AnswerRead::new(Arc::clone(call.memory()), call.monotonic(), call.wall());
         let replies = call.cancellation.run_until_cancelled(work).await
             .ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
         self.publish();
-        action_result_stream(call, replies, plaintext).await
+        action_result_stream(call, replies)
     }
 
     fn claim_transaction(&self, call: &Call, handle: &Bytes) -> Result<Arc<Transaction>, Status> {

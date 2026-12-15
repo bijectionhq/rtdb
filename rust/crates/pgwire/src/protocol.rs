@@ -828,7 +828,7 @@ impl ProtocolSession {
                 let memory = self.host.node().query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
-                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &token, writer)).await
+                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &self.session, &token, writer)).await
                     .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::Dml(statement), _) => {
@@ -932,8 +932,9 @@ impl ProtocolSession {
             let rows = (batch.num_rows() - returning.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = returning.read.delivery_grant().await?;
+            let release = self.session.answer_release(token).await?;
             let handoff = writer.handoff().clone();
-            crate::wire::deliver(&grant, &handoff, token, async {
+            crate::wire::deliver(release, &grant, &handoff, token, async {
                 let result = write_result_rows(batch, columns, layout, &environment, &memory, returning.row..returning.row + rows, writer).await;
                 if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) { writer.flush().await?; }
                 result
@@ -971,8 +972,9 @@ impl ProtocolSession {
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = query.cursor.delivery_grant().await?;
             let consumption: Step<()> = async {
+                let release = self.session.answer_release(token).await?;
                 let handoff = writer.handoff().clone();
-                crate::wire::deliver(&grant, &handoff, token, async {
+                crate::wire::deliver(release, &grant, &handoff, token, async {
                     let result = write_result_rows(batch, columns, layout, &environment, &memory, query.row..query.row + rows, writer).await;
                     if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) {
                         writer.flush().await?;
@@ -986,8 +988,9 @@ impl ProtocolSession {
             emitted += rows;
         }
         let grant = query.cursor.delivery_grant().await?;
+        let release = self.session.answer_release(token).await?;
         let handoff = writer.handoff().clone();
-        crate::wire::deliver(&grant, &handoff, token, async {
+        crate::wire::deliver(release, &grant, &handoff, token, async {
             if limit != 0 && emitted == limit {
                 writer.empty(b's').await?;
                 writer.flush().await

@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet};
+use rtdb_auth::{AnswerRelease, Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_value::{labels::ReaderScope};
 use rtdb_domain::{names::{CellName, PoolName}};
@@ -38,6 +38,37 @@ impl DatabaseAdmission {
             Self::Configured(scope) => scope,
             Self::Capability(permit) => permit.reader_scope(),
         }
+    }
+
+    /// Consumes `principal`'s current Read admission of `database` into the release of one answer page: a capability
+    /// permit bounded by its own window from `node`'s clocks, or the configured account's current grant.
+    pub(crate) fn into_answer_release(self, principal: &Principal, database: &str, node: &Node) -> Result<AnswerRelease> {
+        match self {
+            Self::Capability(permit) => {
+                let capability = principal.capability().ok_or_else(catalog_not_admitted)?;
+                permit.into_answer_release(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
+            }
+            Self::Configured(_) => Ok(principal.configured_read(database)?.into_answer_release()),
+        }
+    }
+}
+
+/// A caller's admitted Read of one exact replica, which releases the replica's answer pages.
+pub struct ReplicaAdmission<'a> {
+    principal: &'a Principal,
+    database: &'a str,
+    node: &'a Node,
+    authority: DatabaseAdmission,
+}
+
+impl ReplicaAdmission<'_> {
+    pub fn reader_scope(&self) -> &ReaderScope {
+        self.authority.reader_scope()
+    }
+
+    /// Consumes this admission into the release of one answer page.
+    pub fn into_answer_release(self) -> Result<AnswerRelease> {
+        self.authority.into_answer_release(self.principal, self.database, self.node)
     }
 }
 
@@ -114,26 +145,28 @@ impl ServiceAdmission {
         Ok(admitted)
     }
 
-    pub fn admit_exact_replica(
-        &self, principal: &Principal, target: &ExactReplicaTarget, cancellation: &CancellationToken,
-    ) -> Result<ReaderScope> {
+    pub fn admit_exact_replica<'a>(
+        &'a self, principal: &'a Principal, target: &'a ExactReplicaTarget, cancellation: &CancellationToken,
+    ) -> Result<ReplicaAdmission<'a>> {
         if cancellation.is_cancelled() {
             return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"));
         }
         if !target.access.admits(principal.tenant_member()) {
             return Err(catalog_not_admitted());
         }
-        if let Some(capability) = principal.capability() {
+        let authority = if let Some(capability) = principal.capability() {
             if capability.cell() != &target.cell {
                 return Err(catalog_not_admitted());
             }
             capability.authorize_database(
                 target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),
-            ).map(Authorized::into_reader_scope).map_err(|_| catalog_not_admitted())
+            ).map(DatabaseAdmission::Capability).map_err(|_| catalog_not_admitted())?
         } else {
-            principal.authorize_scoped(&target.database, Right::Read).map_err(|_| catalog_not_admitted())
-        }
+            principal.authorize_scoped(&target.database, Right::Read).map(DatabaseAdmission::Configured)
+                .map_err(|_| catalog_not_admitted())?
+        };
+        Ok(ReplicaAdmission { principal, database: &target.database, node: &self.node, authority })
     }
 
     /// Resolves a database name under the caller's authority and current attachment grant.
@@ -224,12 +257,29 @@ impl Admitted<'_> {
         let ports = &self.ports;
         check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
         if let DatabaseAdmission::Capability(permit) = &self.authority {
-            let capability = ports.principal.capability().ok_or_else(catalog_not_admitted)?;
-            let attachment = ports.database.serving().placed();
-            let (pool, birth_key) = attachment.capability_scope().ok_or_else(catalog_not_admitted)?;
-            permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))?;
+            self.advanced(permit)?;
         }
         Ok(())
+    }
+
+    /// `permit`, advanced to the principal's current capability on this exact attachment.
+    fn advanced(&self, permit: &Authorized<DatabaseTarget>) -> Result<Authorized<DatabaseTarget>> {
+        let ports = &self.ports;
+        let capability = ports.principal.capability().ok_or_else(catalog_not_admitted)?;
+        let attachment = ports.database.serving().placed();
+        let (pool, birth_key) = attachment.capability_scope().ok_or_else(catalog_not_admitted)?;
+        permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))
+    }
+
+    /// Consumes this admission, still attached and advanced now, into the release of one answer page.
+    fn into_answer_release(self) -> Result<AnswerRelease> {
+        let ports = &self.ports;
+        check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
+        let authority = match &self.authority {
+            DatabaseAdmission::Capability(permit) => DatabaseAdmission::Capability(self.advanced(permit)?),
+            DatabaseAdmission::Configured(scope) => DatabaseAdmission::Configured(scope.clone()),
+        };
+        authority.into_answer_release(ports.principal, ports.database.name(), ports.node)
     }
 
     /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
@@ -248,13 +298,14 @@ impl Admitted<'_> {
         }
     }
 
-    pub async fn check_query_delivery(&self, _basis: Basis, generation: Option<u64>) -> Result<()> {
+    /// Consumes the admission into the release of one query or change page, once the page's read is still deliverable.
+    pub async fn check_query_delivery(self, _basis: Basis, generation: Option<u64>) -> Result<AnswerRelease> {
         self.check_still_attached()?;
         if generation.is_some() {
             let ports = &self.ports;
             ports.database.serving().placed().check_read_delivery(generation, ports.cancellation).await?;
         }
-        self.check_still_attached()
+        self.into_answer_release()
     }
 
     pub async fn changes(&self, change: Changes, memory: &Arc<MemoryBudget>) -> Result<(ChangePage, MaterializedDelivery)> {

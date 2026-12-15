@@ -1,22 +1,57 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/authorization.rs"],
+      "paths": [
+        "rust/crates/trust/src/release.rs"
+      ],
       "require": {
-        "read release consumes the permit and requires the Read effect": "pub fn into_read_release_deadline\\(self\\) -> Result<Tick> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(self\\.target\\.fresh_until\\)"
+        "an answer release keeps its windows private and Trust alone bounds one": "pub struct AnswerRelease \\{\\s*bounds: Vec<ReleaseWindow>,\\s*\\}[\\s\\S]+?pub\\(crate\\) fn bounded\\(window: ReleaseWindow\\) -> Self \\{",
+        "a joint release keeps every window of both authorities": "pub fn and\\(mut self, other: Self\\) -> Self \\{\\s*self\\.bounds\\.extend\\(other\\.bounds\\);\\s*self\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
       "require": {
-        "release consumes the advanced exact database permit under both proof deadlines": "let advanced = permit\\.advance\\(capability, pool, attachment\\.database_id\\(\\), birth_key, self\\.wall\\.now\\(\\)\\)[\\s\\S]+?let Some\\(permit\\) = self\\.advance_reader_authority\\(\\)\\.await\\?[\\s\\S]+?let until = permit\\.into_read_release_deadline\\(\\)[\\s\\S]+?until\\.checked_duration_since\\(now\\)\\.ok_or_else\\(refused\\)\\?\\s*\\.min\\(expiry\\.duration_since\\(wall\\)\\.ok_or_else\\(refused\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{ return Err\\(refused\\(\\)\\); \\}"
+        "read release consumes the permit and requires the Read effect on the advanced chain": "pub fn into_answer_release\\(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\|\\| self\\.target\\.chain_digest != capability\\.chain_digest\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
+        "read release is bounded by both proof deadlines": "let allowance = self\\.target\\.fresh_until\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(capability\\.expires_at\\(\\)\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
-        "the authority cutoff and the custody cutoff both apply": "\\(Some\\(custody\\), Some\\(authority\\)\\) => Some\\(custody\\.earlier\\(&authority\\)\\),",
-        "the first routed header is bounded by the current exact authority": "let cutoff = read_release_cutoff\\(&admitted, &release, cutoff\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)"
+        "release consumes the advanced exact database permit": "let advanced = permit\\.advance\\(capability, pool, attachment\\.database_id\\(\\), birth_key, self\\.wall\\.now\\(\\)\\)[\\s\\S]+?let Some\\(permit\\) = self\\.advance_reader_authority\\(\\)\\.await\\? else \\{[\\s\\S]+?permit\\.into_answer_release\\(capability, self\\.monotonic\\.now\\(\\), self\\.wall\\.now\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery.rs",
+        "rust/crates/database/src/delivery/egress.rs"
+      ],
+      "require": {
+        "a grant delivers a page only by consuming its release": "pub async fn deliver<T>\\(\\s*&self,\\s*release: AnswerRelease,[\\s\\S]+?let release = self\\.release_deadline\\(release\\)\\?;\\s*self\\.0\\.deliver\\(release, &handoff\\.0, work\\)\\.await",
+        "the connection egress admits a page only by consuming its release": "pub fn admit\\(&self, grant: DeliveryGrant, release: AnswerRelease, relay: Option<DeliveryCutoff>\\) -> Result<\\(\\)> \\{\\s*let relay = match \\(relay, grant\\.release_cutoff\\(release\\)\\?\\) \\{\\s*\\(Some\\(relay\\), Some\\(release\\)\\) => Some\\(relay\\.earlier\\(&release\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/delivery/src/delivery.rs"
+      ],
+      "require": {
+        "the release deadline and the grant's own deadline both bound the handoff": "if release\\.as_ref\\(\\)\\.is_some_and\\(\\|release\\| !release\\.is_live\\(\\)\\) \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*let deadline = match \\(self\\.deadline\\.clone\\(\\), release\\) \\{\\s*\\(Some\\(own\\), Some\\(release\\)\\) => Some\\(own\\.earlier\\(&release\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "the authority cutoff and the custody cutoff both apply": "Ok\\(Some\\(cutoff\\.map_or_else\\(\\|\\| authority\\.clone\\(\\), \\|cutoff\\| cutoff\\.earlier\\(&authority\\)\\)\\)\\)",
+        "the first routed header is bounded by the current exact authority": "let cutoff = read_authority_cutoff\\(&admitted, &release, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)",
+        "every Read page hands off under a release minted for it": "if let Some\\(grant\\) = first_grant \\{\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]+?let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;"
       }
     }
   ]

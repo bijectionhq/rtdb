@@ -37,7 +37,7 @@ use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
 use crate::protocol::principal::{principal_pin_name, submit_principal};
-use rtdb_auth::{Coverage, Principal, Right, RightSet};
+use rtdb_auth::{AnswerRelease, Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::labels::ReaderScope;
 use rtdb_value::admission::ClientAdmissionTag;
@@ -388,21 +388,15 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
-    /// Claims the current exact capability for one protected page handed to transport.
-    pub(crate) async fn answer_cutoff(&self) -> Outcome<Option<rtdb_database::delivery::DeliveryCutoff>> {
-        let Some(permit) = self.advance_reader_authority().await? else { return Ok(None); };
-        let refused = || Reason::Unauthorized(Default::default());
-        let expiry = self.principal.capability().ok_or_else(refused)?.expires_at();
-        let now = self.monotonic.now();
-        let wall = self.wall.now();
-        let until = permit.into_read_release_deadline().map_err(|error| refusal_of(&error))?;
-        let allowance = until.checked_duration_since(now).ok_or_else(refused)?
-            .min(expiry.duration_since(wall).ok_or_else(refused)?);
-        if allowance.is_zero() { return Err(refused()); }
-        let deadline = rtdb_database::delivery::DeliveryCutoff::from_clock_sample(
-            now, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(&self.wall),
-        ).ok_or_else(refused)?;
-        Ok(Some(deadline))
+    /// Claims the caller's current read authority for one page handed to transport: the exact capability, advanced
+    /// now and bounded by its own window, or the configured account's current grant.
+    pub(crate) async fn answer_release(&self) -> Outcome<AnswerRelease> {
+        let Some(permit) = self.advance_reader_authority().await? else {
+            let read = self.principal.configured_read(self.database.name()).map_err(|error| refusal_of(&error))?;
+            return Ok(read.into_answer_release());
+        };
+        let capability = self.principal.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+        permit.into_answer_release(capability, self.monotonic.now(), self.wall.now()).map_err(|error| refusal_of(&error))
     }
 
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
@@ -1624,22 +1618,26 @@ mod tests {
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(&wall), principal, CancellationToken::new(), None)
                 .bind(writer_reading(&target), Right::Read).unwrap();
 
-            let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), wall);
+            let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
             view.track_protected_cut(HeldView::new(Arc::new(())),
                 Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))).unwrap();
             let custody = view.grant().await.unwrap();
-            let authority = call.answer_cutoff().await.unwrap().unwrap();
+            let release = call.answer_release().await.unwrap();
+            let [window] = release.windows() else { panic!("an exact read permit carries exactly its own window") };
+            let authority = rtdb_database::delivery::DeliveryCutoff::from_clock_sample(
+                window.sampled, window.wall, window.allowance, Arc::clone(&monotonic), Arc::clone(&wall),
+            ).unwrap();
             let custody_end = custody.transport_deadline().unwrap();
             assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
 
             let egress = Arc::new(ConnectionEgress::default());
-            egress.admit(custody, Some(authority.clone())).unwrap();
+            egress.admit(custody, release, None).unwrap();
             let mut bytes = Vec::new();
             let mut output = EgressIo::new(&mut bytes, egress);
             output.write_all(b"first").await.unwrap();
             tokio::time::advance(authority.instant().duration_since(monotonic.now())).await;
             assert!(!authority.is_live());
-            assert!(call.answer_cutoff().await.is_err());
+            assert!(call.answer_release().await.is_err());
             let error = output.write_all(b"queued").await.unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
             drop(output);

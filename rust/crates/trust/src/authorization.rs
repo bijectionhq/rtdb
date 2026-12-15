@@ -9,6 +9,7 @@ use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSele
 
 use crate::{
     capability::{AccessTarget, RootVersions},
+    release::{AnswerRelease, ReleaseWindow},
     rights::{Right, RightSet},
     trust_roots::{AdmittedCapability, CapabilityRootObservation, TrustRootFreshness, invalid_grant},
 };
@@ -41,6 +42,13 @@ pub struct DatabaseTarget {
 /// A checked grant for one target and one observation.
 pub struct Authorized<Target> {
     target: Target,
+}
+
+/// One page of a family member's answer, admitted under the chain that reads the family, at one root observation.
+pub struct MemberPageTarget {
+    member: [u8; 16],
+    fresh_until: Tick,
+    expires_at: WallTime,
 }
 
 /// Complete source export with the actor selected at admission.
@@ -76,12 +84,18 @@ impl Authorized<DatabaseTarget> {
         self.target.visibility.read_scope().clone()
     }
 
-    /// Consumes the exact read permit into its exclusive local release deadline.
-    pub fn into_read_release_deadline(self) -> Result<Tick> {
-        if !self.target.needed.contains(Right::Read) {
+    /// Consumes the exact read permit, just advanced, into the release of one answer page, bounded by the earlier of
+    /// its own freshness and the expiry of `capability`, the admitted chain it was advanced for, from one clock sample.
+    pub fn into_answer_release(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+        if !self.target.needed.contains(Right::Read) || self.target.chain_digest != capability.chain_digest() {
             return Err(invalid_grant());
         }
-        Ok(self.target.fresh_until)
+        let allowance = self.target.fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
+            .min(capability.expires_at().duration_since(wall).ok_or_else(invalid_grant)?);
+        if allowance.is_zero() {
+            return Err(invalid_grant());
+        }
+        Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
     }
 
     /// Consumes a write or erasure permit into the decision's row scope and the provenance the writer records with
@@ -138,6 +152,38 @@ impl Authorized<CopyExportTarget> {
         PermitProvenance::recorded(&database.cell, PermitProvenance::VERSION, position,
             PermitOrigin::Capability { actor, member: database.chain_digest })
     }
+}
+
+impl Authorized<MemberPageTarget> {
+    pub fn member(&self) -> [u8; 16] {
+        self.target.member
+    }
+
+    /// Consumes the member page permit into the release of that page, bounded by the earlier of its root observation's
+    /// freshness and its chain's expiry, from one clock sample.
+    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+        let allowance = self.target.fresh_until.checked_duration_since(sampled).ok_or_else(invalid_grant)?
+            .min(self.target.expires_at.duration_since(wall).ok_or_else(invalid_grant)?);
+        if allowance.is_zero() {
+            return Err(invalid_grant());
+        }
+        Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
+    }
+}
+
+pub(crate) fn authorize_member_page(
+    observation: CapabilityRootObservation<'_>, member: [u8; 16], now: WallTime,
+) -> Result<Authorized<MemberPageTarget>> {
+    let capability = observation.capability();
+    if member == [0; 16] || capability.expires_at() <= now {
+        return Err(invalid_grant());
+    }
+    Ok(Authorized {
+        target: MemberPageTarget {
+            member, fresh_until: observation.fresh_until(),
+            expires_at: capability.expires_at(),
+        },
+    })
 }
 
 pub(crate) fn authorize(

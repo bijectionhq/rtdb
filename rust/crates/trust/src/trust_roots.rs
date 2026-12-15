@@ -11,7 +11,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::{
     access::{Access, AccessVerb},
-    authorization::{self, Authorized, DatabaseTarget},
+    authorization::{self, Authorized, DatabaseTarget, MemberPageTarget},
     capability::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolRoots, PoolSigner, PoolSignerSlot,
         RootRef, RootVersions,
@@ -489,6 +489,12 @@ impl AdmittedCapability {
     ) -> Result<Authorized<DatabaseTarget>> {
         authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, ceilings, needed)
     }
+
+    /// Admits one page of family `member`'s answer under this chain, observed current at `now`, once its caller has
+    /// admitted the member under it.
+    pub fn authorize_member_page(&self, member: [u8; 16], now: WallTime) -> Result<Authorized<MemberPageTarget>> {
+        authorization::authorize_member_page(self.observed_roots(now)?, member, now)
+    }
 }
 
 impl std::fmt::Debug for AdmittedCapability {
@@ -615,7 +621,43 @@ mod tests {
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
-        assert!(write.into_read_release_deadline().is_err());
+        assert!(write.into_answer_release(&capability, monotonic.now(), now).is_err());
+    }
+
+    #[test]
+    fn an_answer_release_is_bounded_by_its_permit_freshness_and_chain_expiry() {
+        let det = DeterministicEffects::new(Seed(43), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let now = WallTime::from_micros(1);
+        let operator = PoolSigner::new(9, &[9; 32]);
+        let stream = crate::capability::RootStream::new([3; 32], [4; 16]).unwrap();
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), monotonic.now());
+        let leaf = Leaf {
+            cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
+            root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
+            coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels: LabelCoverage::All },
+            rights: RightSet::only(Right::Read), expires_at: Timestamp(10_000_000), access: None,
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
+        let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
+        let sampled = monotonic.now();
+
+        let read = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now).unwrap();
+        let fresh_until = read.fresh_until();
+        let release = read.into_answer_release(&capability, sampled, now).unwrap();
+        let [window] = release.windows() else { panic!("a read permit releases under exactly its own window") };
+        assert_eq!((window.sampled, window.wall), (sampled, now));
+        assert!(window.allowance <= fresh_until.checked_duration_since(sampled).unwrap());
+        assert!(window.allowance <= Duration::from_micros(9_999_999));
+
+        let page = capability.authorize_member_page([4; 16], now).unwrap();
+        assert_eq!(page.member(), [4; 16]);
+        let release = page.into_answer_release(sampled, now).unwrap();
+        let [window] = release.windows() else { panic!("a member page releases under exactly its own window") };
+        assert!(window.allowance <= Duration::from_micros(9_999_999));
+        assert!(capability.authorize_member_page([0; 16], now).is_err());
+        assert!(capability.authorize_member_page([4; 16], WallTime::from_micros(10_000_000)).is_err());
     }
 
     #[test]

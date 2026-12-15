@@ -131,12 +131,6 @@
         "rtdb_pgwire::connection::ConnectionDriver::run": "client"
       },
       "boundaries": {
-        "<rtdb_delivery::delivery::DeliveryIo<W> as tokio::io::async_write::AsyncWrite>::poll_write": {
-          "effect": "release"
-        },
-        "<rtdb_delivery::delivery::DeliveryIo<W> as tokio::io::async_write::AsyncWrite>::poll_write_vectored": {
-          "effect": "release"
-        },
         "<rtdb_s3::blob_store::S3BlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
           "effect": "read"
         },
@@ -148,6 +142,21 @@
         },
         "<rtdb_store_fs::blob_store::FsBlobStore as rtdb_blob::store::BlobStore>::read": {
           "effect": "read"
+        },
+        "rtdb_auth::ConfiguredRead::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_auth::ConfiguredRead",
+          "allows": [
+            "release"
+          ]
+        },
+        "rtdb_database::delivery::DeliveryGrant::deliver": {
+          "effect": "release",
+          "spends": "rtdb_trust::release::AnswerRelease"
+        },
+        "rtdb_database::delivery::egress::ConnectionEgress::admit": {
+          "effect": "release",
+          "spends": "rtdb_trust::release::AnswerRelease"
         },
         "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::CopyExportTarget>::record_copy_export": {
           "authority": "permit",
@@ -163,7 +172,7 @@
             "read"
           ]
         },
-        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_read_release_deadline": {
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
           "allows": [
@@ -183,15 +192,42 @@
           "allows": [
             "stage"
           ]
+        },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::MemberPageTarget>::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::MemberPageTarget>",
+          "allows": [
+            "release"
+          ]
         }
       },
       "constructors": {
+        "rtdb_auth::ConfiguredRead": {
+          "rtdb_auth::Principal::configured_read": [
+            "client",
+            "relayed"
+          ]
+        },
         "rtdb_trust::authorization::Authorized": {
+          "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::bind_copy_actor": [
+            "client",
+            "relayed"
+          ],
           "rtdb_trust::authorization::authorize": [
             "client",
             "relayed"
           ],
-          "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::bind_copy_actor": [
+          "rtdb_trust::authorization::authorize_member_page": [
+            "client",
+            "relayed"
+          ]
+        },
+        "rtdb_trust::release::AnswerRelease": {
+          "rtdb_trust::release::AnswerRelease::bounded": [
+            "client",
+            "relayed"
+          ],
+          "rtdb_trust::release::AnswerRelease::for_configured_read": [
             "client",
             "relayed"
           ]
@@ -205,6 +241,14 @@
         "rtdb_cell::lifecycle::copy_export::<impl rtdb_cell::lifecycle::desk::LifecycleDesk>::copy_export": {
           "from": "host",
           "review": "Opens the client's CopyPublication consent, signed by the key its relayed chain names, against the exact cell, child, fork reservation, name, fresh audience and ceilings before admitting that chain on the same path; the one-use publication permit binds the same publication, so a replayed consent repeats it."
+        }
+      },
+      "authority_types": {
+        "rtdb_trust::release::AnswerRelease": {
+          "allows": [
+            "release"
+          ],
+          "review": "The authority to put one answer page on a client transport: private fields, minted only by the reviewed consumers of a Read permit or a configured read, and spent by value by the pgwire grant handoff and the HTTP/2 connection egress (dev/architecture/read.md, Answer release authority)."
         }
       }
     }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use arrow_buffer::Buffer;
 use prost::Message;
-use rtdb_auth::Right;
+use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
@@ -123,8 +123,8 @@ impl NativeService {
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;
+            let release = service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
+            call.handoff(initial, release, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
             let mut skip = page.offset;
             let mut remaining = limit;
@@ -160,8 +160,8 @@ impl NativeService {
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
                     let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-                    call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
+                    let release = service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
+                    call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)?;
                     yield item;
                 }
                 if more {
@@ -174,8 +174,8 @@ impl NativeService {
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
             let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-            call.handoff(grant, cutoff).map_err(status::map_status)?;
+            let release = service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
+            call.handoff(grant, release, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
         let mut response = Response::new(stream);
@@ -223,6 +223,7 @@ impl NativeService {
         }
     }
 
+    /// The release of one page of `target`'s answer, once its read is still deliverable to the caller.
     async fn check_target_delivery(
         &self,
         call: &NativeCall,
@@ -230,14 +231,15 @@ impl NativeService {
         basis: Basis,
         generation: Option<u64>,
         inflight: Option<&InflightBasis>,
-    ) -> Result<(), Status> {
+    ) -> Result<AnswerRelease, Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                self.check_query_delivery(call, database, basis, generation).await?;
+                let release = self.check_query_delivery(call, database, basis, generation).await?;
                 if let Some(inflight) = inflight {
                     database.serving().placed().check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 }
-                self.check_attachment(call, database)
+                self.check_attachment(call, database)?;
+                Ok(release)
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
@@ -245,7 +247,8 @@ impl NativeService {
                 if let Some(inflight) = inflight {
                     replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 }
-                self.check_target_attachment(call, target)
+                self.check_target_attachment(call, target)?;
+                self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)
             }
         }
     }
@@ -255,13 +258,14 @@ impl NativeService {
         Timestamp(self.node().now().0.saturating_add(ttl))
     }
 
+    /// The release of one page of `database`'s answer, once its read is still deliverable to the caller.
     pub(crate) async fn check_query_delivery(
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
         basis: Basis,
         generation: Option<u64>,
-    ) -> Result<(), Status> {
+    ) -> Result<AnswerRelease, Status> {
         self.admit_attached(call, database, Right::Read)?
             .check_query_delivery(basis, generation)
             .await
@@ -274,7 +278,7 @@ impl NativeService {
         request: proto::QueryRequest,
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, Status> {
-        let reader_scope = self.admit_exact_replica(call, &replica)?;
+        let reader_scope = self.admit_exact_replica(call, &replica)?.reader_scope().clone();
         let source = request
             .source
             .as_ref()

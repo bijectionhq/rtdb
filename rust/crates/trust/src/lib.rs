@@ -6,6 +6,7 @@ pub mod capability;
 pub mod copy_publication;
 pub mod operator;
 pub mod receipt_namespace;
+pub mod release;
 pub mod rights;
 pub mod rotation;
 pub mod trust_roots;

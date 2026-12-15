@@ -127,14 +127,14 @@ impl FamilySubjects {
         let (results, delivery) = database.descendant_binding_probe(
             source, &history, &grant, &visibility, &bindings, cancellation,
         ).await.map_err(member_error)?;
-        authority.check().await.map_err(member_error)?;
+        let release = authority.release(self.monotonic.now()).await.map_err(member_error)?;
         if let Some(attachment) = &attached {
             database.authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
             self.catalog.require_current(attachment).map_err(|_| incomplete())?;
         }
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
         if !grant.is_bounded() { return Err(relay_read_deadline()); }
-        Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local(grant) })
+        Ok(MemberPage { reply: encode(results)?, delivery: Delivery::Local { grant, release } })
     }
 
 

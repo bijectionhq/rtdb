@@ -2426,12 +2426,12 @@ class WriterShellTests(ShellCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "handoff(&egress, grant.into_transport(), cutoff)?;\n                }\n                yield reply;",
+             "handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;\n                }\n                yield reply;",
              "}\n                yield reply;"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
              "service.check_read(&admitted, &database)?;\n                    handoff(", "handoff("),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "handoff(&egress, grant.into_transport(), cutoff)?;\n            } else if !scoped {",
+             "handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;\n            } else if !scoped {",
              "} else if !scoped {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

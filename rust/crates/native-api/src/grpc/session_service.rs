@@ -23,7 +23,7 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
-use rtdb_auth::{Principal, ROW_VISIBILITY, Right, require_unrestricted_read};
+use rtdb_auth::{AnswerRelease, Principal, ROW_VISIBILITY, Right, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
@@ -32,8 +32,8 @@ use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::{Admitted, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
-use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, labels::ReaderScope, logical::LogicalType};
+use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
+use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -139,9 +139,10 @@ impl NativeCall {
         Ok((headers, cutoff))
     }
 
-    /// Hands one answer frame to the connection's answer egress under `grant` and, on a routed call, `cutoff`.
-    pub fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.egress.admit(grant, cutoff).map_err(rtdb_wire::grpc::anomaly)
+    /// Hands one answer frame to the connection's answer egress under `grant`, consuming the `release` authority for
+    /// it, and, on a routed call, under `cutoff`.
+    pub fn handoff(&self, grant: DeliveryGrant, release: AnswerRelease, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
+        self.egress.admit(grant, release, cutoff).map_err(rtdb_wire::grpc::anomaly)
     }
 
     /// Runs `work` until the call is cancelled.
@@ -342,9 +343,9 @@ impl NativeService {
             .and_then(|resolver| resolver.resolve(&call.database))
     }
 
-    pub(crate) fn admit_exact_replica(
-        &self, call: &NativeCall, replica: &ExactReplicaAttachment,
-    ) -> Result<ReaderScope, Status> {
+    pub(crate) fn admit_exact_replica<'a>(
+        &'a self, call: &'a NativeCall, replica: &'a ExactReplicaAttachment,
+    ) -> Result<ReplicaAdmission<'a>, Status> {
         let target = &replica.target;
         if target.database != call.database {
             return Err(rtdb_wire::grpc::anomaly(rtdb_session::admission::catalog_not_admitted()));
@@ -358,7 +359,7 @@ impl NativeService {
             return Err(status::map_status(placement_changed()));
         }
         if !matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All)
-            || require_unrestricted_read(&scope).is_err()
+            || require_unrestricted_read(scope.reader_scope()).is_err()
         {
             return Err(status::unsupported(ROW_VISIBILITY));
         }
