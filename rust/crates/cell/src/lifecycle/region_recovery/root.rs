@@ -103,7 +103,8 @@ mod tests {
     };
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};
+    use rtdb_value::{coord::DatabaseId, id::{EntityId, TableRef}, value::Value};
     use sha2::{Digest as _, Sha256};
     use uuid::Uuid;
 
@@ -181,8 +182,24 @@ mod tests {
     async fn an_exact_retry_returns_the_first_birth_and_a_head_on_another_root_is_fenced() {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(SOURCE).await;
-        drop(cell.writer(SOURCE, 1).await);
+        let writer = cell.writer(SOURCE, 1).await;
+        let receipt = writer.transact(GuardedWrite {
+            key: vec![1; 16], require: vec![], window: Window::default(), requires: vec![], guards: vec![],
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"),
+                rows: vec![Row {
+                    id: EntityId::Integer(1), valid: None,
+                    cells: [("note".into(), Cell::Value(Value::Utf8("certified".into())))].into(),
+                }],
+                if_absent: false,
+            }]),
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
+            client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        }.into()).await.unwrap();
+        assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+        writer.retained_root(None).await.unwrap();
         let image = certified(&cell).await;
+        rtdb_lineage::lineage_secrets::write_birth(cell.store().as_ref(), REPLACEMENT, SOURCE).await.unwrap();
         let roots = ImportedRoots::new(Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
         }), cell.logs().observer_pool());

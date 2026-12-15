@@ -188,6 +188,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     let database = fixture.log.database();
     let mut writer = fixture.cell.writer(database, 1).await;
     let restored_to = writer.transact(put(1, 1, "original")).await.unwrap().system_time;
+    writer.retained_root(None).await.unwrap();
     writer.transact(put(2, 1, "overwritten")).await.unwrap();
     writer.transact(put(3, 2, "deleted")).await.unwrap();
     writer.transact(request(4, RowEffect::Delete {

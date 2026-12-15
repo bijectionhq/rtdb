@@ -1078,9 +1078,10 @@ mod tests {
             system_from: (Timestamp(system_from.0), Timestamp(system_from.1)),
             valid: (Timestamp(valid.0), Timestamp(valid.1)),
         };
-        assert!(masks.explains(&docs, &page(1, 1, (5, 20), (0, 100))), "every version of the one iid is erased");
+        assert!(masks.explains(&docs, &page(1, 1, (5, 19), (0, 100))), "every version of the one iid precedes the erase");
+        assert!(!masks.explains(&docs, &page(1, 1, (5, 20), (0, 100))), "the page has no version bound at the erase time");
         assert!(!masks.explains(&docs, &page(1, 1, (5, 21), (0, 100))), "a version after the erase is new data");
-        assert!(!masks.explains(&docs, &page(1, 3, (5, 20), (0, 100))), "an iid between the extremes may be unmasked");
+        assert!(!masks.explains(&docs, &page(1, 3, (5, 19), (0, 100))), "an iid between the extremes may be unmasked");
     }
 }
 
