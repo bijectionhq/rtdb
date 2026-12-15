@@ -54,6 +54,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.bounded_add());
     vectors.extend(f.bound_prefixes());
     vectors.extend(f.bound_fit());
+    vectors.push(f.bound_exact_after_reclaim());
     vectors.push(f.arm_observations());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
@@ -181,6 +182,53 @@ impl Fixture {
             case("a fit condition selects and replays its alternative", "bound_fit", &["typed.bound-fit-condition"][..], &[("capacity", 5)]),
             case("a multi-bound fit distinguishes one denied group from both", "multi_bound_fit", &["typed.bound-multi-fit-condition"][..], &[("capacity", 5), ("ceiling", 2)]),
         ]
+    }
+
+    fn bound_exact_after_reclaim(&self) -> Vector {
+        let mut def = self.def("bound_exact");
+        def.columns = vec![column("amount", ColumnType::Int64, false, None)];
+        def.indexes = vec![IndexDef {
+            name: "total".into(),
+            kind: IndexKind::Total {
+                group_by: vec![], sums: vec!["amount".into()], keeps_erased: false,
+                overflow: Default::default(), on_expire: Default::default(),
+                bound: Some(TotalBound::new("amount".into(), 5, vec![])),
+            },
+        }];
+        let insert = |id, amount| {
+            let mut row = row(HERE, id, "");
+            row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
+            row.bound_debits = BoundDebits::new(vec![BoundDebit {
+                group: BoundGroup { table: def.table.clone(), index: "total".into(), scope: vec![] },
+                disposition: BoundDisposition::Refuse,
+            }]).unwrap();
+            put(&def, row)
+        };
+        let denied = |headroom| Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
+            disclosure: Some(CapacityDisclosure {
+                table: def.table.clone(), index: "total".into(), scope: vec![], full: headroom == 0,
+                exact_bound: true,
+                contributors: BoundContributors { mutations: [0].into(), condition_adds: Default::default() },
+                first_crossing: Some(BoundCrossing { site: SubmitSite::Primary, mutation_index: 0, headroom }),
+            }),
+        })).at(SubmitSite::Primary));
+        let summed = |count, sum| Expected::Read(ReadAnswer::Total { count, sums: vec![i128::from(sum)] });
+        Vector {
+            name: "a cleared capacity denial leaves the bound exact until a credit reopens it",
+            features: &["typed.bound-exact-after-reclaim"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![insert(1, 3)]), "three"),
+                submit(self.batch(3, vec![insert(2, 3)]), denied(2)),
+                read(None, total(&def, None), summed(1, 3)),
+                applied(self.batch(4, vec![insert(2, 2)]), "five"),
+                submit(self.batch(5, vec![insert(3, 1)]), denied(0)),
+                read(Some("five"), total(&def, None), summed(2, 5)),
+                applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] }]), "credit"),
+                applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
+                read(Some("refilled"), total(&def, None), summed(2, 5)),
+            ],
+        }
     }
 
     fn arm_observations(&self) -> Vector {

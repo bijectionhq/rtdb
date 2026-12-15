@@ -2,6 +2,13 @@
 
 == Unreleased
 
+=== Retired bound clearance capabilities
+
+The release no longer advertises `typed.bound-group-clearance` or `typed.bound-non-key-clearance`.
+Per-group reader-scope clearance was removed by the fence-owned escrow cutover (`dd0b638c55`).
+`TotalBound` fields 4 and 5 are reserved, Submit carries no reader-scope token, and every capacity denial discloses as cleared.
+A client that still requires either name receives `Unsupported`.
+
 === Authorization defaults and tenant cutover
 
 Databases born before `9ba4914889` have no tenant fact and stay closed after upgrade.
