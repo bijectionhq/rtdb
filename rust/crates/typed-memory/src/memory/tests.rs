@@ -1624,12 +1624,18 @@ fn scoped_preflight_only_reaches_preparation_after_local_uniqueness() {
         put(1, "taken", b"fixture/local"),
     ]);
 
+    let invalid_settlement = {
+        let Mutation::Put { mut row, .. } = put(3, "audit", b"fixture/audit") else { unreachable!() };
+        row.columns.clear();
+        Mutation::Put { table: TableName::new("sys", "shared_settlement").unwrap(), row }
+    };
     for (time, body) in [(2, "taken"), (3, "free")] {
         let request = Submit {
             fence_lineage: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: vec![time; 16], guards: vec![], within: None,
             ops: vec![
+                invalid_settlement.clone(),
                 put(2, body, b"fixture/candidate"),
                 Mutation::RequireUnique(UniqueCondition {
                     table: table(), index: "by_body".into(), place: b"one".to_vec(),
@@ -1642,7 +1648,7 @@ fn scoped_preflight_only_reaches_preparation_after_local_uniqueness() {
             }),
         };
         let expected = if body == "taken" {
-            Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(1) }.at(SubmitSite::Primary)
+            Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(2) }.at(SubmitSite::Primary)
         } else {
             Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)
         };

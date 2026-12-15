@@ -295,9 +295,12 @@ rule CommitTransaction {
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- A scoped condition names one installed internal ordered projection and one exact scope.
+-- A scoped candidate first materializes the edits of the mandatory local indexes.
+-- It leaves edits of the family projection and settlement records untouched until the mandatory requirements pass.
 -- A request awaiting family evidence checks mandatory local uniqueness and any primary preflight observations.
 -- It requests preparation without reading holders or publishing either arm.
 -- A prepared condition supplies a nonempty set of typed tuples.
+-- The selected arm checks its observations before materializing its settlement records.
 -- The condition carries the held log and cut and a held population per tuple, including indexed absence when the population is empty.
 -- A later projection definition or another database invalidates the held population even when it was empty.
 -- At the assigned instant the signed prefix establishes completeness and the named point versions establish each exact holder incarnation and custody commitment.

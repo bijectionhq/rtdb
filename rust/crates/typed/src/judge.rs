@@ -412,6 +412,12 @@ fn require_arm_observations<V: Predecessor>(
             _ => return Err(Refusal::EvidenceUnavailable),
         },
     };
+    require_observed_arm(judged, head, submit, selected)
+}
+
+fn require_observed_arm<V: Predecessor>(
+    judged: &AtCommit<'_, V>, head: Head, submit: &Submit, selected: Branch,
+) -> Result<(), Refusal> {
     let mut observations = submit.arm_observations(selected).peekable();
     if observations.peek().is_some() {
         if !judged.view.arm_observations_loaded(selected) {
@@ -849,23 +855,77 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
     })
 }
 
+/// A scoped verdict first materializes only the edits that can change its indexed populations.
+enum Materialization<'a> {
+    Ordinary,
+    MandatoryLocal(&'a BTreeSet<&'a TableName>),
+    ScopedCandidate(&'a BTreeSet<&'a TableName>),
+    ScopedPrimary,
+}
+
+fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
+    match op {
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. }
+        | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => tables.contains(&&def.table),
+        Mutation::DropTable { table, .. } | Mutation::Put { table, .. }
+        | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
+        | Mutation::Retract { table, .. } => tables.contains(&table),
+        Mutation::Add(add) => tables.contains(&&add.table),
+        Mutation::Erase(_) | Mutation::RequireUnique(_) => true,
+        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
+        | Mutation::SweepExpired(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
+        | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => false,
+    }
+}
+
 fn judge_arm<V: Predecessor>(
     judged: &AtCommit<'_, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
-    let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
-        && (submit.fit_condition().is_some() || submit.scoped_unique().is_some() || !submit.unique_conditions().is_empty())
-        && ops.iter().any(|op| matches!(op, Mutation::PutBound { .. }));
-    let conditions = defer_bindings.then(|| initial.clone());
-    let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings);
-    let selected = match (conditions, selected) {
-        (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
-            materialize(judged, submit, branch, initial, ops, identity, reclaims, false),
-        (_, outcome) => outcome,
+    let finish = |outcome: Option<BatchOutcome>| outcome.expect("A full arm produces a decision");
+    let selected = if branch == Branch::Primary && let Some(scope) = submit.scoped_unique() {
+        let mut tables = ops.iter().filter_map(|op| match op {
+            Mutation::RequireUnique(condition) => Some(&condition.table),
+            _ => None,
+        }).collect::<BTreeSet<_>>();
+        let local = materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, true,
+            Materialization::MandatoryLocal(&tables));
+        match local {
+            Err(cause) => Err(cause),
+            Ok(Some(_)) => unreachable!("Mandatory uniqueness does not settle either arm"),
+            Ok(None) if scope.held().is_none() => {
+                require_observed_arm(judged, judged.view.head(), submit, Branch::Primary)?;
+                Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition))
+            },
+            Ok(None) => {
+                tables.insert(scope.table());
+                match materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, true,
+                    Materialization::ScopedCandidate(&tables))
+                {
+                    Ok(None) => materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
+                        Materialization::ScopedPrimary).map(finish),
+                    outcome => outcome.map(finish),
+                }
+            },
+        }
+    } else {
+        let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
+            && (submit.fit_condition().is_some() || !submit.unique_conditions().is_empty())
+            && ops.iter().any(|op| matches!(op, Mutation::PutBound { .. }));
+        let conditions = defer_bindings.then(|| initial.clone());
+        let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
+            Materialization::Ordinary).map(finish);
+        match (conditions, selected) {
+            (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
+                materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
+                    Materialization::Ordinary).map(finish),
+            (_, outcome) => outcome,
+        }
     };
     selected.map_err(|cause| match cause {
         Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },
-        Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,
+        Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::AssertFailed { .. }
+        | Refusal::BasisAfterPredecessor { .. } | Refusal::BasisRetired { .. } => cause,
         _ if submit.alternative.is_some() => cause.at(branch.into()),
         _ => cause,
     })
@@ -1007,8 +1067,8 @@ fn bind_carrier(
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool,
-) -> Result<BatchOutcome, Refusal> {
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool, materialization: Materialization<'_>,
+) -> Result<Option<BatchOutcome>, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
     if !defer_bindings && ops.iter().flat_map(Mutation::binding_refs)
@@ -1053,6 +1113,12 @@ fn materialize<'v, V: Predecessor>(
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
+        if let Materialization::MandatoryLocal(tables) | Materialization::ScopedCandidate(tables) = &materialization
+            && !scoped_candidate_edit(op, tables)
+        {
+            mutation_ends.push(writes.len());
+            continue;
+        }
         if let Some(work) = judged.work { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
@@ -1342,20 +1408,29 @@ fn materialize<'v, V: Predecessor>(
         }
     }
     if !unread_unique.is_empty() { return Err(Refusal::UniqueUnread(unread_unique)); }
+    if matches!(materialization, Materialization::MandatoryLocal(_)) {
+        return Ok(None);
+    }
     if branch == Branch::Primary
         && let Some(Alternative { condition, on_false }) = &submit.alternative
     {
-        let mut duplicate = match condition {
-            Condition::ScopedUnique(scope) => {
-                let Some((cut, tuples)) = scope.held() else {
-                    let awaiting = Refusal::ScopedEvidenceMoved.at(SubmitSite::Primary);
-                    require_arm_observations(judged, judged.view.head(), submit, &BatchOutcome::Refused(awaiting))?;
+        if let Condition::ScopedUnique(scope) = condition {
+            let head = view.head();
+            let (cut, tuples) = scope.held().ok_or_else(|| Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition))?;
+            let fits = scoped_unique_fits(&overlay, scope, cut, tuples).map_err(|cause| cause.at(SubmitSite::Condition))?;
+            if !fits {
+                if matches!(materialization, Materialization::ScopedPrimary) {
                     return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
-                };
-                !scoped_unique_fits(&overlay, scope, cut, tuples).map_err(|cause| cause.at(SubmitSite::Condition))?
-            },
-            _ => false,
-        };
+                }
+                require_observed_arm(judged, head, submit, Branch::Alternative)?;
+                return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims).map(Some);
+            }
+            if matches!(materialization, Materialization::ScopedCandidate(_)) {
+                require_observed_arm(judged, head, submit, Branch::Primary)?;
+                return Ok(None);
+            }
+        }
+        let mut duplicate = false;
         let mut unread = BTreeSet::new();
         for tuple in condition.unique_conditions() {
             match check_unique(&overlay, tuple, 0) {
@@ -1367,7 +1442,7 @@ fn materialize<'v, V: Predecessor>(
         }
         if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }
         if duplicate {
-            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims);
+            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims).map(Some);
         }
     }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
@@ -1397,17 +1472,17 @@ fn materialize<'v, V: Predecessor>(
             if let BatchOutcome::Writes { fit_denials, .. } = &mut outcome {
                 *fit_denials = failed;
             }
-            return Ok(outcome);
+            return Ok(Some(outcome));
         }
         Ok(bounds::Spend::Writes(bounded)) => bounded,
-        Ok(bounds::Spend::Refused(cause)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
+        Ok(bounds::Spend::Refused(cause)) => return Ok(Some(BatchOutcome::Refused(cause.at(branch.into())))),
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
-    Ok(BatchOutcome::Writes {
+    Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
         cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new(),
-    })
+    }))
 }
 
 fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
