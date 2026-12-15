@@ -10,3 +10,7 @@ pub const DOMAIN_KEY_ANSWER: Code = Code::new("rtdb.s3/domain-key-answer", Kind:
 pub const KEY_BUCKET: Code = Code::new("rtdb.crypt/key-bucket", Kind::Unavailable(UnavailableKind::Unavailable));
 /// S3 answered a key bucket call without the field the call requires.
 pub const KEY_BUCKET_ANSWER: Code = Code::new("rtdb.s3/key-bucket-answer", Kind::Fault(FaultKind::Internal));
+/// A recovery witness DynamoDB call failed or its outcome is unknown.
+pub const WITNESS: Code = Code::new("rtdb.s3/witness", Kind::Unavailable(UnavailableKind::Unavailable));
+/// DynamoDB answered a recovery witness read with an item the witness never writes.
+pub const WITNESS_ANSWER: Code = Code::new("rtdb.s3/witness-answer", Kind::Fault(FaultKind::Internal));

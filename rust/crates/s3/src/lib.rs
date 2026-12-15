@@ -1,4 +1,5 @@
-//! Amazon S3 byte provider leaf and KMS/S3 key-bucket adapters (Pass L §3.1, §3.5).
+//! Amazon S3 byte provider leaf, KMS/S3 key-bucket adapters (Pass L §3.1, §3.5) and the DynamoDB recovery
+//! witness registers.
 //!
 //! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`].
 //! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
@@ -7,6 +8,7 @@ pub mod blob_store;
 pub mod credential_port;
 pub mod errors;
 pub mod key_bucket;
+pub mod witness_registers;
 mod version_step;
 
 pub use version_step::valid_object_version;

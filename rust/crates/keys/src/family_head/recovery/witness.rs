@@ -1,0 +1,858 @@
+//! The recovery witness: every quorum-confirmed register of whole-Cell recovery over one conditional-register port.
+//!
+//! Production backs [`WitnessRegisters`] with an Amazon DynamoDB global table in multi-Region strong consistency
+//! (MRSC) across exactly three regions: the Cell's serving region, its recovery region and a third region.
+//! A conditional single-item put is a linearizable compare-and-set and a strongly consistent get is a
+//! quorum-confirmed fresh read, and both keep working in the two regions that survive the loss of any one.
+//! MRSC has no transactions, so every fact one protocol step must observe atomically lives in one item:
+//! the Cell record holds the issuer chain, the latest publication, the live bucket generations with their
+//! closures and floors, and the writer generation or its settled fence.
+//! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written.
+//! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
+//! clock-error bound and never below the newest time written into the record it read.
+
+use std::{num::NonZeroU64, sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use rtdb_effects::WallClock;
+use rtdb_value::{
+    error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
+    timestamp::Timestamp,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use super::{
+    Bucket, CertificatePublications, CertificateReadRefusal, ClosureLink, CommittedCertificatePublication,
+    IssuerMark, Window, canonical, check_live_bucket, fault, require_bucket_family,
+    cell::{
+        AdmittedLoss, CellBarrier, BarrierDatabase, CellCertificate, CellCoverageRead, CellManifest,
+        CellRecoveryRead, CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, WriterFence,
+        WriterGeneration, WriterJournal,
+    },
+};
+use crate::{
+    errors::KEY_HOME,
+    family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity},
+};
+
+pub mod authority;
+#[cfg(any(test, feature = "test-support"))]
+pub mod memory;
+
+/// The largest encoded Cell record the witness writes, below DynamoDB's 400 KB item limit with room for the key
+/// and version attributes.
+pub const MAX_RECORD_BYTES: usize = 350 * 1024;
+const ATTEMPTS: usize = 16;
+const RECORD: &[u8] = b"rtdb.recovery-witness-record/v1\0";
+const CHANGE: &[u8] = b"rtdb.recovery-witness-change/v1\0";
+
+/// One witness item's partition key: a kind and hex-encoded components, so no component can forge another's path.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct WitnessKey(String);
+
+impl WitnessKey {
+    fn new(kind: &'static str, parts: &[&[u8]]) -> Self {
+        let mut key = String::from(kind);
+        for part in parts {
+            key.push('/');
+            for byte in *part {
+                key.push_str(&format!("{byte:02x}"));
+            }
+        }
+        Self(key)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn cell(cell: &str) -> Self {
+        Self::new("cell", &[cell.as_bytes()])
+    }
+
+    fn barrier(cell: &str, barrier: NonZeroU64) -> Self {
+        Self::new("barrier", &[cell.as_bytes(), &barrier.get().to_be_bytes()])
+    }
+
+    fn manifest(cell: &str, digest: [u8; 32]) -> Self {
+        Self::new("manifest", &[cell.as_bytes(), &digest])
+    }
+
+    fn family_tip(family: &FamilyAddress) -> Self {
+        Self::new("family-tip", &[family.domain.as_str().as_bytes(), family.founder.as_bytes()])
+    }
+
+    fn family_revision(family: &FamilyAddress, revision: u64) -> Self {
+        Self::new("family", &[family.domain.as_str().as_bytes(), family.founder.as_bytes(), &revision.to_be_bytes()])
+    }
+
+    fn publication(family: &FamilyAddress, database: Uuid, writer: NonZeroU64) -> Self {
+        Self::new("publication", &[
+            family.domain.as_str().as_bytes(), family.founder.as_bytes(), database.as_bytes(), &writer.get().to_be_bytes(),
+        ])
+    }
+
+    fn exposure(cell: &str, operation: Uuid, source: Uuid) -> Self {
+        Self::new("exposure", &[cell.as_bytes(), operation.as_bytes(), source.as_bytes()])
+    }
+}
+
+/// One item as a strongly consistent read returned it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Stored {
+    pub version: NonZeroU64,
+    pub value: Vec<u8>,
+}
+
+/// The definitive answer to a conditional put.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Put {
+    Applied,
+    /// The condition failed: the item is absent, present, or at another version than expected.
+    Refused,
+}
+
+/// The witness backend: one table of single-item registers in three regions.
+#[async_trait]
+pub trait WitnessRegisters: Send + Sync {
+    /// A strongly consistent read, linearized after every put acknowledged before the call began.
+    /// A replica that cannot reach another region answers unavailable, never an older item.
+    async fn get(&self, key: &WitnessKey) -> Result<Option<Stored>>;
+
+    /// One conditional single-item put: `None` creates an absent item, `Some(version)` replaces exactly that
+    /// version, and the stored item carries the next version (one on create).
+    /// A concurrent cross-region write, a timeout or a lost reply is an error with prior use unknown,
+    /// which the caller settles by reading the item again.
+    async fn put(&self, key: &WitnessKey, expected: Option<NonZeroU64>, value: &[u8]) -> Result<Put>;
+}
+
+/// Witness time: the wall clock after a strongly consistent read, raised by the clock-error bound.
+pub struct WitnessTime {
+    clock: Arc<dyn WallClock>,
+    error_bound: Duration,
+}
+
+impl WitnessTime {
+    pub fn new(clock: Arc<dyn WallClock>, error_bound: Duration) -> Self {
+        Self { clock, error_bound }
+    }
+
+    /// Never below `written`, the newest time committed into the item this observation read.
+    fn after_read(&self, written: Timestamp) -> Timestamp {
+        Timestamp(self.clock.now().saturating_add(self.error_bound).as_micros()).max(written)
+    }
+}
+
+enum Settled {
+    Applied,
+    Superseded,
+}
+
+/// Compare-and-put whose ambiguous outcome is settled by an exact read: the next version holding these exact bytes
+/// is this put, an unchanged version is still unknown, and any other state is a later writer's.
+async fn compare_and_put(
+    registers: &dyn WitnessRegisters, key: &WitnessKey, observed: Option<NonZeroU64>, value: &[u8],
+) -> Result<Settled> {
+    if value.len() > MAX_RECORD_BYTES {
+        return Err(fault("A recovery witness record exceeds the item bound"));
+    }
+    let next = observed.map_or(Some(NonZeroU64::MIN), |version| version.checked_add(1))
+        .ok_or_else(|| fault("Recovery witness version exhausted"))?;
+    match registers.put(key, observed, value).await {
+        Ok(Put::Applied) => Ok(Settled::Applied),
+        Ok(Put::Refused) => Ok(Settled::Superseded),
+        Err(error) => match registers.get(key).await {
+            Ok(Some(current)) if current.version == next && current.value == value => Ok(Settled::Applied),
+            _ => Err(error.with_prior_use_unknown()),
+        },
+    }
+}
+
+fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    canonical(RECORD, value)
+}
+
+fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    let body = bytes.strip_prefix(RECORD).ok_or_else(|| fault("Recovery witness record has another format"))?;
+    serde_json::from_slice(body).map_err(|_| fault("Recovery witness record does not decode"))
+}
+
+enum Step<R, O> {
+    /// The register already holds this outcome.
+    Done(O),
+    Write(R, O),
+}
+
+/// Read, decide and compare-and-put one register until a decision applies on the version it read.
+async fn update<R, O>(
+    registers: &dyn WitnessRegisters, key: &WitnessKey, mut decide: impl FnMut(Option<R>) -> Result<Step<R, O>>,
+) -> Result<O>
+where
+    R: Serialize + DeserializeOwned,
+{
+    for _ in 0..ATTEMPTS {
+        let current = registers.get(key).await?;
+        let version = current.as_ref().map(|stored| stored.version);
+        let record = current.map(|stored| decode::<R>(&stored.value)).transpose()?;
+        match decide(record)? {
+            Step::Done(outcome) => return Ok(outcome),
+            Step::Write(next, outcome) => match compare_and_put(registers, key, version, &encode(&next)?).await? {
+                Settled::Applied => return Ok(outcome),
+                Settled::Superseded => continue,
+            },
+        }
+    }
+    Err(Anomaly::from_code(KEY_HOME, "The recovery witness register did not settle"))
+}
+
+/// Publish immutable bytes: create-only, and an existing item must hold the same bytes.
+async fn create_immutable(registers: &dyn WitnessRegisters, key: &WitnessKey, value: &[u8]) -> Result<()> {
+    match compare_and_put(registers, key, None, value).await? {
+        Settled::Applied => Ok(()),
+        Settled::Superseded => match registers.get(key).await? {
+            Some(stored) if stored.value == value => Ok(()),
+            Some(_) => Err(fault("An immutable recovery witness item holds different bytes")),
+            None => Err(fault("A refused recovery witness create left no item")),
+        },
+    }
+}
+
+// Cell record.
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LinkRecord {
+    before: IssuerMark,
+    position: u64,
+    effect: [u8; 32],
+}
+
+impl From<LinkRecord> for ClosureLink {
+    fn from(link: LinkRecord) -> Self {
+        Self { before: link.before, position: link.position, effect: link.effect }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PublicationRecord {
+    digest: [u8; 32],
+    barrier: NonZeroU64,
+    before: IssuerMark,
+    successors: Vec<LinkRecord>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LiveRecord {
+    bucket: Bucket,
+    width_micros: NonZeroU64,
+    window_micros: NonZeroU64,
+    restorable_floor: u64,
+}
+
+impl LiveRecord {
+    fn window(&self) -> Window {
+        Window { width_micros: self.width_micros, window_micros: self.window_micros }
+    }
+
+    fn live(&self) -> LiveBucket {
+        LiveBucket { bucket: self.bucket.clone(), window: self.window(), restorable_floor: self.restorable_floor }
+    }
+}
+
+/// The highest destroyed epoch of one database's bucket class; no generation at or below it can be registered again.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ClosedRecord {
+    database: Uuid,
+    class: String,
+    through_epoch: NonZeroU64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AdmittedRecord {
+    loss: RegionLoss,
+    reader_expires_at: Timestamp,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+enum WriterRecord {
+    Serving { generation: NonZeroU64, admitted: Option<AdmittedRecord> },
+    Retired(WriterFence),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CellRecord {
+    cell: String,
+    head: IssuerMark,
+    latest: Option<PublicationRecord>,
+    live: Vec<LiveRecord>,
+    closed: Vec<ClosedRecord>,
+    writer: WriterRecord,
+    written_at: Timestamp,
+}
+
+#[derive(Serialize)]
+enum CellChange<'a> {
+    RegisterBucket(&'a LiveRecord),
+    AdvanceFloor { bucket: &'a Bucket, floor: u64 },
+    CloseBucket(&'a Bucket),
+    AdmitLoss(&'a AdmittedRecord),
+    Retire(&'a WriterFence),
+}
+
+impl CellRecord {
+    /// Append one non-publication change to the issuer chain and to the latest publication's successors.
+    fn link(&mut self, change: &CellChange<'_>, now: Timestamp) -> Result<()> {
+        let effect = Sha256::digest(canonical(CHANGE, change)?).into();
+        let position = self.head.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+        let link = ClosureLink { before: self.head, position, effect };
+        self.head = link.after()?;
+        if let Some(latest) = &mut self.latest {
+            latest.successors.push(LinkRecord { before: link.before, position, effect });
+        }
+        self.written_at = self.written_at.max(now);
+        Ok(())
+    }
+
+    fn closed_through(&self, bucket: &Bucket) -> Option<NonZeroU64> {
+        self.closed.iter()
+            .find(|closed| closed.database == bucket.database && closed.class == bucket.class)
+            .map(|closed| closed.through_epoch)
+    }
+
+    fn live_bucket(&self, bucket: &Bucket) -> Option<&LiveRecord> {
+        self.live.iter().find(|live| live.bucket == *bucket)
+    }
+
+    fn generation(&self) -> WriterGeneration {
+        match &self.writer {
+            WriterRecord::Serving { generation, admitted } => WriterGeneration::Serving {
+                generation: *generation,
+                admitted_loss: admitted.as_ref().map(|admitted| AdmittedLoss {
+                    loss: admitted.loss.clone(), reader_expires_at: admitted.reader_expires_at,
+                }),
+            },
+            WriterRecord::Retired(fence) => WriterGeneration::Retired(fence.clone()),
+        }
+    }
+
+    fn view(&self, now: Timestamp) -> CellRecoveryView {
+        CellRecoveryView {
+            cell: self.cell.clone(),
+            head: self.head,
+            now,
+            latest: self.latest.as_ref().map(|latest| latest.digest),
+            live_buckets: self.live.iter().map(LiveRecord::live).collect(),
+            fence: match &self.writer {
+                WriterRecord::Retired(fence) => Some(fence.clone()),
+                WriterRecord::Serving { .. } => None,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BarrierEntry {
+    database: Uuid,
+    writer_epoch: NonZeroU64,
+    position: u64,
+    recorded_time: Timestamp,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BarrierRecord {
+    cell: String,
+    source_region: String,
+    partner_region: String,
+    prefix: String,
+    barrier: NonZeroU64,
+    databases: Vec<BarrierEntry>,
+}
+
+impl From<&CellBarrier> for BarrierRecord {
+    fn from(barrier: &CellBarrier) -> Self {
+        Self {
+            cell: barrier.cell.clone(),
+            source_region: barrier.source_region.clone(),
+            partner_region: barrier.partner_region.clone(),
+            prefix: barrier.prefix.clone(),
+            barrier: barrier.barrier,
+            databases: barrier.databases.iter().map(|database| BarrierEntry {
+                database: database.database,
+                writer_epoch: database.writer_epoch,
+                position: database.position,
+                recorded_time: database.recorded_time,
+            }).collect(),
+        }
+    }
+}
+
+impl From<BarrierRecord> for CellBarrier {
+    fn from(record: BarrierRecord) -> Self {
+        Self {
+            cell: record.cell,
+            source_region: record.source_region,
+            partner_region: record.partner_region,
+            prefix: record.prefix,
+            barrier: record.barrier,
+            databases: record.databases.into_iter().map(|entry| BarrierDatabase {
+                database: entry.database,
+                writer_epoch: entry.writer_epoch,
+                position: entry.position,
+                recorded_time: entry.recorded_time,
+            }).collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FamilyRevisionRecord {
+    identity: HeadIdentity,
+    predecessor: Option<HeadIdentity>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FamilyTipRecord {
+    revision: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NewestPublicationRecord {
+    revision: NonZeroU64,
+    cut: DatabaseCut,
+}
+
+/// The recovery witness over its registers and clock. It holds no activation: the protocol steps that consume
+/// its ports demand the activation themselves.
+pub struct RecoveryWitness {
+    registers: Arc<dyn WitnessRegisters>,
+    time: WitnessTime,
+}
+
+impl RecoveryWitness {
+    pub fn new(registers: Arc<dyn WitnessRegisters>, time: WitnessTime) -> Self {
+        Self { registers, time }
+    }
+
+    fn registers(&self) -> &dyn WitnessRegisters {
+        self.registers.as_ref()
+    }
+
+    /// One strongly consistent read of the Cell record with the witness time of that read.
+    async fn read_cell(&self, cell: &str) -> Result<Option<(CellRecord, Timestamp)>> {
+        let Some(stored) = self.registers.get(&WitnessKey::cell(cell)).await? else { return Ok(None) };
+        let record = decode::<CellRecord>(&stored.value)?;
+        if record.cell != cell {
+            return Err(fault("The Cell witness record names another Cell"));
+        }
+        let now = self.time.after_read(record.written_at);
+        Ok(Some((record, now)))
+    }
+
+    async fn enrolled_cell(&self, cell: &str) -> Result<(CellRecord, Timestamp)> {
+        self.read_cell(cell).await?
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The Cell is not enrolled in the recovery witness"))
+    }
+
+    async fn change_cell<O>(
+        &self, cell: &str, mut decide: impl FnMut(&mut CellRecord, Timestamp) -> Result<O> + Send,
+        done: impl Fn(&CellRecord) -> Option<O> + Send,
+    ) -> Result<O> {
+        let key = WitnessKey::cell(cell);
+        let time = &self.time;
+        update(self.registers(), &key, |record: Option<CellRecord>| {
+            let mut record = record.ok_or_else(|| Anomaly::from_code(KEY_HOME, "The Cell is not enrolled in the recovery witness"))?;
+            if record.cell != cell {
+                return Err(fault("The Cell witness record names another Cell"));
+            }
+            if let Some(outcome) = done(&record) {
+                return Ok(Step::Done(outcome));
+            }
+            let now = time.after_read(record.written_at);
+            let outcome = decide(&mut record, now)?;
+            Ok(Step::Write(record, outcome))
+        }).await
+    }
+
+    /// Enroll the Cell's issuer chain and its first writer generation. An exact retry returns the original record.
+    pub async fn enroll_cell(&self, cell: &str, issuer: Uuid, generation: NonZeroU64) -> Result<()> {
+        if cell.is_empty() || issuer.is_nil() {
+            return Err(fault("Invalid Cell witness enrollment"));
+        }
+        let now = self.time.after_read(Timestamp::MIN);
+        update(self.registers(), &WitnessKey::cell(cell), |record: Option<CellRecord>| match record {
+            None => Ok(Step::Write(CellRecord {
+                cell: cell.to_owned(),
+                head: IssuerMark { issuer, position: 0, chain: [0; 32] },
+                latest: None,
+                live: Vec::new(),
+                closed: Vec::new(),
+                writer: WriterRecord::Serving { generation, admitted: None },
+                written_at: now,
+            }, ())),
+            Some(record) if record.cell == cell && record.head.issuer == issuer => Ok(Step::Done(())),
+            Some(_) => Err(fault("The Cell is enrolled under another issuer")),
+        }).await
+    }
+
+    /// Register one live bucket generation with its immutable class window and initial restorable floor.
+    pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: u64) -> Result<()> {
+        bucket.check(window, bucket.start)?;
+        let entry = LiveRecord {
+            bucket: bucket.clone(), width_micros: window.width_micros, window_micros: window.window_micros,
+            restorable_floor: floor,
+        };
+        self.change_cell(cell, |record, now| {
+            if record.closed_through(bucket).is_some_and(|closed| bucket.epoch <= closed)
+                || record.live.iter().any(|live| {
+                    live.bucket.database == bucket.database && live.bucket.class == bucket.class
+                        && live.bucket.epoch == bucket.epoch
+                })
+            {
+                return Err(fault("The bucket generation was destroyed or registered with other coordinates"));
+            }
+            record.live.push(entry.clone());
+            record.live.sort_by(|left, right| {
+                (left.bucket.database, &left.bucket.class, left.bucket.epoch)
+                    .cmp(&(right.bucket.database, &right.bucket.class, right.bucket.epoch))
+            });
+            record.link(&CellChange::RegisterBucket(&entry), now)?;
+            Ok(())
+        }, |record| record.live_bucket(bucket).filter(|live| live.window() == window).map(|_| ())).await
+    }
+
+    /// Raise a live bucket's restorable floor. A lower or equal floor is already applied.
+    pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: u64) -> Result<()> {
+        self.change_cell(cell, |record, now| {
+            let live = record.live.iter_mut().find(|live| live.bucket == *bucket)
+                .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket is not live"))?;
+            live.restorable_floor = floor;
+            record.link(&CellChange::AdvanceFloor { bucket, floor }, now)?;
+            Ok(())
+        }, |record| record.live_bucket(bucket).filter(|live| live.restorable_floor >= floor).map(|_| ())).await
+    }
+
+    /// Record a bucket generation's destruction: it leaves the live set and its epoch can never be registered again.
+    pub async fn close_bucket(&self, cell: &str, bucket: &Bucket) -> Result<()> {
+        self.change_cell(cell, |record, now| {
+            record.live.retain(|live| live.bucket != *bucket);
+            match record.closed.iter_mut().find(|closed| closed.database == bucket.database && closed.class == bucket.class) {
+                Some(closed) => closed.through_epoch = closed.through_epoch.max(bucket.epoch),
+                None => record.closed.push(ClosedRecord {
+                    database: bucket.database, class: bucket.class.clone(), through_epoch: bucket.epoch,
+                }),
+            }
+            record.link(&CellChange::CloseBucket(bucket), now)?;
+            Ok(())
+        }, |record| {
+            (record.live_bucket(bucket).is_none() && record.closed_through(bucket).is_some_and(|closed| closed >= bucket.epoch))
+                .then_some(())
+        }).await
+    }
+
+    /// Record Control's admitted loss decision against the serving generation, with its still-live reader grant.
+    pub async fn admit_loss(&self, loss: &RegionLoss, reader_expires_at: Timestamp) -> Result<()> {
+        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at };
+        self.change_cell(&loss.source_cell, |record, now| {
+            match &record.writer {
+                WriterRecord::Serving { generation, admitted: None }
+                    if *generation == loss.expected_writer_generation && now < reader_expires_at => {}
+                _ => return Err(writer_fenced()),
+            }
+            record.writer = WriterRecord::Serving { generation: loss.expected_writer_generation, admitted: Some(admitted.clone()) };
+            record.link(&CellChange::AdmitLoss(&admitted), now)?;
+            Ok(())
+        }, |record| match &record.writer {
+            WriterRecord::Serving { admitted: Some(current), .. } if *current == admitted => Some(()),
+            WriterRecord::Retired(fence) if fence.loss == *loss => Some(()),
+            _ => None,
+        }).await
+    }
+
+    /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
+    pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
+        if barrier.cell.is_empty() || !barrier.databases.windows(2).all(|pair| pair[0].database < pair[1].database) {
+            return Err(fault("A Cell barrier needs its complete census in database order"));
+        }
+        self.enrolled_cell(&barrier.cell).await?;
+        create_immutable(self.registers(), &WitnessKey::barrier(&barrier.cell, barrier.barrier), &encode(&BarrierRecord::from(barrier))?).await
+    }
+
+    /// Record a database's newest certificate publication for its family and writer generation.
+    /// Every later publication keeps the bucket class and never moves the fixed expiry or covered position back, so
+    /// an expired newest publication rules out every older one.
+    pub async fn record_publication(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
+        require_bucket_family(family, &cut.bucket)?;
+        let key = WitnessKey::publication(family, cut.bucket.database, cut.writer_epoch);
+        update(self.registers(), &key, |record: Option<NewestPublicationRecord>| match record {
+            None => Ok(Step::Write(NewestPublicationRecord { revision: NonZeroU64::MIN, cut: cut.clone() }, NonZeroU64::MIN)),
+            Some(newest) if newest.cut == *cut => Ok(Step::Done(newest.revision)),
+            Some(newest) => {
+                let previous = &newest.cut;
+                if previous.bucket.class != cut.bucket.class || cut.bucket.expires_at < previous.bucket.expires_at
+                    || cut.covered_position <= previous.covered_position
+                {
+                    return Err(fault("A recovery publication does not advance its database's newest publication"));
+                }
+                let revision = newest.revision.checked_add(1).ok_or_else(|| fault("Recovery publication revision exhausted"))?;
+                Ok(Step::Write(NewestPublicationRecord { revision, cut: cut.clone() }, revision))
+            }
+        }).await
+    }
+
+    /// The live bucket generation and the witness time of one fresh Cell observation.
+    pub async fn live_bucket(&self, cell: &str, bucket: &Bucket) -> Result<(LiveBucket, Timestamp)> {
+        let (record, now) = self.enrolled_cell(cell).await?;
+        let live = record.live_bucket(bucket).ok_or_else(|| Anomaly::from_code(
+            Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket generation is not live",
+        ))?;
+        check_live_bucket(bucket, &live.bucket, live.window(), now)?;
+        Ok((live.live(), now))
+    }
+
+    /// The fresh Cell view in which an exposure is registered.
+    pub async fn view(&self, cell: &str) -> Result<CellRecoveryView> {
+        let (record, now) = self.enrolled_cell(cell).await?;
+        Ok(record.view(now))
+    }
+
+    async fn read_family_revision(&self, family: &FamilyAddress, revision: u64) -> Result<Option<HeadIdentity>> {
+        let Some(stored) = self.registers.get(&WitnessKey::family_revision(family, revision)).await? else {
+            return Ok(None);
+        };
+        let record = decode::<FamilyRevisionRecord>(&stored.value)?;
+        if record.identity.revision != revision
+            || record.predecessor.map_or(0, |head| head.revision).checked_add(1) != Some(revision)
+        {
+            return Err(fault("The family witness journal holds a misplaced revision"));
+        }
+        Ok(Some(record.identity))
+    }
+
+    async fn advance_family_tip(&self, family: &FamilyAddress, revision: u64) -> Result<()> {
+        update(self.registers(), &WitnessKey::family_tip(family), |record: Option<FamilyTipRecord>| match record {
+            Some(tip) if tip.revision >= revision => Ok(Step::Done(())),
+            _ => Ok(Step::Write(FamilyTipRecord { revision }, ())),
+        }).await
+    }
+}
+
+fn writer_fenced() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "The Cell writer generation is fenced")
+}
+
+#[async_trait]
+impl FamilyWitnessRead for RecoveryWitness {
+    /// The committed tip: from the tip hint, probe successive create-only revisions until one is absent.
+    /// The absent probe is a strongly consistent read, so the returned revision was the tip at that read.
+    async fn read_index(&self, family: &FamilyAddress) -> Result<Option<HeadIdentity>> {
+        let hint = match self.registers.get(&WitnessKey::family_tip(family)).await? {
+            Some(stored) => decode::<FamilyTipRecord>(&stored.value)?.revision,
+            None => 0,
+        };
+        let mut tip = match hint {
+            0 => None,
+            revision => Some(self.read_family_revision(family, revision).await?
+                .ok_or_else(|| fault("The family tip hint names an uncommitted revision"))?),
+        };
+        loop {
+            let next = tip.map_or(0, |head| head.revision).checked_add(1).ok_or_else(|| fault("Family revision exhausted"))?;
+            match self.read_family_revision(family, next).await? {
+                Some(identity) => tip = Some(identity),
+                None => return Ok(tip),
+            }
+        }
+    }
+
+    async fn committed_at(&self, family: &FamilyAddress, revision: u64) -> Result<HeadIdentity> {
+        self.read_family_revision(family, revision).await?
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The family witness has not committed this revision"))
+    }
+}
+
+#[async_trait]
+impl FamilyWitness for RecoveryWitness {
+    /// Create-only append of the exact successor revision after its committed predecessor.
+    async fn compare_and_advance(
+        &self, family: &FamilyAddress, expected: Option<HeadIdentity>, successor: HeadIdentity,
+    ) -> Result<()> {
+        if expected.map_or(0, |head| head.revision).checked_add(1) != Some(successor.revision) {
+            return Err(fault("A family successor must follow its expected revision"));
+        }
+        if let Some(predecessor) = expected
+            && self.read_family_revision(family, predecessor.revision).await? != Some(predecessor)
+        {
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The expected family head is not committed"));
+        }
+        let key = WitnessKey::family_revision(family, successor.revision);
+        let record = encode(&FamilyRevisionRecord { identity: successor, predecessor: expected })?;
+        match compare_and_put(self.registers(), &key, None, &record).await? {
+            Settled::Applied => self.advance_family_tip(family, successor.revision).await,
+            Settled::Superseded => Err(Anomaly::from_code(
+                Kind::Conflict(ConflictKind::Conflict).code(), "Another family successor committed at this revision",
+            )),
+        }
+    }
+}
+
+#[async_trait]
+impl WriterJournal for RecoveryWitness {
+    async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration> {
+        Ok(self.enrolled_cell(source_cell).await?.0.generation())
+    }
+
+    /// The lost writer's single retirement: the serving generation is exactly the loss's expected generation,
+    /// the admitted decision and reader grant are exactly the receipt's, the grant is still live, and the
+    /// receipt's generation is the expected one plus one. Only one compare from that serving state can apply.
+    async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
+        let loss = &receipt.loss;
+        if loss.expected_writer_generation.checked_add(1) != Some(receipt.generation) {
+            return Err(writer_fenced());
+        }
+        let admitted = AdmittedRecord { loss: loss.clone(), reader_expires_at: receipt.reader_expires_at };
+        self.change_cell(&loss.source_cell, |record, now| {
+            match &record.writer {
+                WriterRecord::Serving { generation, admitted: Some(current) }
+                    if *generation == loss.expected_writer_generation && *current == admitted
+                        && now < receipt.reader_expires_at => {}
+                _ => return Err(writer_fenced()),
+            }
+            record.writer = WriterRecord::Retired(receipt.clone());
+            record.link(&CellChange::Retire(receipt), now)?;
+            Ok(())
+        }, |record| matches!(&record.writer, WriterRecord::Retired(fence) if fence == receipt).then_some(())).await
+    }
+}
+
+#[async_trait]
+impl CoverageJournal for RecoveryWitness {
+    async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
+        let stored = self.registers.get(&WitnessKey::barrier(cell, barrier)).await?
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The Cell barrier is not reserved"))?;
+        let record = decode::<BarrierRecord>(&stored.value)?;
+        if record.cell != cell || record.barrier != barrier {
+            return Err(fault("The Cell barrier record names another cut"));
+        }
+        Ok(record.into())
+    }
+
+    async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
+        if manifest.digest()? != digest {
+            return Err(fault("The Cell manifest digest does not check"));
+        }
+        let barrier = self.barrier(&manifest.cell, manifest.barrier).await?;
+        if barrier.source_region != manifest.source_region || barrier.partner_region != manifest.partner_region
+            || barrier.prefix != manifest.prefix
+            || !manifest.databases.iter().map(BarrierDatabase::from).eq(barrier.databases)
+        {
+            return Err(fault("The Cell manifest disagrees with its witnessed barrier"));
+        }
+        create_immutable(self.registers(), &WitnessKey::manifest(&manifest.cell, digest), &encode(manifest)?).await?;
+        self.change_cell(&manifest.cell, |record, now| {
+            if record.latest.as_ref().is_some_and(|latest| latest.barrier >= manifest.barrier) {
+                return Err(fault("The Cell manifest does not advance the current publication"));
+            }
+            if !matches!(record.writer, WriterRecord::Serving { .. }) {
+                return Err(writer_fenced());
+            }
+            let before = record.head;
+            let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+            record.head = ClosureLink { before, position, effect: digest }.after()?;
+            record.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
+            record.written_at = record.written_at.max(now);
+            Ok(before)
+        }, |record| record.latest.as_ref().filter(|latest| latest.digest == digest).map(|latest| latest.before)).await
+    }
+}
+
+#[async_trait]
+impl CellCoverageRead for RecoveryWitness {
+    /// The latest certificate and its view come from one strongly consistent read of the Cell record;
+    /// the manifest it names is immutable.
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
+        let Some((record, now)) = self.read_cell(cell).await? else { return Ok(None) };
+        let Some(latest) = &record.latest else { return Ok(None) };
+        let stored = self.registers.get(&WitnessKey::manifest(cell, latest.digest)).await?
+            .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
+        let manifest = decode::<CellManifest>(&stored.value)?;
+        if manifest.digest()? != latest.digest {
+            return Err(fault("The Cell manifest disagrees with its publication digest"));
+        }
+        let certificate = CellCertificate {
+            manifest,
+            before: latest.before,
+            successors: latest.successors.iter().cloned().map(ClosureLink::from).collect(),
+        };
+        Ok(Some((certificate, record.view(now))))
+    }
+}
+
+#[async_trait]
+impl CellRecoveryRead for RecoveryWitness {
+    async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView> {
+        self.view(&manifest.cell).await
+    }
+}
+
+#[async_trait]
+impl CertificatePublications for RecoveryWitness {
+    async fn newest_eligible(
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
+    ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
+        let stored = self.registers.get(&WitnessKey::publication(family, database, writer)).await
+            .map_err(CertificateReadRefusal::Unavailable)?;
+        let Some(stored) = stored else { return Ok(None) };
+        let newest = decode::<NewestPublicationRecord>(&stored.value).map_err(CertificateReadRefusal::Integrity)?;
+        if newest.cut.bucket.database != database || newest.cut.writer_epoch != writer {
+            return Err(CertificateReadRefusal::Integrity(fault("The publication journal names another database or writer")));
+        }
+        require_bucket_family(family, &newest.cut.bucket).map_err(CertificateReadRefusal::Integrity)?;
+        if self.time.after_read(Timestamp::MIN) >= newest.cut.bucket.expires_at {
+            return Ok(None);
+        }
+        Ok(Some(CommittedCertificatePublication { revision: newest.revision, cut: newest.cut }))
+    }
+}
+
+/// Exposure registrations, keyed by the exact loss operation and source database.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExposureRecord {
+    cut: DatabaseCut,
+    region: String,
+    fence: WriterFence,
+    observed_family: HeadIdentity,
+    replacement: Uuid,
+}
+
+impl RecoveryWitness {
+    /// Register (or move to a newer family revision) the exact restore exposure for one loss and source database.
+    async fn register_exposure_record(&self, record: ExposureRecord) -> Result<()> {
+        let key = WitnessKey::exposure(&record.fence.loss.source_cell, record.fence.loss.operation, record.cut.bucket.database);
+        update(self.registers(), &key, |current: Option<ExposureRecord>| match current {
+            Some(current) if current == record => Ok(Step::Done(())),
+            Some(current)
+                if current.cut != record.cut || current.region != record.region || current.fence != record.fence
+                    || current.replacement != record.replacement =>
+            {
+                Err(fault("Another replacement or cut is registered for this loss and source database"))
+            }
+            _ => Ok(Step::Write(record.clone(), ())),
+        }).await
+    }
+}
+
+#[cfg(test)]
+mod tests;
