@@ -1,0 +1,25 @@
+= RTDB and XTDB SQL comparison
+
+The first run of link:sql_compare.py[the pgwire suite] used XTDB 2.2.1 and the RTDB host fixture at `bad364d496` with the native session admission correction from `ffabcf7143`.
+Of 400 probes, 390 returned identical typed results, two returned different rows, and eight failed on both servers.
+The strict comparison therefore exited unsuccessfully.
+
+[cols="3,1,1",options="header"]
+|===
+|Group |Matched |Probes
+|Boolean logic, integers and conditionals |253 |253
+|Text and calendar |67 |67
+|Aggregates and joins |36 |36
+|Set operations |2 |4
+|Window functions |2 |10
+|Bound, prepared and binary parameters/results |30 |30
+|===
+
+For inputs `(1, 2, NULL)` and `(2, 3, NULL)`, RTDB returns `1` for EXCEPT and `2, NULL` for INTERSECT.
+XTDB returns `1, NULL` and `2`, respectively.
+RTDB treats the two nulls as matching in these set operations.
+ROW_NUMBER succeeded on both servers.
+RANK, DENSE_RANK, SUM and COUNT over windows failed with and without partitioning on both servers.
+XTDB reported XX000 and RTDB reported 0A000.
+These observations cover the concrete queries in the suite.
+They do not measure feature coverage across the SQL language or establish support for other drivers.

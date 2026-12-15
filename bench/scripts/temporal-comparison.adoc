@@ -38,3 +38,38 @@ These short runs on a shared development machine measure the complete pgwire pat
 Neither configuration distributes writes across shards.
 To quantify the effect of retiring sharding, use a sustained workload on dedicated hosts with release builds, equivalent durable replication, and a historical database actually distributing writes over several shard writers.
 Measure queueing, append latency and retry counts alongside client latency before attributing a bottleneck to the log.
+
+== Follow-up on commit cost
+
+This run used the same Apple M1 Pro and an unoptimized pgwire fixture from `bad364d496` with the native session admission correction in `ffabcf7143`.
+The fixture uses three local in-process Logkeeper keepers.
+Their WAL threads do real file flushes.
+With four clients and 400 independent inserts, throughput was 33.7 commits/s with a median latency of 101 ms and p95 of 158 ms.
+
+A six-second macOS sample of the fixture found 546 of 1,249 Tokio worker samples outside the common wait calls in Ed25519 or Curve25519 stacks.
+This count excludes 5,603 samples in condition variable, semaphore, event and lock waits.
+Signing and checking keeper positions were prominent in these stacks.
+On the three WAL threads, 246 to 253 of 1,713 samples per thread were in the file sync path through `fcntl`.
+The pinned Logkeeper build uses `F_FULLFSYNC` on macOS.
+These are overlapping thread samples.
+They cannot be added to compute a fraction of client latency.
+
+On one persistent connection, each size below used 32 autocommit multi-value INSERT statements in a fresh table.
+The client checked the visible count after each run.
+
+[cols="1,1,1",options="header"]
+|===
+|Rows per command |Median elapsed (ms) |Rows/s
+|1 |45.8 |21.6
+|32 |53.2 |596.5
+|8 |48.5 |155.6
+|1 |46.0 |21.3
+|===
+
+In a separate loop, the client executed one INSERT followed by SELECT 1, with 20 iterations per delay.
+Median INSERT latency was 27 to 28 ms.
+The median SELECT took 24.8 ms immediately after the INSERT, 10.2 ms with a 10 ms pause, and 4.8 to 4.9 ms with a 30 or 60 ms pause.
+This is consistent with outstanding work after acknowledgement.
+Adding a pause does not improve the total time.
+The next diagnostic is to time submission, position certification, durable append, acknowledgement and readiness for the next operation in a release build.
+The local measurements do not establish which stage limits production throughput.

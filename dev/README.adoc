@@ -95,6 +95,7 @@ The JSON report lists the SQL, parameters and per-server result for each differe
 `all_error` means every server rejected a probe.
 `result_difference` means successful responses disagreed.
 A lost connection aborts the run.
+See the link:../bench/scripts/sql-comparison.adoc[comparison results and known differences].
 Use the separate temporal exercise for writes and system history.
 
 == Comparing temporal SQL and commit scaling
