@@ -2073,3 +2073,21 @@ async fn placed_ordered() -> Placed {
     let services = Placed::services(clock.clone(), local());
     Placed::start_with(Placed::options(), services, clock).await
 }
+
+#[tokio::test]
+async fn native_xtql_uses_the_snapshot_pinned_by_sql_until_rollback() {
+    let placed = placed().await;
+    let mut reader = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let doc = |value| StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(value))]);
+    placed.put("rtdb", "docs", vec![doc(10)]).await;
+    reader.state_mut().set_auto_commit(false).await.unwrap();
+    let first = rows(reader.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await;
+    assert_eq!(first, [vec![Value::I64(10)]]);
+    placed.put("rtdb", "docs", vec![doc(20)]).await;
+    let query = "(from :docs [value])";
+    assert_eq!(rows(reader.query_xtql(query, vec![]).await.unwrap()).await, first);
+    reader.state_mut().rollback_tx().unwrap();
+    assert_eq!(rows(reader.query_xtql(query, vec![]).await.unwrap()).await, [vec![Value::I64(20)]]);
+    drop(reader);
+    placed.stop().await;
+}
