@@ -1461,6 +1461,9 @@ impl Reclamation<'_> {
                 DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => return Ok(()),
             }
         }
+        // The successor's published root or terminal disposition settled the birth pin.
+        // Its live lineage still protects every ancestor file its roots or retained cuts reach.
+        lineage::close_edge(store, database, lost.successor()).await?;
         if !self.fork_uploads_in_flight(database).await? {
             records.delete_root_register(database).await?;
         }
