@@ -97,11 +97,11 @@ def rust_function_at(source, line):
 
 def verus_errors(output, directory):
     diagnostics = re.findall(r"^error: (.+)\n\s*--> (.+?):(\d+):\d+", output, re.M)
-    return sorted(
+    return sorted({
         (str((directory / file).resolve().relative_to(directory.resolve())),
          rust_function_at(directory / file, int(line)), category)
         for category, file, line in diagnostics
-    )
+    })
 
 
 def verus_paths(manifest):
@@ -191,10 +191,10 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
                 output = run_case(command, directory, args.evidence, case, env)
             report = json.loads(output.stdout)
             result = report["verification-results"]
-            expected = sorted(
+            expected = sorted({
                 (item["file"], item["function"], item["category"])
                 for item in (control or {}).get("expect", [])
-            )
+            })
             observed = verus_errors(output.stderr, directory)
             expected_failed_functions = {(file, function) for file, function, _ in expected}
             if (
