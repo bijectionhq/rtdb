@@ -352,3 +352,25 @@ async fn a_replacement_born_owing_its_images_family_erases_resolves_them_before_
     let after = reopened.erasure_reader.current();
     assert!(after.closes(&unit) && after.unresolved().is_empty());
 }
+
+#[tokio::test]
+async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
+    let (cell, mut image, _) = source().await;
+    let unit = [0x0d; 32];
+    let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() };
+    image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    cell.end(REPLACEMENT).await;
+
+    let head = cell.logs.head(REPLACEMENT).await.unwrap();
+    assert!(
+        matches!(&head.value, logkeeper_contract::Head::End { root: Some(_), .. }),
+        "the replacement ends retaining its imported birth root",
+    );
+    let mut sealed = cell.storage.reader_state(REPLACEMENT).await.unwrap();
+    sealed.seat_lifecycle().open_sealed_reader(cell.logs.observer(REPLACEMENT), head).await.unwrap();
+    let held = sealed.erasure_reader.current();
+    assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
+    assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
+}

@@ -650,7 +650,8 @@ impl SeatLifecycle<'_> {
     }
 
     /// Opens a read-only seat at a checked terminal `Head::End` that retains its closing root, refreshing all
-    /// lineage erase and custody revocation masks afresh.
+    /// lineage erase and custody revocation masks afresh. A regional replacement that ended before its first root of its
+    /// own retains its imported birth root, whose owed family erases the reader holds as its live seats do.
     pub(crate) async fn open_sealed_reader(
         &mut self, log: DatabaseLog, head: Versioned<Head>,
     ) -> Result<()> {
@@ -661,13 +662,16 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(
             log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
         ).await?;
+        database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
     }
 
-    /// Opens an ended member whose checked final cut names a fenced suffix instead of a root.
+    /// Opens an ended member whose checked final cut names a fenced suffix instead of a root. The suffix replays over
+    /// the root its segment opened from, so a regional replacement that never flushed replays over its imported birth
+    /// root and holds that root's owed family erases.
     pub(crate) async fn open_ended_member_reader(
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
     ) -> Result<()> {
@@ -693,6 +697,7 @@ impl SeatLifecycle<'_> {
         let state = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state))
             .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
+        database.hold_birth_erases(&root)?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;

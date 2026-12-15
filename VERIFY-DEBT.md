@@ -962,7 +962,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   The pending-flush case models the pending root object by losing the second flush's root object; if the export's reader seat cannot open past a lost root object, model it instead with a flush stopped between its `CatalogPublish` and its root object write.
   The partner-domain case uses a second fixture Cell (its own leaf, key home and logs); both fixtures derive the fixed memory lineage secret, which stands in for the family key the partner adopts (adoption itself is covered by `rtdb-keys` `keyrings::lineage_secrets` and the erasure suite).
 - No producer yet writes `FamilyEraseEffect` closures: the gated E4 erase seal (`SealMaterial::prepare_sources`) must commit each family erase by unit through `FamilyClosure::erase` before activation.
-- Reader seats hold the owed erases from the imported root (`open_reader`); a sealed or ended reader of a replacement that never flushed does not, since neither opens an imported root.
+- Resolved: every reader opened on the imported root holds its owed erases: `open_reader`, and now `open_sealed_reader` (an `End` head retaining the imported root of a replacement that never flushed) and `open_ended_member_reader` (a final suffix replayed over that root) through `WriterCore::hold_birth_erases`.
+  Written and unrun: `cargo test --locked -p rtdb-writer --lib pipeline::fork::import::tests::a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases`. The ended-member path over a fenced suffix has no case of its own; it needs a woken replacement ended without a flush.
 
 ## RG-833 replacement lineage inheritance
 
