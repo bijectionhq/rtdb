@@ -3065,6 +3065,8 @@ class HistoryShellTests(ShellCase):
         manifest = RULES / "placed-only-descriptors-frozen.json"
         checks = json.loads(manifest.read_text())["checks"]
         for path, original, replacement, failure in (
+            ("rust/crates/fold-persisted/proto/catalog.proto", "uint64 boundary_end = 3;",
+             "uint64 boundary_end = 4;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message PlacementClass {",
              "message PlacementClass { bytes placed_extension = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message TransactionMetadata {",
