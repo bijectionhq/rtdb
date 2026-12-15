@@ -553,9 +553,17 @@ pub async fn held_versions_of(
 pub async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
+    visit_routed(routed, memory, cancellation, selected, put_columns, visit).await
+}
+
+pub(super) async fn visit_routed(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
