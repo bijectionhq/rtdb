@@ -681,7 +681,7 @@ An R60 restore reopens the partition and its constituent cursors from the checkp
 The marker gives the reopened guards fresh revisions.
 A fork preserves the selected count, seeds keyed cursors at the child's birth, and scopes inherited ordinary wakes to the child.
 Both forms of reaction due use the `reaction` purpose.
-The keyed due's row address contains the `0xfffe` prefix, the reaction id, the eight-byte big-endian layout generation, the four-byte big-endian lane start and the member place.
+The keyed due's row address contains the `0xfffd` prefix, the reaction id, the eight-byte big-endian layout generation, the four-byte big-endian lane start and the member place.
 The unkeyed due retains the `0xffff` prefix followed by the reaction id and member place.
 A standalone declared-key interest can start at a retained cursor covered by an active enrollment of that table's key.
 The serving path checks that original lower cut before and after each page and lapses the interest if coverage ends.
