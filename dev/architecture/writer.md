@@ -105,6 +105,8 @@ The hosted Submit adapter retains the admitted first frame when it classifies a 
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 `pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
+Once the intake closes, the first admitted receipt miss obtains fresh keeper time for that group and epoch.
+Fresh arrivals and deferred requests acquire their own group sample.
 Each grouped write uses its own witnessed grant for the decision's version and system time, with the newest staged write as its predecessor when present.
 A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
 The caller and refresh worker share `Work::prepare`, including scoped features, request-local claims, visibility and the separate anchored receipt read at the acknowledged cut.
@@ -115,6 +117,8 @@ Unprovable intervals, generation changes and incomplete history leave the key fo
 A short `decide_group` result stops staging at the first missing preparation, obsolete receipt cut or unresolved read round.
 The proposed grant and admission drop before the worker starts.
 The writer selects the next ready prefix of an abortable preparation task alongside controls, checkpoint completion, recovery and expiry.
+The same refill path can resume a prepared prefix during the oldest outstanding append, within the original turn budget.
+A ready outcome takes priority, and a suspended refresh keeps its receiver and displaced barrier across cancellation.
 It keeps the unready tail ahead of later submissions, so a ready prefix can start a WAL append while slower reads are still outstanding.
 That task prepares at most one intake concurrently against one immutable snapshot.
 The original work returns in order before the displaced barrier, with its typed reply and speculative basis intact.

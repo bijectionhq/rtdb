@@ -258,7 +258,8 @@ async fn drive(
             }
             continue;
         };
-        let limit = if stopped.is_none() && pending.is_none() && barrier.is_none()
+        let resuming = matches!(barrier, Some(Submission::Refresh(_) | Submission::Buffered(..)));
+        let limit = if stopped.is_none() && pending.is_none() && (resuming || barrier.is_none())
             && gate != SendGate::Drain && !turn.yield_due(database)
         {
             intake.limit(admitted, target_depth(database, pipeline_depth))
@@ -278,7 +279,7 @@ async fn drive(
                 *pending = control;
                 continue;
             }
-            submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
+            submission = refill(input, barrier), if (resuming || input_open)
                 && limit > 0 && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
@@ -289,6 +290,7 @@ async fn drive(
                         publish_decided(database, status, &mut staged);
                     }
                     Some(submission) => *barrier = Some(submission),
+                    None if resuming => continue,
                     None => input_open = false,
                 }
                 continue;
@@ -449,6 +451,17 @@ async fn abandon(
         joined.fail(work, withdrawn());
     }
     withdraw_unclaimed(joined, unclaimed);
+}
+
+/// Poll an ordered refresh while the oldest append is in flight.
+/// Cancellation leaves its receiver in the barrier. A stopped worker may expose
+/// a displaced barrier, so only an empty queue on entry can poll the channel.
+async fn refill(input: &mut mpsc::Receiver<Submission>, barrier: &mut Option<Submission>) -> Option<Submission> {
+    if barrier.is_none() { return input.recv().await; }
+    if matches!(barrier, Some(Submission::Refresh(_))) {
+        Refresh::ready(barrier).await;
+    }
+    Refresh::pop(barrier).map(Submission::Write)
 }
 
 /// Pick up arrivals during the first decision round once, without sleeping or
@@ -758,13 +771,21 @@ mod tests {
         })));
         let first_key = first.key();
         let last_key = last.key();
+        let (arrivals, mut input) = mpsc::channel(1);
+        arrivals.send(Submission::Flush(oneshot::channel().0)).await.unwrap();
+        tokio::select! {
+            biased;
+            _ = refill(&mut input, &mut barrier) => panic!("a later arrival overtook an unfinished refresh"),
+            () = std::future::ready(()) => {}
+        }
         send.send(vec![first]).await.unwrap();
-        Refresh::ready(&mut barrier).await;
-        assert!(Refresh::pop(&mut barrier).unwrap().key() == first_key);
+        let Some(Submission::Write(prefix)) = refill(&mut input, &mut barrier).await else { panic!("missing prefix") };
+        assert_eq!(prefix.key(), first_key);
         assert!(matches!(barrier, Some(Submission::Refresh(_))));
         send.send(vec![last]).await.unwrap();
-        Refresh::ready(&mut barrier).await;
-        assert!(Refresh::pop(&mut barrier).unwrap().key() == last_key);
+        let Some(Submission::Write(tail)) = refill(&mut input, &mut barrier).await else { panic!("missing tail") };
+        assert_eq!(tail.key(), last_key);
+        assert_eq!(input.len(), 1);
         assert!(matches!(barrier, Some(Submission::Flush(_))));
     }
 
