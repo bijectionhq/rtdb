@@ -7,6 +7,7 @@ pub mod claims;
 pub mod contract;
 pub mod database_keys;
 pub mod family_head;
+pub mod faulty;
 pub use family_head::recovery::Generation;
 pub mod key_state;
 pub mod keyrings;
@@ -20,8 +21,9 @@ pub mod tokens;
 pub use bucket::{
     BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, RegionalGenerations, StorageDomain,
 };
+pub use faulty::FaultyKeyService;
 pub use service::{
-    ErasureRequirement, FaultyKeyService, GenerationState, KeyFailure, KeyRetirement, KeyService,
+    ErasureRequirement, GenerationState, KeyFailure, KeyRetirement, KeyService,
     Qualification, ServiceId, DataKey, qualify_key_service, random_key, record_key_failure,
 };
 
