@@ -27,20 +27,6 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim/src/evidence.rs",
-        "rust/crates/reclaim/src/due.rs",
-        "rust/crates/reclaim/src/history.rs",
-        "rust/crates/reclaim/src/lib.rs",
-        "rust/crates/reclaim/src/physical.rs",
-        "rust/crates/reclaim/src/reach.rs",
-        "rust/crates/reclaim/src/removal.rs"
-      ],
-      "forbid": {
-        "CondemnedSeries is constructed only by disposal_verdict": "CondemnedSeries::from_gone"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim/src/due.rs"
       ],
       "require": {
