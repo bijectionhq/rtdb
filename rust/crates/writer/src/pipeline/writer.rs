@@ -1122,6 +1122,35 @@ impl Writer {
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").ready().await }, if upload.is_some() => {
                         upload = Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
+                        if upload.is_none() {
+                            // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
+                            let mut reconsider = false;
+                            for turn in waiting.release() {
+                                if pending.is_none() { pending = controls.try_recv().ok(); }
+                                if turn.allows_writes() && pending.is_none() && barrier.is_none()
+                                    && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
+                                {
+                                    match input.try_recv() {
+                                        Ok(Submission::Write(work)) if work.batchable() => {
+                                            Box::pin(burst(&mut database, &status, &mut input, &mut barrier,
+                                                &mut controls, &mut pending, &mut revocations, work)).await;
+                                            reconsider = true;
+                                        }
+                                        Ok(other) => barrier = Some(other),
+                                        Err(_) => {}
+                                    }
+                                }
+                                if matches!(pending, Some(Control::Shutdown(_) | Control::FenceForMove(_))) {
+                                    turn.withdraw();
+                                } else {
+                                    Box::pin(turn.commit(&mut database, &status)).await;
+                                }
+                            }
+                            if reconsider && pending.is_none() {
+                                upload = start_cut(&mut database).await;
+                                status.publish(&database);
+                            }
+                        }
                         continue;
                     }
                     () = async { monotonic.sleep_until(recovery.as_ref().expect("armed recovery ship").0).await },
@@ -1378,6 +1407,11 @@ async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
 async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mut Option<CutTask>, waiting: &mut Waiting) {
     while let Some(mut phase) = upload.take() {
         *upload = Box::pin(finish_cut(database, status, phase.ready().await, waiting)).await;
+        if upload.is_none() {
+            for turn in waiting.release() {
+                Box::pin(turn.commit(database, status)).await;
+            }
+        }
     }
 }
 
@@ -1418,33 +1452,51 @@ async fn finish_cut(
         tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
         database.boundary_root_pending(&error);
     }
-    let published = clock.now();
-    let mut resealed = false;
-    for (class, record, reply) in waiting.drain() {
-        if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
-            && let Ok(writer_epoch) = database.authority()
-            && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
-        {
-            tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
-        }
-        let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
-        status.publish(database);
-        let _ = reply.send(result);
-    }
-    if !resealed
-        && let Ok(writer_epoch) = database.authority()
-        && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
-    {
-        tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
-    }
-    // An append the cut or its publications interrupted leaves the writer recovering; recover it here, as every other
-    // derived append does, rather than leave it refusing writes until some later append fails.
     Box::pin(database.writes().recover_after_failure()).await;
     status.publish(database);
     tracing::debug!(target: "rtdb::writer::commit",
-        finish_cut_us = published.saturating_duration_since(started).as_micros() as u64,
-        drain_derived_us = clock.now().saturating_duration_since(published).as_micros() as u64);
+        finish_cut_us = clock.now().saturating_duration_since(started).as_micros() as u64);
     None
+}
+
+/// An erasure precedes the catalog seal. Ordinary work yields one bounded intake to foreground writes.
+enum PublicationTurn {
+    Catalog,
+    Derived(DerivedClass, Box<PublicationRequest>, Reply<CatalogDecision>),
+}
+
+impl PublicationTurn {
+    fn allows_writes(&self) -> bool {
+        matches!(self, Self::Derived(DerivedClass::RestoreIndexes | DerivedClass::Materialize
+            | DerivedClass::Compaction | DerivedClass::Horizon, ..))
+    }
+
+    fn withdraw(self) {
+        if let Self::Derived(_, _, reply) = self { let _ = reply.send(Err(no_writer())); }
+    }
+
+    async fn commit(self, database: &mut WriterCore, status: &Observations) {
+        let clock = database.monotonic();
+        let started = clock.now();
+        match self {
+            Self::Catalog => {
+                if let Ok(epoch) = database.authority()
+                    && let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await
+                {
+                    tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
+                }
+            }
+            Self::Derived(_, record, reply) => {
+                let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
+                status.publish(database);
+                let _ = reply.send(result);
+            }
+        }
+        Box::pin(database.writes().recover_after_failure()).await;
+        status.publish(database);
+        tracing::debug!(target: "rtdb::writer::commit",
+            publication_turn_us = clock.now().saturating_duration_since(started).as_micros() as u64);
+    }
 }
 
 /// Which derived publications a flush cut admits first once it is published: by deadline, so a backlog of compactions
@@ -1515,6 +1567,14 @@ impl Waiting {
         #[cfg(test)]
         self.held.store(self.entries.len(), std::sync::atomic::Ordering::SeqCst);
         Ok(())
+    }
+
+    fn release(&mut self) -> Vec<PublicationTurn> {
+        let mut turns: Vec<_> = self.drain().into_iter()
+            .map(|(class, record, reply)| PublicationTurn::Derived(class, record, reply)).collect();
+        let seal = turns.partition_point(|turn| !turn.allows_writes());
+        turns.insert(seal, PublicationTurn::Catalog);
+        turns
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.

@@ -81,6 +81,9 @@ The seat adapts the number of Logkeeper appends in flight beneath the configured
 Each admission consumes a burst slot until the writer returns to its actor loop, even if an earlier append has already landed.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
+Once a policy cut finishes, the writer freezes its queue of derived publications and processes erasure deadlines before the catalog seal.
+Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.
+An explicit barrier finishes the frozen queue without interleaving later writes.
 Enable these samples with `RTDB_LOGGING_LEVEL_WRITER_BURST=debug`.
 Pipeline depth is reported as zero when the seat has no configured depth.
 A `Busy` send claims nothing and goes first again once room returns.

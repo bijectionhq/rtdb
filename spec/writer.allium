@@ -564,6 +564,10 @@ rule ReactionToSegmentFenced {
 
 rule AdmitDerivationWork {
     -- A flush cut's derived publication waits through upload, checkpoint preparation and erase retries in a bounded queue between append groups.
+    -- Once a cut releases its queue, erasure rewrites run by deadline before the catalog seal.
+    -- Each other released publication gives one already waiting batchable burst a turn, without crossing a barrier or accepting new publications into that queue.
+    -- An explicit cut barrier drains the released sequence without admitting later writes.
+    -- Withdrawal refuses uncommitted released publications and interrupts leave recovery ahead of the next burst.
     when: DerivedPublicationOffered(writer)
     requires: writer.derivation_in_flight < writer.max_derivation_work
     ensures:

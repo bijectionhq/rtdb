@@ -1283,6 +1283,23 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
 }
 
 #[test]
+fn post_cut_turns_seal_after_deadlines_then_yield_before_each_ordinary_publication() {
+    let mut waiting = Waiting::default();
+    assert!(matches!(waiting.release().as_slice(), [PublicationTurn::Catalog]));
+    offer(&mut waiting, record(2, None), None);
+    offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
+    offer(&mut waiting, record(2, None), None);
+    let turns = waiting.release();
+    assert!(matches!(turns.as_slice(), [
+        PublicationTurn::Derived(DerivedClass::Erasure { .. }, ..),
+        PublicationTurn::Catalog,
+        PublicationTurn::Derived(DerivedClass::Compaction, ..),
+        PublicationTurn::Derived(DerivedClass::Compaction, ..),
+    ]));
+    assert_eq!(turns.iter().map(PublicationTurn::allows_writes).collect::<Vec<_>>(), [false, false, true, true]);
+}
+
+#[test]
 fn an_erasure_rewrite_is_admitted_before_a_compaction_that_waited_longer() {
     let mut waiting = Waiting::default();
     offer(&mut waiting, record(2, None), None);
