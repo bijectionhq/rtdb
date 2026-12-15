@@ -36,12 +36,9 @@ pub enum EraseStatus {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PendingRowDuesResponse {
     Page(proto::PendingRowDuesPage),
-    /// A continuation cursor predated an in-place restore recorded at `at` back to `cap`.
-    Restored {
-        cap: Version,
-        at: Version,
-        cap_time_micros: Option<i64>,
-    },
+    /// A resumed cursor or watermark lies inside an in-place restore's undone interval: its cap, its marker and the
+    /// cap's time, or `None` for a restricted reader, to which only the discontinuity is disclosed.
+    Restored(Option<(Version, Version, Option<i64>)>),
 }
 
 pub enum SubmitResult {

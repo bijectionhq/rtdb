@@ -117,9 +117,7 @@ impl BoundHeads {
             Err(PendingRowDuesError::Restored(mark)) => {
                 capture.check_delivery().await.map_err(capture_error)?;
                 if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
-                return Ok(PendingRowDuesResponse::Restored {
-                    cap: mark.cap, at: mark.at, cap_time_micros: mark.cap_time_micros,
-                });
+                return Ok(PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros))));
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
                 capture.check_delivery().await.map_err(capture_error)?;

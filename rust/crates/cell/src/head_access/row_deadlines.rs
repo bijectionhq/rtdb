@@ -104,8 +104,9 @@ pub struct ReactionDebtRead {
 pub enum PendingRowDuesError {
     Read(SealedChangesError),
     CursorExpired { last_restore: Option<RestoreMark> },
-    /// A continuation cursor predated an in-place restore recorded at `mark.at`.
-    Restored(RestoreMark),
+    /// A resumed cursor or watermark was read inside an in-place restore's undone interval `(cap, marker)`: the mark of
+    /// the newest such restore, or `None` for a restricted scope, to which the cap, marker and time are not disclosed.
+    Restored(Option<RestoreMark>),
 }
 
 impl From<Anomaly> for PendingRowDuesError {
@@ -416,7 +417,6 @@ impl PendingDuesRead<'_> {
     pub fn paging_context(&self) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.cell/pending-dues-context/v1\0");
         digest.update(self.scope.reader.read_fingerprint());
-        digest.update(self.head.incarnation_at(self.head.cut().basis.position()).to_be_bytes());
         digest.update(self.head.erasure_fingerprint());
         digest.finalize().into()
     }
@@ -468,8 +468,15 @@ impl PendingDuesRead<'_> {
             Some(PendingResume::Watermark(watermark)) => Some(watermark.cut),
             None => None,
         };
-        if raw_progress && let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {
-            return Err(PendingRowDuesError::Restored(mark));
+        // A resume read inside a restore's undone interval is refused, for every scope, before any expiry: never a
+        // silent restart over rows the consumer may already have settled (pc-d1's bounded undone interval).
+        if let Some(resumed_cut) = resumed_cut && let Some(undone) = head.state().meta.undone_restore(resumed_cut) {
+            let mark = RestoreMark {
+                cap: rtdb_value::coord::Version(undone.position),
+                at: rtdb_value::coord::Version(undone.at),
+                cap_time_micros: (undone.position > 0 && undone.cap != Timestamp::MIN).then_some(undone.cap.0),
+            };
+            return Err(PendingRowDuesError::Restored(raw_progress.then_some(mark)));
         }
         if raw_progress && let Some(PendingResume::Cursor(position)) = &resume
             && (Some(position.root) != cursor_root || position.cut != progress || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
@@ -541,18 +548,20 @@ impl PendingDuesRead<'_> {
         }
         // A restricted page advances only over disclosed entries. Its next page reopens the same projection
         // after that visible key, independent of raw roots and cuts.
-        let (root, position, epoch, terminal) = if raw_progress {
-            (cursor_root, progress, writer_epoch, read.terminal)
+        let (root, epoch, terminal) = if raw_progress {
+            (cursor_root, writer_epoch, read.terminal)
         } else {
-            (Some([0; 32]), 0, 0, false)
+            (Some([0; 32]), 0, false)
         };
+        // Every continuation and watermark carries the real read position inside its sealed token, which a restricted
+        // page never discloses otherwise, so a later resume is judged against the restore lineage as a raw one is.
         let resume = if rows.len() > limit {
             rows.pop();
             root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
-                root, cut: position, writer_epoch: epoch, terminal, after: last.row.key(),
+                root, cut: progress, writer_epoch: epoch, terminal, after: last.row.key(),
             })
         } else { None };
-        let watermark = rows.last().map(|last| PendingWatermark { cut: position, after: last.row.key() });
+        let watermark = rows.last().map(|last| PendingWatermark { cut: progress, after: last.row.key() });
         let seal = if !raw_progress || cut == 0 { None } else {
             let exact = read.handle.adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)

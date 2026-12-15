@@ -1001,8 +1001,8 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
         cap: r1.basis.version(), at: rtdb_value::coord::Version(restore_at), cap_time_micros: Some(r1.system_time.0),
     };
     assert!(matches!(
-        heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.into()), 4).await,
-        Err(PendingRowDuesError::Restored(mark)) if mark == expected_mark
+        heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.clone().into()), 4).await,
+        Err(PendingRowDuesError::Restored(Some(mark))) if mark == expected_mark
     ));
 
     // Fire the restored fire_above deadline -> publishes NEW event_id and no stale FiredPending survives.
@@ -1019,6 +1019,12 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(watermark.into()), 4)
         .await.ok().expect("a watermark issued after the restore resumes");
     assert!(resumed.rows.is_empty());
+    // Past the marker, the pre-restore cursor still decodes (no incarnation binds it) and still lies in the undone
+    // interval: the discontinuity, never an expiry or a silent restart.
+    assert!(matches!(
+        heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.into()), 4).await,
+        Err(PendingRowDuesError::Restored(Some(mark))) if mark == expected_mark
+    ));
 
     let refired_head = log.head().await.unwrap();
     let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();

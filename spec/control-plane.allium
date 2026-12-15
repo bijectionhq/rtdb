@@ -2307,8 +2307,12 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- For an unrestricted reader, HOME still checks the winning row for liveness under the committed erase mask.
     -- Unrestricted readers require no label or declaration check, and can receive a due without an owner row image.
     -- A page's visible frontier is its last authorized due, and a hidden-only change neither advances it nor adds a page.
-    -- The continuation and watermark seal the frontier with the target, incarnation, selection, scope and erase mask; a different context requires a fresh open.
+    -- The continuation and watermark seal the frontier with the target, selection, scope and erase mask, and the real read cut for every scope; a different context requires a fresh open.
     -- An unrestricted resume records the latest applied restore marker even if the exactly sealed data cut still precedes it.
+    -- The incarnation is not in the binding: every restore discontinuity is judged from the restore lineage instead.
+    -- A resume whose read cut v lies inside an in-place restore's undone interval (cap < v < marker, the newest such link of the captured head's whole lineage, evicted links and a declared-loss first mark included) is refused Restored, for every scope, before any expiry check; it never restarts silently.
+    -- A restricted reader's Restored carries no cap, marker or time, only the discontinuity.
+    -- A page's last_restore reads the captured head's lineage at its applied position, never the lineage at its row cut.
     -- Restricted pages omit raw through, seal, restore and terminal progress.
     -- A definite terminal refusal for a restricted reader is Gone(Ended) without coordinates.
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.

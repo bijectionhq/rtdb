@@ -77,9 +77,10 @@ fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResp
     use proto::pending_row_dues_reply::Outcome;
     let outcome = match answer {
         Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
-        Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
+        Ok(PendingRowDuesResponse::Restored(Some((cap, at, cap_time_micros)))) => {
             Outcome::Restored(proto::ChangesRestored { cap: Some(cap.0), at: Some(at.0), cap_time_micros })
         }
+        Ok(PendingRowDuesResponse::Restored(None)) => Outcome::Restored(proto::ChangesRestored { cap: None, at: None, cap_time_micros: None }),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
     };
     proto::PendingRowDuesReply { database_id, outcome: Some(outcome) }
@@ -99,9 +100,9 @@ mod tests {
             ..Default::default()
         };
         assert!(DecodedPendingRowDues::try_from(request.clone()).is_ok());
-        let restored = Ok(PendingRowDuesResponse::Restored {
-            cap: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(7), cap_time_micros: Some(10_000),
-        });
+        let restored = Ok(PendingRowDuesResponse::Restored(Some((
+            rtdb_value::coord::Version(3), rtdb_value::coord::Version(7), Some(10_000),
+        ))));
         let reply = pending_row_dues_reply(request.database_id.clone(), restored);
         assert_eq!(reply.database_id, request.database_id);
         assert_eq!(reply.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
@@ -109,6 +110,11 @@ mod tests {
             at: Some(7),
             cap_time_micros: Some(10_000),
         })));
+
+        let redacted = pending_row_dues_reply(request.database_id.clone(), Ok(PendingRowDuesResponse::Restored(None)));
+        assert_eq!(redacted.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
+            cap: None, at: None, cap_time_micros: None,
+        })), "a restricted reader learns only of the discontinuity");
 
         let marker = proto::ChangesRestored { cap: Some(3), at: Some(7), cap_time_micros: Some(10_000) };
         let page = proto::PendingRowDuesPage {
