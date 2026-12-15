@@ -225,6 +225,9 @@ No right governs this read: `Right::ReadPublicRoots` and `AccessTarget::PublicRo
 This section records the endgame of [network planes](control-plane.md#network-planes) stage 5; until that stage lands, an operator is a control-pool member as [grant-root administration](#grant-root-administration) describes.
 Operators are their own identity class, distinct from every process identity.
 The issuance function certifies an operator from its IAM role `rtdb.<cell>.operator.<name>` with one `urn:rtdb:operator:<cell>/<name>` URI, under the same cell CA and certificate lifetime as process identities, and only for the home account.
+An operator name uses one to 64 lowercase ASCII letters, digits, underscores or hyphens.
+The names `node`, `worker` and `follower` stay reserved to the process roles of a data pool named `operator`.
+The operator leaf has client authentication usage only.
 An operator certificate names no pool, node or storage domain, and a process certificate never names an operator.
 The control process's operator listener admits only operator certificates of its own cell, and `rtdb_trust::operator::authorize` admits each operator RPC for that named operator into a `Permit` bound to the request's typed target, effect and digest, exactly as it does today for a framed control member.
 The permit's principal, revocation principal and receipt name the operator, so revocation and audit are per operator rather than per control member.

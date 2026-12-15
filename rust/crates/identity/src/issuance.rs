@@ -28,24 +28,49 @@ pub trait CertificateAuthority: Send + Sync {
 
 /// The platform-established subject that a CA is allowed to sign.
 #[derive(Clone)]
-pub struct IssuableSubject(NodeSubject);
+pub struct IssuableSubject(Subject);
+
+#[derive(Clone)]
+enum Subject {
+    Process(NodeSubject),
+    Operator(crate::OperatorSubject),
+}
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
         if subject.scope.pool() == KEEPERS_POOL {
             return Err(forbidden("A keeper certificate requires exactly one attested AWS Availability Zone ID"));
         }
-        Ok(Self(subject))
+        Ok(Self(Subject::Process(subject)))
     }
 
     pub fn keeper(node: NodeId, cell: &str, zone: AvailabilityZoneId) -> Result<Self> {
-        Ok(Self(NodeSubject::keeper(node, cell, zone)?))
+        Ok(Self(Subject::Process(NodeSubject::keeper(node, cell, zone)?)))
     }
 
-    pub fn subject(&self) -> &NodeSubject { &self.0 }
+    pub fn operator(operator: crate::OperatorSubject) -> Self {
+        Self(Subject::Operator(operator))
+    }
+
+    pub fn process(&self) -> Option<&NodeSubject> {
+        match &self.0 {
+            Subject::Process(subject) => Some(subject),
+            Subject::Operator(_) => None,
+        }
+    }
+
+    pub fn common_name(&self) -> String {
+        match &self.0 {
+            Subject::Process(subject) => subject.node.to_string(),
+            Subject::Operator(operator) => operator.name().to_owned(),
+        }
+    }
 
     pub fn uris(&self, codec: &dyn SubjectCodec) -> Vec<String> {
-        codec.encode(self.subject())
+        match &self.0 {
+            Subject::Process(subject) => codec.encode(subject),
+            Subject::Operator(operator) => vec![operator.uri()],
+        }
     }
 }
 
@@ -73,7 +98,7 @@ impl<A: PlatformAttestation> Issuance<A> {
         let zone = requested_zone(&request.params.subject_alt_names)?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
         let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        if subject.subject().zone() != zone.as_ref() {
+        if subject.process().and_then(NodeSubject::zone) != zone.as_ref() {
             return Err(forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"));
         }
         ca.issue(csr, &subject, expires_at).await

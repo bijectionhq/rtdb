@@ -20,7 +20,7 @@ pub enum Usage {
 
 #[derive(Clone)]
 pub struct Trust {
-    verifier: Arc<PeerChainVerifier>,
+    pub(crate) verifier: Arc<PeerChainVerifier>,
     codec: Arc<dyn SubjectCodec>,
     roots: Arc<[CertificateDer<'static>]>,
 }
@@ -55,6 +55,13 @@ impl Trust {
     }
 
     pub fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<Certified> {
+        let not_after = self.validate(chain, now, usage)?;
+        let mut peer = certified(&chain[0], self.codec.as_ref())?;
+        peer.not_after = not_after;
+        Ok(peer)
+    }
+
+    pub(crate) fn validate(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<SystemTime> {
         let since = now.duration_since(UNIX_EPOCH).map_err(|_| invalid("The clock precedes 1970"))?;
         let now = UnixTime::since_unix_epoch(since);
         let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("An empty certificate chain"))?;
@@ -62,14 +69,14 @@ impl Trust {
             Usage::Client => self.verifier.verify_client(leaf, intermediates, now),
             Usage::Server => self.verifier.verify_server(leaf, intermediates, now, None),
         }.map_err(|_| invalid("The certificate does not chain to the regional root"))?;
-        let mut peer = certified(leaf, self.codec.as_ref())?;
+        let mut cutoff = valid_until(leaf)?;
         for intermediate in intermediates {
-            peer.not_after = peer.not_after.min(valid_until(intermediate)?);
+            cutoff = cutoff.min(valid_until(intermediate)?);
         }
-        if peer.not_after <= UNIX_EPOCH + since {
+        if cutoff <= UNIX_EPOCH + since {
             return Err(invalid("The peer certificate lifetime has ended"));
         }
-        Ok(peer)
+        Ok(cutoff)
     }
 
     /// Authenticates the signer of an already committed record.

@@ -26,6 +26,8 @@ pub mod issuance;
 mod key;
 pub mod local;
 mod node;
+mod operator;
+pub use operator::{OperatorSubject, OperatorIdentity, OperatorAdmission, CertifiedOperator};
 mod port;
 mod renewal;
 pub mod subject;

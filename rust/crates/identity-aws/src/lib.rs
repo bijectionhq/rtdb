@@ -93,7 +93,10 @@ async fn alternative_names(
     codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, expected: &DomainName,
     bindings: &dyn PoolDomainSource, identity: &IssuableSubject,
 ) -> Result<Vec<GeneralName>> {
-    let mut subject = identity.subject().clone();
+    let Some(mut subject) = identity.process().cloned() else {
+        return Ok(identity.uris(codec).into_iter()
+            .map(|uri| GeneralName::builder().uniform_resource_identifier(uri).build()).collect());
+    };
     if subject.scope.is_data() {
         let bound = bindings.current(&subject.scope).await?
             .filter(|bound| bound == expected)
@@ -128,18 +131,18 @@ impl CertificateAuthority for PrivateCa {
                     .extended_key_usage_type(ExtendedKeyUsageType::ClientAuth)
                     .build(),
             )
-            .extended_key_usage(
-                ExtendedKeyUsage::builder()
-                    .extended_key_usage_type(ExtendedKeyUsageType::ServerAuth)
-                    .build(),
-            )
             .key_usage(KeyUsage::builder().digital_signature(true).build());
+        if identity.process().is_some() {
+            extensions = extensions.extended_key_usage(
+                ExtendedKeyUsage::builder().extended_key_usage_type(ExtendedKeyUsageType::ServerAuth).build(),
+            );
+        }
         for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), &self.domain, self.bindings.as_ref(), identity).await? {
             extensions = extensions.subject_alternative_names(name);
         }
         let passthrough = ApiPassthrough::builder()
             .extensions(extensions.build())
-            .subject(Asn1Subject::builder().common_name(identity.subject().node.to_string()).build())
+            .subject(Asn1Subject::builder().common_name(identity.common_name()).build())
             .build();
         let issued = self
             .client

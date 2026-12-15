@@ -221,7 +221,7 @@ impl NodeIdentity {
         self.client_listener_with(clients.tls_verifier())
     }
 
-    fn client_listener_with(&self, clients: Arc<dyn rustls::server::danger::ClientCertVerifier>) -> Result<ServerConfig> {
+    pub(crate) fn client_listener_with(&self, clients: Arc<dyn rustls::server::danger::ClientCertVerifier>) -> Result<ServerConfig> {
         let mut config = ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
             .with_safe_default_protocol_versions()
             .map_err(tls_error)?
@@ -282,7 +282,7 @@ fn current(key: &NodeKey, trust: &Trust, certificate: Certificate, now: SystemTi
     })
 }
 
-fn tls_error(error: rustls::Error) -> Anomaly {
+pub(crate) fn tls_error(error: rustls::Error) -> Anomaly {
     Anomaly::from_code(crate::errors::TLS, error.to_string())
 }
 

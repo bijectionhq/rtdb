@@ -284,6 +284,9 @@ impl SubjectCodec for UrnSubjectCodec {
         let (mut node, mut cell, mut pool, mut domain, mut zone) = (None, None, None, None, None);
         let mut role = PoolRole::Member;
         for uri in names {
+            if uri.starts_with("urn:rtdb:operator:") {
+                return Err(invalid("A process certificate cannot name an operator"));
+            }
             if let Some(value) = uri.strip_prefix(self.role_prefix).and_then(|name| name.strip_prefix("role:")) {
                 if value != FOLLOWER_ROLE || role == PoolRole::Follower {
                     return Err(invalid("The certificate must name a follower role at most once"));

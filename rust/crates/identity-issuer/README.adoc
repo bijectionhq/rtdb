@@ -11,3 +11,7 @@ The role uses IMDSv2 credentials to SigV4-sign the same function URL request use
 Its base64 DER PKCS #10 CSR requests one `urn:logkeeper:zone:<id>` URI from IMDS `placement/availability-zone-id`.
 The issuer checks the authenticated instance's AWS placement and writes this SAN beside the Logkeeper node, cell and `keepers` pool URIs.
 The host extracts the node ID from the issued leaf at bootstrap and uses its existing key on renewal.
+
+For operator issuance the home account assumes `rtdb.<cell>.operator.<name>`.
+The issuer derives the single `urn:rtdb:operator:<cell>/<name>` URI from the role and grants only client authentication.
+The process role suffixes `node`, `worker` and `follower` are reserved.

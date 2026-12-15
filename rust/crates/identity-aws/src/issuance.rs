@@ -102,6 +102,16 @@ impl PlatformAttestation for AwsAttestation {
         if requested_zone.is_some() {
             return Err(forbidden("Only the keeper role can request a zone URI"));
         }
+        if let Some(name) = role.strip_prefix(&format!("rtdb.{}.operator.", self.cell))
+            && !matches!(name, "node" | "worker" | "follower")
+        {
+            if account != self.account.as_str() || session.is_empty() || session.contains('/') {
+                return Err(forbidden("Only a home-account operator role can administer this cell"));
+            }
+            let operator = rtdb_identity::OperatorSubject::new(&self.cell, name)
+                .map_err(|_| forbidden("Malformed operator role"))?;
+            return Ok(IssuableSubject::operator(operator));
+        }
         IssuableSubject::task(self.subject(account, role, session).await?)
     }
 }
@@ -255,7 +265,24 @@ mod tests {
     }
 
     async fn issued_task(attestation: &AwsAttestation, arn: &str) -> Result<NodeSubject> {
-        Ok(attestation.attest(arn, None).await?.subject().clone())
+        attestation.attest(arn, None).await?.process().cloned().ok_or_else(|| forbidden("Expected task"))
+    }
+
+    #[tokio::test]
+    async fn operator_roles_are_home_only_and_do_not_overlap_pool_tasks() {
+        let (_, issuer) = attestation();
+        let role = "rtdb.cell-a.operator.alice";
+        let arn = caller(role).replace(TASK, "session");
+        let subject = issuer.attest(&arn, None).await.unwrap();
+        assert_eq!(subject.uris(&rtdb_identity::UrnSubjectCodec::logkeeper()), ["urn:rtdb:operator:cell-a/alice"]);
+        assert!(subject.process().is_none());
+        assert!(issuer.attest(&caller_in("222233334444", role), None).await.is_err());
+        assert!(issuer.attest(&caller("rtdb.cell-b.operator.alice"), None).await.is_err());
+        assert!(issuer.attest(&caller("rtdb.cell-a.operator.bad.name"), None).await.is_err());
+        for kind in ["node", "worker", "follower"] {
+            let task = issued_task(&issuer, &caller(&format!("rtdb.cell-a.operator.{kind}"))).await.unwrap();
+            assert_eq!(task.scope.pool(), "operator");
+        }
     }
 
     #[tokio::test]

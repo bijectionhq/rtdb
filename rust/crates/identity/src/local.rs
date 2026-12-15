@@ -110,33 +110,40 @@ impl LocalAuthority {
         }
     }
 
+    pub fn operator(&self, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
+        let now = self.wall.now().to_system_time().ok_or_else(|| crate::subject::invalid("Invalid CA clock"))?;
+        let expiry = now.checked_add(self.lifetime).ok_or_else(|| crate::subject::invalid("Invalid operator lifetime"))?;
+        let key = NodeKey::generate()?;
+        let certificate = self.sign(&key.csr()?, &IssuableSubject::operator(subject), expiry)?;
+        crate::OperatorIdentity::new(key, certificate, self.trust(), now)
+    }
+
     fn sign(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
                 .map_err(|_| {
                     Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
                 })?;
-        let subject = identity.subject();
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
         params
             .distinguished_name
-            .push(DnType::CommonName, subject.node.to_string());
+            .push(DnType::CommonName, identity.common_name());
         params.subject_alt_names = identity.uris(self.codec.as_ref())
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
             .chain(
                 self.clients
                     .as_ref()
-                    .and_then(|clients| clients.hostname(&subject.scope))
+                    .and_then(|clients| identity.process().and_then(|subject| clients.hostname(&subject.scope)))
                     .map(|host| Ia5String::try_from(host).map(SanType::DnsName).map_err(fault)),
             )
             .collect::<Result<_>>()?;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        params.extended_key_usages = vec![
-            ExtendedKeyUsagePurpose::ClientAuth,
-            ExtendedKeyUsagePurpose::ServerAuth,
-        ];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        if identity.process().is_some() {
+            params.extended_key_usages.push(ExtendedKeyUsagePurpose::ServerAuth);
+        }
         params.use_authority_key_identifier_extension = true;
         let now = self.wall.now().to_system_time()
             .ok_or_else(|| crate::subject::invalid("The local CA clock is outside its supported range"))?;
