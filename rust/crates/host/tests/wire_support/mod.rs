@@ -294,7 +294,7 @@ impl Running {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
         let writer = self.seat.maintenance();
         let Some(root) = writer.job_root().await.unwrap() else { return };
-        let jobs = self._cell.jobs();
+        let jobs = self.cell.jobs();
         let cancel = tokio_util::sync::CancellationToken::new();
         for request in jobs.compaction_requests(DATABASE, root).await.unwrap() {
             if let Some(built) = jobs.build(&request, &cancel).await.unwrap() {
