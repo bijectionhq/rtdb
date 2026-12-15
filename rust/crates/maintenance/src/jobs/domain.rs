@@ -433,10 +433,10 @@ impl DomainJobs {
     }
 
     /// Retires, through `db_writer`, every derived record `root` of `db_id` no longer covers: over a superseded owner
-    /// view, of a superseded format, or of a retired SQL pack kind. A retirement builds
+    /// view, of a superseded format, of a retired SQL pack kind, or of a dropped ordered index. A retirement builds
     /// nothing, so the writer publishes it itself, planned against the chain's ledgers as they stand now like any job.
     pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter,
-        _cancellation: &CancellationToken) -> Result<bool>
+        cancellation: &CancellationToken) -> Result<bool>
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(false); };
         let head = value.head()?;
@@ -444,8 +444,22 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, head.catalog()).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let publisher = &Planned { writer: db_writer, root, planned: ledger };
+        let mut retirements = uncovered_records(&value);
+        for table in head.catalog().tables() {
+            if cancellation.is_cancelled() { return Ok(true); }
+            let detached = rtdb_fold_persisted::index::sql::detached_ordered(&head.meta, table, head.cut())?;
+            if detached.is_empty() { continue; }
+            let tries = head.catalog().tries(table).await?;
+            let sections = tries.files().iter().flat_map(|file| file.descriptor.index_objects())
+                .filter_map(|(identity, name)| detached.contains(&identity).then_some(rtdb_catalog::Retirement::File(name)));
+            let names = retirements.entry(table.clone()).or_default();
+            names.extend(sections);
+            names.sort_unstable();
+            names.dedup();
+        }
         let mut replan = false;
-        for (table, retirements) in uncovered_records(&value) {
+        for (table, retirements) in retirements {
+            if cancellation.is_cancelled() { return Ok(true); }
             if retirements.is_empty() { continue; }
             replan = true;
             let entry = value.table_catalog().require_entry(&table)?;

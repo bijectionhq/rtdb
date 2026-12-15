@@ -107,6 +107,35 @@ impl<'a> SqlImage<'a> {
     }
 }
 
+/// Ordered sections of retained definitions that the admitted definition no longer maintains.
+/// A historical reader can still derive the section from its own declaration and the retained rows.
+pub fn detached_ordered(meta: &DbHead, table: &TableRef, cut: rtdb_value::coord::TimedCut) -> Result<BTreeSet<[u8; 32]>> {
+    let definitions = &meta.index().definitions;
+    let Some(history) = definitions.tables.get(table) else { return Ok(BTreeSet::new()); };
+    let ordered = |definition: &crate::meta::BranchTable| -> Result<BTreeSet<[u8; 32]>> {
+        let mut identities = BTreeSet::new();
+        for index in definition.indexes.values() {
+            for target in targets(&index.declaration(table, definition.generation), definition.generation)? {
+                identities.insert(target.key.identity);
+            }
+        }
+        Ok(identities)
+    };
+    let basis = meta.lookup_basis(cut.basis);
+    let mut previous = BTreeSet::new();
+    for entry in history.iter().take_while(|entry| entry.basis < basis) {
+        if !entry.definition.dropped { previous.extend(ordered(&entry.definition)?); }
+    }
+    if let Some(active) = definitions.definition(table, basis).filter(|definition| !definition.dropped) {
+        let mut protected = ordered(active)?;
+        for declaration in active.maintained_sql_indexes(cut.system_time.0).filter(|decl| decl.kind == ORDERED_KIND) {
+            protected.extend(targets(declaration, active.generation)?.into_iter().map(|target| target.key.identity));
+        }
+        previous.retain(|identity| !protected.contains(identity));
+    }
+    Ok(previous)
+}
+
 /// Locates a retained or staged SQL put using the same identity and locality cells as apply.
 pub fn put_place(
     table: &TableRef, class: &PlacementClass, cells: &rtdb_value::ordered::StructFields<Value>,

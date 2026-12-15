@@ -166,7 +166,7 @@ async fn dropping_an_ordered_index_retires_its_sections() {
 
     commit(&mut session, "DROP INDEX orders_customer_priority").await;
     placed.flush("rtdb").await;
-    placed.compact_all("rtdb").await;
+    placed.seat("rtdb").maintenance().compact_once(placed.cell.jobs()).await.unwrap();
     assert!(section_names(&placed, &section).await.is_empty(), "no live trie records a section of the dropped index");
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12], "the table still answers by scan");
     drop(session);

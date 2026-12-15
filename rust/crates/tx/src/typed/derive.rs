@@ -965,7 +965,8 @@ impl TypedProjections {
                 .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect()
         };
         if !retiring.is_empty() || !added.is_empty() {
-            let detached = self.detached_stages(head, storage, table).await?;
+            let mut detached = self.detached_stages(head, storage, table).await?;
+            detached.extend(rtdb_fold_persisted::index::sql::detached_ordered(&head.meta, table, head.cut())?);
             if !retiring.is_subset(&detached) || !added.is_disjoint(&detached) {
                 return Err(moved());
             }

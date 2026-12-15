@@ -536,6 +536,8 @@ rule RefuseStageHeld {
 -- A catalog publication retires the exact inline or backfilled object names only while its writer can still prove that their staged projection is detached.
 -- Any current stage and any retained active definition protect their projection.
 -- Older roots keep their custody until their own references retire.
+-- Maintenance can retire signed ordered SQL sections after the last declaration of their projection drops.
+-- The writer rechecks absence at the ordered publication cut. A historical read repairs a missing section from its held declaration.
 
 rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.

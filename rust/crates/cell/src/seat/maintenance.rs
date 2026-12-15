@@ -64,6 +64,8 @@ impl DatabaseMaintenance<'_> {
         let Some(root) = self.job_root().await? else { return Ok(()) };
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.handle.database_id());
+        worker.retire_artefacts(db_id, root, self.0.writer(), &cancellation).await?;
+        let Some(root) = self.job_root().await? else { return Ok(()) };
         let mut requests = worker.compaction_requests(db_id, root).await?;
         requests.extend(worker.section_requests(db_id, root).await?.complete()?);
         for request in requests {
