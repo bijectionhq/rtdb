@@ -19,6 +19,8 @@ use {rtdb_budget::memory::MemoryBudget};
 
 use super::cell_logs::CellLogs;
 
+pub const DEFAULT_MEMORY_BYTES: usize = 64 << 20;
+
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
 const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
@@ -41,9 +43,13 @@ pub struct HostedCell {
 impl HostedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        Self::with_memory(clock, DEFAULT_MEMORY_BYTES)
+    }
+
+    pub fn with_memory(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory_bytes: usize) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        Self::with_keyrings(clock, lease, keyrings)
+        Self::configured(clock, lease, keyrings, None, memory_bytes)
     }
 
     pub fn with_keyrings(
@@ -51,7 +57,7 @@ impl HostedCell {
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
     ) -> Self {
-        Self::configured(clock, lease, keyrings, None)
+        Self::configured(clock, lease, keyrings, None, DEFAULT_MEMORY_BYTES)
     }
 
     pub fn with_fence_registers(
@@ -59,12 +65,12 @@ impl HostedCell {
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, Some(registers))
+        Self::configured(clock, lease, keyrings, Some(registers), DEFAULT_MEMORY_BYTES)
     }
 
     fn configured(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
-        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>, memory_bytes: usize,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
@@ -72,7 +78,7 @@ impl HostedCell {
                 rtdb_effects::WallTime::from_micros((self.0)().0)
             }
         }
-        let memory = MemoryBudget::new(64 << 20);
+        let memory = MemoryBudget::new(memory_bytes);
         let settings = DatabaseSettings {
             monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),

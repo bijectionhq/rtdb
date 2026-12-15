@@ -25,7 +25,7 @@ use rtdb_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
-use fixtures::hosted_cell::HostedCell;
+use fixtures::hosted_cell::{DEFAULT_MEMORY_BYTES, HostedCell};
 use rtdb_tx::transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, ValidTime, Window};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
@@ -140,7 +140,11 @@ impl Placed {
 
     /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `rtdb` attached.
     pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
-        let placed = Self::open(&options, services, clock).await;
+        Self::start_with_cell_memory(options, services, clock, DEFAULT_MEMORY_BYTES).await
+    }
+
+    pub async fn start_with_cell_memory(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, memory_bytes: usize) -> Self {
+        let placed = Self::open(&options, services, clock, memory_bytes).await;
         placed.attach("rtdb").await;
         placed
     }
@@ -148,16 +152,17 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&Self::options(), Self::services(clock.clone(), local), clock).await
+        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, DEFAULT_MEMORY_BYTES).await
     }
 
-    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
+    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, memory_bytes: usize) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
-        let cell = HostedCell::new(
+        let cell = HostedCell::with_memory(
             Arc::new({
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())
             }),
+            memory_bytes,
         );
         let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess));
         Self {

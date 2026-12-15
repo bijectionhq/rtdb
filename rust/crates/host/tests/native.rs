@@ -1015,8 +1015,11 @@ async fn a_table_of_wide_heterogeneous_documents_stays_queryable_within_its_budg
 async fn source_document_slices_fit_the_transaction_budget() {
     for (count, extra_fields) in [(100, 10), (2000, 0)] {
         let mut options = Placed::options();
-        options.execution_memory_bytes = 256 * 1024 * 1024;
-        let placed = placed_with(options).await;
+        let memory_bytes = 256 * 1024 * 1024;
+        options.execution_memory_bytes = memory_bytes;
+        let clock = TestClock::starting_at(1_000_000);
+        let services = Placed::services(clock.clone(), local());
+        let placed = Placed::start_with_cell_memory(options, services, clock, memory_bytes).await;
         let node = &placed.node;
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let table = TableRef::new("public", "docs");
@@ -1030,7 +1033,9 @@ async fn source_document_slices_fit_the_transaction_budget() {
                 valid_from: None, valid_to: None,
             }.into()
         }).collect();
-        let result = session.state_mut().execute_tx(writes, AutonomousTxOptions::default()).await.unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(60),
+            session.state_mut().execute_tx(writes, AutonomousTxOptions::default()),
+        ).await.expect("the transaction settles within the test deadline").unwrap();
         assert!(result.committed(), "{count} operations: {:?}", result.error());
         let projected = rows(session.query_sql("SELECT _id FROM docs", vec![]).await.unwrap()).await;
         assert_eq!(projected.len(), count as usize);
