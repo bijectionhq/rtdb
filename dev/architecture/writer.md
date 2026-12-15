@@ -7,6 +7,48 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 `rtdb-writer` sequences, applies, stages, flushes, and publishes database writes under bounded memory and derivation-work capacity.
 `rtdb-tx` owns transaction admission, `decide_kernel`, the resolution port, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-resolve` evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
 
+## Target write and publication pipeline
+
+One writer decides a database's order.
+The arrows describe dependencies, so independent work can overlap.
+
+```mermaid
+flowchart TD
+    C[Clients] --> P[Parallel preparation against immutable snapshots]
+    P --> V{Ordered validation}
+    V -->|stale evidence| P
+    V -->|exact durable replay| R[Return receipt]
+    V -->|new decision| S[Stage in order and group]
+    S --> W[Bounded FIFO of WAL groups]
+    W --> K[Replicate to keepers in parallel]
+    K --> Q{Durable quorum for contiguous prefix?}
+    Q -->|yes| A[Apply in order]
+    Q -->|uncertain| F[Fence and reconcile before resuming]
+    A --> R
+    A --> I[Immutable committed snapshot]
+    I --> P
+    I --> H[Checkpoint]
+    I --> M[Compaction]
+    I --> T[Retention planning]
+    H --> B[Prepared publication]
+    M --> B
+    T --> B
+    B --> D{Validate authority and inputs in order}
+    D -->|stale| X[Discard or replan]
+    D -->|valid| L[Commit via WAL or guarded metadata update]
+    L --> J[Published root and retention bounds]
+    J --> E[Reclaim only after safety checks]
+    I --> U{Fresh read quorum and current masks match?}
+    U -->|yes| Y[Read snapshot]
+    U -->|no| Z[Ordered confirmation]
+```
+
+A client with one outstanding durable write waits for its group's quorum and ordered application.
+Concurrent clients can share one quorum round, and the next group can be sent while a prior group is outstanding.
+Neither speculation nor a local enqueue is a durable acknowledgement.
+A missing or stale preparation can still hold its ordered turn during a refresh.
+Explicit flush, park and recovery remain barriers.
+
 ## Ordered queue and group commit
 
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.

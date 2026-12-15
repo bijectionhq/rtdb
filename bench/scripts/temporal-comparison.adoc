@@ -255,3 +255,12 @@ The 64-client case delivered 175.0, 152.6, 21.3 and 4.4 commits/s across the fou
 The separate many-table compaction stress profile completed with collection enabled in 177 seconds.
 Its eight-client case delivered 59.9, 52.8, 38.2 and 6.9 commits/s.
 Mean prefetch and WAL send-to-land durations in the final stress round were 99.6 ms and 11.3 ms respectively.
+
+=== Fixed-table point routing follow-up
+
+With digest-bound negative evidence and catalog range pruning alone, the local fixed-table profile verified 8,832 rows in 77.53 seconds, compared with 397.81 seconds on the earlier run at `0535a066c8`.
+In the fourth round, one client delivered 43.6 commits/s versus 7.3, and 32 clients delivered 218.8 commits/s versus 3.7.
+The fourth-round 32-client p95 fell from 10,084 ms to 222.7 ms.
+A four-second stack sample during that round showed keeper WAL synchronization as a prominent wait.
+The runs shared a machine but background load varied.
+These numbers precede sealed IID membership, reader-side confirmation, worker preparation, and the scheduling changes.
