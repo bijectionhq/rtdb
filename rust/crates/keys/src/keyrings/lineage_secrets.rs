@@ -254,6 +254,8 @@ impl LineageSecrets {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
+
     use bytes::Bytes;
     use futures::future::BoxFuture;
     use keyhome::{MemoryKeyBucket, MemoryKms};
@@ -264,6 +266,7 @@ mod tests {
 
     struct DelayedCreateFollow {
         bucket: MemoryKeyBucket,
+        first_put: AtomicBool,
         started: Notify,
         resume: Notify,
     }
@@ -275,7 +278,7 @@ mod tests {
 
         fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
-                if bytes.starts_with(b"RKH1") {
+                if self.first_put.swap(false, Ordering::SeqCst) {
                     self.started.notify_one();
                     self.resume.notified().await;
                 }
@@ -355,7 +358,8 @@ mod tests {
     async fn a_late_create_follow_cannot_overwrite_a_lineage_tombstone() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let secondary = Arc::new(DelayedCreateFollow {
-            bucket: MemoryKeyBucket::new("secondary"), started: Notify::new(), resume: Notify::new(),
+            bucket: MemoryKeyBucket::new("secondary"), first_put: AtomicBool::new(true),
+            started: Notify::new(), resume: Notify::new(),
         });
         let home = Arc::new(PublicationKeyHome::open("test", primary.clone(), secondary.clone()).await.unwrap());
         let keys = Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([1; 32])))));
@@ -364,7 +368,8 @@ mod tests {
             let keys = Arc::clone(&keys);
             tokio::spawn(async move { keys.create(lineage).await })
         };
-        secondary.started.notified().await;
+        tokio::time::timeout(Duration::from_secs(5), secondary.started.notified()).await
+            .expect("the create reached the secondary put");
         assert!(keys.lineage_secret(lineage).await.is_ok());
         keys.delete(lineage).await.unwrap();
         secondary.resume.notify_one();

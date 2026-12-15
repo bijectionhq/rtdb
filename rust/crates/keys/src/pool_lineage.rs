@@ -190,29 +190,39 @@ mod tests {
         }
     }
 
-    struct RefusedReads(MemoryKeyBucket, RegisterError);
+    struct FaultedBucket {
+        bucket: Arc<dyn Bucket>,
+        refuse_get: Option<RegisterError>,
+        refuse_put: Option<RegisterError>,
+    }
 
-    impl Objects for RefusedReads {
-        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
-            Box::pin(async { Err(self.1.clone()) })
+    impl Objects for FaultedBucket {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            match &self.refuse_get {
+                Some(error) => Box::pin(async { Err(error.clone()) }),
+                None => self.bucket.get(path),
+            }
         }
 
         fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
-            self.0.put_if(path, bytes, condition)
+            match &self.refuse_put {
+                Some(error) => Box::pin(async { Err(error.clone()) }),
+                None => self.bucket.put_if(path, bytes, condition),
+            }
         }
     }
 
-    impl Bucket for RefusedReads {
-        fn name(&self) -> &str { self.0.name() }
+    impl Bucket for FaultedBucket {
+        fn name(&self) -> &str { self.bucket.name() }
 
-        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.0.versioning() }
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.bucket.versioning() }
 
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
-            self.0.list(prefix)
+            self.bucket.list(prefix)
         }
 
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-            self.0.delete(path)
+            self.bucket.delete(path)
         }
     }
 
@@ -225,13 +235,19 @@ mod tests {
         let key = Key32::new([2; 32]);
         let writer = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
         let wrapped = writer.wrap(b"lineage", &key).await.unwrap();
-        let busy = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::Busy));
+        let busy = Arc::new(FaultedBucket {
+            bucket: Arc::new(MemoryKeyBucket::new("primary")), refuse_get: Some(RegisterError::Busy), refuse_put: None,
+        });
         let home = PublicationKeyHome::open("domain", busy, replica.clone()).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
         assert!(matches!(reader.wrap(b"lineage", &key).await, Err(Error::Busy(_))));
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
 
-        let denied = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::denied(logkeeper_proto::ObjectOperation::Get, "lineage key")));
+        let denied = Arc::new(FaultedBucket {
+            bucket: Arc::new(MemoryKeyBucket::new("primary")),
+            refuse_get: Some(RegisterError::denied(logkeeper_proto::ObjectOperation::Get, "lineage key")),
+            refuse_put: None,
+        });
         let home = PublicationKeyHome::open("domain", denied, replica).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms).unwrap();
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Denied { operation: logkeeper_proto::ObjectOperation::Get, object: "lineage key".into() });
@@ -273,19 +289,22 @@ mod tests {
     async fn a_creator_retries_the_replica_copy_of_a_partly_written_pool_kek() {
         let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
         let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
-        let unavailable = Arc::new(RefusedReads(MemoryKeyBucket::new("replica"), RegisterError::Busy));
+        let unavailable = Arc::new(FaultedBucket {
+            bucket: Arc::clone(&replica), refuse_get: None, refuse_put: Some(RegisterError::Busy),
+        });
         let home = PublicationKeyHome::open("domain", primary.clone(), unavailable).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let interrupted = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
         let path = "keys/domain/lineage-kek/cell/pool";
         let key = Key32::new([2; 32]);
         assert!(matches!(interrupted.wrap(b"lineage", &key).await, Err(Error::Unsettled(_))));
+        let primary_copy = primary.get(path).await.unwrap().expect("the creator wrote the primary").0;
         assert!(replica.get(path).await.unwrap().is_none());
 
         let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
         let successor = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone()).unwrap();
         let wrapped = successor.wrap(b"lineage", &key).await.unwrap();
-        assert_eq!(replica.get(path).await.unwrap().unwrap().0, primary.get(path).await.unwrap().unwrap().0);
+        assert_eq!(replica.get(path).await.unwrap().unwrap().0, primary_copy);
         assert_eq!(successor.unwrap(b"lineage", &wrapped).await.unwrap(), key);
         assert_eq!(kms.wraps.load(Ordering::SeqCst), 1);
         assert_eq!(kms.unwraps.load(Ordering::SeqCst), 1);
