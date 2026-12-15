@@ -2,10 +2,79 @@ use std::borrow::Cow;
 
 use arrow_array::{LargeStringArray, StringArray, types::Float64Type};
 use rtdb_budget::credit::Credit;
-use rtdb_columnar::{FundedColumnBuilder, FundedPrimitiveBuilder};
+use rtdb_columnar::{FundedColumnBuilder, FundedPrimitiveBuilder, FundedStringBuilder};
 use rtdb_plan::ColumnId;
 
 use super::*;
+
+/// Concatenates direct text columns without materializing either selected input.
+pub(super) fn concat_input_columns(
+    left: &ProgramNode,
+    right: &ProgramNode,
+    batch: &ColumnBatch,
+    mask: &RowMask,
+    ctx: &EvalContext<'_>,
+) -> Result<Option<BatchValue>> {
+    let source = |node: &ProgramNode| {
+        let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = node else {
+            return None;
+        };
+        if !matches!(rtdb_columnar::plain_scalar(data_type), Some(ScalarType::Utf8)) {
+            return None;
+        }
+        batch.columns.get(*index)
+    };
+    let (Some(left), Some(right)) = (source(left), source(right)) else { return Ok(None); };
+    let parts = |row| {
+        let Some(left) = input_text(left, row)? else { return Some(None); };
+        Some(input_text(right, row)?.map(|right| [left, right]))
+    };
+    let mut bytes = 0usize;
+    for (index, row) in mask.iter().enumerate() {
+        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
+        match parts(row) {
+            Some(Some([left, right])) => {
+                bytes = rtdb_budget::allocation::checked_add(bytes, left.len())?;
+                bytes = rtdb_budget::allocation::checked_add(bytes, right.len())?;
+            }
+            Some(None) => {}
+            None => return Ok(None),
+        }
+    }
+
+    let credit = Credit::with_chunk(ctx.budget, 0);
+    let mut output = FundedStringBuilder::with_capacity(&credit, mask.len(), bytes)?;
+    for (index, row) in mask.iter().enumerate() {
+        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
+        match parts(row).expect("the immutable input was sized") {
+            Some(parts) => output.append_value_parts(parts)?,
+            None => output.append_null()?,
+        }
+    }
+    let output = output.finish()?;
+    let ty = LogicalType::Scalar(ScalarType::Utf8);
+    let ty = if output.array().null_count() > 0 { ty.maybe() } else { ty };
+    Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty)
+        .map(BatchValue::Array).map(Some)
+}
+
+/// Outer absence declines an unfamiliar physical layout. Inner absence is SQL NULL.
+fn input_text(column: &Column, row: usize) -> Option<Option<&str>> {
+    let Some((array, field, logical, row)) = column.arrow_cell(row)? else {
+        return Some(None);
+    };
+    if row >= array.len() || !field.metadata().is_empty() {
+        return None;
+    }
+    if array.data_type() == &DataType::Null {
+        return Some(None);
+    }
+    if !matches!(logical.and_then(rtdb_columnar::plain_scalar), Some(ScalarType::Utf8)) {
+        return None;
+    }
+    let strings = array.as_any().downcast_ref::<StringArray>()?;
+    Some(strings.is_valid(row).then(|| strings.value(row)))
+}
 
 impl BatchValue {
     pub(super) fn text(&self, row: usize) -> Result<Option<Cow<'_, str>>> {

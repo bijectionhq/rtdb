@@ -609,6 +609,11 @@ impl ProgramRun<'_> {
         if self.binary_is_literal_null(op, left, right) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
+        if op == BinaryOp::Concat
+            && let Some(result) = text::concat_input_columns(left, right, batch, mask, ctx)?
+        {
+            return Ok(result);
+        }
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
         let (left, right) = if predicate && selects_payload(right) && !selects_payload(left) {

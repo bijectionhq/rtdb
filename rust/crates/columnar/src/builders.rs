@@ -495,11 +495,19 @@ where
     }
 
     pub fn append_value(&mut self, value: impl AsRef<T::Native>) -> Result<()> {
-        let bytes: &[u8] = value.as_ref().as_ref();
-        let next_len = self.values.len().checked_add(bytes.len()).ok_or_else(builder_overflow)?;
+        self.append_value_parts([value.as_ref()])
+    }
+
+    /// Appends one cell assembled from borrowed pieces.
+    pub fn append_value_parts<const N: usize>(&mut self, parts: [&T::Native; N]) -> Result<()> {
+        let next_len = parts.iter().try_fold(self.values.len(), |len, part| {
+            len.checked_add(part.as_ref().len()).ok_or_else(builder_overflow)
+        })?;
         let next_offset = T::Offset::from_usize(next_len).ok_or_else(builder_overflow)?;
         self.ensure_initial_offset()?;
-        try_extend_from_slice(&mut self.values, bytes)?;
+        for part in parts {
+            try_extend_from_slice(&mut self.values, part.as_ref())?;
+        }
         try_push(&mut self.offsets, next_offset)?;
         self.nulls.append(true)
     }
