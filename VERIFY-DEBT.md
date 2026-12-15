@@ -44,7 +44,7 @@ Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
   The S1 contract's 7 `visible_rows` columns (`_id`, `body`, `divisor` and the four temporal columns) come from reading the source, not from a run.
   Process series without a database tag still reflect every attachment's work for an unrestricted reader; the suite does not compare them across tenants.
 - [ ] **Whole-Cell recovery (RG-833) before production use** [L7759].
-  Production still requires the qualified independent witness and barrier reservation, concrete regional custody, live generation and exposure adapters, and the two data-plane ports the image shipper and installer consume: `ImageSource` (the serving writer's plaintext catalog closure and committed suffix at a barrier cut) and `ReplacementHistory` (sealing a checked image under fresh replacement keys and bearing its `SucceedsLoss` birth).
+  Production still requires qualification of the DynamoDB MRSC recovery witness, production `RecoveryKeys` (regional bucket-key opening) and `CommittedEvidence` (keeper tenure, committed family state, closure intervals) ports, a production `FamilyMaterialRead` for the partner region, barrier reservation, concrete regional custody, and the two data-plane ports the image shipper and installer consume: `ImageSource` (the serving writer's plaintext catalog closure and committed suffix at a barrier cut) and `ReplacementHistory` (sealing a checked image under fresh replacement keys and bearing its `SucceedsLoss` birth).
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
@@ -500,7 +500,7 @@ Each item restates what its archived entry asks beyond its named tests.
   - Qualify first-view creation and hint-root provisioning under the actual fleet role. [L7750]
   - Verify that listing hints or directory prefixes is denied and a client GET on an unprovisioned zone returns typed storage denial. [L7750]
 - [ ] **RG-833 whole-Cell recovery contract**
-  - Production still requires the qualified independent witness, a barrier producer and shipping journal with concrete regional custody, live generation and exposure adapters, and the checked image installer that durably registers replacement custody and its signed birth. [L7762]
+  - Production still requires qualification of the DynamoDB MRSC recovery witness, production `RecoveryKeys`, `CommittedEvidence` and partner-region `FamilyMaterialRead` ports, a barrier producer and shipping journal with concrete regional custody, and the checked image builder and installer that durably register replacement custody and its signed birth. [L7762]
   - Qualify with the source Store directory and keepers unreachable, a partitioned or revived source writer, destruction during both inventory opening and import, a dropped fence or import reply, and commits above the coverage position while outbound effects wait. [L7763]
   - Regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed DeclaredLossBirth wire arm once the deployment is qualified. [L7765]
 - [ ] **PC-D29 exact worker and cache channels**
@@ -767,7 +767,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   The test checks that `VerifiedCellCut::certified` returns the manifest entry with the live window's bucket end and the verifying view's witness time, and refuses a database outside the cut.
   Before Control consumes it, map each certified database to Bijection's `VerifiedRecoveryCertificate` and check the bucket end against a changed class window and the witness time against an older view.
 
-- E2 stays disabled until the final owner phase checks the Lean `RTDB.Erase.FamilyHead` model (`verification/rtdb/RTDB/Erase/FamilyHead.lean`) with its baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`, qualifies the durable two-of-three witness in three independent regions with quorum-confirmed ReadIndex and no leader leases, and passes concrete runtime fault tests for a partitioned former leader and disk-loss rejoin under a newly committed voter identity.
+- E2 stays disabled until the final owner phase checks the Lean `RTDB.Erase.FamilyHead` model (`verification/rtdb/RTDB/Erase/FamilyHead.lean`) with its baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`, qualifies the DynamoDB MRSC recovery witness table across its three regions (strongly consistent reads and version-conditioned puts from both replicas, refusal by an isolated replica under AWS FIS region isolation), and passes concrete runtime fault tests for an isolated region, a replicated write conflict on the lost writer fence and the loss of the serving region.
 - E4 stays disabled until the final owner phase checks the Lean `RTDB.Erase.FamilyHead` model (`verification/rtdb/RTDB/Erase/FamilyHead.lean`) with its baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`.
 
 - Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib fenced_database_evidence_requires_the_exact_settled_loss_and_live_reader`.
@@ -775,6 +775,19 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - `rtdb-deploy` build break, found by source review at `8664418e5c`: `decode_with_environment` in `rust/crates/deploy/src/config.rs` still matches `CloudObjects::Azure`, which 3fb80a9bb8 removed (`CloudObjects` now has only `S3`); eb3e6afbbe brought the match back on rebase.
   Remove the Azure branch and its `azure_managed_identity` helper in `rust/crates/deploy/src/secret.rs`, then run `cargo check --locked -p rtdb-deploy --all-targets` and `cargo test --locked -p rtdb-deploy` (unrun).
+
+## RG-833 recovery witness on DynamoDB MRSC
+
+- Built: no. Nothing below was compiled, run or planned; the lockfiles were edited by hand (`aws-sdk-dynamodb` 1.140.0 added with its crates.io checksum and dependencies resolved to locked versions; `aws-sdk-dynamodb` added to `rtdb-s3` and `rtdb-deploy`, `aws-sdk-sts` to `rtdb-deploy`). Verify with `cargo metadata --locked` and the bench lockfile.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::witness::tests` (`a_lost_writer_fence_has_one_winner_across_a_cross_region_write_conflict`, `stale_witness_reads_are_refused_rather_than_served`, `a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source`, `a_lost_region_leaves_coverage_fence_and_family_reads_and_writes_in_the_two_survivors`, `family_successors_commit_once_per_revision_and_reads_probe_past_the_tip_hint`).
+- Written and unrun: `cargo test --locked -p rtdb-s3 --lib witness_registers::tests::only_the_exact_witness_item_shape_decodes`.
+- Written and unrun: `cargo test --locked -p rtdb-deploy --lib providers::recovery::tests::the_reader_session_policy_grants_only_the_admitted_prefix_before_its_expiry` and `cargo test --locked -p rtdb-deploy --lib config::tests::a_cloud_document_names_its_media_and_its_node`.
+- Updated and unrun: `cargo test --locked -p rtdb-identity-aws --lib network::tests::every_service_scope_admits_only_its_own_regional_origins`.
+- Then `cargo check --locked -p rtdb-keys -p rtdb-s3 -p rtdb-deploy -p rtdb-identity-aws -p rtdb-cli --all-targets` and `cargo check --locked -p rtdb-keys --features test-support`.
+- `membership.rs` and its `WitnessMembership` port were deleted: DynamoDB owns replica membership and lost-region recovery, so RTDB keeps no voter roster. The Lean `RTDB.Erase.FamilyHead` model still carries a fresh-voter premise and must drop it for the managed witness.
+- Terraform: run `terraform init` and `terraform test` in `aws/terraform/rtdb-cell` (`the_recovery_witness_is_one_strongly_consistent_table_across_three_regions`, `the_recovery_witness_needs_a_third_distinct_region`, and the replica-region run that now also expects the witness precondition), then `terraform plan` against a staging account. The module now requires `hashicorp/aws` >= 6.22 for `global_table_witness` and `replica.consistency_mode`, and a `witness_region` input.
+- Qualify on the deployed table: strongly consistent reads and conditional puts from both replicas, a `ReplicatedWriteConflictException` on concurrent puts to one item from two regions, refusal of strong reads by an isolated replica (AWS FIS), service in the two survivors after the serving region is isolated, the resource policies denying every other data-plane operation and every other principal, and the declared-loss reader session policy against the history bucket policy in `recovery_reader.tf`.
+- Known limit: the reader has no `s3:ListBucket`, so S3 answers a missing history object with 403 and the declared-loss reader reports it unavailable, never as definitively missing.
 
 ## Gate-fix PO-1 descriptor recapture
 

@@ -180,9 +180,46 @@ A retry returns the recorded receipt; a different fence or mapping for that sour
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
+### Recovery witness
+
+Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_keys::family_head::recovery::witness::RecoveryWitness`.
+It implements the family witness, the Cell writer journal, the coverage journal, the Cell coverage and recovery reads, the certificate publication journal and the exposure registrations over one narrow port, `WitnessRegisters`: a strongly consistent single-item get and a version-conditioned single-item put.
+Production backs that port with an Amazon DynamoDB global table in multi-Region strong consistency (MRSC), `rtdb_s3::witness_registers::DynamoWitnessRegisters`, provisioned by `aws/terraform/rtdb-cell/witness.tf`.
+The table has a replica in the serving region, a replica in the recovery region and an AWS-managed MRSC witness in a third region, the cell module's `witness_region`; MRSC requires exactly three regions.
+RTDB runs no consensus of its own and no Raft: replica membership, log replication and the catch-up of a returning region belong to DynamoDB.
+
+The design rests on these MRSC properties, which qualification must confirm on the deployed table.
+
+- A put acknowledged by any replica is durable in at least one other region before it returns.
+- A conditional put evaluates its condition against the latest version of the item, so it is a linearizable compare-and-set on that item.
+- A strongly consistent get from any replica returns the latest acknowledged version; a replica that cannot reach another region refuses writes and strongly consistent reads and serves only eventually consistent reads, which the witness never issues.
+- After the loss of any one region, the two survivors keep serving conditional puts and strongly consistent gets.
+- A concurrent write to the same item from another region can fail with `ReplicatedWriteConflictException`.
+- MRSC supports no transactions, no TTL and no local secondary indexes.
+
+The witness therefore issues only `GetItem` with `ConsistentRead` and single-item `PutItem` conditioned on the item's absence or exact version.
+A failed condition is a definitive refusal.
+Every other write failure, including a replicated write conflict, a timeout and a lost reply, leaves the outcome unknown: the witness reads the item again and counts the put as applied only if the next version holds its exact bytes, and otherwise reports the prior use as unknown for the protocol to settle by its own exact read.
+Because there are no transactions, every fact one protocol step observes atomically lives in one item.
+The Cell record holds the Cell's issuer chain, the latest publication with its successor links, the live bucket generations with their class windows and restorable floors, the closed-epoch marks, and the writer generation with its admitted loss or settled fence.
+`ReadCellRecovery`, the fence and import views and every live-bucket opening read that one item, so the latest manifest, the live generations and the fence come from the same strongly consistent observation.
+The record is bounded below the 400 KB item limit; a publication resets its successor links, and a write that would exceed the bound is refused.
+Family revisions, barriers and manifests are immutable create-only items.
+A family head advances by creating the next revision's item after reading its committed predecessor, so exactly one successor commits at each revision, and a fresh head read probes successive revisions from a tip hint to the first absent one.
+A database's newest certificate publication keeps its bucket class and never moves its fixed expiry or covered position back, so an expired newest publication rules out every older one.
+
+The lost writer's fence retires exactly the serving generation the admitted loss expects, records generation `expected + 1` with the admitted reader expiry, and requires that grant to be live at the compare; only one compare can apply from that serving state.
+An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.
+
+Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`, and never below the newest time committed into the item it read.
+This assumes each host clock stays within that bound of true time, as AWS Time Sync provides; expiry checks then never admit a reader or bucket after its fixed expiry.
+Each process uses the replica in its own region, through an AWS scope that admits only that region's DynamoDB origin.
+A node mounts its writer enrollment and coverage read from the witness only once `RecoveryActivation` opens; until then it mounts nothing.
+The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, both before the reader expiry.
+
 ## Family-head commit protocol
 
-`rtdb-keys` supplies the passive family-head protocol over a quorum witness port and two independent regional material ports.
+`rtdb-keys` supplies the passive family-head protocol over the recovery witness and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
 Fresh reads open only the digest selected by witness ReadIndex.
 The regional header bytes use the existing commitment preimage. The passive protocol decodes that exact stored content against the witness-selected founder, scope, revision and digest.
@@ -190,7 +227,7 @@ Recovery certificate preparation and restore consume the exact bucket opening fr
 The opening carries the immutable class window, the signed restorable floor and the witnessed time used to check expiry before regional object I/O.
 An exact retry reads the original journal revision if the live head has advanced past it.
 The hosted provider interfaces mount the recovery journal, scoped opener, writer enrollment and checked image installation independently.
-Deploy selects the explicit disabled state pending the qualified witness, concrete regional media, destruction and exposure journal, and checked image installation.
+Deploy mounts the witness-backed writer enrollment and coverage read behind the activation gate, and keeps the operator recovery disabled pending the regional key opening, committed tenure and closure evidence, the checked image builder and the checked image installation.
 The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.

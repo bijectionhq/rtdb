@@ -9,6 +9,13 @@
 -- The canonical regional header bytes are the committed digest preimage.
 -- A regional read must open those bytes under the exact witness-selected scope, revision and digest before returning the header.
 -- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
+-- The recovery witness is a DynamoDB global table in multi-Region strong consistency across the serving, recovery and a third region.
+-- It assumes a conditional single-item put is a linearizable compare-and-set and a strongly consistent get returns the latest acknowledged version or refuses.
+-- It assumes the two regions that survive any one region loss keep serving both.
+-- The witness issues no transaction, TTL, index or eventually consistent read, and keeps every fact one step observes atomically in one item.
+-- A write that fails other than by its condition has an unknown outcome, which applies only if the next version holds its exact bytes.
+-- Exactly one successor commits at each family revision, and the lost writer fence retires exactly the expected generation to its successor while the reader grant is live.
+-- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.
 -- Bucketed recovery remains unavailable until the qualified family-witness, restore and destruction gates open.

@@ -150,7 +150,8 @@ The planned family head orders closure, pins, destructive authorization, shippin
 The finite model has independent regional preparations and reads based on the witness journal.
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
 It also models a version shared between a pinned unit and a closed unit, a read at a partitioned former leader, a stale election after voter disk loss, and shipment rollover between two recovery buckets.
-E2 uses verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex and a fresh membership identity after disk loss.
+E2 uses the recovery witness on a DynamoDB multi-Region strongly consistent global table ([storage.md](storage.md#recovery-witness)).
+Its conditional single-item puts are the witness compares, its strongly consistent reads are the quorum-confirmed fresh reads without leader leases, and DynamoDB owns replica membership and the recovery of a lost region.
 E2 and E4 activation require final-phase Lean results in `RTDB.Erase` and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
 
 `Data.ReadRecoveryCertificate` uses the database's writer route and verifies the exact database and writer generation for a caller with unrestricted Read.
