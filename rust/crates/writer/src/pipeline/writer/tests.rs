@@ -1251,11 +1251,11 @@ fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
     Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
 }
 
-fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
+fn offer(waiting: &mut Waiting<PublicationRequest>, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
     offer_rewrite(waiting, record, deadline, None);
 }
 
-fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
+fn offer_rewrite(waiting: &mut Waiting<PublicationRequest>, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
     let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/unknown-deadline", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "unknown")), rewrite);
     assert!(waiting.offer(class, Box::new(PublicationRequest::prepare(*record, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()), oneshot::channel().0).is_ok());
 }

@@ -2321,11 +2321,16 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     writer.apply_transaction(&put(2, 2, "cut")).await.unwrap();
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    use rtdb_catalog::PublicationRequest;
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::prepare(record.clone(), request.ledger.clone()).unwrap()).await.unwrap_err().code.name, "rtdb/cut-in-progress");
+    let request = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
+    let basis = writer.flush_read().publication_basis().unwrap();
+    let during = basis.prepare(request.clone(), &writer.buffers).await.unwrap();
+    let mut waiting = writer.flush_read().publication_basis().unwrap().prepare(request, &writer.buffers).await.unwrap();
+    assert_eq!(writer.flush_writer().publish_derived(during).await.unwrap_err().code.name, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
-    writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::prepare(record, request.ledger.clone()).unwrap()).await.unwrap(), rtdb_catalog::Decision::Applied);
+    let cut = writer.flush_writer().append_tables(writer_epoch, uploaded).await.unwrap().unwrap();
+    waiting.hold_publication_page(&writer);
+    writer.flush_writer().publish_root(writer_epoch, cut).await.unwrap();
+    assert_eq!(writer.flush_writer().publish_derived(waiting).await.unwrap(), rtdb_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
@@ -2912,6 +2917,32 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     let mut writer = cell.writer(DATABASE, 2).await;
     writer.forks().restore_to(before_drop, None).await.unwrap();
     assert_recount(&writer).await;
+}
+
+#[tokio::test]
+async fn two_prepared_compactions_cannot_both_retire_the_same_input() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "compacted")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let root = writer.flush_read().job_root().unwrap();
+    let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table())).unwrap();
+    let prepare = async |writer: &WriterCore| {
+        let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+        let request = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
+        writer.flush_read().publication_basis().unwrap().prepare(request, &writer.buffers).await.unwrap()
+    };
+    writer.apply_transaction(&put(2, 2, "live")).await.unwrap();
+    let first = prepare(&writer).await;
+    let second = prepare(&writer).await;
+    assert_eq!(writer.flush_writer().publish_derived(first).await.unwrap(), rtdb_catalog::Decision::Applied);
+    let at = writer.state().head;
+    assert!(matches!(writer.flush_writer().publish_derived(second).await.unwrap(), rtdb_catalog::Decision::InputNotLive(_)));
+    assert_eq!(writer.state().head, at);
 }
 
 #[tokio::test]

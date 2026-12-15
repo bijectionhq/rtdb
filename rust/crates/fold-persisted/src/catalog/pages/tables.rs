@@ -296,6 +296,35 @@ impl TopTables {
     }
 }
 
+/// A short-lived pin of one authenticated body, separate from the current table scalars.
+struct PublicationBody {
+    key: super::read::CacheKey,
+    masks: Arc<BTreeMap<Vec<u8>, ObjectRef>>,
+    masked: u64,
+    body: Arc<TableBody>,
+}
+
+/// Only the immutable pages needed by a pending publication survive the worker's snapshot.
+pub struct PublicationPages {
+    database: rtdb_value::coord::SpaceId,
+    entry: Option<rtdb_format::catalog::entry::TableEntry>,
+    body: Option<PublicationBody>,
+    absorbed: Option<Arc<super::AbsorbedSketches>>,
+}
+
+impl PublicationPages {
+    /// Keep a replacement made by the cut before its RootPublish releases the dirty body.
+    /// The ordering point still compares its authenticated identity with the actual slot.
+    pub fn hold_replacement(&mut self, catalog: &BoundedCatalog) {
+        let Some(entry) = &self.entry else { return };
+        if catalog.database_id() == self.database && catalog.schema.entry(&entry.table) == Some(entry)
+            && let Some(body) = catalog.publication_body(&entry.table)
+        {
+            self.body = Some(body);
+        }
+    }
+}
+
 impl BoundedCatalog {
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
     pub fn flushed(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
@@ -350,11 +379,53 @@ impl BoundedCatalog {
         self.tables.slots.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
     }
 
-    /// A caller may warm and hold a publication's clean table page while it waits for ordering.
-    /// The returned handle gives no authority to fold against the observed catalog.
-    pub async fn hold_publication_table(&self, record: &rtdb_catalog::PublishRecord) -> Result<impl Send + use<>> {
-        let Ok(table) = self.published_table(record) else { return Ok(None) };
-        self.load_resident(table).await
+    fn publication_body(&self, table: &TableRef) -> Option<PublicationBody> {
+        let slot = self.tables.get(table)?;
+        let body = slot.body.as_ref().or_else(|| self.tables.prepared.get(table))?;
+        Some(PublicationBody {
+            key: self.store.cache_key(slot.page), masks: Arc::clone(&slot.masks),
+            masked: slot.scalars.masked, body: Arc::clone(body),
+        })
+    }
+
+    /// Take a publication's pins after making its event resident on the worker.
+    pub fn publication_pages(&self, record: &rtdb_catalog::PublishRecord) -> PublicationPages {
+        let entry = self.schema.table_of(record.publication().table_oid).and_then(|table| self.schema.entry(table));
+        PublicationPages {
+            database: self.database_id(),
+            entry: entry.cloned(),
+            body: entry.and_then(|entry| self.publication_body(&entry.table)),
+            absorbed: self.absorbed_sketches(record).and(self.absorbed.clone()),
+        }
+    }
+
+    /// Borrow only authenticated leaves and output sketches into the current catalog.
+    /// The current scalars, registry, successors and allocation sequence always win.
+    pub fn publication_resident(&self, record: &rtdb_catalog::PublishRecord, pages: &PublicationPages) -> Option<Self> {
+        let table = self.schema.table_of(record.publication().table_oid);
+        if self.database_id() != pages.database || table.and_then(|table| self.schema.entry(table)) != pages.entry.as_ref() {
+            return None;
+        }
+        let mut next = self.clone();
+        let Some(table) = table else { return Some(next) };
+        if let Some(slot) = self.tables.get(table) && slot.body.is_none() {
+            let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
+                ResidentTable::Hit(body) => body,
+                ResidentTable::Absent | ResidentTable::Miss => {
+                    let held = pages.body.as_ref()?;
+                    if held.key != self.store.cache_key(slot.page)
+                        || held.masked != slot.scalars.masked || held.masks != slot.masks
+                    {
+                        return None;
+                    }
+                    Arc::clone(&held.body)
+                }
+            };
+            next.tables.clear_prepared();
+            next.tables.prepared.insert(table.clone(), body);
+        }
+        if record.absorbs_erase_rewrite() { next.absorbed = pages.absorbed.clone(); }
+        Some(next)
     }
 
     pub(crate) async fn prepare_tables(&self, tables: &[TableRef]) -> Result<Self> {

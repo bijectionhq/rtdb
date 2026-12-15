@@ -1096,10 +1096,11 @@ mod tests {
 
         let publish = flush(docs(), 2, 10);
         let CatalogEvent::Publish(record) = &publish else { unreachable!() };
-        let pin = head.catalog().hold_publication_table(record).await.unwrap();
+        let pin = head.make_event_resident(&publish).await.unwrap().catalog().publication_pages(record);
         assert!(head.catalog().is_resident(&docs()));
         assert!(!head.catalog().is_resident(&other()));
-        let prepared = head.make_event_resident(&publish).await.unwrap();
+        let current = head.catalog().publication_resident(record, &pin).unwrap();
+        let prepared = head.with_catalog(Arc::new(current));
         drop(pin);
         assert!(prepared.catalog().is_resident(&docs()));
         assert!(!prepared.catalog().is_resident(&other()));

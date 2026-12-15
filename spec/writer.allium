@@ -574,6 +574,13 @@ rule ReactionToSegmentFenced {
 }
 
 rule AdmitDerivationWork {
+    -- Before admission the caller reads the committed catalog pages and output sketches, checks index sections, computes the object keys and encodes the marked publication.
+    -- The writer orders that entry only in the same epoch, after all earlier appends have settled and at the immediate successor of the applied head.
+    -- A changed section predecessor, erase dependency or missing current page sends the original job back for preparation under its original ledger mark.
+    -- The writer accepts a prepared decision only at the identical predecessor with the same metadata, catalog and held compaction horizon.
+    -- Otherwise a file rewrite is decided again over current live inputs, restore bounds and the held compaction horizon at that successor.
+    -- Only Applied claims the actual log tail, checks every lineage ledger as its last pre-append await and appends the checked entry.
+    -- An overtaken job leaves no publication and is planned again.
     -- A flush cut's derived publication waits through upload, checkpoint preparation and erase retries in a bounded queue between append groups.
     -- Once a cut releases its queue, erasure rewrites run by deadline before the catalog seal.
     -- Each other released publication gives one already waiting batchable burst a turn, without crossing a barrier or accepting new publications into that queue.

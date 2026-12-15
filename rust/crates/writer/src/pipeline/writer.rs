@@ -70,7 +70,7 @@ use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
-use super::flush::{DROP_ATTEMPTS, PreparedRoot, RootCut, UploadedCut};
+use super::flush::{PreparedPublication, PublicationBasis, DROP_ATTEMPTS, PreparedRoot, RootCut, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -98,7 +98,7 @@ enum Submission {
     Flush(Reply<Option<LogPosition>>),
     IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<Version>> },
     Park(Reply<Parked>),
-    Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
+    Publication(Box<PreparedPublication>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
     RetireRouters {
         erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
@@ -902,21 +902,34 @@ impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
-        let prepared = PublicationRequest::prepare(record, planned)?;
-        let _pin = self.prefetch_publication(Some(&prepared)).await;
-        self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await
+        let request = PublicationRequest::prepare(record, planned)?;
+        self.offer_publication(request, Submission::Publication).await
     }
 
-    /// Keep a clean table page available to the ordered fold. The writer always resolves the current page and
-    /// rereads on a miss, including when a cut replaced the table between preparation and ordering.
-    async fn prefetch_publication(&self, prepared: Option<&PublicationRequest>) -> Option<impl Send + use<>> {
-        let request = prepared?;
-        let (head, _, _) = self.speculative_head().ok()?;
+    /// Keep the original, unwitnessed request across retries. A cut may change the
+    /// catalog while this caller is preparing an entry or while it is queued.
+    async fn offer_publication<T>(
+        &self, request: PublicationRequest, submit: impl Fn(Box<PreparedPublication>, Reply<T>) -> Submission,
+    ) -> Result<T> {
+        loop {
+            let prepared = self.prefetch_publication(request.clone()).await?;
+            let result = self.request(|reply| submit(Box::new(prepared), reply)).await;
+            match result {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved {
+                    cause: rtdb_value::error::PublicationMoveCause::Root,
+                })) => continue,
+                result => return result,
+            }
+        }
+    }
+
+    async fn prefetch_publication(&self, request: PublicationRequest) -> Result<PreparedPublication> {
+        let basis = self.request(|reply| Submission::Control(Box::new(ports::WriterControl::PublicationBasis(reply)))).await?;
         let started = self.monotonic.now();
-        let page = head.catalog().hold_publication_table(request.record()).await;
-        tracing::debug!(target: "rtdb::writer::commit", prefetch_ok = page.is_ok(),
+        let prepared = basis.prepare(request, &self.buffers).await;
+        tracing::debug!(target: "rtdb::writer::commit", prefetch_ok = prepared.is_ok(),
             publication_prefetch_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64);
-        page.ok()
+        prepared
     }
 
     /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
@@ -1339,14 +1352,7 @@ impl Writer {
                         status.publish(&database);
                     }
                     if upload.is_some() {
-                        let class = {
-                            let head = database.head();
-                            let rewrite = rtdb_maintenance::cap_rewrite(head.catalog(), &head.meta, record.record()).await.unwrap_or_else(|error| {
-                                tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
-                                None
-                            });
-                            DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), rewrite)
-                        };
+                        let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
                         if let Err((_, reply)) = waiting.offer(class, record, reply) {
                             let _ = reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
                                 "Derived publications are waiting for the flush cut in progress")));
@@ -1449,6 +1455,7 @@ async fn finish_cut(
 ) -> Option<CutTask> {
     let clock = database.monotonic();
     let started = clock.now();
+    waiting.hold_publication_pages(database);
     let finished = Box::pin(advance_cut(database, ready)).await;
     if let Ok(Some(task)) = finished {
         status.publish(database);
@@ -1554,18 +1561,35 @@ impl DerivedClass {
 const WAITING_CAPACITY: usize = 16;
 
 /// Passive: the bounded slot of derived publications a flush cut in progress holds back.
-#[derive(Default)]
-pub(super) struct Waiting {
-    entries: Vec<(DerivedClass, u64, Box<PublicationRequest>, Reply<CatalogDecision>)>,
+pub(super) struct Waiting<P = PreparedPublication> {
+    entries: Vec<(DerivedClass, u64, Box<P>, Reply<CatalogDecision>)>,
     arrivals: u64,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
 }
 
+impl<P> Default for Waiting<P> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(), arrivals: 0,
+            #[cfg(test)]
+            held: Arc::default(),
+        }
+    }
+}
+
 impl Waiting {
+    fn hold_publication_pages(&mut self, database: &WriterCore) {
+        for (_, _, record, _) in &mut self.entries {
+            record.hold_publication_page(database);
+        }
+    }
+}
+
+impl<P> Waiting<P> {
     /// Holds `record` until the cut is published, or hands it back when the slot is full.
-    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<PublicationRequest>, reply: Reply<CatalogDecision>)
-        -> std::result::Result<(), (Box<PublicationRequest>, Reply<CatalogDecision>)>
+    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<P>, reply: Reply<CatalogDecision>)
+        -> std::result::Result<(), (Box<P>, Reply<CatalogDecision>)>
     {
         if self.entries.len() >= WAITING_CAPACITY {
             return Err((record, reply));
@@ -1586,7 +1610,7 @@ impl Waiting {
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
-    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublicationRequest>, Reply<CatalogDecision>)> {
+    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<P>, Reply<CatalogDecision>)> {
         let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);

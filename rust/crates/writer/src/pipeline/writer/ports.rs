@@ -33,6 +33,7 @@ use crate::publication::StagedPart;
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
         ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
@@ -192,7 +193,7 @@ pub(super) enum AfterCutControl {
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
-    AcceptJob { prepared: Option<rtdb_catalog::PublicationRequest>, reply: Reply<Option<Decision>> },
+    AcceptJob { prepared: Box<PreparedPublication>, reply: Reply<Option<Decision>> },
 }
 
 fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
@@ -203,6 +204,9 @@ fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Re
 impl WriterControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
+            Self::PublicationBasis(reply) => {
+                let _ = reply.send(db.flush_read().publication_basis());
+            }
             Self::JobRoot(reply) => {
                 let result = Ok(db.flush_read().job_root());
                 finish(db, status, reply, result);
@@ -632,7 +636,7 @@ impl AfterCutControl {
             Self::AcceptJob { prepared, reply } => {
                 let clock = db.monotonic();
                 let start = clock.now();
-                let result = db.flush_writer().accept_prepared_job(prepared).await;
+                let result = db.flush_writer().accept_prepared_job(*prepared).await;
                 tracing::debug!(target: "rtdb::writer::commit",
                     accept_job_us = clock.now().saturating_duration_since(start).as_micros() as u64);
                 finish(db, status, reply, result);
@@ -1019,9 +1023,10 @@ impl WriterHandle {
     }
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
-        let prepared = super::super::flush::prepare_job(&request, reply_job)?;
-        let _pin = self.prefetch_publication(prepared.as_ref()).await;
-        self.call_after_cut(|reply| AfterCutControl::AcceptJob { prepared, reply }).await
+        let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
+        self.offer_publication(request, |prepared, reply| {
+            Submission::AfterCut(Box::new(AfterCutControl::AcceptJob { prepared, reply }))
+        }).await
     }
 
     pub async fn open_writer(&self, won: Won) -> Result<Version> {

@@ -1,6 +1,9 @@
 -- allium: 3
 -- A prepared publication binds each derived object to the builder's ledger mark once.
 -- Adding the writer's erase witness preserves that mark.
+-- A publication waiting across a checkpoint may borrow a resident table body only under the current table name, authenticated page, lineage, codec and masks.
+-- The live catalog supplies all scalars, successors, registry entries and page allocation state.
+-- A page miss requires fresh preparation before ordering.
 -- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
 -- Catalog pages and roots are named in the database's catalog space.
 -- A checkpoint may write immutable pages before its RootPublish commits.

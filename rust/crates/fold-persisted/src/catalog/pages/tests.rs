@@ -289,6 +289,26 @@ fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     assert!(cache.table(&other_digest).is_none());
 }
 
+#[test]
+fn a_prepared_publication_can_borrow_only_the_current_checkpoint_page() {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)));
+    let worker = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let event = flush(1, 3, 101);
+    let checkpoint = worker.step(Version(4), &event).unwrap();
+    let mut current = checkpoint.clone();
+    current.release_stored_bodies();
+    let CatalogEvent::Publish(record) = event else { unreachable!() };
+    let mut pages = worker.publication_pages(&record);
+    assert!(current.publication_resident(&record, &pages).is_none());
+    pages.hold_replacement(&checkpoint);
+    let resident = current.publication_resident(&record, &pages).unwrap();
+    assert_eq!(resident.flushed(&table()), Some(Version(3)));
+    assert_eq!(resident.decide(Version(5), &record), BoundedCatalogDecision::Table(Decision::AlreadyApplied));
+    assert!(!current.is_resident(&table()));
+}
+
 #[tokio::test]
 async fn published_table_bodies_reload_through_the_shared_page_cache() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

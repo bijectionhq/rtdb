@@ -69,6 +69,7 @@ use read::{PageCache, PageStore};
 use root::RootImage;
 use sketch_images::{SketchImages, SketchPage, TopSketch};
 use masks::MaskPage;
+pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;

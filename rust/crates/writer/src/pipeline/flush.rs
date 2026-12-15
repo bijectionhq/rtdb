@@ -350,33 +350,184 @@ impl WriterCore {
 
 const _: () = assert!(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
 
+/// A short-lived, immutable view of the committed prefix. No mutable writer state
+/// is borrowed while the caller reads pages, verifies sections or encodes the entry.
+pub(super) struct PublicationBasis {
+    head: HeadState,
+    epoch: AppendAuthority,
+    through: Lsn,
+    at: Version,
+    horizon: Timestamp,
+    owed: Option<u64>,
+    ledger: rtdb_erase_ledger::erase_ledger::EraseLedger,
+}
+
+impl FlushRead<'_> {
+    pub(super) fn publication_basis(&self) -> Result<PublicationBasis> {
+        let epoch = self.database.authority()?;
+        let state = self.database.state();
+        Ok(PublicationBasis {
+            head: state.transactions.head().clone(),
+            epoch,
+            through: state.head,
+            at: state.stream.version(next(state.head)?)?,
+            horizon: self.compaction_horizon(),
+            owed: state.transactions.owed_notice().map(|owed| owed.at().0),
+            ledger: self.database.erase_ledger(),
+        })
+    }
+}
+
+/// A prepared verdict is valid only on the exact immutable inputs that produced it.
+/// Weak identities leave the caller free to release the rest of the snapshot.
+struct PublicationPredecessor {
+    through: Lsn,
+    at: Version,
+    meta: std::sync::Weak<DbHead>,
+    catalog: std::sync::Weak<BoundedCatalog>,
+}
+
+impl PublicationPredecessor {
+    fn matches(&self, head: &HeadState, through: Lsn, at: Version) -> bool {
+        self.through == through && self.at == at
+            && self.meta.ptr_eq(&Arc::downgrade(&head.meta))
+            && self.catalog.ptr_eq(&Arc::downgrade(head.catalog()))
+    }
+}
+
+enum PublicationDependency {
+    Catalog,
+    OrderedSections,
+}
+
+pub(super) struct PreparedPublication {
+    request: PublicationRequest,
+    epoch: AppendAuthority,
+    predecessor: PublicationPredecessor,
+    dependency: PublicationDependency,
+    horizon: Timestamp,
+    decision: Result<Decision>,
+    erase_basis: Option<(Option<Version>, Option<u64>)>,
+    pages: rtdb_fold_persisted::catalog::PublicationPages,
+    rewrite: Option<rtdb_maintenance::CapRewrite>,
+    keys: Vec<ObjectKey>,
+    sections: rtdb_history::Entry,
+    planned: rtdb_fold_core::erasure::LedgerMark,
+}
+
+impl PublicationBasis {
+    pub(super) async fn prepare(
+        self, request: PublicationRequest, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+    ) -> Result<PreparedPublication> {
+        let catalog = self.head.catalog();
+        let erase_basis = request.record().is_derived().then(|| {
+            let erase = catalog.published_table(request.record()).ok().and_then(|table| catalog.last_erase(table));
+            (erase, self.owed)
+        });
+        let request = match erase_basis {
+            Some((Some(erase), owed)) => {
+                if let Some(position) = owed && !self.ledger.listed().await?.contains(&position) {
+                    request
+                } else {
+                    request.witnessing_erase(erase)?
+                }
+            }
+            _ => request,
+        };
+        let (record, planned) = request.clone().into_parts();
+        let event = CatalogEvent::Publish(record.clone());
+        let resident = self.head.make_event_resident(&event).await?;
+        rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, buffers, &record).await?;
+        let dependency = if record.index_backfill().is_some()
+            || record.retirements().iter().any(|retired| matches!(retired, rtdb_catalog::Retirement::File(_)))
+            || record.wire().outputs.iter().any(|file| file.index_objects().next().is_some())
+        {
+            PublicationDependency::OrderedSections
+        } else {
+            PublicationDependency::Catalog
+        };
+        let predecessor = PublicationPredecessor {
+            through: self.through, at: self.at,
+            meta: Arc::downgrade(&self.head.meta), catalog: Arc::downgrade(catalog),
+        };
+        let decision = rtdb_fold_persisted::read::read(&resident, None, resident.cut()).and_then(|read| {
+            let head = read.into_head();
+            rtdb_fold_persisted::catalog::PublicationView {
+                catalog: head.catalog(),
+                compaction_horizon: self.horizon,
+                last_restore: head.meta.restores().last().map(|restore| Version(restore.at)),
+            }.decide(self.at, &record)
+        });
+        let rewrite = rtdb_maintenance::cap_rewrite(resident.catalog(), &resident.meta, &record).await.unwrap_or_else(|error| {
+            tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+            None
+        });
+        let pages = resident.catalog().publication_pages(&record);
+        let keys = published_keys(&record)?;
+        let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
+        Ok(PreparedPublication {
+            request, epoch: self.epoch, predecessor, dependency, horizon: self.horizon, decision,
+            erase_basis, pages, rewrite, keys, sections, planned,
+        })
+    }
+}
+
+impl PreparedPublication {
+    pub(super) fn record(&self) -> &PublishRecord { self.request.record() }
+
+    pub(super) fn rewrite(&self) -> Option<rtdb_maintenance::CapRewrite> { self.rewrite }
+
+    pub(super) fn hold_publication_page(&mut self, database: &WriterCore) {
+        if let Some(state) = database.seat.phase.prefix() {
+            self.pages.hold_replacement(state.transactions.head().catalog());
+        }
+    }
+
+    fn resident(&self, database: &WriterCore, epoch: AppendAuthority, exact: bool) -> Result<HeadState> {
+        let state = database.state();
+        let head = state.transactions.head();
+        let moved = || Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
+            "The publication needs preparation at the new ordered prefix");
+        if self.epoch.epoch != epoch.epoch { return Err(no_writer()); }
+        if !exact && matches!(self.dependency, PublicationDependency::OrderedSections) {
+            return Err(moved());
+        }
+        let catalog = head.catalog();
+        if let Some((erase, owed)) = self.erase_basis
+            && (owed != state.transactions.owed_notice().map(|owed| owed.at().0)
+                || erase != catalog.published_table(self.record()).ok().and_then(|table| catalog.last_erase(table)))
+        {
+            return Err(moved());
+        }
+        let current = catalog.publication_resident(self.record(), &self.pages).ok_or_else(moved)?;
+        Ok(head.clone().with_catalog(Arc::new(current)))
+    }
+}
+
 impl FlushWriter<'_> {
     /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
     /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
-        let prepared = prepare_job(request, reply)?;
+        let Some(request) = prepare_job(request, reply)? else { return Ok(None) };
+        self.database.refresh().await?;
+        let prepared = self.database.flush_read().publication_basis()?.prepare(request, &self.database.buffers).await?;
         self.accept_prepared_job(prepared).await
     }
 
-    pub(super) async fn accept_prepared_job(&mut self, job: Option<PublicationRequest>) -> Result<Option<Decision>> {
-        match job {
-            Some(prepared) => {
-                let decision = match self.publish_derived(prepared).await {
-                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
-                    decided => decided?,
-                };
-                // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
-                // leaves that to the next job or reclaim pass, and does not undo the publication.
-                if decision == Decision::Applied
-                    && let Err(error) = self.database.forks().settle_fork_caps().await
-                {
-                    tracing::warn!(code = %error.code.name, "A fork's materialization could not be recorded");
-                }
-                Ok(Some(decision))
-            }
-            None => Ok(None),
+    pub(super) async fn accept_prepared_job(&mut self, prepared: PreparedPublication) -> Result<Option<Decision>> {
+        let decision = match self.publish_derived(prepared).await {
+            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
+            decided => decided?,
+        };
+        // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
+        // leaves that to the next job or reclaim pass, and does not undo the publication.
+        if decision == Decision::Applied
+            && let Err(error) = self.database.forks().settle_fork_caps().await
+        {
+            tracing::warn!(code = %error.code.name, "A fork's materialization could not be recorded");
         }
+        Ok(Some(decision))
     }
 
     /// Runs one flush cut if policy calls for it, and reports the log position of its `RootPublish`.
@@ -839,7 +990,7 @@ impl FlushWriter<'_> {
     /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
     /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
     /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
-    pub(super) async fn publish_derived(&mut self, request: PublicationRequest) -> Result<Decision> {
+    pub(super) async fn publish_derived(&mut self, prepared: PreparedPublication) -> Result<Decision> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -849,22 +1000,29 @@ impl FlushWriter<'_> {
         if self.database.state().cut.is_some() {
             return Err(cut_in_progress());
         }
-        let request = self.witnessing_masked_erase(request).await?;
-        let (record, planned) = request.clone().into_parts();
-        let event = CatalogEvent::Publish(record.clone());
-        let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
-        rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, &self.database.buffers, &record).await?;
-        self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident.clone())?;
-        let at = {
-            let state = self.database.state();
-            state.stream.version(next(state.head)?)?
-        };
+        let state = self.database.state();
+        let successor = next(state.head)?;
+        if self.database.seat.phase.writer().ok_or_else(no_writer)?.next != successor {
+            return Err(Anomaly::from_code(crate::errors::PUBLISH_UNSETTLED,
+                "The next publication would not immediately follow the applied prefix"));
+        }
+        let at = state.stream.version(successor)?;
         let compaction_horizon = self.database.flush_read().compaction_horizon();
-        let kernel = rtdb_tx::request::Request::Publication(request);
-        let cut = resident.cut();
-        let decision = {
+        let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
+        let resident = prepared.resident(self.database, writer_epoch, exact)?;
+        let PreparedPublication { request, keys, sections, planned, horizon, decision, .. } = prepared;
+        let missing_sketches = request.record().absorbs_erase_rewrite()
+            && resident.catalog().absorbed_sketches(request.record()).is_none();
+        let decision = if exact && compaction_horizon == horizon {
+            decision?
+        } else {
+            // A cut may have added a file or retired an input. Run the same kernel over
+            // the actual prefix, borrowing the checked pages only for this decision.
+            let kernel = rtdb_tx::request::Request::Publication(request);
+            let cut = resident.cut();
             let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-            writer.pipeline.durable_mut().rebase(resident)?;
+            let previous = writer.pipeline.durable().head().clone();
+            writer.pipeline.rebase_acknowledged(resident.clone())?;
             let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
             let context = rtdb_tx::decide::DecisionContext::for_kernel(
                 rtdb_tx::transact::Frame::at(at),
@@ -872,19 +1030,27 @@ impl FlushWriter<'_> {
                 compaction_horizon,
                 &claims,
             );
-            match writer.pipeline.decide_kernel(&kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context, None, u64::MAX)? {
+            let ordered = writer.pipeline.decide_kernel(
+                &kernel, &rtdb_fold_persisted::persisted::ReadSet::empty(cut), context, None, u64::MAX,
+            );
+            writer.pipeline.rebase_acknowledged(previous)?;
+            match ordered? {
                 crate::speculation::SpeculationDecision::Publication(decision) => decision,
                 _ => return Err(super::writer::order_error("Publication dispatch produced a non-publication decision")),
             }
         };
+        if decision == Decision::Applied && missing_sketches {
+            return Err(Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
+                "An erase rewrite needs its output sketches at the new ordered prefix"));
+        }
         if decision == Decision::Applied {
-            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &published_keys(&record)?).await?;
+            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, at.0, &keys).await?;
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.ledger_overtaken(ancestors, &planned).await? {
                 return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
             }
-            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
+            self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
@@ -893,28 +1059,6 @@ impl FlushWriter<'_> {
             }
         }
         Ok(decision)
-    }
-
-
-    /// `record` witnessing its table's latest erase when it is a derived publication whose build masked that erase.
-    /// The worker builds against the lineage erasure view at the request's ledger mark, and the append below is refused
-    /// once a ledger holds an entry newer than that mark. Every erase the catalog folded is listed by then unless its
-    /// owed ledger entry is still unwritten, so with it listed the mark names the table's latest erase and the build
-    /// masked it.
-    async fn witnessing_masked_erase(&self, request: PublicationRequest) -> Result<PublicationRequest> {
-        let record = request.record();
-        if !record.is_derived() { return Ok(request); }
-        let owed = self.database.state().transactions.owed_notice().map(|owed| owed.at().0);
-        if let Some(position) = owed && !self.database.erase_ledger().listed().await?.contains(&position) {
-            return Ok(request);
-        }
-        let state = self.database.state();
-        let catalog = state.transactions.head().catalog();
-        let Ok(table) = catalog.published_table(record) else { return Ok(request) };
-        match catalog.last_erase(table) {
-            Some(erase) => request.witnessing_erase(erase),
-            None => Ok(request),
-        }
     }
 
     /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
