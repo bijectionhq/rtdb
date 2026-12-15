@@ -638,6 +638,39 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 }
 
 #[tokio::test]
+async fn point_reads_skip_disjoint_file_prefixes_and_learn_within_the_same_prefix() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+    use rtdb_value::id::EntityId;
+    use std::collections::BTreeSet;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let head = writer.head();
+    let table = table();
+    let present = head.snapshot().iids(&table).of(&EntityId::Integer(1));
+    let mut outside = present;
+    outside.0[0] ^= 1;
+    let mut inside = present;
+    inside.0[15] ^= 1;
+    let mut another = present;
+    another.0[15] ^= 2;
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let reads = || writer.buffers.budget().record_batch_requests();
+    let before = reads();
+    for (iid, expected, pages) in [(outside, 0, 0), (inside, 0, 1), (another, 0, 1), (present, 1, 2)] {
+        let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
+        let mut admission = budget.admit(0, 0).unwrap();
+        let read = prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+        assert_eq!(read.point(&table, iid).unwrap().len(), expected);
+        assert_eq!(reads() - before, pages);
+    }
+}
+
+#[tokio::test]
 async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_files() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -648,10 +681,10 @@ async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_f
 
     let budget = Arc::clone(writer.buffers.budget());
     let before = budget.record_batch_requests();
-    assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(writer.writes().tx_status(&[1; 16]).await.unwrap().basis, written.basis);
     let cold = budget.record_batch_requests();
     assert!(cold > before);
-    for key in 3..16 {
+    for key in 2..16 {
         assert_eq!(writer.writes().tx_status(&[key; 16]).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
     }
     assert_eq!(budget.record_batch_requests(), cold);

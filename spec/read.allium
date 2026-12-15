@@ -9,6 +9,7 @@
 -- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
+-- A selection disjoint from the inclusive bounds of a published file’s IID prefixes can skip that file before opening its directory.
 -- A persisted point lookup may omit a trie route when complete physical IID evidence rules the point out.
 -- The evidence covers the deepest IID branch followed across all recency branches, including empty children.
 -- It is bound to the data and metadata digests and the serving buffer pool, and includes every decoded row before visibility, erase, ownership or fork filtering.

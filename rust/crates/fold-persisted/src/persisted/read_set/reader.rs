@@ -105,6 +105,10 @@ impl<'a> Reader<'a> {
         for trie in self.files(table, selected.point()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
+            if let Some(prefixes) = trie.iids {
+                let (lower, upper) = prefixes.bounds();
+                if !selected.meets(lower, upper) { continue; }
+            }
             let point = selected.point().zip(Files::of(trie));
             if point.is_some_and(|(iid, files)| evidence.excludes(pool, files, iid)) { continue; }
             let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
