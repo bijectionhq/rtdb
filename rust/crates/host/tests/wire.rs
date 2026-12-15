@@ -3639,6 +3639,13 @@ async fn profile_fixed_table_sustained() {
     fixed_table_profile(config, "1", "1024", &["8", "16", "32", "64", "64", "32", "16", "8"]).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire saturation profile through 256 clients"]
+async fn profile_fixed_table_saturation() {
+    let config = ServerConfig { maximum_connections: 256, ..ServerConfig::default() };
+    fixed_table_profile(config, "1", "1024", &["64", "128", "256", "256", "128", "64"]).await;
+}
+
 async fn fixed_table_profile(config: ServerConfig, rounds: &str, writes: &str, clients: &[&str]) {
     let clock = rtdb_effects::system::wall();
     let cell = fixtures::hosted_cell::HostedCell::placed(Arc::clone(&clock));

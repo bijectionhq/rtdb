@@ -168,9 +168,10 @@ Run each ignored profile individually.
 [source,shell]
 ----
 cd rust
-cargo test --locked --release -p rtdb-host --test wire profile_fixed_table -- --exact --ignored --nocapture
-cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_64 -- --exact --ignored --nocapture
-RTDB_PROFILE_PHASES=1 cargo test --locked --release -p rtdb-host --test wire profile_fixed_table_sustained -- --exact --ignored --nocapture
+cargo test --locked --release -p rtdb-host --features test-support --test wire profile_fixed_table -- --exact --ignored --nocapture
+cargo test --locked --release -p rtdb-host --features test-support --test wire profile_fixed_table_64 -- --exact --ignored --nocapture
+RTDB_PROFILE_PHASES=1 cargo test --locked --release -p rtdb-host --features test-support --test wire profile_fixed_table_sustained -- --exact --ignored --nocapture
+RTDB_PROFILE_PHASES=1 cargo test --locked --release -p rtdb-host --features test-support --test wire profile_fixed_table_saturation -- --exact --ignored --nocapture
 ----
 
 The first profile uses the default pgwire limit of 42 connections and measures 1, 2, 4, 8, 16 and 32 clients.
@@ -178,7 +179,10 @@ The second raises only the connection limit to 64 and adds a 64-client case.
 The sustained profile uses 1,024 single-row autocommits per case, ascending through 8, 16, 32 and 64 clients and then descending through the same counts on the same table.
 Each client at the highest concurrency submits 16 transactions per case.
 It runs one round with the same batch and delay cases at the end for 9,248 verified rows.
-All three use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
+The saturation profile raises the connection limit to 256 and runs 1,024 commits per case with 64, 128, 256, 256, 128 and 64 clients.
+Each client makes four commits per 256-client case, so use this sweep to locate saturation and measure queueing.
+The same batch and delay cases bring the expected visible row count to 7,200.
+All four use the system wall clock for the node and writer, system monotonic time, and the same four-worker runtime, WAL synchronization, quorum, one-second compaction loop and ten-minute timeout as the stress case.
 The fixed-table fixture shares one adaptive append controller using the in-process Logkeeper configuration and the writer monotonic clock.
 The fixed-table fixture uses DatabaseSettings::placed with the standard execution memory budget, a 256 MiB unpublished limit, 16 level-zero files per table, a 64 MiB catalog cache and 256 MiB of data buffers.
 The test cell raises its per-database keeper quota from 64 MiB to cover the placed 256 MiB unpublished bound.
@@ -359,3 +363,67 @@ Increasing the configured depth alone has no supporting evidence here.
 
 link:fixed-table-2026-12-15.csv[Per-case results] include the latency percentiles, mean sync and prefetch durations and completed cut counts.
 The short runs leave phase columns empty.
+
+=== Writer qualification through 256 clients, 2026-12-15
+
+The production code under test was `fb75143402` with Logkeeper `9e92184d`.
+The control was the retained release executable from the advancing-clock qualification above, built with production code at `1229e86552` and the corrected fixture.
+The candidate used Rust 1.99.0, psycopg 3.3.10, 16 release codegen units and LTO disabled.
+All cases ran on the shared macOS host after the build finished.
+The keepers ran in process with physical WAL sync and quorum enabled.
+The rates divide total successful one-row autocommits by summed worker time, excluding connection setup, row checks, batch and delay probes.
+The latency ranges below are the lowest and highest case p95, without pooling samples.
+
+The uninstrumented four-round profile verified 9,600 rows.
+It delivered 42.8, 41.1, 46.0, 48.4, 67.9, 77.6 and 129.4 commits/s at 1, 2, 4, 8, 16, 32 and 64 clients.
+At 64 clients the four cases ranged from 122.6 to 137.3 commits/s, with only three commits per client per case.
+
+The instrumented saturation sweep verified 7,200 rows with a separate 256-connection limit.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Clients |Combined commits/s |Case p95 (ms) |Writes/group |Groups/s
+|64 |95.5 |788–1,024 |2.20 |43.5
+|128 |74.3 |1,953–2,510 |1.85 |40.1
+|256 |97.5 |2,910–3,148 |2.26 |43.1
+|===
+
+Quadrupling the client count from 64 to 256 added 2.1% throughput while roughly tripling p95 latency.
+
+==== Sustained comparison
+
+The first pair ran candidate then control, followed by the saturation sweep.
+The second pair ran control then candidate.
+Each instrumented sustained run verified 9,248 rows, including 8,192 independent one-row commits.
+Each rate below combines four cases of 1,024 commits, two ascending and two descending.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Clients |Control commits/s |Candidate commits/s |Change |Candidate case p95 (ms)
+|8 |48.83 |48.25 |−1.2% |198–355
+|16 |64.66 |69.98 |+8.2% |298–369
+|32 |66.50 |77.80 |+17.0% |487–603
+|64 |91.70 |88.09 |−3.9% |879–1,866
+|===
+
+Across this mix the control delivered 64.63 commits/s and the candidate delivered 67.54 commits/s (+4.5%).
+The candidate improved at 32 clients in both comparisons.
+At 64 clients the candidate first delivered 79.31 versus 97.70 commits/s, then 99.06 versus 86.40.
+Mean physical sync time at 64 clients was 8.98 ms on the candidate and 7.40 ms on the control.
+The small sample and variable sync times leave the direction of the 64-client effect uncertain.
+
+The candidate reached three outstanding WAL groups compared with one on the control.
+Across sustained cases its mean slot occupancy rose from 2.25% to 4.51%, but group submission stayed near 43 groups/s for both builds.
+Every instrumented concurrency case recorded one sealed group per append-bearing physical sync, zero sync failures and zero capacity wait.
+
+The candidate recorded 15,009 successful group witness acquisitions for 16,384 sustained commits.
+Each acquisition averaged 8.21 ms, including scheduling and waiting on the keeper response.
+The total elapsed time inside these calls accounted for 95.15% of staging time and 50.82% of worker elapsed time.
+Staging includes these calls, so those shares must not be added.
+At 64 clients 2,924 acquisitions covered 4,096 commits.
+A decision pass can acquire a witness before discovering it needs more reads, and several passes can contribute to one append.
+The next experiment should count acquisitions discarded on read refresh and overlap fresh stamp requests with independent preparation for an already closed intake.
+Keep each sample within the eligible intake and writer epoch and preserve per-request window checks.
+
+link:writer-qualification-2026-12-15.csv[Per-case results] include both comparisons and the short and saturation profiles.
+The control lacks witness instrumentation and the short run omits phase metrics.
